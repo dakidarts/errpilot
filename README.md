@@ -41,6 +41,10 @@ ErrPilot ships with built-in plugins for enhanced error analysis:
 | 🟨 JavaScript | JS/Node.js | Stack trace parsing, Node error codes |
 | 🦀 Rust | Rust | Borrow checker, lifetime errors, error code links |
 | 🐹 Go | Go | Panic analysis, nil pointer, concurrency errors |
+| 🐘 PHP | PHP | Fatal/parse error parsing, stack trace hints |
+| ♯ C# | C#/.NET | Exception summaries, stack trace locations |
+| 🧱 C | C | Compiler/linker/runtime memory hints |
+| 💎 Ruby | Ruby | Error type catalog, stack trace parsing |
 
 ## 📦 Installation
 

@@ -7,12 +7,20 @@ import { analyzePython, meta as pythonMeta } from './python.js';
 import { analyzeJavaScript, meta as jsMeta } from './javascript.js';
 import { analyzeRust, meta as rustMeta } from './rust.js';
 import { analyzeGo, meta as goMeta } from './go.js';
+import { analyzePhp, meta as phpMeta } from './php.js';
+import { analyzeCSharp, meta as csharpMeta } from './csharp.js';
+import { analyzeC, meta as cMeta } from './c.js';
+import { analyzeRuby, meta as rubyMeta } from './ruby.js';
 
 const plugins = [
   { meta: pythonMeta, analyze: analyzePython },
   { meta: jsMeta, analyze: analyzeJavaScript },
   { meta: rustMeta, analyze: analyzeRust },
   { meta: goMeta, analyze: analyzeGo },
+  { meta: phpMeta, analyze: analyzePhp },
+  { meta: csharpMeta, analyze: analyzeCSharp },
+  { meta: cMeta, analyze: analyzeC },
+  { meta: rubyMeta, analyze: analyzeRuby },
 ];
 
 /**

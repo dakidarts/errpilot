@@ -60,6 +60,49 @@ const LANGUAGE_PATTERNS = [
     ],
   },
   {
+    language: 'php',
+    patterns: [
+      /PHP Fatal error:/i,
+      /PHP Parse error:/i,
+      /PHP Warning:/i,
+      /PHP Notice:/i,
+      /in .*\.php on line \d+/i,
+      /Stack trace:/i,
+    ],
+    frameworks: [
+      { name: 'laravel', patterns: [/laravel/i, /Illuminate\\/i] },
+      { name: 'symfony', patterns: [/symfony/i] },
+      { name: 'wordpress', patterns: [/wp-content/i, /wp-includes/i] },
+    ],
+  },
+  {
+    language: 'csharp',
+    patterns: [
+      /System\.[A-Za-z]+Exception/,
+      /Unhandled Exception/i,
+      /at .+ in .+\.cs:line \d+/,
+      /\bCS\d{4}\b/,
+    ],
+    frameworks: [
+      { name: 'dotnet', patterns: [/\.NET/i, /dotnet/i] },
+      { name: 'aspnet', patterns: [/ASP\.NET/i, /Microsoft\.AspNetCore/i] },
+    ],
+  },
+  {
+    language: 'ruby',
+    patterns: [
+      /NoMethodError/,
+      /NameError/,
+      /ArgumentError/,
+      /SyntaxError/,
+      /from .*\.rb:\d+/,
+      /ruby \d+\.\d+/i,
+    ],
+    frameworks: [
+      { name: 'rails', patterns: [/rails/i, /activerecord/i] },
+    ],
+  },
+  {
     language: 'rust',
     patterns: [
       /error\[E\d{4}\]/,
@@ -110,6 +153,20 @@ const LANGUAGE_PATTERNS = [
     frameworks: [
       { name: 'spring', patterns: [/springframework/i, /spring boot/i] },
     ],
+  },
+  {
+    language: 'c',
+    patterns: [
+      /error:.*\.c:\d+/,
+      /warning:.*\.c:\d+/,
+      /implicit declaration of function/,
+      /undefined reference to/,
+      /segmentation fault/i,
+      /SIGSEGV/i,
+      /gcc .*\.c/i,
+      /clang .*\.c/i,
+    ],
+    frameworks: [],
   },
   {
     language: 'c_cpp',
