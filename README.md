@@ -175,6 +175,7 @@ errpilot fix error.log --apply-check       # Validate diff applies cleanly
 errpilot fix error.log --apply --apply-stage
 errpilot fix error.log --apply --apply-backup
 errpilot fix error.log --apply --apply-backup fix.patch
+errpilot fix error.log --apply --test npm test --apply-rollback
 ```
 
 ### Themes

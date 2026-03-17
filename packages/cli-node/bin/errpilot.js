@@ -195,6 +195,7 @@ program
   .option('--apply-check', 'Validate the diff applies cleanly without changes')
   .option('--apply-stage', 'Auto-stage changes after applying the diff')
   .option('--apply-backup [file]', 'Save diff to a file before applying')
+  .option('--apply-rollback', 'Revert applied changes if tests fail')
   .option('--test <command...>', 'Run tests after patch generation')
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM response without formatting')
@@ -321,6 +322,15 @@ program
           });
           const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
           if (exitCode !== 0) {
+            if (options.applyRollback) {
+              const resetArgs = options.applyStage ? ['reset', '--hard'] : ['checkout', '--', '.'];
+              const resetResult = spawnSync('git', resetArgs, { encoding: 'utf8' });
+              if (resetResult.status !== 0) {
+                const err = resetResult.stderr || resetResult.stdout || 'git rollback failed';
+                throw new Error(err.trim());
+              }
+              formatWarning('Tests failed; changes rolled back.');
+            }
             process.exitCode = exitCode;
           } else {
             formatSuccess('Tests passed.');
