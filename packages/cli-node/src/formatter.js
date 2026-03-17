@@ -91,6 +91,7 @@ const STRING_PATTERNS = {
   php: /("""[\s\S]*?"""|'''[\s\S]*?'''|(["'`])(?:\\.|(?!\2).)*\2)/g,
   csharp: /(@"(?:[^"]|"")*"|(["'`])(?:\\.|(?!\2).)*\2)/g,
   ruby: /(%q\{[\s\S]*?\}|%Q\{[\s\S]*?\}|(["'`])(?:\\.|(?!\2).)*\2)/g,
+  c_cpp: /(["'`])(?:\\.|(?!\1).)*\1/g,
 };
 
 const COMMENT_PATTERNS = {
@@ -103,6 +104,7 @@ const COMMENT_PATTERNS = {
   csharp: /(\/\/.*$)/g,
   c: /(\/\/.*$|\/\*[\s\S]*?\*\/)/g,
   ruby: /(#.*$)/g,
+  c_cpp: /(\/\/.*$|\/\*[\s\S]*?\*\/)/g,
 };
 
 const KEYWORDS = {
@@ -115,6 +117,7 @@ const KEYWORDS = {
   csharp: /\b(class|struct|interface|enum|namespace|using|public|private|protected|internal|static|void|return|if|else|switch|case|break|continue|try|catch|finally|throw|new|true|false|null|async|await)\b/g,
   c: /\b(int|float|double|char|void|struct|enum|typedef|const|static|extern|return|if|else|for|while|switch|case|break|continue|sizeof|volatile)\b/g,
   ruby: /\b(def|class|module|return|if|elsif|else|unless|while|for|do|end|begin|rescue|ensure|yield|true|false|nil|require)\b/g,
+  c_cpp: /\b(int|float|double|char|void|struct|enum|class|template|typedef|using|namespace|const|static|extern|return|if|else|for|while|switch|case|break|continue|sizeof|public|private|protected|virtual|override|new|delete|try|catch|throw|true|false|nullptr)\b/g,
 };
 
 /**

@@ -163,22 +163,23 @@ const LANGUAGE_PATTERNS = [
       /undefined reference to/,
       /segmentation fault/i,
       /SIGSEGV/i,
-      /gcc .*\.c/i,
-      /clang .*\.c/i,
+      /gcc .*\.c(?!pp|xx)/i,
+      /clang .*\.c(?!pp|xx)/i,
     ],
     frameworks: [],
   },
   {
     language: 'c_cpp',
     patterns: [
-      /error:.*\.c:\d+/,
       /error:.*\.cpp:\d+/,
+      /error:.*\.cc:\d+/,
+      /error:.*\.cxx:\d+/,
       /undefined reference to/,
       /segmentation fault/i,
       /core dumped/i,
-      /gcc/i,
       /g\+\+/i,
-      /clang/i,
+      /clang\+\+/i,
+      /-std=c\+\+/i,
     ],
     frameworks: [],
   },
@@ -192,6 +193,8 @@ const LANGUAGE_PATTERNS = [
 export function detectLanguage(errorText) {
   let bestMatch = { language: 'unknown', framework: null, confidence: 0 };
 
+  const matchCounts = new Map();
+
   for (const langDef of LANGUAGE_PATTERNS) {
     let matchCount = 0;
 
@@ -204,6 +207,7 @@ export function detectLanguage(errorText) {
     if (matchCount === 0) continue;
 
     const confidence = matchCount / langDef.patterns.length;
+    matchCounts.set(langDef.language, matchCount);
 
     if (confidence > bestMatch.confidence) {
       bestMatch = { language: langDef.language, framework: null, confidence };
@@ -218,6 +222,18 @@ export function detectLanguage(errorText) {
         }
         if (bestMatch.framework) break;
       }
+    }
+  }
+
+  // If both C and C++ patterns match, bias based on explicit file/compiler hints.
+  if (matchCounts.has('c') && matchCounts.has('c_cpp')) {
+    const hasCppHint = /\.cpp:\d+|\.cc:\d+|\.cxx:\d+|g\+\+|clang\+\+|-std=c\+\+/i.test(errorText);
+    if (hasCppHint) {
+      bestMatch.language = 'c_cpp';
+      bestMatch.confidence = Math.max(bestMatch.confidence, 0.6);
+    } else {
+      bestMatch.language = 'c';
+      bestMatch.confidence = Math.max(bestMatch.confidence, 0.6);
     }
   }
 
