@@ -12,6 +12,10 @@ import { analyzeCSharp, meta as csharpMeta } from './csharp.js';
 import { analyzeC, meta as cMeta } from './c.js';
 import { analyzeRuby, meta as rubyMeta } from './ruby.js';
 import { analyzeCpp, meta as cppMeta } from './cpp.js';
+import { analyzeJava, meta as javaMeta } from './java.js';
+import { analyzeDart, meta as dartMeta } from './dart.js';
+import { analyzeKotlin, meta as kotlinMeta } from './kotlin.js';
+import { analyzeSwift, meta as swiftMeta } from './swift.js';
 
 const plugins = [
   { meta: pythonMeta, analyze: analyzePython },
@@ -23,6 +27,10 @@ const plugins = [
   { meta: cMeta, analyze: analyzeC },
   { meta: cppMeta, analyze: analyzeCpp },
   { meta: rubyMeta, analyze: analyzeRuby },
+  { meta: javaMeta, analyze: analyzeJava },
+  { meta: dartMeta, analyze: analyzeDart },
+  { meta: kotlinMeta, analyze: analyzeKotlin },
+  { meta: swiftMeta, analyze: analyzeSwift },
 ];
 
 /**

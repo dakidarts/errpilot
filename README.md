@@ -46,6 +46,10 @@ ErrPilot ships with built-in plugins for enhanced error analysis:
 | 🧱 C | C | Compiler/linker/runtime memory hints |
 | 🧩 C++ | C++ | Template/overload errors, linker hints |
 | 💎 Ruby | Ruby | Error type catalog, stack trace parsing |
+| ☕ Java | Java | Exception summaries, stack trace parsing |
+| 🎯 Dart/Flutter | Dart | Widget/runtime errors, stack trace parsing |
+| 🧠 Kotlin | Kotlin | Exception summaries, stack trace parsing |
+| 🍎 Swift | Swift | Optional/array errors, stack trace parsing |
 
 ## 📦 Installation
 

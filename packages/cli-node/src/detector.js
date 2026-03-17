@@ -155,6 +155,43 @@ const LANGUAGE_PATTERNS = [
     ],
   },
   {
+    language: 'kotlin',
+    patterns: [
+      /at .*\(.*\.kt:\d+\)/,
+      /kotlin\./i,
+      /KotlinNullPointerException/,
+      /UninitializedPropertyAccessException/,
+      /\.kt:\d+/,
+    ],
+    frameworks: [
+      { name: 'ktor', patterns: [/ktor/i] },
+    ],
+  },
+  {
+    language: 'dart',
+    patterns: [
+      /NoSuchMethodError/,
+      /RangeError/,
+      /#\d+\s+.+\(.+\.dart:\d+:\d+\)/,
+      /\.dart:\d+:\d+/,
+      /flutter/i,
+    ],
+    frameworks: [
+      { name: 'flutter', patterns: [/flutter/i, /widgets/i, /rendering/i] },
+    ],
+  },
+  {
+    language: 'swift',
+    patterns: [
+      /fatal error:/i,
+      /unexpectedly found nil/i,
+      /\.swift:\d+:\d+/,
+    ],
+    frameworks: [
+      { name: 'swiftui', patterns: [/SwiftUI/i] },
+    ],
+  },
+  {
     language: 'c',
     patterns: [
       /error:.*\.c:\d+/,

@@ -92,6 +92,10 @@ const STRING_PATTERNS = {
   csharp: /(@"(?:[^"]|"")*"|(["'`])(?:\\.|(?!\2).)*\2)/g,
   ruby: /(%q\{[\s\S]*?\}|%Q\{[\s\S]*?\}|(["'`])(?:\\.|(?!\2).)*\2)/g,
   c_cpp: /(["'`])(?:\\.|(?!\1).)*\1/g,
+  java: /(["'`])(?:\\.|(?!\1).)*\1/g,
+  kotlin: /("""[\s\S]*?"""|(["'`])(?:\\.|(?!\2).)*\2)/g,
+  dart: /("""[\s\S]*?"""|(["'`])(?:\\.|(?!\2).)*\2)/g,
+  swift: /(["'`])(?:\\.|(?!\1).)*\1/g,
 };
 
 const COMMENT_PATTERNS = {
@@ -105,6 +109,10 @@ const COMMENT_PATTERNS = {
   c: /(\/\/.*$|\/\*[\s\S]*?\*\/)/g,
   ruby: /(#.*$)/g,
   c_cpp: /(\/\/.*$|\/\*[\s\S]*?\*\/)/g,
+  java: /(\/\/.*$|\/\*[\s\S]*?\*\/)/g,
+  kotlin: /(\/\/.*$|\/\*[\s\S]*?\*\/)/g,
+  dart: /(\/\/.*$|\/\*[\s\S]*?\*\/)/g,
+  swift: /(\/\/.*$|\/\*[\s\S]*?\*\/)/g,
 };
 
 const KEYWORDS = {
@@ -118,6 +126,10 @@ const KEYWORDS = {
   c: /\b(int|float|double|char|void|struct|enum|typedef|const|static|extern|return|if|else|for|while|switch|case|break|continue|sizeof|volatile)\b/g,
   ruby: /\b(def|class|module|return|if|elsif|else|unless|while|for|do|end|begin|rescue|ensure|yield|true|false|nil|require)\b/g,
   c_cpp: /\b(int|float|double|char|void|struct|enum|class|template|typedef|using|namespace|const|static|extern|return|if|else|for|while|switch|case|break|continue|sizeof|public|private|protected|virtual|override|new|delete|try|catch|throw|true|false|nullptr)\b/g,
+  java: /\b(class|interface|enum|package|import|public|private|protected|static|void|return|if|else|for|while|switch|case|break|continue|try|catch|finally|throw|new|true|false|null)\b/g,
+  kotlin: /\b(fun|class|object|interface|enum|package|import|public|private|protected|internal|override|val|var|return|if|else|when|for|while|try|catch|throw|new|true|false|null|suspend)\b/g,
+  dart: /\b(class|enum|import|library|part|extends|implements|mixin|static|final|const|var|return|if|else|switch|case|break|continue|try|catch|throw|new|true|false|null|async|await)\b/g,
+  swift: /\b(class|struct|enum|protocol|extension|import|public|private|internal|static|let|var|return|if|else|switch|case|break|continue|try|catch|throw|new|true|false|nil|guard|defer)\b/g,
 };
 
 /**

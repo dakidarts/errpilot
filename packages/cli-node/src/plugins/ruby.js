@@ -80,6 +80,13 @@ export function analyzeRuby(errorText) {
     });
   }
 
+  if (/rails/i.test(errorText) || /activerecord/i.test(errorText)) {
+    context.push('\nFramework: Rails');
+    context.push('Tips:');
+    context.push('  - Check migrations and schema versions');
+    context.push('  - Verify model validations and associations');
+  }
+
   return context.length > 0 ? context.join('\n') : null;
 }
 
