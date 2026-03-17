@@ -48,16 +48,38 @@ ErrPilot ships with built-in plugins for enhanced error analysis:
 npm install -g errpilot
 ```
 
-## 🧱 Monorepo Structure
+## ⚙️ Configuration Guide
 
+### Quick Provider Setup
+
+```bash
+# Local (Ollama)
+errpilot config set provider ollama
+errpilot config set ollamaHost http://localhost:11434
+errpilot config set ollamaModel mistral
+
+# OpenAI
+errpilot config set provider openai
+errpilot config set openaiKey sk-your-key-here
+errpilot config set openaiModel gpt-4o-mini
 ```
-errpilot/
-├── packages/
-│   ├── cli-node/     # npm package
-│   ├── cli-python/   # pip package (coming)
-│   └── core/         # shared logic (future)
-├── docs/
-└── plugins/
+
+### Common Configs
+
+```bash
+errpilot config set theme neon
+errpilot config set cache true
+errpilot config set cacheTtlHours 48
+errpilot config set redact true
+errpilot config set redactEmails false
+```
+
+### View/Reset
+
+```bash
+errpilot config list
+errpilot config get provider
+errpilot config reset
 ```
 
 ## 🚀 Quick Start
