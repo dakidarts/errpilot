@@ -93,13 +93,19 @@ errpilot fix error.log
 | Provider | Type |
 |----------|------|
 | Ollama | Local |
+| LM Studio | Local |
 | OpenAI | Cloud |
 | Anthropic | Cloud |
 | Google (Gemini) | Cloud |
 | Mistral | Cloud |
 | Alibaba/Qwen | Cloud |
+| Kimi (Moonshot) | Cloud |
+| MiniMax | Cloud |
 | DeepSeek | Cloud |
+| Z.ai/GLM | Cloud |
 | NVIDIA (NIM) | Cloud |
+| Meta (via NIM) | Cloud |
+| Nemotron (via NIM) | Cloud |
 | OpenAI-Compatible | Custom |
 
 See [Provider Setup](guides/provider-setup.md) for detailed configuration.

@@ -220,7 +220,7 @@ program
   .name('errpilot')
   .description(`${description}\n\n  🚀 Your AI debugging co-pilot.\n  Pipe an error or pass it as an argument to get instant help.`)
   .version(version, '-v, --version')
-  .option('-p, --provider <provider>', 'LLM provider (ollama, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, compat)', undefined)
+  .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, compat)', undefined)
   .option('-m, --model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -356,7 +356,7 @@ program
   .option('--compact', 'Compact output (minimal lines)')
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
-  .option('--provider <provider>', 'LLM provider (ollama, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, compat)', undefined)
+  .option('--provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, compat)', undefined)
   .option('--model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -688,8 +688,10 @@ configCmd
     const defaults = {
       provider: 'ollama',
       ollamaModel: 'mistral',
+      lmstudioModel: '',
       openaiModel: 'gpt-4o-mini',
       ollamaHost: 'http://localhost:11434',
+      lmstudioHost: 'http://localhost:1234',
       model: '',
       openaiKey: '',
       anthropicKey: '',
@@ -768,7 +770,9 @@ providersCmd
       const modelKey = preset.modelConfig || '';
       const envValue = envKey ? process.env[envKey] : '';
       const cfgValue = configKey ? allConfig[configKey] : '';
-      const hasKey = preset.type === 'ollama' ? true : Boolean(envValue || cfgValue);
+      const hasKey = (preset.type === 'ollama' || preset.type === 'lmstudio')
+        ? true
+        : Boolean(envValue || cfgValue);
       return {
         id: preset.id,
         label: preset.label || preset.id,
@@ -886,6 +890,23 @@ providersCmd
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
         if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = host;
+      } else if (p.type === 'lmstudio') {
+        const host = allConfig.lmstudioHost || 'http://localhost:1234';
+        try {
+          const response = await fetchWithTimeout(`${host}/api/v1/models`, { timeoutMs });
+          if (!response.ok) {
+            result = { ...result, ok: false, hasModel: null, message: `HTTP ${response.status}` };
+          } else {
+            const data = await response.json();
+            const list = Array.isArray(data.data) ? data.data.map(m => m.id).filter(Boolean) : [];
+            const hasModel = p.model ? list.includes(p.model) : null;
+            result = { ...result, ok: true, hasModel };
+            if (options.allModels) result.models = list;
+          }
+        } catch (err) {
+          result = { ...result, ok: false, hasModel: null, message: err.message };
+        }
+        result.baseUrl = host;
       } else if (p.type === 'google') {
         const check = await checkGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
@@ -996,6 +1017,15 @@ program
       const ollamaOk = await isOllamaAvailable(all.ollamaHost || 'http://localhost:11434');
       console.log(`  Ollama reachable: ${ollamaOk ? 'yes' : 'no'}`);
       console.log(`  Ollama host: ${all.ollamaHost || 'http://localhost:11434'}`);
+    } else if (resolved.type === 'lmstudio') {
+      const lmHost = all.lmstudioHost || 'http://localhost:1234';
+      try {
+        const response = await fetch(`${lmHost}/api/v1/models`, { method: 'GET', signal: AbortSignal.timeout(3000) });
+        console.log(`  LM Studio reachable: ${response.ok ? 'yes' : 'no'}`);
+      } catch {
+        console.log('  LM Studio reachable: no');
+      }
+      console.log(`  LM Studio host: ${lmHost}`);
     } else {
       console.log(`  Base URL: ${resolved.baseUrl || chalk.dim('(not set)')}`);
       const configured = Boolean(resolved.apiKey);

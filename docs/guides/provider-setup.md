@@ -19,7 +19,7 @@
 
 ### 1. Choose a Provider
 
-- **Local (Free, Private)**: Ollama
+- **Local (Free, Private)**: Ollama or LM Studio
 - **Cloud (Best Quality)**: OpenAI, Anthropic, Google
 - **Cost-Effective Cloud**: DeepSeek, Z.ai
 
@@ -91,6 +91,26 @@ ollama list
 
 # Pull a model
 ollama pull qwen3.5:4b
+```
+
+---
+
+### LM Studio
+
+LM Studio runs locally and exposes a simple API endpoint.
+
+**Configuration:**
+
+```bash
+errpilot config set provider lmstudio
+errpilot config set lmstudioHost http://localhost:1234
+errpilot config set lmstudioModel <model>
+```
+
+**Verify:**
+
+```bash
+errpilot providers doctor --provider lmstudio
 ```
 
 ---

@@ -7,6 +7,10 @@ export const PROVIDER_PRESETS = {
     type: 'ollama',
     label: 'Ollama (local)',
   },
+  lmstudio: {
+    type: 'lmstudio',
+    label: 'LM Studio (local)',
+  },
   openai: {
     type: 'openai_compat',
     label: 'OpenAI',

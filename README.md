@@ -63,6 +63,11 @@ errpilot config set provider ollama
 errpilot config set ollamaHost http://localhost:11434
 errpilot config set ollamaModel qwen3.5:4b
 
+# Local (LM Studio)
+errpilot config set provider lmstudio
+errpilot config set lmstudioHost http://localhost:1234
+errpilot config set lmstudioModel <model>
+
 # OpenAI
 errpilot config set provider openai
 errpilot config set openaiKey sk-your-key-here
@@ -89,6 +94,7 @@ errpilot config set zaiModel <model>
 | Provider | Provider ID | API Key Config | API Key Env |
 | --- | --- | --- | --- |
 | OpenAI | `openai` | `openaiKey` | `OPENAI_API_KEY` |
+| LM Studio (local) | `lmstudio` | — | — |
 | Anthropic | `anthropic` | `anthropicKey` | `ANTHROPIC_API_KEY` |
 | Google (Gemini) | `google` | `googleKey` | `GOOGLE_API_KEY` |
 | Mistral | `mistral` | `mistralKey` | `MISTRAL_API_KEY` |

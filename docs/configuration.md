@@ -25,6 +25,11 @@ errpilot config set provider ollama
 errpilot config set ollamaHost http://localhost:11434
 errpilot config set ollamaModel qwen3.5:4b
 
+# Local (LM Studio)
+errpilot config set provider lmstudio
+errpilot config set lmstudioHost http://localhost:1234
+errpilot config set lmstudioModel <model>
+
 # OpenAI
 errpilot config set provider openai
 errpilot config set openaiKey sk-your-key-here
@@ -111,6 +116,7 @@ errpilot config reset
 | Provider | Provider ID | API Key Config | API Key Env | Model Config |
 |----------|-------------|----------------|-------------|--------------|
 | Ollama | `ollama` | N/A | N/A | `ollamaModel` |
+| LM Studio | `lmstudio` | N/A | N/A | `lmstudioModel` |
 | OpenAI | `openai` | `openaiKey` | `OPENAI_API_KEY` | `openaiModel` |
 | Anthropic | `anthropic` | `anthropicKey` | `ANTHROPIC_API_KEY` | `anthropicModel` |
 | Google (Gemini) | `google` | `googleKey` | `GOOGLE_API_KEY` | `googleModel` |
@@ -118,6 +124,12 @@ errpilot config reset
 | Alibaba/Qwen | `alibaba` | `alibabaKey` | `DASHSCOPE_API_KEY` | `alibabaModel` |
 | Kimi (Moonshot) | `kimi` | `kimiKey` | `MOONSHOT_API_KEY` | `kimiModel` |
 | MiniMax | `minimax` | `minimaxKey` | `MINIMAX_API_KEY` | `minimaxModel` |
+| DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` | `deepseekModel` |
+| Z.ai/GLM | `zai` | `zaiKey` | `ZAI_API_KEY` | `zaiModel` |
+| NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` | `nvidiaModel` |
+| Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` | `metaModel` |
+| Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` | `nemotronModel` |
+| OpenAI-Compatible | `compat` | `compatKey` | `ERRPILOT_API_KEY` | `compatModel` |
 | DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` | `deepseekModel` |
 | Z.ai/GLM | `zai` | `zaiKey` | `ZAI_API_KEY` | `zaiModel` |
 | NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` | `nvidiaModel` |

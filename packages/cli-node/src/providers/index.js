@@ -4,6 +4,7 @@
  */
 
 import { queryOllama, isOllamaAvailable } from './ollama.js';
+import { queryLmStudio, isLmStudioAvailable } from './lmstudio.js';
 import { queryOpenAICompatible } from './openai-compatible.js';
 import { queryAnthropic } from './anthropic.js';
 import { queryGoogle } from './google.js';
@@ -42,6 +43,30 @@ export async function queryProvider(config, prompt) {
     }
 
     return queryOllama({
+      host,
+      model: config.model,
+      system: prompt.system,
+      user: prompt.user,
+    });
+  }
+
+  if (type === 'lmstudio') {
+    const host = config.host || 'http://localhost:1234';
+
+    const available = await isLmStudioAvailable(host);
+    if (!available) {
+      throw new Error(
+        `Cannot connect to LM Studio at ${host}\n\n` +
+        'Make sure LM Studio server is running and the API is enabled.\n' +
+        'Then select a model and try again.'
+      );
+    }
+
+    if (!config.model) {
+      throw new Error('LM Studio model is required. Set lmstudioModel or use --model.');
+    }
+
+    return queryLmStudio({
       host,
       model: config.model,
       system: prompt.system,

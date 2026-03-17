@@ -14,6 +14,7 @@ const config = new Conf({
       default: 'ollama',
       enum: [
         'ollama',
+        'lmstudio',
         'openai',
         'anthropic',
         'google',
@@ -36,6 +37,10 @@ const config = new Conf({
     ollamaHost: {
       type: 'string',
       default: 'http://localhost:11434',
+    },
+    lmstudioHost: {
+      type: 'string',
+      default: 'http://localhost:1234',
     },
     openaiKey: {
       type: 'string',
@@ -137,6 +142,10 @@ const config = new Conf({
       type: 'string',
       default: 'mistral',
     },
+    lmstudioModel: {
+      type: 'string',
+      default: '',
+    },
     cache: {
       type: 'boolean',
       default: true,
@@ -214,6 +223,7 @@ export function getEffectiveModel(provider) {
   if (modelOverride) return modelOverride;
 
   if (activeProvider === 'ollama') return getConfig('ollamaModel');
+  if (activeProvider === 'lmstudio') return getConfig('lmstudioModel');
   if (activeProvider === 'openai') return getConfig('openaiModel');
 
   const preset = getProviderPreset(activeProvider);
@@ -240,7 +250,9 @@ export function resolveProviderConfig(options = {}) {
 
   const modelOverride = options.model || process.env.errpilot_MODEL || getConfig('model');
   const model = modelOverride || getEffectiveModel(provider);
-  const host = process.env.OLLAMA_HOST || getConfig('ollamaHost');
+  const host = provider === 'ollama'
+    ? (process.env.OLLAMA_HOST || getConfig('ollamaHost'))
+    : (process.env.LMSTUDIO_HOST || getConfig('lmstudioHost'));
 
   const apiKey = options.apiKey
     || (preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : undefined)
