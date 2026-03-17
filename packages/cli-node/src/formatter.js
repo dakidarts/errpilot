@@ -88,6 +88,9 @@ const STRING_PATTERN = /(["'`])(?:\\.|(?!\1).)*\1/g;
 const STRING_PATTERNS = {
   python: /("""[\s\S]*?"""|'''[\s\S]*?'''|(["'`])(?:\\.|(?!\2).)*\2)/g,
   rust: /(r#*"(?:[^"]|"(?!"#))*"#*|(["'`])(?:\\.|(?!\2).)*\2)/g,
+  php: /("""[\s\S]*?"""|'''[\s\S]*?'''|(["'`])(?:\\.|(?!\2).)*\2)/g,
+  csharp: /(@"(?:[^"]|"")*"|(["'`])(?:\\.|(?!\2).)*\2)/g,
+  ruby: /(%q\{[\s\S]*?\}|%Q\{[\s\S]*?\}|(["'`])(?:\\.|(?!\2).)*\2)/g,
 };
 
 const COMMENT_PATTERNS = {
@@ -96,6 +99,10 @@ const COMMENT_PATTERNS = {
   rust: /(\/\/.*$)/g,
   go: /(\/\/.*$)/g,
   python: /(#.*$)/g,
+  php: /(\/\/.*$|#.*$)/g,
+  csharp: /(\/\/.*$)/g,
+  c: /(\/\/.*$|\/\*[\s\S]*?\*\/)/g,
+  ruby: /(#.*$)/g,
 };
 
 const KEYWORDS = {
@@ -104,6 +111,10 @@ const KEYWORDS = {
   python: /\b(def|class|return|if|elif|else|for|while|try|except|raise|import|from|as|async|await|True|False|None|with|lambda|yield)\b/g,
   rust: /\b(let|mut|fn|pub|impl|struct|enum|trait|match|if|else|for|while|loop|use|mod|crate|super|self|Self|return|break|continue|async|await|move|ref|const|static)\b/g,
   go: /\b(func|package|import|return|if|else|for|range|switch|case|break|continue|go|defer|struct|interface|map|chan|select|const|var|type)\b/g,
+  php: /\b(function|class|public|private|protected|static|namespace|use|return|if|else|elseif|for|foreach|while|switch|case|break|continue|try|catch|throw|new|true|false|null|echo|require|include)\b/g,
+  csharp: /\b(class|struct|interface|enum|namespace|using|public|private|protected|internal|static|void|return|if|else|switch|case|break|continue|try|catch|finally|throw|new|true|false|null|async|await)\b/g,
+  c: /\b(int|float|double|char|void|struct|enum|typedef|const|static|extern|return|if|else|for|while|switch|case|break|continue|sizeof|volatile)\b/g,
+  ruby: /\b(def|class|module|return|if|elsif|else|unless|while|for|do|end|begin|rescue|ensure|yield|true|false|nil|require)\b/g,
 };
 
 /**
