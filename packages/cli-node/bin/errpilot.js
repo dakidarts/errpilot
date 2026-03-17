@@ -837,6 +837,7 @@ providersCmd
   .option('--model <name>', 'Override model for checks')
   .option('--timeout <ms>', 'Request timeout in ms', parseInt, 5000)
   .option('--probe', 'Send a tiny completion to validate auth + model')
+  .option('--all-models', 'Print available model list when supported')
   .option('--json', 'Output JSON')
   .action(async (options) => {
     const presets = listProviderPresets();
@@ -883,10 +884,12 @@ providersCmd
         const host = allConfig.ollamaHost || 'http://localhost:11434';
         const check = await checkOllama({ host, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
+        if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = host;
       } else if (p.type === 'google') {
         const check = await checkGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
+        if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = p.baseUrl;
         if (options.probe) {
           const probe = await probeGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
@@ -896,6 +899,7 @@ providersCmd
       } else if (p.type === 'openai_compat') {
         const check = await checkOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
+        if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = p.baseUrl;
         if (options.probe) {
           const probe = await probeOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
@@ -943,6 +947,13 @@ providersCmd
       if (r.model) console.log(`    model: ${r.model}`);
       if (r.message) console.log(`    info: ${r.message}`);
       if (r.probeMessage) console.log(`    probe: ${r.probeMessage}`);
+      if (options.allModels && Array.isArray(r.models) && r.models.length) {
+        const missing = r.model && !r.models.includes(r.model);
+        const header = missing ? chalk.yellow('    models (missing selected):') : '    models:';
+        console.log(header);
+        const list = r.models.slice(0, 50).join(', ');
+        console.log(`      ${list}${r.models.length > 50 ? ' …' : ''}`);
+      }
     }
     console.log('');
   });

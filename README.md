@@ -112,6 +112,7 @@ errpilot providers doctor --active
 errpilot providers doctor --provider openai --model gpt-4o-mini
 errpilot providers doctor --timeout 8000
 errpilot providers doctor --probe
+errpilot providers doctor --all-models
 errpilot providers doctor --json
 ```
 
