@@ -193,6 +193,8 @@ program
   .option('--code-only', 'Only output patched code section')
   .option('--apply', 'Apply the diff to the working tree')
   .option('--apply-check', 'Validate the diff applies cleanly without changes')
+  .option('--apply-stage', 'Auto-stage changes after applying the diff')
+  .option('--apply-backup [file]', 'Save diff to a file before applying')
   .option('--test <command...>', 'Run tests after patch generation')
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM response without formatting')
@@ -278,6 +280,13 @@ program
         }
         const patchPath = path.join(tmpdir(), `errpilot-fix-${Date.now()}.patch`);
         writeFileSync(patchPath, diffBody, 'utf8');
+        if (options.applyBackup !== undefined) {
+          const backupPath = options.applyBackup === true || options.applyBackup === ''
+            ? path.join(process.cwd(), `errpilot-fix-${Date.now()}.patch`)
+            : String(options.applyBackup);
+          writeFileSync(backupPath, diffBody, 'utf8');
+          formatSuccess(`Saved patch backup to ${backupPath}`);
+        }
         const applyArgs = options.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
         const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
         if (applyResult.status !== 0) {
@@ -288,6 +297,14 @@ program
           formatSuccess('Diff applies cleanly (check only).');
         } else {
           formatSuccess('Diff applied to working tree.');
+          if (options.applyStage) {
+            const stageResult = spawnSync('git', ['add', '-A'], { encoding: 'utf8' });
+            if (stageResult.status !== 0) {
+              const err = stageResult.stderr || stageResult.stdout || 'git add failed';
+              throw new Error(err.trim());
+            }
+            formatSuccess('Changes staged.');
+          }
         }
       }
 

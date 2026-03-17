@@ -172,6 +172,9 @@ errpilot fix error.log --code-only         # Only patched code section
 errpilot fix error.log --out fix.txt       # Write output to file
 errpilot fix --stdin                       # Read log from stdin
 errpilot fix error.log --apply-check       # Validate diff applies cleanly
+errpilot fix error.log --apply --apply-stage
+errpilot fix error.log --apply --apply-backup
+errpilot fix error.log --apply --apply-backup fix.patch
 ```
 
 ### Themes
