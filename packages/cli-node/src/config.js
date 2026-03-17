@@ -23,6 +23,7 @@ const config = new Conf({
         'minimax',
         'deepseek',
         'zhipu',
+        'zai',
         'nvidia',
         'meta',
         'nemotron',
@@ -106,6 +107,14 @@ const config = new Conf({
       default: '',
     },
     zhipuModel: {
+      type: 'string',
+      default: '',
+    },
+    zaiKey: {
+      type: 'string',
+      default: '',
+    },
+    zaiModel: {
       type: 'string',
       default: '',
     },

@@ -72,6 +72,11 @@ errpilot config set anthropicModel <model>
 errpilot config set provider google
 errpilot config set googleKey your-key-here
 errpilot config set googleModel <model>
+
+# Z.ai / GLM
+errpilot config set provider zai
+errpilot config set zaiKey your-key-here
+errpilot config set zaiModel <model>
 ```
 
 ### Supported Providers
@@ -86,7 +91,8 @@ errpilot config set googleModel <model>
 | Kimi (Moonshot) | `kimi` | `kimiKey` | `MOONSHOT_API_KEY` |
 | MiniMax | `minimax` | `minimaxKey` | `MINIMAX_API_KEY` |
 | DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` |
-| Zhipu/GLM | `zhipu` | `zhipuKey` | `ZHIPU_API_KEY` |
+| Z.ai/GLM | `zai` | `zaiKey` | `ZAI_API_KEY` |
+| Zhipu/GLM (legacy) | `zhipu` | `zaiKey` | `ZAI_API_KEY` |
 | NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` |

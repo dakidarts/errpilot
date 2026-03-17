@@ -220,7 +220,7 @@ program
   .name('errpilot')
   .description(`${description}\n\n  🚀 Your AI debugging co-pilot.\n  Pipe an error or pass it as an argument to get instant help.`)
   .version(version, '-v, --version')
-  .option('-p, --provider <provider>', 'LLM provider (ollama, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zhipu, nvidia, meta, nemotron, compat)', undefined)
+  .option('-p, --provider <provider>', 'LLM provider (ollama, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zhipu, zai, nvidia, meta, nemotron, compat)', undefined)
   .option('-m, --model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -356,7 +356,7 @@ program
   .option('--compact', 'Compact output (minimal lines)')
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
-  .option('--provider <provider>', 'LLM provider (ollama, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zhipu, nvidia, meta, nemotron, compat)', undefined)
+  .option('--provider <provider>', 'LLM provider (ollama, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zhipu, zai, nvidia, meta, nemotron, compat)', undefined)
   .option('--model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -708,6 +708,8 @@ configCmd
       deepseekModel: '',
       zhipuKey: '',
       zhipuModel: '',
+      zaiKey: '',
+      zaiModel: '',
       nvidiaKey: '',
       nvidiaModel: '',
       metaModel: '',
