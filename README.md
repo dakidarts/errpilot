@@ -2,9 +2,9 @@
 
 # 🚀 ErrPilot
 
-### Your AI Debugging Co-Pilot
+### Stop Googling Errors. Understand Them Instantly.
 
-**Understand errors. Fix faster.**
+**ErrPilot turns raw errors into clear explanations and fixes — in seconds.**
 
 [![npm version](https://img.shields.io/npm/v/errpilot.svg)](https://www.npmjs.com/package/errpilot)
 [![ErrPilot CI Example](https://github.com/dakidarts/errpilot/actions/workflows/errpilot-ci.yml/badge.svg)](https://github.com/dakidarts/errpilot/actions/workflows/errpilot-ci.yml)
@@ -14,27 +14,43 @@
 
 ---
 
-**ErrPilot** is an open-source CLI tool that translates cryptic compiler and runtime error messages into plain English explanations with suggested fixes. Powered by local LLMs (Ollama) or OpenAI.
+**ErrPilot** is a CLI that translates cryptic compiler/runtime errors into plain‑English explanations with concrete fixes. It runs locally with Ollama or across best‑in‑class cloud providers — and it’s built for CI, batch logs, and real-world debugging.
+
+## 🎬 Demo (GIFs Coming)
+
+- Error → Explanation → Fix
+- Log file → Patch + Diff
+- CI output → Annotations
 
 ## ✨ Features
 
-- 🧠 **Plain English explanations** — No more deciphering cryptic errors
-- 💡 **Suggested fixes** — With actual code examples
-- 🔍 **Auto-detects language** — Python, JavaScript, TypeScript, Rust, Go, Java, C/C++
-- 🧩 **Plugin system** — Community-contributed language enhancers
-- 🏠 **Local-first** — Uses Ollama by default (free, private, no API key needed)
-- ☁️ **Cloud fallback** — OpenAI support when you need it
-- ⚡ **Multiple input modes** — Pipe, argument, or run commands directly
-- 🧼 **Secret redaction** — Scrubs common tokens before sending to LLMs
-- 🧠 **Smart cache** — Avoids repeat calls and speeds up frequent errors
-- 🧾 **JSON output** — Perfect for CI, bots, and integrations
-- 🩺 **Diagnostics** — Quick environment and provider checks
-- 🛠 **Fix Mode** — Generate patched code and a unified diff from error logs
+- 🧠 **Plain‑English explanations** — No more deciphering cryptic errors
+- 💡 **Actionable fixes** — With real code suggestions
+- ⚡ **Fix Mode** — Patch + diff straight from error logs
+- 🧪 **CI‑ready** — GitHub Actions annotations + JSON output
+- 🗂 **Batch mode** — Analyze many logs at once
+- 🌍 **Multi‑provider** — Ollama, OpenAI, Anthropic, Google, Mistral, DeepSeek, and more
+- 🧩 **Plugin system** — Extend language intelligence easily
+- 🧼 **Secret redaction** — Scrubs tokens before sending to LLMs
+- 🧠 **Smart cache** — Faster repeat error analysis
 
 ## 📦 Installation
 
 ```bash
 npm install -g errpilot
+```
+
+## 🚀 Quick Start
+
+```bash
+# Pipe an error
+python app.py 2>&1 | errpilot
+
+# Run a command
+errpilot run npm test
+
+# Fix mode from a log
+errpilot fix error.log
 ```
 
 ## ⚙️ Configuration Guide
@@ -117,6 +133,11 @@ errpilot providers doctor --json
 errpilot --provider compat --base-url https://api.example.com/v1 --api-key sk-... --model <model>
 ```
 
+## 📚 Docs
+
+- `docs/README.md` — Landing page + examples
+- `docs/cli.md` — Full CLI reference
+
 ### Common Configs
 
 ```bash
@@ -133,35 +154,6 @@ errpilot config set redactEmails false
 errpilot config list
 errpilot config get provider
 errpilot config reset
-```
-
-## 🚀 Quick Start
-
-### Pipe an error
-
-```bash
-python app.py 2>&1 | errpilot
-```
-
-### Pass directly
-
-```bash
-errpilot "TypeError: unsupported operand type(s) for +: 'int' and 'str'"
-```
-
-### Run a command
-
-```bash
-errpilot run python app.py
-```
-
-### Fix Mode (generate patch + diff)
-
-```bash
-errpilot fix error.log
-errpilot fix --stdin < error.log
-errpilot fix error.log --max-files 6 --context-lines 120
-errpilot fix error.log --diff-only
 ```
 
 ### Example Output
@@ -336,13 +328,25 @@ export const meta = {
 
 Then register it in `packages/cli-node/src/plugins/index.js`. Open a PR!
 
-## 🗺️ Roadmap
+## 🚀 Next Moves for Maximum Impact
 
-- [ ] **Fix Mode** — `errpilot fix error.log` outputs patched code + diff
-- [ ] **VS Code Extension** — Hover over errors for instant explanations
-- [ ] **Offline Mode** — Bundled small model for low-connectivity environments
-- [ ] **CI Integration** — Pipe CI errors for automatic analysis
-- [ ] **More plugins** — Django, React, Spring, Rails, and more
+1. Scaffold Repo / Monorepo Structure
+   packages/cli-node → done
+   packages/cli-python → future
+   plugins/ → ready for community
+   docs/ → landing page + examples
+2. Write Viral README
+   GIFs showing error → explanation → fix
+   Tagline: “Stop Googling errors. Understand them instantly.”
+   Highlight: multi-provider, CI-ready, batch mode
+3. Publish & Lock Names
+   GitHub: dakidarts/errpilot → done
+   npm: errpilot → done
+   PyPI: errpilot → plan later
+   Domain: errpilot.dev → lock
+4. First Community Plugins
+   Python, Node, Rust → basic mapping
+   Show power of plugin system
 
 ## 🤝 Contributing
 
