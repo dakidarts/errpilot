@@ -297,7 +297,7 @@ async function probeLmStudio({ host, model, timeoutMs }) {
 
 program
   .name('errpilot')
-  .description(`${description}\n\n  🚀 Your AI debugging co-pilot.\n  Pipe an error or pass it as an argument to get instant help.`)
+  .description(`  🚀 Your AI debugging co-pilot.\n  Pipe an error or pass it as an argument to get instant help.`)
   .version(version, '-v, --version')
   .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, openai-compatible)', undefined)
   .option('-m, --model <model>', 'LLM model name', undefined)
