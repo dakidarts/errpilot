@@ -306,12 +306,13 @@ export function formatResponse(response, { compact = false, highlight = true, la
     }
   }
 
+  const statsLines = formatStatsLines(stats, palette);
+  if (statsLines.length) {
+    output.push('');
+    output.push(...statsLines);
+  }
+
   if (!compact) {
-    const statsLines = formatStatsLines(stats, palette);
-    if (statsLines.length) {
-      output.push('');
-      output.push(...statsLines);
-    }
     output.push('');
     output.push(divider);
     output.push(chalk.hex(palette.muted)('  Powered by ErrPilot — https://github.com/dakidarts/errpilot'));
@@ -366,7 +367,7 @@ function formatStatsLines(stats, palette) {
       total ? `total ${total}` : null,
     ].filter(Boolean);
     if (usageParts.length) {
-      lines.push(chalk.hex(palette.muted)(`  🧾 Usage: ${usageParts.join(' • ')}`));
+      lines.push(chalk.hex(palette.muted)(`  🧾 Tokens: ${usageParts.join(' • ')}`));
     }
   }
 
@@ -450,12 +451,13 @@ export function formatFixResponse(response, { compact = false, highlight = true,
     }
   }
 
+  const statsLines = formatStatsLines(stats, palette);
+  if (statsLines.length) {
+    output.push('');
+    output.push(...statsLines);
+  }
+
   if (!compact) {
-    const statsLines = formatStatsLines(stats, palette);
-    if (statsLines.length) {
-      output.push('');
-      output.push(...statsLines);
-    }
     output.push('');
     output.push(divider);
     output.push(chalk.hex(palette.muted)('  Powered by ErrPilot — https://github.com/dakidarts/errpilot'));
