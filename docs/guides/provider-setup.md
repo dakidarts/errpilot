@@ -349,10 +349,13 @@ errpilot --base-url https://api.example.com/v1 \
 
 **Popular Compatible Providers:**
 
-| Provider | Base URL |
-|----------|----------|
-| LocalAI | `http://localhost:8080/v1` |
+| Provider | Typical Base URL |
+|----------|-------------------|
 | vLLM | `http://localhost:8000/v1` |
+| LocalAI | `http://localhost:8080/v1` |
+| Text Generation WebUI | `http://localhost:5000/v1` |
+| llama.cpp server | `http://localhost:8080/v1` |
+| LM Studio (if OpenAI mode) | `http://localhost:1234/v1` |
 | Together | `https://api.together.xyz/v1` |
 | Anyscale | `https://api.endpoints.anyscale.com/v1` |
 
