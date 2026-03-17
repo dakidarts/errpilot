@@ -407,6 +407,8 @@ program
   .addHelpText('beforeAll', '🚀 AI-powered CLI to explain errors and suggest fixes\n')
   .addHelpText('beforeAll', '\n✨ Most used:\n  python app.py 2>&1 | errpilot\n')
   .addHelpText('afterAll', '\nAliases:\n  ep → errpilot\n')
+  .showSuggestionAfterError(true)
+  .showHelpAfterError('\nUse one of these commands:\n  fix, run, config, plugins, providers, cache, diagnose, themes, batch\n')
   .version(version, '-v, --version')
   .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, openai-compatible)', undefined)
   .option('-m, --model <model>', 'LLM model name', undefined)
