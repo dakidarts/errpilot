@@ -76,6 +76,7 @@ errpilot fix error.log
 - 🧩 **Plugin system** — Extend language intelligence easily
 - 🧼 **Secret redaction** — Scrubs tokens before sending to LLMs
 - 🧠 **Smart cache** — Faster repeat error analysis
+- 📊 **Usage stats** — Provider + model, tokens, cache savings, and local tok/s
 
 ---
 

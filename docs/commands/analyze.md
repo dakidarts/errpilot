@@ -182,6 +182,9 @@ Convert the integer to a string first:
 Use f-strings for cleaner formatting:
   result = f"{age} years old"
 
+  🧩 Provider: openai · gpt-4o-mini
+  🧾 Tokens: req 512 • res 214 • total 726
+
 ──────────────────────────────────────────────────────────
   Powered by ErrPilot
 ──────────────────────────────────────────────────────────

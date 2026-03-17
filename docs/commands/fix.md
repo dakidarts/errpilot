@@ -261,6 +261,10 @@ errpilot fix error.log --max-files 4
   - Verify the change matches your intent
   - Run tests to confirm fix works
 
+  🧩 Provider: ollama · qwen3.5:4b
+  🧾 Tokens: req 642 • res 188 • total 830
+  ⚡ Speed: 28.4 tok/s
+
 ──────────────────────────────────────────────────────────
   Powered by ErrPilot
 ──────────────────────────────────────────────────────────
