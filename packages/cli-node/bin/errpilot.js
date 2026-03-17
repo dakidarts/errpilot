@@ -8,10 +8,10 @@
 import { program } from 'commander';
 import { spawnSync } from 'node:child_process';
 import chalk from 'chalk';
-import { analyzeErrorDetailed } from '../src/engine.js';
+import { analyzeErrorDetailed, analyzeFixDetailed } from '../src/engine.js';
 import { getConfig, setConfig, getAllConfig } from '../src/config.js';
 import { listPlugins } from '../src/plugins/index.js';
-import { formatError, formatSuccess, formatWarning, formatJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes } from '../src/formatter.js';
+import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes } from '../src/formatter.js';
 import { isOllamaAvailable } from '../src/providers/ollama.js';
 import { clearCache } from '../src/cache.js';
 import { extractErrorBlocks } from '../src/batch.js';
@@ -20,6 +20,7 @@ import { extractLocation, buildAnnotation } from '../src/ci.js';
 import { readFile } from 'node:fs/promises';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { buildFixContext } from '../src/fix.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -63,9 +64,11 @@ program
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
   .option('--ci', 'Emit GitHub Actions annotations and set exit code')
+  .option('--dry-run', 'No-op (for CI smoke checks)')
   .argument('[error...]', 'Error message to analyze')
   .action(async (errorParts, options) => {
     try {
+      if (options.dryRun) return;
       if (options.color === false) {
         chalk.level = 0;
       }
@@ -73,6 +76,12 @@ program
       const customThemesOnly = getConfig('customThemesOnly') || false;
       if (!options.theme) {
         options.theme = getConfig('theme');
+      }
+      if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
+        options.compact = true;
+      }
+      if (options.highlight === undefined && process.env.GITHUB_ACTIONS === 'true') {
+        options.highlight = false;
       }
       if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
         options.compact = true;
@@ -135,6 +144,115 @@ program
       }
       }
 
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+// ─── Fix Command ─────────────────────────────────────────
+
+program
+  .command('fix [logFile]')
+  .description('Generate patched code and diff from an error log')
+  .option('--log <file>', 'Error log file (defaults to positional logFile)')
+  .option('--stdin', 'Read error log from stdin')
+  .option('--block <index>', 'Which error block to use (0-based)', parseInt)
+  .option('--max-blocks <n>', 'Max error blocks to detect', parseInt)
+  .option('--max-lines-per-block <n>', 'Max lines per error block', parseInt)
+  .option('--context-lines <n>', 'Context lines around the error line', parseInt)
+  .option('--max-files <n>', 'Max files to include for patching', parseInt)
+  .option('--max-file-bytes <bytes>', 'Max file size for full context', parseInt)
+  .option('--full-file', 'Always include full file content')
+  .option('--snippet', 'Always include snippets only')
+  .option('--include <path...>', 'Extra files to include as context')
+  .option('--out <file>', 'Write output to a file')
+  .option('--diff-only', 'Only output the diff section')
+  .option('--code-only', 'Only output patched code section')
+  .option('--json', 'Output structured JSON')
+  .option('--raw', 'Output raw LLM response without formatting')
+  .option('--no-cache', 'Disable response cache')
+  .option('--cache-ttl <hours>', 'Cache TTL in hours', parseFloat)
+  .option('--no-redact', 'Disable secret redaction')
+  .option('--redact-emails', 'Redact emails as well')
+  .option('--no-color', 'Disable color output')
+  .option('--compact', 'Compact output (minimal lines)')
+  .option('--no-highlight', 'Disable syntax highlighting')
+  .option('--theme <name>', 'Color theme (neon, mono, ocean)')
+  .option('--provider <provider>', 'LLM provider (ollama or openai)', undefined)
+  .option('--model <model>', 'LLM model name', undefined)
+  .option('--dry-run', 'No-op (for CI smoke checks)')
+  .action(async (logFileArg, options) => {
+    try {
+      if (options.dryRun) return;
+      if (options.color === false) {
+        chalk.level = 0;
+      }
+      const customThemes = getConfig('customThemes') || {};
+      const customThemesOnly = getConfig('customThemesOnly') || false;
+      if (!options.theme) {
+        options.theme = getConfig('theme');
+      }
+
+      let logText = '';
+      if (options.stdin) {
+        logText = await readStdin();
+      } else {
+        const logFile = options.log || logFileArg;
+        if (!logFile) {
+          throw new Error('No log file provided. Use errpilot fix <error.log> or --stdin.');
+        }
+        logText = await readFile(logFile, 'utf8');
+      }
+
+      if (!logText || !logText.trim()) {
+        throw new Error('Error log is empty.');
+      }
+
+      const { errorBlock, contextText } = await buildFixContext({
+        logText,
+        baseDir: process.cwd(),
+        options,
+      });
+
+      const analysisOptions = {
+        ...options,
+        extraContext: contextText,
+        customThemes,
+        customThemesOnly,
+      };
+
+      const result = await analyzeFixDetailed(errorBlock, analysisOptions);
+      let output = '';
+
+      if (options.raw) {
+        output = result.raw;
+      } else if (options.json) {
+        output = formatFixJsonResponse(result.raw, result.meta);
+      } else if (options.diffOnly || options.codeOnly) {
+        const sections = result.raw.split('\n');
+        const startDiff = sections.findIndex(line => line.startsWith('🧾 Diff:'));
+        const startCode = sections.findIndex(line => line.startsWith('📁 Patched Files:'));
+        const startNotes = sections.findIndex(line => line.startsWith('🧪 Tests:'));
+        if (options.diffOnly && startDiff !== -1) {
+          const end = startNotes !== -1 ? startNotes : sections.length;
+          output = sections.slice(startDiff, end).join('\n');
+        } else if (options.codeOnly && startCode !== -1) {
+          const end = startDiff !== -1 ? startDiff : sections.length;
+          output = sections.slice(startCode, end).join('\n');
+        } else {
+          output = result.formatted;
+        }
+      } else {
+        output = result.formatted;
+      }
+
+      if (options.out) {
+        writeFileSync(options.out, output, 'utf8');
+        formatSuccess(`Wrote fix output to ${options.out}`);
+      } else {
+        console.log(output);
+      }
     } catch (error) {
       formatError(error.message);
       process.exit(1);

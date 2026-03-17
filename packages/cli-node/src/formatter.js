@@ -74,6 +74,14 @@ const SECTION_KEYS = {
   '⚡ Pro Tip:': 'pro_tip',
 };
 
+const FIX_SECTION_KEYS = {
+  '🛠 Fix Summary:': 'fix_summary',
+  '📁 Patched Files:': 'patched_files',
+  '🧾 Diff:': 'diff',
+  '🧪 Tests:': 'tests',
+  '⚠️ Notes:': 'notes',
+};
+
 const NUMBER_PATTERN = /\b\d+(\.\d+)?\b/g;
 const STRING_PATTERN = /(["'`])(?:\\.|(?!\1).)*\1/g;
 
@@ -149,6 +157,41 @@ export function parseStructuredResponse(response) {
     const trimmed = line.trimEnd();
     let matched = false;
     for (const [prefix, key] of Object.entries(SECTION_KEYS)) {
+      if (trimmed.startsWith(prefix)) {
+        currentKey = key;
+        const value = trimmed.slice(prefix.length).trim();
+        result[currentKey] = value;
+        matched = true;
+        break;
+      }
+    }
+
+    if (!matched && currentKey) {
+      if (!result[currentKey]) {
+        result[currentKey] = trimmed;
+      } else if (trimmed !== '') {
+        result[currentKey] += `\n${trimmed}`;
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Parse a fix-mode response into sections.
+ * @param {string} response
+ * @returns {object}
+ */
+export function parseFixResponse(response) {
+  const lines = response.split('\n');
+  const result = {};
+  let currentKey = null;
+
+  for (const line of lines) {
+    const trimmed = line.trimEnd();
+    let matched = false;
+    for (const [prefix, key] of Object.entries(FIX_SECTION_KEYS)) {
       if (trimmed.startsWith(prefix)) {
         currentKey = key;
         const value = trimmed.slice(prefix.length).trim();
@@ -248,6 +291,93 @@ export function formatResponse(response, { compact = false, highlight = true, la
   return output.join('\n');
 }
 
+function highlightDiff(line, palette) {
+  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) {
+    return chalk.hex(palette.accent)(line);
+  }
+  if (line.startsWith('+') && !line.startsWith('+++')) {
+    return chalk.hex(palette.success)(line);
+  }
+  if (line.startsWith('-') && !line.startsWith('---')) {
+    return chalk.hex(palette.danger)(line);
+  }
+  return line;
+}
+
+/**
+ * Format a fix-mode response for terminal output.
+ * @param {string} response - Raw LLM response text
+ * @param {object} [options]
+ * @param {boolean} [options.compact]
+ * @param {boolean} [options.highlight]
+ * @param {string} [options.language]
+ * @returns {string} Formatted, colorized string
+ */
+export function formatFixResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false } = {}) {
+  const lines = response.split('\n');
+  const output = [];
+  const palette = resolveTheme(theme, customThemes, customThemesOnly);
+  const effectiveLanguage = language && language !== 'unknown'
+    ? language
+    : guessLanguageFromCode(lines);
+
+  const divider = chalk.hex(palette.muted)('─'.repeat(60));
+  const SECTION_STYLES = {
+    '🛠 Fix Summary:': chalk.bold.hex(palette.primary),
+    '📁 Patched Files:': chalk.bold.hex(palette.success),
+    '🧾 Diff:': chalk.bold.hex(palette.accent),
+    '🧪 Tests:': chalk.bold.hex(palette.primary),
+    '⚠️ Notes:': chalk.bold.hex(palette.danger),
+  };
+
+  if (!compact) {
+    output.push('');
+    output.push(chalk.hex(palette.muted)('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
+    output.push(chalk.bold.hex(palette.primary)('🧰 ErrPilot Fix Mode'));
+    output.push(chalk.hex(palette.muted)('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
+    output.push('');
+  }
+
+  let currentSection = null;
+
+  for (const line of lines) {
+    let styled = false;
+    for (const [prefix, styleFn] of Object.entries(SECTION_STYLES)) {
+      if (line.startsWith(prefix)) {
+        output.push(styleFn(line));
+        currentSection = FIX_SECTION_KEYS[prefix] || null;
+        styled = true;
+        break;
+      }
+    }
+
+    if (!styled) {
+      const isDiff = currentSection === 'diff';
+      const isPatched = currentSection === 'patched_files';
+      if (isDiff) {
+        output.push(highlight ? highlightDiff(line, palette) : line);
+      } else if (isPatched) {
+        const indented = line.trim() ? `   ${line.trimStart()}` : line;
+        output.push(highlightCode(indented, effectiveLanguage, highlight, theme, customThemes, customThemesOnly));
+      } else if (line.trim() === '') {
+        if (!compact) output.push('');
+      } else {
+        output.push(chalk.hex(palette.muted)(line));
+      }
+    }
+  }
+
+  if (!compact) {
+    output.push('');
+    output.push(divider);
+    output.push(chalk.hex(palette.muted)('  Powered by ErrPilot — https://github.com/dakidarts/errpilot'));
+    output.push(divider);
+    output.push('');
+  }
+
+  return output.join('\n');
+}
+
 /**
  * Format the LLM response as JSON.
  * @param {string} response
@@ -256,6 +386,23 @@ export function formatResponse(response, { compact = false, highlight = true, la
  */
 export function formatJsonResponse(response, meta = {}) {
   const sections = parseStructuredResponse(response);
+  const payload = {
+    meta,
+    sections,
+    raw: response,
+  };
+
+  return JSON.stringify(payload, null, 2);
+}
+
+/**
+ * Format fix-mode response as JSON.
+ * @param {string} response
+ * @param {object} meta
+ * @returns {string}
+ */
+export function formatFixJsonResponse(response, meta = {}) {
+  const sections = parseFixResponse(response);
   const payload = {
     meta,
     sections,

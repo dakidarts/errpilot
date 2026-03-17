@@ -29,6 +29,7 @@
 - 🧠 **Smart cache** — Avoids repeat calls and speeds up frequent errors
 - 🧾 **JSON output** — Perfect for CI, bots, and integrations
 - 🩺 **Diagnostics** — Quick environment and provider checks
+- 🛠 **Fix Mode** — Generate patched code and a unified diff from error logs
 
 ## 📦 Installation
 
@@ -66,6 +67,15 @@ errpilot "TypeError: unsupported operand type(s) for +: 'int' and 'str'"
 
 ```bash
 errpilot run python app.py
+```
+
+### Fix Mode (generate patch + diff)
+
+```bash
+errpilot fix error.log
+errpilot fix --stdin < error.log
+errpilot fix error.log --max-files 6 --context-lines 120
+errpilot fix error.log --diff-only
 ```
 
 ### Example Output
@@ -144,6 +154,21 @@ errpilot --ci "your error"                # GitHub Actions annotations + exit co
 errpilot --theme ocean "your error"       # Theme: neon (default), mono, ocean, terminal-green, sunset
 errpilot --no-highlight "your error"      # Disable code highlighting
 errpilot -v                                # Show version
+```
+
+### Fix Mode Flags
+
+```bash
+errpilot fix error.log --block 0           # Pick error block (0-based)
+errpilot fix error.log --max-files 4       # Limit files to patch
+errpilot fix error.log --context-lines 80  # Snippet context size
+errpilot fix error.log --full-file         # Always include full file
+errpilot fix error.log --snippet           # Force snippets only
+errpilot fix error.log --include src/a.js  # Add extra file context
+errpilot fix error.log --diff-only         # Only diff section
+errpilot fix error.log --code-only         # Only patched code section
+errpilot fix error.log --out fix.txt       # Write output to file
+errpilot fix --stdin                       # Read log from stdin
 ```
 
 ### Themes

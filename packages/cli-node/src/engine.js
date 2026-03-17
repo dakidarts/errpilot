@@ -6,10 +6,10 @@
 
 import ora from 'ora';
 import { detectLanguage } from './detector.js';
-import { buildPrompt, PROMPT_VERSION } from './prompt.js';
+import { buildPrompt, buildFixPrompt, PROMPT_VERSION, FIX_PROMPT_VERSION } from './prompt.js';
 import { runPlugin } from './plugins/index.js';
 import { queryProvider } from './providers/index.js';
-import { formatResponse } from './formatter.js';
+import { formatResponse, formatFixResponse } from './formatter.js';
 import { resolveProviderConfig, getConfig } from './config.js';
 import { buildCacheKey, getCachedResponse, setCachedResponse } from './cache.js';
 import { redactText } from './redact.js';
@@ -119,6 +119,111 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       redacted: redactEnabled,
       redactedCount,
       promptVersion: PROMPT_VERSION,
+      timestamp: new Date().toISOString(),
+    };
+
+    return { formatted, raw: response, meta };
+
+  } catch (error) {
+    if (spinner) spinner.stop();
+    throw error;
+  }
+}
+
+/**
+ * Fix mode: analyze an error log and return a patch response.
+ * @param {string} errorText - The raw error text
+ * @param {object} [options] - CLI options (provider, model, etc.)
+ * @returns {Promise<{ formatted: string, raw: string, meta: object }>}
+ */
+export async function analyzeFixDetailed(errorText, options = {}) {
+  const trimmed = errorText.trim();
+
+  if (!trimmed) {
+    throw new Error('No error log provided. Pipe a log or pass a file.');
+  }
+
+  const useSpinner = options.noSpinner !== true;
+  const spinner = useSpinner
+    ? ora({
+      text: 'Analyzing error log...',
+      spinner: 'dots',
+    }).start()
+    : null;
+
+  try {
+    const redactEnabled = options.redact ?? getConfig('redact');
+    const redactEmails = options.redactEmails ?? getConfig('redactEmails');
+    const { redacted, redactedCount } = redactEnabled
+      ? redactText(trimmed, { redactEmails })
+      : { redacted: trimmed, redactedCount: 0 };
+
+    if (spinner) spinner.text = 'Detecting language...';
+    const detection = detectLanguage(redacted);
+
+    if (detection.language !== 'unknown') {
+      if (spinner) {
+        spinner.text = `Detected ${detection.language}${detection.framework ? ` (${detection.framework})` : ''}. Preparing fix...`;
+      }
+    }
+
+    const pluginContext = runPlugin(detection.language, redacted);
+    const prompt = buildFixPrompt(redacted, detection, pluginContext, options.extraContext || null);
+
+    const providerConfig = resolveProviderConfig(options);
+    if (spinner) spinner.text = `Asking ${providerConfig.provider} (${providerConfig.model})...`;
+
+    const cacheEnabled = options.cache ?? getConfig('cache');
+    const ttlHours = Number(options.cacheTtl ?? options.cacheTtlHours ?? getConfig('cacheTtlHours') ?? 0);
+    const ttlMs = Number.isFinite(ttlHours) && ttlHours > 0 ? ttlHours * 60 * 60 * 1000 : 0;
+
+    const cacheKey = cacheEnabled
+      ? buildCacheKey({
+        provider: providerConfig.provider,
+        model: providerConfig.model,
+        system: prompt.system,
+        user: prompt.user,
+        promptVersion: FIX_PROMPT_VERSION,
+      })
+      : null;
+
+    let response = null;
+    let cached = false;
+
+    if (cacheKey) {
+      response = getCachedResponse(cacheKey);
+      if (response) {
+        cached = true;
+        if (spinner) spinner.text = 'Loaded from cache.';
+      }
+    }
+
+    if (!response) {
+      response = await queryProvider(providerConfig, prompt);
+      if (cacheKey) setCachedResponse(cacheKey, response, ttlMs);
+    }
+
+    if (spinner) spinner.stop();
+
+    const formatted = formatFixResponse(response, {
+      compact: options.compact,
+      highlight: options.highlight,
+      language: detection.language,
+      theme: options.theme,
+      customThemes: options.customThemes,
+      customThemesOnly: options.customThemesOnly,
+    });
+
+    const meta = {
+      provider: providerConfig.provider,
+      model: providerConfig.model,
+      language: detection.language,
+      framework: detection.framework,
+      confidence: detection.confidence,
+      cached,
+      redacted: redactEnabled,
+      redactedCount,
+      promptVersion: FIX_PROMPT_VERSION,
       timestamp: new Date().toISOString(),
     };
 
