@@ -88,6 +88,37 @@ function createStepper(steps) {
   };
 }
 
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes)) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let size = bytes;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${size.toFixed(size >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
+function renderFileSummary(files = []) {
+  const rows = files.filter(f => !f.missing).map(f => ({
+    file: f.file,
+    bytes: f.bytes || 0,
+  }));
+  if (rows.length === 0) return;
+  const maxFile = Math.min(60, Math.max(...rows.map(r => r.file.length), 10));
+  console.log('');
+  console.log(chalk.bold('  📁 Files Included'));
+  console.log(chalk.dim('  ─'.repeat(22)));
+  rows.slice(0, 20).forEach(r => {
+    const name = r.file.length > maxFile ? `${r.file.slice(0, maxFile - 3)}...` : r.file;
+    console.log(`  ${name.padEnd(maxFile)}  ${chalk.dim(formatBytes(r.bytes))}`);
+  });
+  if (rows.length > 20) {
+    console.log(chalk.dim(`  … ${rows.length - 20} more`));
+  }
+}
+
 async function fetchWithTimeout(url, { method = 'GET', headers, body, timeoutMs = 5000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -611,13 +642,18 @@ fixCmd
       }
 
       steps.next('Collecting project context');
-      const { contextText, detectionText } = await buildPwdContext({
+      const { contextText, detectionText, files: includedFiles, totalBytes } = await buildPwdContext({
         baseDir: process.cwd(),
         files,
         dirs,
         discover,
         options,
       });
+
+      renderFileSummary(includedFiles);
+      if (totalBytes) {
+        console.log(chalk.dim(`  Total size: ${formatBytes(totalBytes)}`));
+      }
 
       steps.next('Detecting language');
       const detection = detectLanguage(detectionText || '');

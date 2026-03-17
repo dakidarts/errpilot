@@ -311,6 +311,7 @@ export async function buildPwdContext({
     unique.push(filePath);
   }
 
+  let totalBytes = 0;
   const fileContexts = [];
   for (const filePath of unique.slice(0, maxFiles)) {
     const rel = path.relative(baseDir, filePath);
@@ -318,12 +319,15 @@ export async function buildPwdContext({
       fileContexts.push({ file: rel, resolved: filePath, missing: true });
       continue;
     }
+    const stats = await stat(filePath);
+    totalBytes += stats.size || 0;
     const context = await readFileContext(filePath, undefined, options);
     fileContexts.push({
       file: rel,
       resolved: filePath,
       missing: false,
       context,
+      bytes: stats.size || 0,
     });
   }
 
@@ -359,5 +363,6 @@ export async function buildPwdContext({
     files: fileContexts,
     contextText: contextLines.join('\n'),
     detectionText,
+    totalBytes,
   };
 }
