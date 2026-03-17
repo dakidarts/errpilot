@@ -471,7 +471,8 @@ program
           : resolved.type === 'lmstudio'
             ? lmOk
             : Boolean(resolved.apiKey);
-        console.log(`  ${providerConfigured ? '✔' : '✖'} Provider configured`);
+        const providerLabel = resolved.provider || resolved.type || 'provider';
+        console.log(`  ${providerConfigured ? '✔' : '✖'} Provider configured: ${providerLabel}`);
         if (!providerReady) {
           formatWarning('Provider is not ready. Configure it before running real analyses.');
         }
