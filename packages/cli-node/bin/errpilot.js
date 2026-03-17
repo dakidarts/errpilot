@@ -28,6 +28,7 @@ import { listProviderPresets } from '../src/providers/presets.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
+let bannerRendered = false;
 
 function shouldRenderBanner(options = {}) {
   if (options.json || options.raw || options.compact) return false;
@@ -37,6 +38,8 @@ function shouldRenderBanner(options = {}) {
 }
 
 function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
+  if (bannerRendered) return;
+  bannerRendered = true;
   const palette = getThemePalette(theme, customThemes, customThemesOnly);
   const art = [
     '███████╗██████╗ ██████╗ ██████╗ ██╗██╗      ██████╗ ████████╗',
@@ -50,7 +53,7 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   console.log('');
   console.log(line);
   art.forEach((row) => console.log(chalk.hex(palette.primary)(row)));
-  console.log(chalk.hex(palette.accent)('  Stop Googling errors. Understand them instantly.'));
+  console.log(chalk.hex(palette.accent)('  ERRPILOT — Stop Googling errors. Understand them instantly.'));
   console.log(chalk.hex(palette.muted)(`  v${version} • https://github.com/dakidarts/errpilot`));
   console.log(line);
   console.log('');
