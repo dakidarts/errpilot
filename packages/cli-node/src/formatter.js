@@ -248,7 +248,7 @@ export function parseFixResponse(response) {
  * @param {string} [options.language]
  * @returns {string} Formatted, colorized string
  */
-export function formatResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false } = {}) {
+export function formatResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false, stats = null } = {}) {
   const lines = response.split('\n');
   const output = [];
   const palette = resolveTheme(theme, customThemes, customThemesOnly);
@@ -307,6 +307,11 @@ export function formatResponse(response, { compact = false, highlight = true, la
   }
 
   if (!compact) {
+    const statsLines = formatStatsLines(stats, palette);
+    if (statsLines.length) {
+      output.push('');
+      output.push(...statsLines);
+    }
     output.push('');
     output.push(divider);
     output.push(chalk.hex(palette.muted)('  Powered by ErrPilot — https://github.com/dakidarts/errpilot'));
@@ -330,6 +335,58 @@ function highlightDiff(line, palette) {
   return line;
 }
 
+function formatCount(value) {
+  if (!Number.isFinite(value)) return null;
+  return new Intl.NumberFormat('en-US').format(value);
+}
+
+function formatStatsLines(stats, palette) {
+  if (!stats || typeof stats !== 'object') return [];
+  const lines = [];
+  const provider = stats.provider;
+  const model = stats.model;
+  if (provider || model) {
+    const label = [provider, model].filter(Boolean).join(' · ');
+    lines.push(chalk.hex(palette.muted)(`  🧩 Provider: ${label}`));
+  }
+
+  const usage = stats.usage || {};
+  const promptTokens = Number.isFinite(usage.promptTokens) ? usage.promptTokens : null;
+  const completionTokens = Number.isFinite(usage.completionTokens) ? usage.completionTokens : null;
+  const totalTokens = Number.isFinite(usage.totalTokens)
+    ? usage.totalTokens
+    : (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+  if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
+    const req = formatCount(promptTokens);
+    const res = formatCount(completionTokens);
+    const total = formatCount(totalTokens);
+    const usageParts = [
+      req ? `req ${req}` : null,
+      res ? `res ${res}` : null,
+      total ? `total ${total}` : null,
+    ].filter(Boolean);
+    if (usageParts.length) {
+      lines.push(chalk.hex(palette.muted)(`  🧾 Usage: ${usageParts.join(' • ')}`));
+    }
+  }
+
+  const cache = stats.cache || {};
+  if (cache.hit) {
+    const saved = Number.isFinite(cache.tokensSaved) ? formatCount(cache.tokensSaved) : null;
+    const cacheLine = saved ? `  💾 Cache: hit • saved ${saved} tokens` : '  💾 Cache: hit';
+    lines.push(chalk.hex(palette.muted)(cacheLine));
+  }
+
+  const performance = stats.performance || {};
+  if (Number.isFinite(performance.tokensPerSecond)) {
+    const speed = performance.tokensPerSecond;
+    const display = speed >= 10 ? speed.toFixed(1) : speed.toFixed(2);
+    lines.push(chalk.hex(palette.muted)(`  ⚡ Speed: ${display} tok/s`));
+  }
+
+  return lines;
+}
+
 /**
  * Format a fix-mode response for terminal output.
  * @param {string} response - Raw LLM response text
@@ -339,7 +396,7 @@ function highlightDiff(line, palette) {
  * @param {string} [options.language]
  * @returns {string} Formatted, colorized string
  */
-export function formatFixResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false } = {}) {
+export function formatFixResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false, stats = null } = {}) {
   const lines = response.split('\n');
   const output = [];
   const palette = resolveTheme(theme, customThemes, customThemesOnly);
@@ -394,6 +451,11 @@ export function formatFixResponse(response, { compact = false, highlight = true,
   }
 
   if (!compact) {
+    const statsLines = formatStatsLines(stats, palette);
+    if (statsLines.length) {
+      output.push('');
+      output.push(...statsLines);
+    }
     output.push('');
     output.push(divider);
     output.push(chalk.hex(palette.muted)('  Powered by ErrPilot — https://github.com/dakidarts/errpilot'));

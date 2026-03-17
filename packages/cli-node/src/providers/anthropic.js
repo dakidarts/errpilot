@@ -42,5 +42,21 @@ export async function queryAnthropic({ baseUrl, apiKey, model, system, user }) {
   }
 
   const data = await response.json();
-  return data.content?.[0]?.text || '';
+  const text = data.content?.[0]?.text || '';
+
+  const usage = data.usage || {};
+  const promptTokens = Number(usage.input_tokens ?? 0) || null;
+  const completionTokens = Number(usage.output_tokens ?? 0) || null;
+  const totalTokens = Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null;
+
+  const stats = {};
+  if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens)) {
+    stats.usage = {
+      promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
+      completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
+      totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+    };
+  }
+
+  return { text, stats };
 }

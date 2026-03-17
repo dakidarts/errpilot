@@ -27,9 +27,10 @@ export async function isOllamaAvailable(host) {
  * @param {string} options.model - Model name
  * @param {string} options.system - System prompt
  * @param {string} options.user - User message
- * @returns {Promise<string>} The LLM response text
+ * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
 export async function queryOllama({ host, model, system, user }) {
+  const startTime = Date.now();
   const response = await fetch(`${host}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -53,5 +54,34 @@ export async function queryOllama({ host, model, system, user }) {
   }
 
   const data = await response.json();
-  return data.message?.content || '';
+  const durationMs = Date.now() - startTime;
+  const text = data.message?.content || '';
+
+  const promptTokens = Number(data.prompt_eval_count ?? 0) || null;
+  const completionTokens = Number(data.eval_count ?? 0) || null;
+  const totalTokens = Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null;
+  const promptDurationNs = Number(data.prompt_eval_duration ?? 0) || 0;
+  const evalDurationNs = Number(data.eval_duration ?? 0) || 0;
+  const durationSec = (promptDurationNs + evalDurationNs) > 0
+    ? (promptDurationNs + evalDurationNs) / 1e9
+    : durationMs / 1000;
+  const tokensPerSecond = Number.isFinite(totalTokens) && durationSec > 0
+    ? totalTokens / durationSec
+    : null;
+
+  const stats = {};
+  if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
+    stats.usage = {
+      promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
+      completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
+      totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+    };
+  }
+  if (Number.isFinite(tokensPerSecond)) {
+    stats.performance = {
+      tokensPerSecond,
+    };
+  }
+
+  return { text, stats };
 }

@@ -46,9 +46,10 @@ export async function listLmStudioModels(host) {
  * @param {string} options.model - Model name
  * @param {string} options.system - System prompt
  * @param {string} options.user - User message
- * @returns {Promise<string>} The LLM response text
+ * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
 export async function queryLmStudio({ host, model, system, user }) {
+  const startTime = Date.now();
   const response = await fetch(`${host}/api/v1/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -70,5 +71,29 @@ export async function queryLmStudio({ host, model, system, user }) {
   }
 
   const data = await response.json();
-  return data.choices?.[0]?.message?.content || '';
+  const durationMs = Date.now() - startTime;
+  const text = data.choices?.[0]?.message?.content || '';
+
+  const usage = data.usage || {};
+  const promptTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? 0) || null;
+  const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? 0) || null;
+  const totalTokens = Number(usage.total_tokens ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+  const durationSec = durationMs > 0 ? durationMs / 1000 : 0;
+  const tokensPerSecond = Number.isFinite(totalTokens) && durationSec > 0 ? totalTokens / durationSec : null;
+
+  const stats = {};
+  if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
+    stats.usage = {
+      promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
+      completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
+      totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+    };
+  }
+  if (Number.isFinite(tokensPerSecond)) {
+    stats.performance = {
+      tokensPerSecond,
+    };
+  }
+
+  return { text, stats };
 }

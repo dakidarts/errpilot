@@ -53,5 +53,21 @@ export async function queryGoogle({ baseUrl, apiKey, model, system, user }) {
   }
 
   const data = await response.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
+  const usage = data.usageMetadata || {};
+  const promptTokens = Number(usage.promptTokenCount ?? 0) || null;
+  const completionTokens = Number(usage.candidatesTokenCount ?? 0) || null;
+  const totalTokens = Number(usage.totalTokenCount ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+
+  const stats = {};
+  if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
+    stats.usage = {
+      promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
+      completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
+      totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+    };
+  }
+
+  return { text, stats };
 }

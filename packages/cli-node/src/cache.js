@@ -37,7 +37,7 @@ export function buildCacheKey({ provider, model, system, user, promptVersion }) 
 /**
  * Get a cached value if present and not expired.
  * @param {string} key
- * @returns {string|null}
+ * @returns {string|object|null}
  */
 export function getCachedResponse(key) {
   const entry = cache.get(key);
@@ -54,7 +54,7 @@ export function getCachedResponse(key) {
 /**
  * Store a cached response.
  * @param {string} key
- * @param {string} value
+ * @param {string|object} value
  * @param {number} ttlMs
  */
 export function setCachedResponse(key, value, ttlMs) {

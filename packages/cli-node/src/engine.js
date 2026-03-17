@@ -14,6 +14,35 @@ import { resolveProviderConfig, getConfig } from './config.js';
 import { buildCacheKey, getCachedResponse, setCachedResponse } from './cache.js';
 import { redactText } from './redact.js';
 
+function normalizeProviderResponse(response) {
+  if (!response) return { text: '', stats: {} };
+  if (typeof response === 'string') return { text: response, stats: {} };
+  if (typeof response === 'object') {
+    const text = response.text ?? response.content ?? response.message?.content ?? '';
+    const stats = response.stats && typeof response.stats === 'object' ? response.stats : {};
+    return { text, stats };
+  }
+  return { text: String(response), stats: {} };
+}
+
+function withCacheStats(stats, cached) {
+  if (!cached) return stats;
+  const next = { ...stats };
+  const usage = next.usage || {};
+  const promptTokens = Number.isFinite(usage.promptTokens) ? usage.promptTokens : null;
+  const completionTokens = Number.isFinite(usage.completionTokens) ? usage.completionTokens : null;
+  const totalTokens = Number.isFinite(usage.totalTokens)
+    ? usage.totalTokens
+    : (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+  const tokensSaved = Number.isFinite(totalTokens) ? totalTokens : null;
+  next.cache = {
+    ...(next.cache || {}),
+    hit: true,
+    ...(Number.isFinite(tokensSaved) ? { tokensSaved } : {}),
+  };
+  return next;
+}
+
 /**
  * Analyze an error message and return a human-friendly explanation.
  * @param {string} errorText - The raw error text
@@ -117,7 +146,21 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     if (spinner) spinner.stop();
 
     // Step 7: Format and return
-    const formatted = formatResponse(response);
+    const normalized = normalizeProviderResponse(response);
+    const stats = withCacheStats({
+      ...normalized.stats,
+      provider: providerConfig.provider,
+      model: providerConfig.model,
+    }, cached);
+    const formatted = formatResponse(normalized.text, {
+      compact: options.compact,
+      highlight: options.highlight,
+      language: detection.language,
+      theme: options.theme,
+      customThemes: options.customThemes,
+      customThemesOnly: options.customThemesOnly,
+      stats,
+    });
     const meta = {
       provider: providerConfig.provider,
       model: providerConfig.model,
@@ -129,9 +172,10 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       redactedCount,
       promptVersion: PROMPT_VERSION,
       timestamp: new Date().toISOString(),
+      stats,
     };
 
-    return { formatted, raw: response, meta };
+    return { formatted, raw: normalized.text, meta };
 
   } catch (error) {
     if (spinner) spinner.stop();
@@ -223,13 +267,20 @@ export async function analyzeFixDetailed(errorText, options = {}) {
 
     if (spinner) spinner.stop();
 
-    const formatted = formatFixResponse(response, {
+    const normalized = normalizeProviderResponse(response);
+    const stats = withCacheStats({
+      ...normalized.stats,
+      provider: providerConfig.provider,
+      model: providerConfig.model,
+    }, cached);
+    const formatted = formatFixResponse(normalized.text, {
       compact: options.compact,
       highlight: options.highlight,
       language: detection.language,
       theme: options.theme,
       customThemes: options.customThemes,
       customThemesOnly: options.customThemesOnly,
+      stats,
     });
 
     const meta = {
@@ -243,9 +294,10 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       redactedCount,
       promptVersion: FIX_PROMPT_VERSION,
       timestamp: new Date().toISOString(),
+      stats,
     };
 
-    return { formatted, raw: response, meta };
+    return { formatted, raw: normalized.text, meta };
 
   } catch (error) {
     if (spinner) spinner.stop();

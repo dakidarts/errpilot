@@ -390,7 +390,7 @@ program
           console.log(buildAnnotation({ level: 'error', message, ...location }));
           process.exitCode = 1;
         } else {
-          console.log(formatResponse(result.raw, { compact: options.compact, highlight: options.highlight, language: result.meta.language, theme: options.theme, customThemes, customThemesOnly }));
+          console.log(formatResponse(result.raw, { compact: options.compact, highlight: options.highlight, language: result.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: result.meta.stats }));
       }
       }
 
@@ -889,7 +889,7 @@ program
             console.log('');
             console.log(chalk.bold('  🧠 AI Debug Analysis'));
             console.log(chalk.dim('  ─────────────────────────'));
-            console.log(formatResponse(analysis.raw, { compact: options.compact, highlight: options.highlight, language: analysis.meta.language, theme: options.theme, customThemes, customThemesOnly }));
+            console.log(formatResponse(analysis.raw, { compact: options.compact, highlight: options.highlight, language: analysis.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: analysis.meta.stats }));
         }
         }
 
@@ -1662,7 +1662,7 @@ program
         if (!options.summaryOnly) {
           results.forEach((item, idx) => {
             console.log(chalk.dim(`  ── Error ${idx + 1}/${summary.total} ──`));
-            console.log(formatResponse(item.raw, { compact: options.compact, highlight: options.highlight, language: item.meta.language, theme: options.theme, customThemes, customThemesOnly }));
+            console.log(formatResponse(item.raw, { compact: options.compact, highlight: options.highlight, language: item.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: item.meta.stats }));
           });
         }
       }

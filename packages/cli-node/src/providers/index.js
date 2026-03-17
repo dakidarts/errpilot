@@ -20,7 +20,7 @@ import { getProviderPreset } from './presets.js';
  * @param {object} prompt - The prompt to send
  * @param {string} prompt.system - System prompt
  * @param {string} prompt.user - User message
- * @returns {Promise<string>} The LLM response text
+ * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
 export async function queryProvider(config, prompt) {
   const preset = getProviderPreset(config.provider);
