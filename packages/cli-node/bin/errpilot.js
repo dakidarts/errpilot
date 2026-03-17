@@ -466,6 +466,12 @@ program
           : resolved.type === 'lmstudio'
             ? lmOk
             : Boolean(resolved.apiKey);
+        const providerConfigured = resolved.type === 'ollama'
+          ? ollamaOk
+          : resolved.type === 'lmstudio'
+            ? lmOk
+            : Boolean(resolved.apiKey);
+        console.log(`  ${providerConfigured ? '✔' : '✖'} Provider configured`);
         if (!providerReady) {
           formatWarning('Provider is not ready. Configure it before running real analyses.');
         }
