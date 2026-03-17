@@ -837,7 +837,7 @@ providersCmd
   .option('--model <name>', 'Override model for checks')
   .option('--timeout <ms>', 'Request timeout in ms', parseInt, 5000)
   .option('--probe', 'Send a tiny completion to validate auth + model')
-  .option('--all-models', 'Print available model list when supported')
+  .option('--all-models [limit]', 'Print available model list when supported (optional limit)', parseInt)
   .option('--json', 'Output JSON')
   .action(async (options) => {
     const presets = listProviderPresets();
@@ -951,8 +951,9 @@ providersCmd
         const missing = r.model && !r.models.includes(r.model);
         const header = missing ? chalk.yellow('    models (missing selected):') : '    models:';
         console.log(header);
-        const list = r.models.slice(0, 50).join(', ');
-        console.log(`      ${list}${r.models.length > 50 ? ' …' : ''}`);
+        const limit = Number.isFinite(options.allModels) ? options.allModels : 50;
+        const list = r.models.slice(0, limit).join(', ');
+        console.log(`      ${list}${r.models.length > limit ? ' …' : ''}`);
       }
     }
     console.log('');
