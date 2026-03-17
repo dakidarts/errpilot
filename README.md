@@ -31,6 +31,17 @@
 - 🩺 **Diagnostics** — Quick environment and provider checks
 - 🛠 **Fix Mode** — Generate patched code and a unified diff from error logs
 
+## 🧩 Built-In Plugins
+
+ErrPilot ships with built-in plugins for enhanced error analysis:
+
+| Plugin | Language | Features |
+| --- | --- | --- |
+| 🐍 Python | Python | Error type catalog, traceback parsing |
+| 🟨 JavaScript | JS/Node.js | Stack trace parsing, Node error codes |
+| 🦀 Rust | Rust | Borrow checker, lifetime errors, error code links |
+| 🐹 Go | Go | Panic analysis, nil pointer, concurrency errors |
+
 ## 📦 Installation
 
 ```bash
