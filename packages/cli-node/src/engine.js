@@ -56,6 +56,15 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     // Step 1: Detect language/framework
     if (spinner) spinner.text = 'Detecting language...';
     const detection = detectLanguage(redacted);
+    if (options.languageHint) {
+      if (typeof options.languageHint === 'string') {
+        detection.language = options.languageHint;
+      } else if (typeof options.languageHint === 'object') {
+        if (options.languageHint.language) detection.language = options.languageHint.language;
+        if (options.languageHint.framework) detection.framework = options.languageHint.framework;
+        if (Number.isFinite(options.languageHint.confidence)) detection.confidence = options.languageHint.confidence;
+      }
+    }
 
     if (detection.language !== 'unknown') {
       if (spinner) {
@@ -160,6 +169,15 @@ export async function analyzeFixDetailed(errorText, options = {}) {
 
     if (spinner) spinner.text = 'Detecting language...';
     const detection = detectLanguage(redacted);
+    if (options.languageHint) {
+      if (typeof options.languageHint === 'string') {
+        detection.language = options.languageHint;
+      } else if (typeof options.languageHint === 'object') {
+        if (options.languageHint.language) detection.language = options.languageHint.language;
+        if (options.languageHint.framework) detection.framework = options.languageHint.framework;
+        if (Number.isFinite(options.languageHint.confidence)) detection.confidence = options.languageHint.confidence;
+      }
+    }
 
     if (detection.language !== 'unknown') {
       if (spinner) {

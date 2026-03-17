@@ -54,6 +54,13 @@ errpilot fix error.log --apply
 errpilot fix error.log --apply --test npm test
 ```
 
+### Project Mode (No Log)
+
+```bash
+errpilot fix pwd --file src/index.js --goal "Fix runtime crash"
+errpilot fix pwd --dir src --discover --security
+```
+
 ---
 
 ## Fix Workflow

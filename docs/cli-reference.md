@@ -142,6 +142,24 @@ errpilot fix error.log --apply --test npm test
 | `--apply-rollback` | Revert applied changes if tests fail |
 | `--test <command...>` | Run tests after patch generation |
 
+**Project Mode (`fix pwd`)**:
+
+```bash
+errpilot fix pwd --file src/index.js --goal "Fix runtime crash"
+errpilot fix pwd --dir src --discover --security
+```
+
+Additional options:
+
+| Option | Description |
+|--------|-------------|
+| `--file <path...>` | Files to include |
+| `--dir <path...>` | Directories to include |
+| `--discover, -d` | Auto-discover files under project root |
+| `--exclude <path...>` | Exclude directories/files by name |
+| `--goal <text>` | Describe goal/problem |
+| `--security` | Focus on defensive security hardening |
+
 See [Fix Command](commands/fix.md) for details.
 
 ---

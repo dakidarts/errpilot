@@ -4,7 +4,7 @@
 
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, readdir } from 'node:fs/promises';
 import { extractErrorBlocks } from './batch.js';
 
 const FILE_REF_PATTERNS = [
@@ -23,6 +23,51 @@ const FILE_REF_PATTERNS = [
   // C/C++: file.c:123
   { regex: /(^|\s)([^\s]+?\.(?:c|cc|cpp|cxx|h|hpp|hh)):(\d+)/g, fileIndex: 2, lineIndex: 3 },
 ];
+
+const DEFAULT_EXCLUDES = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  'coverage',
+  '.next',
+  '.nuxt',
+  'target',
+  'vendor',
+  '.venv',
+  'venv',
+  '__pycache__',
+]);
+
+const ALLOWED_EXTENSIONS = new Set([
+  '.js', '.jsx', '.ts', '.tsx',
+  '.py', '.go', '.rs', '.java', '.kt', '.swift',
+  '.php', '.rb', '.c', '.h', '.cpp', '.cc', '.cxx', '.hpp', '.hh',
+  '.cs', '.dart',
+  '.json', '.yml', '.yaml', '.toml',
+  '.md', '.txt',
+]);
+
+const ALLOWED_FILES = new Set([
+  'package.json',
+  'tsconfig.json',
+  'Cargo.toml',
+  'go.mod',
+  'go.sum',
+  'pyproject.toml',
+  'requirements.txt',
+  'Pipfile',
+  'Gemfile',
+  'composer.json',
+  'Makefile',
+  'CMakeLists.txt',
+  'build.gradle',
+  'settings.gradle',
+  'gradle.properties',
+  'pom.xml',
+  'Podfile',
+  'pubspec.yaml',
+]);
 
 function normalizePath(raw) {
   if (!raw) return raw;
@@ -45,6 +90,34 @@ function dedupeFileRefs(refs) {
     out.push(ref);
   }
   return out;
+}
+
+function hasAllowedExtension(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  return ALLOWED_EXTENSIONS.has(ext);
+}
+
+function shouldExclude(name, excludes) {
+  return excludes.has(name);
+}
+
+async function collectFilesFromDir(dirPath, options, out) {
+  const excludes = options.excludes || DEFAULT_EXCLUDES;
+  const maxFiles = options.maxFiles || 12;
+  if (out.length >= maxFiles) return;
+  const entries = await readdir(dirPath, { withFileTypes: true });
+  for (const entry of entries) {
+    if (out.length >= maxFiles) break;
+    if (shouldExclude(entry.name, excludes)) continue;
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      await collectFilesFromDir(full, options, out);
+    } else if (entry.isFile()) {
+      if (ALLOWED_FILES.has(entry.name) || hasAllowedExtension(full)) {
+        out.push(full);
+      }
+    }
+  }
 }
 
 export function extractFileReferences(text) {
@@ -192,5 +265,99 @@ export async function buildFixContext({
     errorBlock,
     fileContexts,
     contextText: contextLines.join('\n'),
+  };
+}
+
+export async function buildPwdContext({
+  baseDir,
+  files = [],
+  dirs = [],
+  discover = false,
+  options = {},
+}) {
+  const resolvedFiles = [];
+  const excludes = new Set([...(options.exclude || []), ...DEFAULT_EXCLUDES]);
+  const maxFiles = Math.max(1, Number(options.maxFiles ?? 12));
+
+  for (const file of files) {
+    const resolved = resolvePath(file, baseDir);
+    if (!resolved) continue;
+    resolvedFiles.push(resolved);
+  }
+
+  const dirList = [];
+  for (const dir of dirs) {
+    const resolved = resolvePath(dir, baseDir);
+    if (!resolved) continue;
+    dirList.push(resolved);
+  }
+
+  if (discover) {
+    dirList.push(baseDir);
+  }
+
+  for (const dir of dirList) {
+    if (resolvedFiles.length >= maxFiles) break;
+    await collectFilesFromDir(dir, { maxFiles, excludes }, resolvedFiles);
+  }
+
+  const unique = [];
+  const seen = new Set();
+  for (const filePath of resolvedFiles) {
+    if (!filePath) continue;
+    const rel = path.relative(baseDir, filePath);
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    unique.push(filePath);
+  }
+
+  const fileContexts = [];
+  for (const filePath of unique.slice(0, maxFiles)) {
+    const rel = path.relative(baseDir, filePath);
+    if (!existsSync(filePath)) {
+      fileContexts.push({ file: rel, resolved: filePath, missing: true });
+      continue;
+    }
+    const context = await readFileContext(filePath, undefined, options);
+    fileContexts.push({
+      file: rel,
+      resolved: filePath,
+      missing: false,
+      context,
+    });
+  }
+
+  const contextLines = [];
+  contextLines.push(`Project root: ${baseDir}`);
+  contextLines.push(`Files included: ${fileContexts.length}`);
+  if (fileContexts.length === 0) {
+    contextLines.push('No files collected.');
+  }
+
+  for (const entry of fileContexts) {
+    if (entry.missing) {
+      contextLines.push(`\nFILE: ${entry.file}`);
+      contextLines.push('STATUS: missing (file not found)');
+      continue;
+    }
+    const range = entry.context.mode === 'full'
+      ? `lines 1-${entry.context.totalLines}`
+      : `lines ${entry.context.startLine}-${entry.context.endLine} of ${entry.context.totalLines}`;
+    contextLines.push(`\nFILE: ${entry.file}`);
+    contextLines.push(`RANGE: ${range}`);
+    contextLines.push('CONTENT:');
+    contextLines.push(entry.context.content);
+  }
+
+  const detectionText = fileContexts
+    .filter(f => !f.missing)
+    .map(f => f.context.content)
+    .join('\n')
+    .slice(0, 20000);
+
+  return {
+    files: fileContexts,
+    contextText: contextLines.join('\n'),
+    detectionText,
   };
 }

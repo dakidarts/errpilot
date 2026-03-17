@@ -235,6 +235,8 @@ errpilot fix error.log --apply --apply-stage
 errpilot fix error.log --apply --apply-backup
 errpilot fix error.log --apply --apply-backup fix.patch
 errpilot fix error.log --apply --test npm test --apply-rollback
+errpilot fix pwd --file src/index.js --goal "Fix runtime crash"
+errpilot fix pwd --dir src --discover --security
 ```
 
 ### Themes

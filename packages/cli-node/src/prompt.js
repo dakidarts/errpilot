@@ -58,6 +58,7 @@ Rules:
 - Only change files that were provided in context
 - Keep changes minimal and targeted
 - Diff MUST be valid unified diff format
+- If no explicit error log is provided, infer issues from the provided codebase context and stated goal
 - Do not wrap any section in markdown code fences
 - Do not add any preamble or closing remarks outside the format`;
 

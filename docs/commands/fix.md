@@ -8,6 +8,7 @@
 
 ```bash
 errpilot fix [logFile] [options]
+errpilot fix pwd [options]
 ```
 
 ---
@@ -21,6 +22,8 @@ The `fix` command analyzes error logs and generates:
 - **Fix explanations** — What was changed and why
 
 It can optionally apply the diff directly to your working tree.
+
+`fix pwd` analyzes a set of files/directories and generates a patch without a log file.
 
 ---
 
@@ -56,6 +59,13 @@ errpilot fix error.log --apply --test npm test
 errpilot fix error.log --apply --test npm test --apply-rollback
 ```
 
+### Project Mode (No Log)
+
+```bash
+errpilot fix pwd --file src/index.js --goal "Fix runtime crash"
+errpilot fix pwd --dir src --discover --security
+```
+
 ---
 
 ## Options
@@ -69,6 +79,17 @@ errpilot fix error.log --apply --test npm test --apply-rollback
 | `--block <index>` | Which error block to use (0-based) |
 | `--max-blocks <n>` | Max error blocks to detect |
 | `--max-lines-per-block <n>` | Max lines per error block |
+
+### Project Mode Options (`fix pwd`)
+
+| Option | Description |
+|--------|-------------|
+| `--file <path...>` | Files to include |
+| `--dir <path...>` | Directories to include |
+| `--discover, -d` | Auto-discover files under project root |
+| `--exclude <path...>` | Exclude directories/files by name |
+| `--goal <text>` | Describe goal/problem |
+| `--security` | Focus on defensive security hardening |
 
 ### Context Options
 
@@ -198,6 +219,12 @@ errpilot fix error.log --out fix-output.txt
 
 ```bash
 errpilot fix error.log --include src/utils.js src/config.js
+```
+
+### Fix PWD Example
+
+```bash
+errpilot fix pwd --dir src --discover --goal "Fix failing login flow" --apply
 ```
 
 ### Limit Files for Large Logs
