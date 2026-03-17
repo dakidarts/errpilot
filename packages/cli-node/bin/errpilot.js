@@ -9,7 +9,7 @@ import { program } from 'commander';
 import { spawnSync } from 'node:child_process';
 import chalk from 'chalk';
 import { analyzeErrorDetailed, analyzeFixDetailed } from '../src/engine.js';
-import { getConfig, setConfig, getAllConfig } from '../src/config.js';
+import { getConfig, setConfig, getAllConfig, resolveProviderConfig } from '../src/config.js';
 import { listPlugins } from '../src/plugins/index.js';
 import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes } from '../src/formatter.js';
 import { isOllamaAvailable } from '../src/providers/ollama.js';
@@ -73,8 +73,10 @@ program
   .name('errpilot')
   .description(`${description}\n\n  🚀 Your AI debugging co-pilot.\n  Pipe an error or pass it as an argument to get instant help.`)
   .version(version, '-v, --version')
-  .option('-p, --provider <provider>', 'LLM provider (ollama or openai)', undefined)
+  .option('-p, --provider <provider>', 'LLM provider (ollama, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zhipu, nvidia, meta, nemotron, compat)', undefined)
   .option('-m, --model <model>', 'LLM model name', undefined)
+  .option('--api-key <key>', 'Override API key for the selected provider')
+  .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM response without formatting')
   .option('--no-cache', 'Disable response cache')
@@ -207,8 +209,10 @@ program
   .option('--compact', 'Compact output (minimal lines)')
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
-  .option('--provider <provider>', 'LLM provider (ollama or openai)', undefined)
+  .option('--provider <provider>', 'LLM provider (ollama, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zhipu, nvidia, meta, nemotron, compat)', undefined)
   .option('--model <model>', 'LLM model name', undefined)
+  .option('--api-key <key>', 'Override API key for the selected provider')
+  .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--dry-run', 'No-op (for CI smoke checks)')
   .action(async (logFileArg, options) => {
     try {
@@ -357,6 +361,8 @@ program
   .description('Execute a command and analyze any errors')
   .option('-p, --provider <provider>', 'LLM provider')
   .option('-m, --model <model>', 'LLM model name')
+  .option('--api-key <key>', 'Override API key for the selected provider')
+  .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM response without formatting')
   .option('--no-cache', 'Disable response cache')
@@ -539,6 +545,28 @@ configCmd
       ollamaHost: 'http://localhost:11434',
       model: '',
       openaiKey: '',
+      anthropicKey: '',
+      anthropicModel: '',
+      googleKey: '',
+      googleModel: '',
+      mistralKey: '',
+      mistralModel: '',
+      alibabaKey: '',
+      alibabaModel: '',
+      kimiKey: '',
+      kimiModel: '',
+      minimaxKey: '',
+      minimaxModel: '',
+      deepseekKey: '',
+      deepseekModel: '',
+      zhipuKey: '',
+      zhipuModel: '',
+      nvidiaKey: '',
+      nvidiaModel: '',
+      metaModel: '',
+      nemotronModel: '',
+      compatKey: '',
+      compatModel: '',
       cache: true,
       cacheTtlHours: 48,
       redact: true,
@@ -588,8 +616,9 @@ program
   .description('Run a quick environment and provider diagnostic')
   .action(async () => {
     const all = getAllConfig();
-    const provider = all.provider || 'ollama';
-    const model = all.model || (provider === 'openai' ? all.openaiModel : all.ollamaModel);
+    const resolved = resolveProviderConfig({});
+    const provider = resolved.provider || 'ollama';
+    const model = resolved.model || '';
 
     console.log('');
     console.log(chalk.bold.white('  🩺 ErrPilot Diagnostics'));
@@ -597,15 +626,20 @@ program
     console.log(`  Node: ${process.version}`);
     console.log(`  Platform: ${process.platform} ${process.arch}`);
     console.log(`  Provider: ${provider}`);
-    console.log(`  Model: ${model}`);
+    console.log(`  Model: ${model || chalk.dim('(not set)')}`);
     console.log(`  Redaction: ${all.redact ? 'enabled' : 'disabled'}`);
     console.log(`  Cache: ${all.cache ? `enabled (${all.cacheTtlHours}h)` : 'disabled'}`);
 
-    const ollamaOk = await isOllamaAvailable(all.ollamaHost || 'http://localhost:11434');
-    console.log(`  Ollama reachable: ${ollamaOk ? 'yes' : 'no'}`);
-
-    const openaiConfigured = Boolean(process.env.OPENAI_API_KEY || all.openaiKey);
-    console.log(`  OpenAI key set: ${openaiConfigured ? 'yes' : 'no'}`);
+    if (resolved.type === 'ollama') {
+      const ollamaOk = await isOllamaAvailable(all.ollamaHost || 'http://localhost:11434');
+      console.log(`  Ollama reachable: ${ollamaOk ? 'yes' : 'no'}`);
+      console.log(`  Ollama host: ${all.ollamaHost || 'http://localhost:11434'}`);
+    } else {
+      console.log(`  Base URL: ${resolved.baseUrl || chalk.dim('(not set)')}`);
+      const configured = Boolean(resolved.apiKey);
+      const hint = resolved.apiKeyEnv ? ` (${resolved.apiKeyEnv})` : '';
+      console.log(`  API key set: ${configured ? 'yes' : 'no'}${hint}`);
+    }
 
     console.log('');
   });
@@ -846,6 +880,8 @@ program
   .description('Analyze many errors from log files and summarize')
   .option('-p, --provider <provider>', 'LLM provider')
   .option('-m, --model <model>', 'LLM model name')
+  .option('--api-key <key>', 'Override API key for the selected provider')
+  .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM responses only')
   .option('--summary-only', 'Only output summary')

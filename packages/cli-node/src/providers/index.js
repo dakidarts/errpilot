@@ -4,7 +4,10 @@
  */
 
 import { queryOllama, isOllamaAvailable } from './ollama.js';
-import { queryOpenAI } from './openai.js';
+import { queryOpenAICompatible } from './openai-compatible.js';
+import { queryAnthropic } from './anthropic.js';
+import { queryGoogle } from './google.js';
+import { getProviderPreset } from './presets.js';
 
 /**
  * Query the configured LLM provider.
@@ -19,8 +22,51 @@ import { queryOpenAI } from './openai.js';
  * @returns {Promise<string>} The LLM response text
  */
 export async function queryProvider(config, prompt) {
-  if (config.provider === 'openai') {
-    return queryOpenAI({
+  const preset = getProviderPreset(config.provider);
+  const type = preset?.type || config.type;
+
+  if (type === 'ollama') {
+    const host = config.host || 'http://localhost:11434';
+
+    const available = await isOllamaAvailable(host);
+    if (!available) {
+      throw new Error(
+        `Cannot connect to Ollama at ${host}\n\n` +
+        'Make sure Ollama is installed and running:\n' +
+        '  1. Install: https://ollama.ai\n' +
+        '  2. Start:   ollama serve\n' +
+        `  3. Pull a model: ollama pull ${config.model}\n\n` +
+        'Or switch to another provider:\n' +
+        '  errpilot --provider openai "your error"'
+      );
+    }
+
+    return queryOllama({
+      host,
+      model: config.model,
+      system: prompt.system,
+      user: prompt.user,
+    });
+  }
+
+  if (!config.model) {
+    throw new Error(`Model is required for provider "${config.provider}". Set it via --model or config.`);
+  }
+
+  if (!config.apiKey && type !== 'ollama') {
+    const hintEnv = config.apiKeyEnv ? `export ${config.apiKeyEnv}=...` : 'set the provider API key';
+    const hintCfg = config.apiKeyConfig ? `errpilot config set ${config.apiKeyConfig} ...` : 'set the provider API key';
+    throw new Error(
+      `API key is required for provider "${config.provider}".\n` +
+      'Set it via:\n' +
+      `  • Environment variable: ${hintEnv}\n` +
+      `  • Config: ${hintCfg}`
+    );
+  }
+
+  if (type === 'anthropic') {
+    return queryAnthropic({
+      baseUrl: config.baseUrl,
       apiKey: config.apiKey,
       model: config.model,
       system: prompt.system,
@@ -28,24 +74,19 @@ export async function queryProvider(config, prompt) {
     });
   }
 
-  // Default: Ollama
-  const host = config.host || 'http://localhost:11434';
-
-  const available = await isOllamaAvailable(host);
-  if (!available) {
-    throw new Error(
-      `Cannot connect to Ollama at ${host}\n\n` +
-      'Make sure Ollama is installed and running:\n' +
-      '  1. Install: https://ollama.ai\n' +
-      '  2. Start:   ollama serve\n' +
-      `  3. Pull a model: ollama pull ${config.model}\n\n` +
-      'Or switch to OpenAI:\n' +
-      '  errpilot --provider openai "your error"'
-    );
+  if (type === 'google') {
+    return queryGoogle({
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      model: config.model,
+      system: prompt.system,
+      user: prompt.user,
+    });
   }
 
-  return queryOllama({
-    host,
+  return queryOpenAICompatible({
+    baseUrl: config.baseUrl,
+    apiKey: config.apiKey,
     model: config.model,
     system: prompt.system,
     user: prompt.user,

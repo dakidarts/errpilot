@@ -56,12 +56,46 @@ npm install -g errpilot
 # Local (Ollama)
 errpilot config set provider ollama
 errpilot config set ollamaHost http://localhost:11434
-errpilot config set ollamaModel mistral
+errpilot config set ollamaModel qwen3.5:4b
 
 # OpenAI
 errpilot config set provider openai
 errpilot config set openaiKey sk-your-key-here
-errpilot config set openaiModel gpt-4o-mini
+errpilot config set openaiModel <model>
+
+# Anthropic
+errpilot config set provider anthropic
+errpilot config set anthropicKey sk-your-key-here
+errpilot config set anthropicModel <model>
+
+# Google (Gemini)
+errpilot config set provider google
+errpilot config set googleKey your-key-here
+errpilot config set googleModel <model>
+```
+
+### Supported Providers
+
+| Provider | Provider ID | API Key Config | API Key Env |
+| --- | --- | --- | --- |
+| OpenAI | `openai` | `openaiKey` | `OPENAI_API_KEY` |
+| Anthropic | `anthropic` | `anthropicKey` | `ANTHROPIC_API_KEY` |
+| Google (Gemini) | `google` | `googleKey` | `GOOGLE_API_KEY` |
+| Mistral | `mistral` | `mistralKey` | `MISTRAL_API_KEY` |
+| Alibaba/Qwen (DashScope) | `alibaba` | `alibabaKey` | `DASHSCOPE_API_KEY` |
+| Kimi (Moonshot) | `kimi` | `kimiKey` | `MOONSHOT_API_KEY` |
+| MiniMax | `minimax` | `minimaxKey` | `MINIMAX_API_KEY` |
+| DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` |
+| Zhipu/GLM | `zhipu` | `zhipuKey` | `ZHIPU_API_KEY` |
+| NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` |
+| Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` |
+| Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` |
+| OpenAI-Compatible | `compat` | `compatKey` | `ERRPILOT_API_KEY` |
+
+### OpenAI-Compatible Providers
+
+```bash
+errpilot --provider compat --base-url https://api.example.com/v1 --api-key sk-... --model <model>
 ```
 
 ### Common Configs
@@ -144,38 +178,13 @@ Use f-strings for cleaner formatting:
 ──────────────────────────────────────────────────────────
 ```
 
-## ⚙️ Configuration
-
-### Set up Ollama (default, free)
-
-1. Install [Ollama](https://ollama.ai)
-2. Pull a model:
-   ```bash
-   ollama pull mistral
-   ```
-3. Done! ErrPilot uses Ollama by default.
-
-### Use OpenAI instead
-
-```bash
-errpilot config set provider openai
-errpilot config set openaiKey sk-your-key-here
-```
-
-### All config commands
-
-```bash
-errpilot config list          # Show all settings
-errpilot config set key val   # Set a value
-errpilot config get key       # Get a value
-errpilot config reset         # Reset to defaults
-```
-
-### CLI Flags
+## 🧰 CLI Flags
 
 ```bash
 errpilot --provider openai "your error"   # Override provider
 errpilot --model llama3 "your error"      # Override model
+errpilot --api-key sk-... "your error"    # Override API key
+errpilot --base-url https://api... "your error"  # Override base URL
 errpilot --json "your error"              # Structured JSON output
 errpilot --raw "your error"               # Raw LLM response
 errpilot --no-cache "your error"          # Disable cache

@@ -4,6 +4,7 @@
  */
 
 import Conf from 'conf';
+import { getProviderPreset } from './providers/presets.js';
 
 const config = new Conf({
   projectName: 'errpilot',
@@ -11,7 +12,22 @@ const config = new Conf({
     provider: {
       type: 'string',
       default: 'ollama',
-      enum: ['ollama', 'openai'],
+      enum: [
+        'ollama',
+        'openai',
+        'anthropic',
+        'google',
+        'mistral',
+        'alibaba',
+        'kimi',
+        'minimax',
+        'deepseek',
+        'zhipu',
+        'nvidia',
+        'meta',
+        'nemotron',
+        'compat',
+      ],
     },
     model: {
       type: 'string',
@@ -28,6 +44,94 @@ const config = new Conf({
     openaiModel: {
       type: 'string',
       default: 'gpt-4o-mini',
+    },
+    anthropicKey: {
+      type: 'string',
+      default: '',
+    },
+    anthropicModel: {
+      type: 'string',
+      default: '',
+    },
+    googleKey: {
+      type: 'string',
+      default: '',
+    },
+    googleModel: {
+      type: 'string',
+      default: '',
+    },
+    mistralKey: {
+      type: 'string',
+      default: '',
+    },
+    mistralModel: {
+      type: 'string',
+      default: '',
+    },
+    alibabaKey: {
+      type: 'string',
+      default: '',
+    },
+    alibabaModel: {
+      type: 'string',
+      default: '',
+    },
+    kimiKey: {
+      type: 'string',
+      default: '',
+    },
+    kimiModel: {
+      type: 'string',
+      default: '',
+    },
+    minimaxKey: {
+      type: 'string',
+      default: '',
+    },
+    minimaxModel: {
+      type: 'string',
+      default: '',
+    },
+    deepseekKey: {
+      type: 'string',
+      default: '',
+    },
+    deepseekModel: {
+      type: 'string',
+      default: '',
+    },
+    zhipuKey: {
+      type: 'string',
+      default: '',
+    },
+    zhipuModel: {
+      type: 'string',
+      default: '',
+    },
+    nvidiaKey: {
+      type: 'string',
+      default: '',
+    },
+    nvidiaModel: {
+      type: 'string',
+      default: '',
+    },
+    metaModel: {
+      type: 'string',
+      default: '',
+    },
+    nemotronModel: {
+      type: 'string',
+      default: '',
+    },
+    compatKey: {
+      type: 'string',
+      default: '',
+    },
+    compatModel: {
+      type: 'string',
+      default: '',
     },
     ollamaModel: {
       type: 'string',
@@ -109,9 +213,15 @@ export function getEffectiveModel(provider) {
 
   if (modelOverride) return modelOverride;
 
-  return activeProvider === 'openai'
-    ? getConfig('openaiModel')
-    : getConfig('ollamaModel');
+  if (activeProvider === 'ollama') return getConfig('ollamaModel');
+  if (activeProvider === 'openai') return getConfig('openaiModel');
+
+  const preset = getProviderPreset(activeProvider);
+  if (preset?.modelConfig) {
+    return getConfig(preset.modelConfig);
+  }
+
+  return '';
 }
 
 /**
@@ -122,9 +232,30 @@ export function getEffectiveModel(provider) {
  */
 export function resolveProviderConfig(options = {}) {
   const provider = options.provider || process.env.errpilot_PROVIDER || getConfig('provider');
-  const model = options.model || process.env.errpilot_MODEL || getEffectiveModel(provider);
-  const host = process.env.OLLAMA_HOST || getConfig('ollamaHost');
-  const apiKey = process.env.OPENAI_API_KEY || getConfig('openaiKey');
+  const preset = getProviderPreset(provider);
 
-  return { provider, model, host, apiKey };
+  if (!preset) {
+    throw new Error(`Unknown provider "${provider}".`);
+  }
+
+  const modelOverride = options.model || process.env.errpilot_MODEL || getConfig('model');
+  const model = modelOverride || getEffectiveModel(provider);
+  const host = process.env.OLLAMA_HOST || getConfig('ollamaHost');
+
+  const apiKey = options.apiKey
+    || (preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : undefined)
+    || (preset.apiKeyConfig ? getConfig(preset.apiKeyConfig) : undefined);
+
+  const baseUrl = options.baseUrl || preset.baseUrl;
+
+  return {
+    provider,
+    type: preset.type,
+    model,
+    host,
+    apiKey,
+    baseUrl,
+    apiKeyEnv: preset.apiKeyEnv,
+    apiKeyConfig: preset.apiKeyConfig,
+  };
 }
