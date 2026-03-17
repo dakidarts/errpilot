@@ -404,6 +404,9 @@ async function probeLmStudio({ host, model, timeoutMs }) {
 program
   .name('errpilot')
   .description(`  🚀 Your AI debugging co-pilot.\n  Pipe an error or pass it as an argument to get instant help.`)
+  .addHelpText('beforeAll', '🚀 AI-powered CLI to explain errors and suggest fixes\n')
+  .addHelpText('beforeAll', '\n✨ Most used:\n  python app.py 2>&1 | errpilot\n')
+  .addHelpText('afterAll', '\nAliases:\n  ep → errpilot\n')
   .version(version, '-v, --version')
   .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, openai-compatible)', undefined)
   .option('-m, --model <model>', 'LLM model name', undefined)
@@ -444,8 +447,26 @@ program
         if (shouldRenderBanner(options)) {
           renderBanner({ theme: options.theme, customThemes, customThemesOnly });
         }
-        const diag = await runDiagnostics();
-        if (!diag.providerReady) {
+        console.log('🔍 Checking environment...');
+        const ollamaOk = await isOllamaAvailable(getConfig('ollamaHost') || 'http://localhost:11434');
+        console.log(`  ${ollamaOk ? '✔' : '✖'} Ollama ${ollamaOk ? 'detected' : 'not detected'}`);
+        let lmOk = false;
+        const lmHost = getConfig('lmstudioHost') || 'http://localhost:1234';
+        try {
+          const response = await fetch(`${lmHost}/api/v1/models`, { method: 'GET', signal: AbortSignal.timeout(3000) });
+          lmOk = response.ok;
+        } catch {
+          lmOk = false;
+        }
+        console.log(`  ${lmOk ? '✔' : '✖'} LM Studio ${lmOk ? 'detected' : 'not detected'}`);
+
+        const resolved = resolveProviderConfig({});
+        const providerReady = resolved.type === 'ollama'
+          ? ollamaOk
+          : resolved.type === 'lmstudio'
+            ? lmOk
+            : Boolean(resolved.apiKey);
+        if (!providerReady) {
           formatWarning('Provider is not ready. Configure it before running real analyses.');
         }
         const sampleError = [
@@ -454,6 +475,8 @@ program
           '    result = \"Age: \" + 42',
           'TypeError: can only concatenate str (not \"int\") to str',
         ].join('\\n');
+        console.log('');
+        console.log('🧪 Running sample error...');
         console.log(chalk.bold('  🧪 Quickstart Example'));
         console.log(chalk.dim('  ─────────────────────'));
         console.log(chalk.dim(sampleError));
