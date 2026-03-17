@@ -41,13 +41,18 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   if (bannerRendered) return;
   bannerRendered = true;
   const palette = getThemePalette(theme, customThemes, customThemesOnly);
-  const art = [
-    'EEEEEE  RRRRR   RRRRR   PPPPP   IIIII  LLLLL  OOOOO  TTTTT',
-    'EE      RR  RR  RR  RR  PP  PP    II   LL     OO  OO   TT ',
-    'EEEE    RRRRR   RRRRR   PPPPP     II   LL     OO  OO   TT ',
-    'EE      RR RR   RR RR   PP        II   LL     OO  OO   TT ',
-    'EEEEEE  RR  RR  RR  RR  PP       IIIII LLLLL  OOOOO    TT ',
-  ];
+
+  const art = [                                                                                 
+    '_|_|_|_|  _|_|_|    _|_|_|    _|_|_|    _|_|_|  _|          _|_|    _|_|_|_|_| ', 
+    '_|        _|    _|  _|    _|  _|    _|    _|    _|        _|    _|      _|      ',
+    '_|_|_|    _|_|_|    _|_|_|    _|_|_|      _|    _|        _|    _|      _|      ',
+    '_|        _|    _|  _|    _|  _|          _|    _|        _|    _|      _|      ',
+    '_|_|_|_|  _|    _|  _|    _|  _|        _|_|_|  _|_|_|_|    _|_|        _|      ',
+                                                                                 
+  ];                                                                              
+
+
+
   const line = chalk.hex(palette.muted)('─'.repeat(64));
   console.log('');
   console.log(line);
@@ -56,6 +61,35 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   console.log(chalk.hex(palette.muted)(`  v${version} • https://github.com/dakidarts/errpilot`));
   console.log(line);
   console.log('');
+}
+
+function startWaveAnimation(text, { theme, customThemes, customThemesOnly } = {}) {
+  if (!text) return () => {};
+  const palette = getThemePalette(theme, customThemes, customThemesOnly);
+  let tick = 0;
+  const period = Math.max(8, text.length);
+  const pad = '  ';
+  const clearLine = () => {
+    process.stdout.write(`\r${' '.repeat(pad.length + text.length + 4)}\r`);
+  };
+  const render = () => {
+    let output = '';
+    for (let i = 0; i < text.length; i++) {
+      const phase = (i + tick) % period;
+      let color = palette.muted;
+      if (phase === 0 || phase === 1) color = palette.accent;
+      else if (phase <= 3) color = palette.primary;
+      output += chalk.hex(color)(text[i]);
+    }
+    process.stdout.write(`\r${pad}${output} `);
+    tick = (tick + 1) % period;
+  };
+  render();
+  const interval = setInterval(render, 90);
+  return () => {
+    clearInterval(interval);
+    clearLine();
+  };
 }
 
 /**
@@ -346,6 +380,7 @@ program
   .option('--dry-run', 'No-op (for CI smoke checks)')
   .argument('[error...]', 'Error message to analyze')
   .action(async (errorParts, options) => {
+    let waveStop = null;
     try {
       if (options.dryRun) return;
       if (options.color === false) {
@@ -359,6 +394,10 @@ program
       if (shouldRenderBanner(options)) {
         renderBanner({ theme: options.theme, customThemes, customThemesOnly });
       }
+      waveStop = shouldRenderBanner(options)
+        ? startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly })
+        : null;
+      const analysisOptions = waveStop ? { ...options, noSpinner: true } : options;
       if (shouldRenderBanner(options)) {
         renderBanner({ theme: options.theme, customThemes, customThemesOnly });
       }
@@ -399,7 +438,8 @@ program
       const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
 
       if (options.json || options.raw) {
-        const result = await analyzeErrorDetailed(errorText, options);
+        const result = await analyzeErrorDetailed(errorText, analysisOptions);
+        if (waveStop) waveStop();
         if (options.raw) {
           console.log(result.raw);
         } else {
@@ -415,7 +455,8 @@ program
           process.exitCode = 1;
         }
       } else {
-        const result = await analyzeErrorDetailed(errorText, options);
+        const result = await analyzeErrorDetailed(errorText, analysisOptions);
+        if (waveStop) waveStop();
         if (ciMode) {
           const sections = parseStructuredResponse(result.raw);
           const location = extractLocation(errorText);
@@ -430,6 +471,7 @@ program
       }
 
     } catch (error) {
+      if (waveStop) waveStop();
       formatError(error.message);
       process.exit(1);
     }
@@ -477,6 +519,7 @@ const fixCmd = program
   .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--dry-run', 'No-op (for CI smoke checks)')
   .action(async (logFileArg, options) => {
+    let waveStop = null;
     try {
       if (options.dryRun) return;
       if (options.color === false) {
@@ -490,6 +533,9 @@ const fixCmd = program
       if (shouldRenderBanner(options)) {
         renderBanner({ theme: options.theme, customThemes, customThemesOnly });
       }
+      waveStop = shouldRenderBanner(options)
+        ? startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly })
+        : null;
 
       let logText = '';
       if (options.stdin) {
@@ -517,9 +563,11 @@ const fixCmd = program
         extraContext: contextText,
         customThemes,
         customThemesOnly,
+        ...(waveStop ? { noSpinner: true } : {}),
       };
 
       const result = await analyzeFixDetailed(errorBlock, analysisOptions);
+      if (waveStop) waveStop();
       let output = '';
 
       if (options.raw) {
@@ -808,6 +856,7 @@ fixCmd
       }
       if (steps) steps.stop();
     } catch (error) {
+      if (waveStop) waveStop();
       if (steps) steps.fail('Fix failed');
       formatError(error.message);
       process.exit(1);
@@ -836,6 +885,7 @@ program
   .option('--ci', 'Emit GitHub Actions annotations and set exit code')
   .action(async (commandParts, options) => {
     const cmd = commandParts.join(' ');
+    let waveStop = null;
 
     if (options.color === false) {
       chalk.level = 0;
@@ -900,10 +950,14 @@ program
 
       try {
         const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
-        const analysisOptions = { ...options, extraContext, noSpinner: true };
+        waveStop = shouldRenderBanner(options)
+          ? startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly })
+          : null;
+        const analysisOptions = { ...options, extraContext, ...(waveStop ? { noSpinner: true } : {}) };
 
         if (options.json || options.raw) {
           const analysis = await analyzeErrorDetailed(errorOutput, analysisOptions);
+          if (waveStop) waveStop();
           if (options.raw) {
             console.log(analysis.raw);
           } else {
@@ -919,6 +973,7 @@ program
           }
         } else {
           const analysis = await analyzeErrorDetailed(errorOutput, analysisOptions);
+          if (waveStop) waveStop();
           if (ciMode) {
             const sections = parseStructuredResponse(analysis.raw);
             const location = extractLocation(errorOutput);
@@ -937,10 +992,12 @@ program
         if (ciMode) process.exitCode = 1;
         else process.exitCode = exitCode || 1;
       } catch (analyzeErr) {
+        if (waveStop) waveStop();
         formatError(analyzeErr.message);
         process.exit(1);
       }
     } catch (execError) {
+      if (waveStop) waveStop();
       formatError(execError.message);
       process.exit(1);
     }
