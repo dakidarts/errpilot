@@ -132,6 +132,88 @@ async function checkGoogle({ baseUrl, apiKey, model, timeoutMs }) {
   }
 }
 
+async function probeOpenAICompat({ baseUrl, apiKey, model, timeoutMs }) {
+  if (!baseUrl || !apiKey || !model) return { ok: false, message: 'missing baseUrl/apiKey/model' };
+  try {
+    const url = `${baseUrl.replace(/\/+$/g, '')}/chat/completions`;
+    const response = await fetchWithTimeout(url, {
+      timeoutMs,
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: 'You are a health check.' },
+          { role: 'user', content: 'Reply with OK.' },
+        ],
+        temperature: 0,
+        max_tokens: 4,
+      }),
+    });
+    if (!response.ok) {
+      return { ok: false, message: `HTTP ${response.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, message: err.message };
+  }
+}
+
+async function probeAnthropic({ baseUrl, apiKey, model, timeoutMs }) {
+  if (!baseUrl || !apiKey || !model) return { ok: false, message: 'missing baseUrl/apiKey/model' };
+  try {
+    const url = `${baseUrl.replace(/\/+$/g, '')}/v1/messages`;
+    const response = await fetchWithTimeout(url, {
+      timeoutMs,
+      method: 'POST',
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 4,
+        temperature: 0,
+        system: 'You are a health check.',
+        messages: [{ role: 'user', content: 'Reply with OK.' }],
+      }),
+    });
+    if (!response.ok) {
+      return { ok: false, message: `HTTP ${response.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, message: err.message };
+  }
+}
+
+async function probeGoogle({ baseUrl, apiKey, model, timeoutMs }) {
+  if (!baseUrl || !apiKey || !model) return { ok: false, message: 'missing baseUrl/apiKey/model' };
+  try {
+    const url = `${baseUrl.replace(/\/+$/g, '')}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const response = await fetchWithTimeout(url, {
+      timeoutMs,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: 'You are a health check.' }] },
+        contents: [{ role: 'user', parts: [{ text: 'Reply with OK.' }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 4 },
+      }),
+    });
+    if (!response.ok) {
+      return { ok: false, message: `HTTP ${response.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, message: err.message };
+  }
+}
+
 // ─── Main Program ────────────────────────────────────────
 
 program
@@ -754,6 +836,7 @@ providersCmd
   .option('--active', 'Check only the active provider')
   .option('--model <name>', 'Override model for checks')
   .option('--timeout <ms>', 'Request timeout in ms', parseInt, 5000)
+  .option('--probe', 'Send a tiny completion to validate auth + model')
   .option('--json', 'Output JSON')
   .action(async (options) => {
     const presets = listProviderPresets();
@@ -805,14 +888,29 @@ providersCmd
         const check = await checkGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
         result.baseUrl = p.baseUrl;
+        if (options.probe) {
+          const probe = await probeGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
+          result.probeOk = probe.ok;
+          if (!probe.ok) result.probeMessage = probe.message || 'probe failed';
+        }
       } else if (p.type === 'openai_compat') {
         const check = await checkOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
         result.baseUrl = p.baseUrl;
+        if (options.probe) {
+          const probe = await probeOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
+          result.probeOk = probe.ok;
+          if (!probe.ok) result.probeMessage = probe.message || 'probe failed';
+        }
       } else if (p.type === 'anthropic') {
         const ok = Boolean(p.apiKey);
         result = { ...result, ok, hasModel: null, message: ok ? 'auth key set (connectivity check not supported)' : 'API key missing' };
         result.baseUrl = p.baseUrl;
+        if (options.probe) {
+          const probe = await probeAnthropic({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
+          result.probeOk = probe.ok;
+          if (!probe.ok) result.probeMessage = probe.message || 'probe failed';
+        }
       } else {
         result = { ...result, ok: false, hasModel: null, message: 'Unsupported provider type' };
       }
@@ -834,10 +932,17 @@ providersCmd
         : r.hasModel
           ? chalk.green('model: found')
           : chalk.yellow('model: missing');
-      console.log(`  ${chalk.cyan(r.id)} — ${status}, ${modelStatus}`);
+      const probeStatus = r.probeOk === undefined
+        ? null
+        : r.probeOk
+          ? chalk.green('probe: ok')
+          : chalk.red('probe: fail');
+      const suffix = probeStatus ? `, ${probeStatus}` : '';
+      console.log(`  ${chalk.cyan(r.id)} — ${status}, ${modelStatus}${suffix}`);
       if (r.baseUrl) console.log(`    baseUrl: ${r.baseUrl}`);
       if (r.model) console.log(`    model: ${r.model}`);
       if (r.message) console.log(`    info: ${r.message}`);
+      if (r.probeMessage) console.log(`    probe: ${r.probeMessage}`);
     }
     console.log('');
   });
