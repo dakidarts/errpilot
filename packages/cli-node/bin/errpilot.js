@@ -42,12 +42,11 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   bannerRendered = true;
   const palette = getThemePalette(theme, customThemes, customThemesOnly);
   const art = [
-    '███████╗██████╗ ██████╗ ██████╗ ██╗██╗      ██████╗ ████████╗',
-    '██╔════╝██╔══██╗██╔══██╗██╔══██╗██║██║     ██╔═══██╗╚══██╔══╝',
-    '█████╗  ██████╔╝██████╔╝██████╔╝██║██║     ██║   ██║   ██║   ',
-    '██╔══╝  ██╔══██╗██╔══██╗██╔══██╗██║██║     ██║   ██║   ██║   ',
-    '███████╗██║  ██║██║  ██║██║  ██║██║███████╗╚██████╔╝   ██║   ',
-    '╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝╚══════╝ ╚═════╝    ╚═╝   ',
+    'EEEEEE  RRRRR   RRRRR   PPPPP   IIIII  LLLLL  OOOOO  TTTTT',
+    'EE      RR  RR  RR  RR  PP  PP    II   LL     OO  OO   TT ',
+    'EEEE    RRRRR   RRRRR   PPPPP     II   LL     OO  OO   TT ',
+    'EE      RR RR   RR RR   PP        II   LL     OO  OO   TT ',
+    'EEEEEE  RR  RR  RR  RR  PP       IIIII LLLLL  OOOOO    TT ',
   ];
   const line = chalk.hex(palette.muted)('─'.repeat(64));
   console.log('');
