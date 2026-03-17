@@ -5,9 +5,11 @@
 export const PROVIDER_PRESETS = {
   ollama: {
     type: 'ollama',
+    label: 'Ollama (local)',
   },
   openai: {
     type: 'openai_compat',
+    label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     apiKeyEnv: 'OPENAI_API_KEY',
     apiKeyConfig: 'openaiKey',
@@ -15,6 +17,7 @@ export const PROVIDER_PRESETS = {
   },
   anthropic: {
     type: 'anthropic',
+    label: 'Anthropic',
     baseUrl: 'https://api.anthropic.com',
     apiKeyEnv: 'ANTHROPIC_API_KEY',
     apiKeyConfig: 'anthropicKey',
@@ -22,6 +25,7 @@ export const PROVIDER_PRESETS = {
   },
   google: {
     type: 'google',
+    label: 'Google Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com',
     apiKeyEnv: 'GOOGLE_API_KEY',
     apiKeyConfig: 'googleKey',
@@ -29,6 +33,7 @@ export const PROVIDER_PRESETS = {
   },
   mistral: {
     type: 'openai_compat',
+    label: 'Mistral',
     baseUrl: 'https://api.mistral.ai/v1',
     apiKeyEnv: 'MISTRAL_API_KEY',
     apiKeyConfig: 'mistralKey',
@@ -36,6 +41,7 @@ export const PROVIDER_PRESETS = {
   },
   deepseek: {
     type: 'openai_compat',
+    label: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com/v1',
     apiKeyEnv: 'DEEPSEEK_API_KEY',
     apiKeyConfig: 'deepseekKey',
@@ -43,6 +49,7 @@ export const PROVIDER_PRESETS = {
   },
   alibaba: {
     type: 'openai_compat',
+    label: 'Alibaba DashScope (Qwen)',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     apiKeyEnv: 'DASHSCOPE_API_KEY',
     apiKeyConfig: 'alibabaKey',
@@ -50,6 +57,7 @@ export const PROVIDER_PRESETS = {
   },
   kimi: {
     type: 'openai_compat',
+    label: 'Kimi (Moonshot)',
     baseUrl: 'https://api.moonshot.cn/v1',
     apiKeyEnv: 'MOONSHOT_API_KEY',
     apiKeyConfig: 'kimiKey',
@@ -57,6 +65,7 @@ export const PROVIDER_PRESETS = {
   },
   minimax: {
     type: 'openai_compat',
+    label: 'MiniMax',
     baseUrl: 'https://api.minimax.chat/v1',
     apiKeyEnv: 'MINIMAX_API_KEY',
     apiKeyConfig: 'minimaxKey',
@@ -64,6 +73,7 @@ export const PROVIDER_PRESETS = {
   },
   zhipu: {
     type: 'openai_compat',
+    label: 'Zhipu/GLM',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     apiKeyEnv: 'ZHIPU_API_KEY',
     apiKeyConfig: 'zhipuKey',
@@ -71,6 +81,7 @@ export const PROVIDER_PRESETS = {
   },
   nvidia: {
     type: 'openai_compat',
+    label: 'NVIDIA NIM',
     baseUrl: 'https://integrate.api.nvidia.com/v1',
     apiKeyEnv: 'NVIDIA_API_KEY',
     apiKeyConfig: 'nvidiaKey',
@@ -78,6 +89,7 @@ export const PROVIDER_PRESETS = {
   },
   meta: {
     type: 'openai_compat',
+    label: 'Meta (via NIM)',
     baseUrl: 'https://integrate.api.nvidia.com/v1',
     apiKeyEnv: 'NVIDIA_API_KEY',
     apiKeyConfig: 'nvidiaKey',
@@ -85,6 +97,7 @@ export const PROVIDER_PRESETS = {
   },
   nemotron: {
     type: 'openai_compat',
+    label: 'Nemotron (via NIM)',
     baseUrl: 'https://integrate.api.nvidia.com/v1',
     apiKeyEnv: 'NVIDIA_API_KEY',
     apiKeyConfig: 'nvidiaKey',
@@ -92,6 +105,7 @@ export const PROVIDER_PRESETS = {
   },
   compat: {
     type: 'openai_compat',
+    label: 'OpenAI-Compatible',
     baseUrl: '',
     apiKeyEnv: 'ERRPILOT_API_KEY',
     apiKeyConfig: 'compatKey',
@@ -101,4 +115,8 @@ export const PROVIDER_PRESETS = {
 
 export function getProviderPreset(provider) {
   return PROVIDER_PRESETS[provider] || null;
+}
+
+export function listProviderPresets() {
+  return Object.entries(PROVIDER_PRESETS).map(([id, preset]) => ({ id, ...preset }));
 }

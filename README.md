@@ -92,6 +92,18 @@ errpilot config set googleModel <model>
 | Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | OpenAI-Compatible | `compat` | `compatKey` | `ERRPILOT_API_KEY` |
 
+### Providers Command
+
+```bash
+errpilot providers
+errpilot providers --details
+errpilot providers --active
+errpilot providers --provider openai --details
+errpilot providers --env
+errpilot providers --missing
+errpilot providers --json
+```
+
 ### OpenAI-Compatible Providers
 
 ```bash

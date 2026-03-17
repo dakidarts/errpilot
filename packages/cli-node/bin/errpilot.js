@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { buildFixContext } from '../src/fix.js';
+import { listProviderPresets } from '../src/providers/presets.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -594,6 +595,89 @@ program
     }
     console.log('');
     console.log(chalk.dim('  Want to add a plugin? Contribute at https://github.com/dakidarts/errpilot'));
+    console.log('');
+  });
+
+// ─── Providers Command ───────────────────────────────────
+
+program
+  .command('providers')
+  .description('List and inspect supported providers')
+  .option('--provider <id>', 'Show details for a provider id')
+  .option('--active', 'Show only the active provider')
+  .option('--json', 'Output JSON')
+  .option('--env', 'Print export lines for provider API keys')
+  .option('--missing', 'Show only providers missing API keys')
+  .option('--details', 'Include all fields')
+  .action((options) => {
+    const presets = listProviderPresets();
+    const allConfig = getAllConfig();
+    const activeProvider = allConfig.provider || 'ollama';
+
+    let list = presets.map(preset => {
+      const envKey = preset.apiKeyEnv || '';
+      const configKey = preset.apiKeyConfig || '';
+      const modelKey = preset.modelConfig || '';
+      const envValue = envKey ? process.env[envKey] : '';
+      const cfgValue = configKey ? allConfig[configKey] : '';
+      const hasKey = preset.type === 'ollama' ? true : Boolean(envValue || cfgValue);
+      return {
+        id: preset.id,
+        label: preset.label || preset.id,
+        type: preset.type,
+        baseUrl: preset.baseUrl || '',
+        apiKeyEnv: envKey,
+        apiKeyConfig: configKey,
+        modelConfig: modelKey,
+        hasKey,
+        active: preset.id === activeProvider,
+      };
+    });
+
+    if (options.provider) {
+      list = list.filter(p => p.id === options.provider);
+      if (list.length === 0) {
+        formatError(`Unknown provider "${options.provider}".`);
+        process.exit(1);
+      }
+    }
+
+    if (options.active) {
+      list = list.filter(p => p.active);
+    }
+
+    if (options.missing) {
+      list = list.filter(p => !p.hasKey);
+    }
+
+    if (options.json) {
+      console.log(JSON.stringify(list, null, 2));
+      return;
+    }
+
+    if (options.env) {
+      for (const p of list) {
+        if (!p.apiKeyEnv) continue;
+        console.log(`export ${p.apiKeyEnv}=`);
+      }
+      return;
+    }
+
+    console.log('');
+    console.log(chalk.bold.white('  🔌 Providers'));
+    console.log(chalk.dim('  ─'.repeat(20)));
+    for (const p of list) {
+      const status = p.active ? chalk.green('active') : chalk.dim('idle');
+      const keyStatus = p.hasKey ? chalk.green('key set') : chalk.yellow('key missing');
+      console.log(`  ${chalk.cyan(p.id)} ${chalk.dim(`(${p.label})`)} — ${status}, ${keyStatus}`);
+      if (options.details) {
+        if (p.baseUrl) console.log(`    baseUrl: ${p.baseUrl}`);
+        if (p.apiKeyEnv) console.log(`    env: ${p.apiKeyEnv}`);
+        if (p.apiKeyConfig) console.log(`    config: ${p.apiKeyConfig}`);
+        if (p.modelConfig) console.log(`    model: ${p.modelConfig}`);
+        console.log(`    type: ${p.type}`);
+      }
+    }
     console.log('');
   });
 
