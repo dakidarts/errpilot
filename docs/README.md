@@ -1,81 +1,157 @@
-# ErrPilot Docs
+# ErrPilot Documentation
 
-**Stop Googling errors. Understand them instantly.**
+**Stop Googling Errors. Understand Them Instantly.**
 
-ErrPilot is a fast CLI that turns raw errors into clear explanations and fix suggestions. It works locally (Ollama) or across top cloud providers and is built for CI, batch logs, and real-world debugging.
+This is the main documentation for ErrPilot — a fast CLI that turns cryptic compiler/runtime errors into clear explanations with concrete fixes.
 
-## Demo (GIFs Coming)
+---
 
-- Error → Explanation → Fix
-- Log file → Patch + Diff
-- CI output → Annotations
+## 📚 Documentation Index
+
+For the full documentation with navigation, see **[index.md](index.md)**.
+
+---
+
+## Quick Links
+
+### Getting Started
+
+| Document | Description |
+|----------|-------------|
+| [Getting Started](getting-started.md) | Installation and first steps |
+| [Configuration](configuration.md) | Complete configuration reference |
+| [CLI Reference](cli-reference.md) | Full command-line options |
+
+### Commands
+
+| Document | Description |
+|----------|-------------|
+| [`errpilot`](commands/analyze.md) | Analyze an error message |
+| [`errpilot run`](commands/run.md) | Execute a command and analyze errors |
+| [`errpilot fix`](commands/fix.md) | Generate patches and diffs from error logs |
+| [`errpilot config`](commands/config.md) | Manage configuration |
+| [`errpilot providers`](commands/providers.md) | List and diagnose providers |
+| [`errpilot themes`](commands/themes.md) | Manage color themes |
+| [`errpilot batch`](commands/batch.md) | Analyze multiple error logs |
+| [`errpilot plugins`](commands/plugins.md) | List language plugins |
+| [`errpilot cache`](commands/cache.md) | Manage response cache |
+| [`errpilot diagnose`](commands/diagnose.md) | Run diagnostics |
+
+### Guides
+
+| Document | Description |
+|----------|-------------|
+| [Provider Setup](guides/provider-setup.md) | Detailed setup for all providers |
+| [CI Integration](guides/ci-integration.md) | GitHub Actions and CI workflows |
+| [Fix Mode Workflow](guides/fix-mode.md) | Complete fix mode guide |
+
+### Contributing
+
+| Document | Description |
+|----------|-------------|
+| [Contributing](contributing.md) | How to contribute to ErrPilot |
+
+---
 
 ## Quick Start
 
 ```bash
+# Install
 npm install -g errpilot
 
-# Pipe an error
+# Analyze an error
+errpilot "TypeError: unsupported operand type(s)"
+
+# Pipe from command
 python app.py 2>&1 | errpilot
 
-# Run a command
+# Run and analyze
 errpilot run npm test
 
-# Fix mode from a log
+# Generate fix
 errpilot fix error.log
 ```
 
-## Fix Mode (Patch + Diff)
+---
 
-```bash
-errpilot fix error.log
-errpilot fix error.log --apply
-errpilot fix error.log --apply --test npm test --apply-rollback
+## Features
+
+- 🧠 **Plain-English explanations** — No more deciphering cryptic errors
+- 💡 **Actionable fixes** — With real code suggestions
+- ⚡ **Fix Mode** — Patch + diff straight from error logs
+- 🧪 **CI-ready** — GitHub Actions annotations + JSON output
+- 🗂 **Batch mode** — Analyze many logs at once
+- 🌍 **Multi-provider** — Ollama, OpenAI, Anthropic, Google, and more
+- 🧩 **Plugin system** — Extend language intelligence easily
+- 🧼 **Secret redaction** — Scrubs tokens before sending to LLMs
+- 🧠 **Smart cache** — Faster repeat error analysis
+
+---
+
+## Supported Providers
+
+| Provider | Type |
+|----------|------|
+| Ollama | Local |
+| OpenAI | Cloud |
+| Anthropic | Cloud |
+| Google (Gemini) | Cloud |
+| Mistral | Cloud |
+| Alibaba/Qwen | Cloud |
+| DeepSeek | Cloud |
+| NVIDIA (NIM) | Cloud |
+| OpenAI-Compatible | Custom |
+
+See [Provider Setup](guides/provider-setup.md) for detailed configuration.
+
+---
+
+## Documentation Structure
+
+```
+docs/
+├── index.md              # Main documentation landing page
+├── getting-started.md    # Installation and quick start
+├── configuration.md      # Configuration reference
+├── cli-reference.md      # CLI options reference
+├── contributing.md       # Contributing guide
+├── commands/
+│   ├── analyze.md        # Main error analysis command
+│   ├── run.md            # Run command
+│   ├── fix.md            # Fix command
+│   ├── config.md         # Config command
+│   ├── providers.md      # Providers command
+│   ├── themes.md         # Themes command
+│   ├── batch.md          # Batch command
+│   ├── plugins.md        # Plugins command
+│   ├── cache.md          # Cache command
+│   └── diagnose.md       # Diagnose command
+└── guides/
+    ├── provider-setup.md # Provider setup guide
+    ├── ci-integration.md # CI/CD integration
+    └── fix-mode.md       # Fix mode workflow
 ```
 
-## Batch Mode (Logs at Scale)
+---
 
-```bash
-errpilot batch build.log test.log
-errpilot batch build.log --summary-only
-```
+## External Links
 
-## CI Mode (GitHub Actions)
+- [GitHub Repository](https://github.com/dakidarts/errpilot)
+- [npm Package](https://www.npmjs.com/package/errpilot)
+- [ErrPilot CI Example](https://github.com/dakidarts/errpilot/actions/workflows/errpilot-ci.yml)
 
-```bash
-errpilot --ci "TypeError: x is not a function"
-errpilot run --ci npm test
-```
+---
 
-## Providers
+## License
 
-```bash
-# See all providers
-errpilot providers --details
+MIT © [ErrPilot Contributors](../LICENSE)
 
-# Diagnose + check models
-errpilot providers doctor --all-models 100
+---
 
-# OpenAI-compatible custom endpoint
-errpilot --provider compat --base-url https://api.example.com/v1 --api-key sk-... --model <model>
-```
+<div align="center">
 
-## Built-In Plugins
+**Stop guessing. Start fixing.** 🚀
 
-- Python
-- JavaScript/Node.js
-- Rust
-- Go
-- PHP
-- C#
-- C
-- C++
-- Ruby
-- Java
-- Dart/Flutter
-- Kotlin
-- Swift
+[Get Started](getting-started.md) | [CLI Reference](cli-reference.md) | [Contributing](contributing.md)
 
-## CLI Reference
-
-Full CLI documentation is in `docs/cli.md`.
+</div>

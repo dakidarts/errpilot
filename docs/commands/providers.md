@@ -1,0 +1,372 @@
+# `errpilot providers` — Manage Providers
+
+**List, inspect, and diagnose provider connectivity.**
+
+---
+
+## Synopsis
+
+```bash
+errpilot providers [options]
+errpilot providers doctor [options]
+```
+
+---
+
+## Description
+
+The `providers` command helps you:
+
+- List all supported providers
+- Check which providers have API keys configured
+- Diagnose connectivity and model availability
+- Export environment variable templates
+
+---
+
+## Subcommands
+
+### `errpilot providers`
+
+List all supported providers and their configuration status.
+
+```bash
+errpilot providers
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--provider <id>` | Show details for a specific provider |
+| `--active` | Show only the active provider |
+| `--json` | Output JSON |
+| `--env` | Print export lines for API keys |
+| `--missing` | Show only providers missing API keys |
+| `--details` | Include all fields |
+
+**Examples:**
+
+```bash
+# List all providers
+errpilot providers
+
+# Show only active provider
+errpilot providers --active
+
+# Show details for OpenAI
+errpilot providers --provider openai --details
+
+# Show providers missing keys
+errpilot providers --missing
+
+# Export API key templates
+errpilot providers --env
+
+# JSON output
+errpilot providers --json
+```
+
+**Example Output:**
+
+```
+  🔌 Providers
+  ────────────────────
+  ollama (Ollama) — active, key set
+  openai (OpenAI) — idle, key set
+  anthropic (Anthropic) — idle, key missing
+  google (Google) — idle, key missing
+```
+
+---
+
+### `errpilot providers doctor`
+
+Check provider connectivity and model availability.
+
+```bash
+errpilot providers doctor
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--provider <id>` | Check a specific provider |
+| `--active` | Check only the active provider |
+| `--model <name>` | Override model for checks |
+| `--timeout <ms>` | Request timeout in ms |
+| `--probe` | Send test request to validate auth |
+| `--all-models [limit]` | List available models |
+| `--json` | Output JSON |
+
+**Examples:**
+
+```bash
+# Check all providers
+errpilot providers doctor
+
+# Check only active provider
+errpilot providers doctor --active
+
+# Check specific provider with model
+errpilot providers doctor --provider openai --model gpt-4o-mini
+
+# With custom timeout
+errpilot providers doctor --timeout 8000
+
+# Probe auth + model
+errpilot providers doctor --provider openai --probe
+
+# List available models
+errpilot providers doctor --all-models
+errpilot providers doctor --all-models 100
+
+# JSON output
+errpilot providers doctor --json
+```
+
+**Example Output:**
+
+```
+  🩺 Provider Doctor
+  ───────────────────────
+  ollama — ok, model: found
+    baseUrl: http://localhost:11434
+    model: qwen3.5:4b
+  openai — ok, model: found, probe: ok
+    baseUrl: https://api.openai.com/v1
+    model: gpt-4o-mini
+  anthropic — fail, model: unknown
+    info: API key missing
+```
+
+---
+
+## Supported Providers
+
+| Provider | ID | Type | Key Env |
+|----------|----|------|---------|
+| Ollama | `ollama` | Local | N/A |
+| OpenAI | `openai` | Cloud | `OPENAI_API_KEY` |
+| Anthropic | `anthropic` | Cloud | `ANTHROPIC_API_KEY` |
+| Google (Gemini) | `google` | Cloud | `GOOGLE_API_KEY` |
+| Mistral | `mistral` | Cloud | `MISTRAL_API_KEY` |
+| Alibaba/Qwen | `alibaba` | Cloud | `DASHSCOPE_API_KEY` |
+| Kimi (Moonshot) | `kimi` | Cloud | `MOONSHOT_API_KEY` |
+| MiniMax | `minimax` | Cloud | `MINIMAX_API_KEY` |
+| DeepSeek | `deepseek` | Cloud | `DEEPSEEK_API_KEY` |
+| Z.ai/GLM | `zai` | Cloud | `ZAI_API_KEY` |
+| NVIDIA (NIM) | `nvidia` | Cloud | `NVIDIA_API_KEY` |
+| Meta (via NIM) | `meta` | Cloud | `NVIDIA_API_KEY` |
+| Nemotron (via NIM) | `nemotron` | Cloud | `NVIDIA_API_KEY` |
+| OpenAI-Compatible | `compat` | Custom | `ERRPILOT_API_KEY` |
+
+---
+
+## Examples
+
+### Check Provider Status
+
+```bash
+# List all providers
+errpilot providers
+
+# With full details
+errpilot providers --details
+```
+
+### Diagnose Connectivity
+
+```bash
+# Full diagnostic
+errpilot providers doctor
+
+# Check specific provider
+errpilot providers doctor --provider openai
+
+# With model check
+errpilot providers doctor --provider openai --model gpt-4o-mini
+```
+
+### List Available Models
+
+```bash
+# List models (limited to 50)
+errpilot providers doctor --all-models
+
+# List more models
+errpilot providers doctor --all-models 200
+```
+
+### Export API Key Templates
+
+```bash
+# Get export templates
+errpilot providers --env
+
+# Output:
+# export OPENAI_API_KEY=
+# export ANTHROPIC_API_KEY=
+# export GOOGLE_API_KEY=
+```
+
+### JSON Output for Scripting
+
+```bash
+errpilot providers --json
+errpilot providers doctor --json
+```
+
+---
+
+## Provider Types
+
+### Local Providers
+
+**Ollama** runs locally on your machine:
+
+- No API key required
+- Fast for development
+- Privacy-friendly
+
+```bash
+errpilot config set provider ollama
+errpilot config set ollamaHost http://localhost:11434
+errpilot config set ollamaModel qwen3.5:4b
+```
+
+### Cloud Providers
+
+Cloud providers require an API key:
+
+- OpenAI, Anthropic, Google, etc.
+- Set key via config or environment variable
+
+```bash
+errpilot config set provider openai
+errpilot config set openaiKey sk-...
+```
+
+### OpenAI-Compatible
+
+Custom endpoints that support OpenAI's API format:
+
+```bash
+errpilot config set provider compat
+errpilot config set compatKey your-key
+errpilot config set compatModel your-model
+```
+
+---
+
+## Tips
+
+### Quick Health Check
+
+```bash
+errpilot providers doctor --active
+```
+
+### Check Before Running
+
+Run doctor before using ErrPilot:
+
+```bash
+errpilot providers doctor && errpilot "test error"
+```
+
+### Missing API Keys
+
+```bash
+# See which keys are missing
+errpilot providers --missing
+
+# Get export templates
+errpilot providers --env
+```
+
+### CI Setup
+
+In CI, use environment variables:
+
+```yaml
+env:
+  OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+```
+
+Then verify:
+
+```bash
+errpilot providers doctor --active
+```
+
+---
+
+## Troubleshooting
+
+### Ollama Not Found
+
+```bash
+# Ensure Ollama is running
+ollama serve
+
+# Check connectivity
+errpilot providers doctor --provider ollama
+```
+
+### API Key Missing
+
+```bash
+# Set via config
+errpilot config set openaiKey sk-...
+
+# Or via environment
+export OPENAI_API_KEY=sk-...
+```
+
+### Model Not Available
+
+```bash
+# List available models
+errpilot providers doctor --all-models
+
+# Set correct model
+errpilot config set openaiModel gpt-4o-mini
+```
+
+### Probe Failed
+
+```bash
+# Check API key is valid
+errpilot providers doctor --provider openai --probe
+
+# Verify model name
+errpilot providers doctor --provider openai --model gpt-4o-mini
+```
+
+---
+
+## Related Commands
+
+| Command | Description |
+|---------|-------------|
+| [`errpilot config`](config.md) | Manage configuration |
+| [`errpilot diagnose`](diagnose.md) | Run diagnostics |
+| [Configuration Guide](../configuration.md) | Full configuration reference |
+
+---
+
+## Next Steps
+
+- [Provider Setup Guide](../guides/provider-setup.md) — Detailed setup for all providers
+- [Configuration Guide](../configuration.md) — Complete configuration reference
+- [Diagnose Command](diagnose.md) — Run full diagnostics
+
+---
+
+<div align="center">
+
+**Provider ready?** [Get started analyzing errors](../getting-started.md) 🚀
+
+</div>

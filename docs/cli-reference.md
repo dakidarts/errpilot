@@ -1,0 +1,489 @@
+# CLI Reference
+
+**Complete command-line reference for ErrPilot.**
+
+---
+
+## Table of Contents
+
+- [Main Command](#main-command)
+- [Global Options](#global-options)
+- [Subcommands](#subcommands)
+- [Output Options](#output-options)
+- [Themes](#themes)
+
+---
+
+## Main Command
+
+```bash
+errpilot [options] [error...]
+```
+
+Analyzes an error message and provides plain-English explanations with fix suggestions.
+
+### Basic Usage
+
+```bash
+# Pass error as argument
+errpilot "TypeError: unsupported operand type(s)"
+
+# Pipe from stdin
+python app.py 2>&1 | errpilot
+
+# With provider override
+errpilot --provider openai --model gpt-4o "error"
+```
+
+---
+
+## Global Options
+
+### Provider Options
+
+| Option | Description |
+|--------|-------------|
+| `-p, --provider <provider>` | LLM provider (ollama, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, compat) |
+| `-m, --model <model>` | LLM model name |
+| `--api-key <key>` | Override API key for the selected provider |
+| `--base-url <url>` | Override API base URL for the selected provider |
+
+### Output Options
+
+| Option | Description |
+|--------|-------------|
+| `--json` | Output structured JSON |
+| `--raw` | Output raw LLM response without formatting |
+| `--compact` | Compact output (minimal lines) |
+| `--no-highlight` | Disable syntax highlighting |
+| `--no-color` | Disable color output |
+| `--theme <name>` | Color theme (neon, mono, ocean, terminal-green, sunset) |
+
+### Cache Options
+
+| Option | Description |
+|--------|-------------|
+| `--no-cache` | Disable response cache |
+| `--cache-ttl <hours>` | Cache TTL in hours |
+
+### Redaction Options
+
+| Option | Description |
+|--------|-------------|
+| `--no-redact` | Disable secret redaction |
+| `--redact-emails` | Redact emails as well |
+
+### CI Options
+
+| Option | Description |
+|--------|-------------|
+| `--ci` | Emit GitHub Actions annotations and set exit code |
+| `--dry-run` | No-op (for CI smoke checks) |
+
+### Help
+
+| Option | Description |
+|--------|-------------|
+| `-v, --version` | Show version number |
+| `-h, --help` | Display help |
+
+---
+
+## Subcommands
+
+### `errpilot run <command...>`
+
+Execute a command and analyze any errors.
+
+```bash
+errpilot run npm test
+errpilot run python app.py
+errpilot run --ci cargo build
+```
+
+**Options:** Same as global options plus `--ci` for GitHub Actions annotations.
+
+See [Run Command](commands/run.md) for details.
+
+---
+
+### `errpilot fix [logFile]`
+
+Generate patched code and a unified diff from an error log.
+
+```bash
+errpilot fix error.log
+errpilot fix --stdin < error.log
+errpilot fix error.log --apply --test npm test
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--log <file>` | Error log file |
+| `--stdin` | Read error log from stdin |
+| `--block <index>` | Which error block to use (0-based) |
+| `--max-blocks <n>` | Max error blocks to detect |
+| `--max-lines-per-block <n>` | Max lines per error block |
+| `--context-lines <n>` | Context lines around the error line |
+| `--max-files <n>` | Max files to include for patching |
+| `--max-file-bytes <bytes>` | Max file size for full context |
+| `--full-file` | Always include full file content |
+| `--snippet` | Always include snippets only |
+| `--include <path...>` | Extra files to include as context |
+| `--out <file>` | Write output to a file |
+| `--diff-only` | Only output the diff section |
+| `--code-only` | Only output patched code section |
+| `--apply` | Apply the diff to the working tree |
+| `--apply-check` | Validate the diff applies cleanly |
+| `--apply-stage` | Auto-stage changes after applying |
+| `--apply-backup [file]` | Save diff to a file before applying |
+| `--apply-rollback` | Revert applied changes if tests fail |
+| `--test <command...>` | Run tests after patch generation |
+
+See [Fix Command](commands/fix.md) for details.
+
+---
+
+### `errpilot config`
+
+Manage configuration values.
+
+```bash
+# Set a value
+errpilot config set provider openai
+
+# Get a value
+errpilot config get provider
+
+# List all values
+errpilot config list
+
+# Reset to defaults
+errpilot config reset
+```
+
+**Subcommands:**
+
+| Command | Description |
+|---------|-------------|
+| `config set <key> <value>` | Set a config value |
+| `config get <key>` | Get a config value |
+| `config list` | List all config values |
+| `config reset` | Reset all configuration |
+
+See [Config Command](commands/config.md) for details.
+
+---
+
+### `errpilot providers`
+
+List and inspect supported providers.
+
+```bash
+errpilot providers
+errpilot providers --details
+errpilot providers --active
+errpilot providers --json
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--provider <id>` | Show details for a provider id |
+| `--active` | Show only the active provider |
+| `--json` | Output JSON |
+| `--env` | Print export lines for provider API keys |
+| `--missing` | Show only providers missing API keys |
+| `--details` | Include all fields |
+
+#### `errpilot providers doctor`
+
+Check provider connectivity and model availability.
+
+```bash
+errpilot providers doctor
+errpilot providers doctor --active
+errpilot providers doctor --provider openai --model gpt-4o-mini
+errpilot providers doctor --timeout 8000
+errpilot providers doctor --probe
+errpilot providers doctor --all-models
+errpilot providers doctor --all-models 100
+errpilot providers doctor --json
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--provider <id>` | Check a specific provider id |
+| `--active` | Check only the active provider |
+| `--model <name>` | Override model for checks |
+| `--timeout <ms>` | Request timeout in ms |
+| `--probe` | Send a tiny completion to validate auth + model |
+| `--all-models [limit]` | Print available model list |
+| `--json` | Output JSON |
+
+See [Providers Command](commands/providers.md) for details.
+
+---
+
+### `errpilot cache`
+
+Manage the response cache.
+
+```bash
+errpilot cache clear
+```
+
+**Subcommands:**
+
+| Command | Description |
+|---------|-------------|
+| `cache clear` | Clear the response cache |
+
+See [Cache Command](commands/cache.md) for details.
+
+---
+
+### `errpilot diagnose`
+
+Run a quick environment and provider diagnostic.
+
+```bash
+errpilot diagnose
+```
+
+Shows Node version, platform, provider, model, and connectivity status.
+
+See [Diagnose Command](commands/diagnose.md) for details.
+
+---
+
+### `errpilot themes`
+
+Manage color themes.
+
+```bash
+errpilot themes list
+errpilot themes list --custom-only
+errpilot themes export themes.json
+errpilot themes export themes.json --only-custom
+errpilot themes import themes.json
+errpilot themes import themes.json --replace
+errpilot themes import themes.json --replace-defaults
+errpilot themes import themes.json --replace-defaults --set-active my-theme
+errpilot themes preview
+errpilot themes preview --active
+errpilot themes template theme-template.json
+errpilot themes validate themes.json
+errpilot themes validate themes.json --strict
+```
+
+**Subcommands:**
+
+| Command | Description |
+|---------|-------------|
+| `themes list` | List available themes |
+| `themes export <file>` | Export themes to a JSON file |
+| `themes import <file>` | Import custom themes from a JSON file |
+| `themes preview` | Preview all themes in the terminal |
+| `themes template [file]` | Generate a sample theme JSON template |
+| `themes validate <file>` | Validate a theme JSON file |
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--custom-only` | List/export only custom themes |
+| `--replace` | Replace all existing custom themes |
+| `--replace-defaults` | Use imported themes as the only available themes |
+| `--set-active <name>` | Set active theme after import |
+| `--strict` | Fail if unknown keys are present |
+| `--active` | Preview only the active theme |
+
+See [Themes Command](commands/themes.md) for details.
+
+---
+
+### `errpilot plugins`
+
+List available language plugins.
+
+```bash
+errpilot plugins
+```
+
+Shows all installed plugins for enhanced error analysis.
+
+See [Plugins Command](commands/plugins.md) for details.
+
+---
+
+### `errpilot batch <inputs...>`
+
+Analyze multiple error logs and summarize.
+
+```bash
+errpilot batch build.log test.log
+errpilot batch build.log --summary-only
+errpilot batch build.log --json
+errpilot batch - --ci
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `-p, --provider <provider>` | LLM provider |
+| `-m, --model <model>` | LLM model name |
+| `--api-key <key>` | Override API key |
+| `--base-url <url>` | Override API base URL |
+| `--json` | Output structured JSON |
+| `--raw` | Output raw LLM responses only |
+| `--summary-only` | Only output summary |
+| `--max-errors <n>` | Max errors to analyze |
+| `--no-cache` | Disable response cache |
+| `--cache-ttl <hours>` | Cache TTL in hours |
+| `--no-redact` | Disable secret redaction |
+| `--redact-emails` | Redact emails as well |
+| `--no-color` | Disable color output |
+| `--compact` | Compact output |
+| `--no-highlight` | Disable syntax highlighting |
+| `--theme <name>` | Color theme |
+| `--ci` | Emit GitHub Actions annotations |
+
+See [Batch Command](commands/batch.md) for details.
+
+---
+
+## Output Options
+
+### JSON Output
+
+```bash
+errpilot --json "error"
+errpilot fix error.log --json
+```
+
+Returns structured JSON with analysis results.
+
+### Raw Output
+
+```bash
+errpilot --raw "error"
+```
+
+Returns the raw LLM response without formatting.
+
+### CI Mode
+
+```bash
+errpilot --ci "error"
+errpilot run --ci npm test
+```
+
+Emits GitHub Actions annotations and sets exit code on errors.
+
+---
+
+## Themes
+
+### Built-in Themes
+
+| Theme | Description |
+|-------|-------------|
+| `neon` | Default theme with bright colors |
+| `mono` | Monochrome/grayscale theme |
+| `ocean` | Blue/green ocean-inspired colors |
+| `terminal-green` | Classic terminal green |
+| `sunset` | Warm orange/red sunset colors |
+
+### Using Themes
+
+```bash
+# Set default theme
+errpilot config set theme ocean
+
+# Override per command
+errpilot --theme sunset "error"
+
+# Preview all themes
+errpilot themes preview
+```
+
+See [Themes Command](commands/themes.md) for creating custom themes.
+
+---
+
+## Examples
+
+### Basic Analysis
+
+```bash
+# Simple error analysis
+errpilot "TypeError: x is not a function"
+
+# With specific provider
+errpilot --provider openai --model gpt-4o "error"
+```
+
+### Run and Analyze
+
+```bash
+# Run tests and analyze failures
+errpilot run npm test
+
+# CI mode with annotations
+errpilot run --ci cargo test
+```
+
+### Fix Mode
+
+```bash
+# Generate fix from log
+errpilot fix error.log
+
+# Apply fix and run tests
+errpilot fix error.log --apply --test npm test
+
+# With rollback on test failure
+errpilot fix error.log --apply --test npm test --apply-rollback
+```
+
+### Batch Processing
+
+```bash
+# Analyze multiple logs
+errpilot batch build.log test.log
+
+# Summary only
+errpilot batch build.log --summary-only
+```
+
+---
+
+## Exit Codes
+
+| Code | Description |
+|------|-------------|
+| `0` | Success (no error or analysis completed) |
+| `1` | Error analysis completed with errors (CI mode) or command failed |
+
+---
+
+## Next Steps
+
+- [Getting Started](getting-started.md) — Installation and quick start
+- [Configuration](configuration.md) — Complete configuration reference
+- [Command Guides](#subcommands) — Detailed command documentation
+
+---
+
+<div align="center">
+
+**Need more details?** Check out the [command-specific guides](#subcommands) 🚀
+
+</div>

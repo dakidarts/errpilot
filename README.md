@@ -136,7 +136,7 @@ errpilot --provider compat --base-url https://api.example.com/v1 --api-key sk-..
 ## 📚 Docs
 
 - [`docs/README.md`](https://github.com/dakidarts/errpilot/blob/main/docs/README.md) — Landing page + examples
-- [`docs/cli.md`](https://github.com/dakidarts/errpilot/blob/main/docs/cli.md) — Full CLI reference
+- [`docs/guides/ci-integration.md`](https://github.com/dakidarts/errpilot/blob/main/docs/cli.md) — Full CLI reference
 
 ### Common Configs
 

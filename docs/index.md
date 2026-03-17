@@ -1,0 +1,149 @@
+# ErrPilot Documentation
+
+**Stop Googling Errors. Understand Them Instantly.**
+
+ErrPilot is a fast CLI that turns cryptic compiler/runtime errors into clear explanations with concrete fixes. It runs locally with Ollama or across best-in-class cloud providers — and it's built for CI, batch logs, and real-world debugging.
+
+---
+
+## 🚀 Quick Start
+
+```bash
+# Install
+npm install -g errpilot
+
+# Pipe an error
+python app.py 2>&1 | errpilot
+
+# Run a command
+errpilot run npm test
+
+# Fix mode from a log
+errpilot fix error.log
+```
+
+---
+
+## 📚 Documentation
+
+### Getting Started
+
+| Guide | Description |
+|-------|-------------|
+| [Getting Started](getting-started.md) | Installation and first steps |
+| [Configuration](configuration.md) | Complete configuration reference |
+| [CLI Reference](cli-reference.md) | Full command-line options |
+
+### Commands
+
+| Command | Description |
+|---------|-------------|
+| [`errpilot`](commands/analyze.md) | Analyze an error message |
+| [`errpilot run`](commands/run.md) | Execute a command and analyze errors |
+| [`errpilot fix`](commands/fix.md) | Generate patches and diffs from error logs |
+| [`errpilot config`](commands/config.md) | Manage configuration |
+| [`errpilot providers`](commands/providers.md) | List and diagnose providers |
+| [`errpilot themes`](commands/themes.md) | Manage color themes |
+| [`errpilot batch`](commands/batch.md) | Analyze multiple error logs |
+| [`errpilot plugins`](commands/plugins.md) | List language plugins |
+| [`errpilot cache`](commands/cache.md) | Manage response cache |
+| [`errpilot diagnose`](commands/diagnose.md) | Run diagnostics |
+
+### Guides
+
+| Guide | Description |
+|-------|-------------|
+| [Provider Setup](guides/provider-setup.md) | Detailed setup for all providers |
+| [CI Integration](guides/ci-integration.md) | GitHub Actions and CI workflows |
+| [Fix Mode Workflow](guides/fix-mode.md) | Complete fix mode guide |
+
+### Contributing
+
+| Guide | Description |
+|-------|-------------|
+| [Contributing](../CONTRIBUTING.md) | How to contribute to ErrPilot |
+
+---
+
+## ✨ Key Features
+
+- 🧠 **Plain-English explanations** — No more deciphering cryptic errors
+- 💡 **Actionable fixes** — With real code suggestions
+- ⚡ **Fix Mode** — Patch + diff straight from error logs
+- 🧪 **CI-ready** — GitHub Actions annotations + JSON output
+- 🗂 **Batch mode** — Analyze many logs at once
+- 🌍 **Multi-provider** — Ollama, OpenAI, Anthropic, Google, Mistral, DeepSeek, and more
+- 🧩 **Plugin system** — Extend language intelligence easily
+- 🧼 **Secret redaction** — Scrubs tokens before sending to LLMs
+- 🧠 **Smart cache** — Faster repeat error analysis
+
+---
+
+## 🔌 Supported Providers
+
+| Provider | Provider ID | Local/Cloud |
+|----------|-------------|-------------|
+| Ollama | `ollama` | Local |
+| OpenAI | `openai` | Cloud |
+| Anthropic | `anthropic` | Cloud |
+| Google (Gemini) | `google` | Cloud |
+| Mistral | `mistral` | Cloud |
+| Alibaba/Qwen | `alibaba` | Cloud |
+| Kimi (Moonshot) | `kimi` | Cloud |
+| MiniMax | `minimax` | Cloud |
+| DeepSeek | `deepseek` | Cloud |
+| Z.ai/GLM | `zai` | Cloud |
+| NVIDIA (NIM) | `nvidia` | Cloud |
+| Meta (via NIM) | `meta` | Cloud |
+| Nemotron (via NIM) | `nemotron` | Cloud |
+| OpenAI-Compatible | `compat` | Cloud/Self-hosted |
+
+See [Provider Setup](guides/provider-setup.md) for detailed configuration.
+
+---
+
+## 🧩 Built-In Plugins
+
+ErrPilot includes plugins for enhanced error analysis:
+
+| Plugin | Language |
+|--------|----------|
+| 🐍 Python | Python |
+| 🟨 JavaScript | JS/Node.js |
+| 🦀 Rust | Rust |
+| 🐹 Go | Go |
+| 🐘 PHP | PHP |
+| ♯ C# | C#/.NET |
+| 🧱 C | C |
+| 🧩 C++ | C++ |
+| 💎 Ruby | Ruby |
+| ☕ Java | Java |
+| 🎯 Dart/Flutter | Dart |
+| 🧠 Kotlin | Kotlin |
+| 🍎 Swift | Swift |
+
+---
+
+## 📦 Installation
+
+```bash
+npm install -g errpilot
+```
+
+See [Getting Started](getting-started.md) for detailed installation instructions.
+
+---
+
+## 🔗 Links
+
+- [GitHub Repository](https://github.com/dakidarts/errpilot)
+- [npm Package](https://www.npmjs.com/package/errpilot)
+- [ErrPilot CI Example](https://github.com/dakidarts/errpilot/actions/workflows/errpilot-ci.yml)
+
+---
+
+<div align="center">
+
+**Stop guessing. Start fixing.** 🚀
+
+</div>
