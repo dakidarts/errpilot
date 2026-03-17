@@ -84,6 +84,7 @@ errpilot fix error.log
 | Provider | Provider ID | Local/Cloud |
 |----------|-------------|-------------|
 | Ollama | `ollama` | Local |
+| LM Studio | `lmstudio` | Local |
 | OpenAI | `openai` | Cloud |
 | Anthropic | `anthropic` | Cloud |
 | Google (Gemini) | `google` | Cloud |
@@ -96,7 +97,7 @@ errpilot fix error.log
 | NVIDIA (NIM) | `nvidia` | Cloud |
 | Meta (via NIM) | `meta` | Cloud |
 | Nemotron (via NIM) | `nemotron` | Cloud |
-| OpenAI-Compatible | `compat` | Cloud/Self-hosted |
+| OpenAI-Compatible | `openai-compatible` | Cloud/Self-hosted |
 
 See [Provider Setup](guides/provider-setup.md) for detailed configuration.
 

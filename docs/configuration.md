@@ -129,13 +129,7 @@ errpilot config reset
 | NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` | `nvidiaModel` |
 | Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` | `metaModel` |
 | Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` | `nemotronModel` |
-| OpenAI-Compatible | `compat` | `compatKey` | `ERRPILOT_API_KEY` | `compatModel` |
-| DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` | `deepseekModel` |
-| Z.ai/GLM | `zai` | `zaiKey` | `ZAI_API_KEY` | `zaiModel` |
-| NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` | `nvidiaModel` |
-| Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` | `metaModel` |
-| Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` | `nemotronModel` |
-| OpenAI-Compatible | `compat` | `compatKey` | `ERRPILOT_API_KEY` | `compatModel` |
+| OpenAI-Compatible | `openai-compatible` | `openaiCompatibleKey` | `ERRPILOT_API_KEY` | `openaiCompatibleModel` |
 
 ### Configure a Provider
 
@@ -175,9 +169,9 @@ errpilot config set googleModel gemini-1.5-pro
 
 **OpenAI-Compatible (Custom Endpoint):**
 ```bash
-errpilot config set provider compat
-errpilot config set compatKey your-api-key
-errpilot config set compatModel your-model
+errpilot config set provider openai-compatible
+errpilot config set openaiCompatibleKey your-api-key
+errpilot config set openaiCompatibleModel your-model
 ```
 
 ---
@@ -220,8 +214,8 @@ errpilot config set compatModel your-model
 | `nvidiaModel` | NVIDIA model | `""` |
 | `metaModel` | Meta model (via NIM) | `""` |
 | `nemotronModel` | Nemotron model (via NIM) | `""` |
-| `compatKey` | OpenAI-compatible API key | `""` |
-| `compatModel` | OpenAI-compatible model | `""` |
+| `openaiCompatibleKey` | OpenAI-compatible API key | `""` |
+| `openaiCompatibleModel` | OpenAI-compatible model | `""` |
 
 ### Behavior Settings
 

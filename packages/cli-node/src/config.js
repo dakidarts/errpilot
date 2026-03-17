@@ -27,6 +27,7 @@ const config = new Conf({
         'nvidia',
         'meta',
         'nemotron',
+        'openai-compatible',
         'compat',
       ],
     },
@@ -138,6 +139,14 @@ const config = new Conf({
       type: 'string',
       default: '',
     },
+    openaiCompatibleKey: {
+      type: 'string',
+      default: '',
+    },
+    openaiCompatibleModel: {
+      type: 'string',
+      default: '',
+    },
     ollamaModel: {
       type: 'string',
       default: 'mistral',
@@ -225,6 +234,9 @@ export function getEffectiveModel(provider) {
   if (activeProvider === 'ollama') return getConfig('ollamaModel');
   if (activeProvider === 'lmstudio') return getConfig('lmstudioModel');
   if (activeProvider === 'openai') return getConfig('openaiModel');
+  if (activeProvider === 'openai-compatible') {
+    return getConfig('openaiCompatibleModel') || getConfig('compatModel');
+  }
 
   const preset = getProviderPreset(activeProvider);
   if (preset?.modelConfig) {
@@ -256,7 +268,8 @@ export function resolveProviderConfig(options = {}) {
 
   const apiKey = options.apiKey
     || (preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : undefined)
-    || (preset.apiKeyConfig ? getConfig(preset.apiKeyConfig) : undefined);
+    || (preset.apiKeyConfig ? getConfig(preset.apiKeyConfig) : undefined)
+    || (provider === 'openai-compatible' ? getConfig('compatKey') : undefined);
 
   const baseUrl = options.baseUrl || preset.baseUrl;
 

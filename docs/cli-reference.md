@@ -43,7 +43,7 @@ errpilot --provider openai --model gpt-4o "error"
 
 | Option | Description |
 |--------|-------------|
-| `-p, --provider <provider>` | LLM provider (ollama, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, compat) |
+| `-p, --provider <provider>` | LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, openai-compatible) |
 | `-m, --model <model>` | LLM model name |
 | `--api-key <key>` | Override API key for the selected provider |
 | `--base-url <url>` | Override API base URL for the selected provider |

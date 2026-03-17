@@ -216,7 +216,7 @@ Configuration can also be set via environment variables:
 | `DEEPSEEK_API_KEY` | `deepseekKey` |
 | `ZAI_API_KEY` | `zaiKey` |
 | `NVIDIA_API_KEY` | `nvidiaKey` |
-| `ERRPILOT_API_KEY` | `compatKey` |
+| `ERRPILOT_API_KEY` | `openaiCompatibleKey` |
 
 Environment variables take precedence over stored configuration.
 

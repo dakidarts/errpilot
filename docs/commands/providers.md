@@ -152,6 +152,7 @@ errpilot providers doctor --json
 | Provider | ID | Type | Key Env |
 |----------|----|------|---------|
 | Ollama | `ollama` | Local | N/A |
+| LM Studio | `lmstudio` | Local | N/A |
 | OpenAI | `openai` | Cloud | `OPENAI_API_KEY` |
 | Anthropic | `anthropic` | Cloud | `ANTHROPIC_API_KEY` |
 | Google (Gemini) | `google` | Cloud | `GOOGLE_API_KEY` |
@@ -164,7 +165,7 @@ errpilot providers doctor --json
 | NVIDIA (NIM) | `nvidia` | Cloud | `NVIDIA_API_KEY` |
 | Meta (via NIM) | `meta` | Cloud | `NVIDIA_API_KEY` |
 | Nemotron (via NIM) | `nemotron` | Cloud | `NVIDIA_API_KEY` |
-| OpenAI-Compatible | `compat` | Custom | `ERRPILOT_API_KEY` |
+| OpenAI-Compatible | `openai-compatible` | Custom | `ERRPILOT_API_KEY` |
 
 ---
 
@@ -257,9 +258,9 @@ errpilot config set openaiKey sk-...
 Custom endpoints that support OpenAI's API format:
 
 ```bash
-errpilot config set provider compat
-errpilot config set compatKey your-key
-errpilot config set compatModel your-model
+errpilot config set provider openai-compatible
+errpilot config set openaiCompatibleKey your-key
+errpilot config set openaiCompatibleModel your-model
 ```
 
 ---

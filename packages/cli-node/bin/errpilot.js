@@ -248,7 +248,7 @@ program
   .name('errpilot')
   .description(`${description}\n\n  🚀 Your AI debugging co-pilot.\n  Pipe an error or pass it as an argument to get instant help.`)
   .version(version, '-v, --version')
-  .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, compat)', undefined)
+  .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, openai-compatible)', undefined)
   .option('-m, --model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -384,7 +384,7 @@ program
   .option('--compact', 'Compact output (minimal lines)')
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
-  .option('--provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, compat)', undefined)
+  .option('--provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, openai-compatible)', undefined)
   .option('--model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -744,6 +744,8 @@ configCmd
       nemotronModel: '',
       compatKey: '',
       compatModel: '',
+      openaiCompatibleKey: '',
+      openaiCompatibleModel: '',
       cache: true,
       cacheTtlHours: 48,
       redact: true,
@@ -811,8 +813,13 @@ providersCmd
         modelConfig: modelKey,
         hasKey,
         active: preset.id === activeProvider,
+        deprecated: Boolean(preset.deprecated),
       };
     });
+
+    if (!options.provider) {
+      list = list.filter(p => !p.deprecated);
+    }
 
     if (options.provider) {
       list = list.filter(p => p.id === options.provider);
@@ -895,9 +902,13 @@ providersCmd
         apiKey: envValue || cfgValue || '',
         model: modelValue,
         active: preset.id === activeProvider,
+        deprecated: Boolean(preset.deprecated),
       };
     });
 
+    if (!options.provider) {
+      list = list.filter(p => !p.deprecated);
+    }
     if (options.provider) {
       list = list.filter(p => p.id === options.provider);
       if (list.length === 0) {

@@ -107,13 +107,22 @@ export const PROVIDER_PRESETS = {
     apiKeyConfig: 'nvidiaKey',
     modelConfig: 'nemotronModel',
   },
-  compat: {
+  'openai-compatible': {
     type: 'openai_compat',
     label: 'OpenAI-Compatible',
     baseUrl: '',
     apiKeyEnv: 'ERRPILOT_API_KEY',
+    apiKeyConfig: 'openaiCompatibleKey',
+    modelConfig: 'openaiCompatibleModel',
+  },
+  compat: {
+    type: 'openai_compat',
+    label: 'Compat (deprecated)',
+    baseUrl: '',
+    apiKeyEnv: 'ERRPILOT_API_KEY',
     apiKeyConfig: 'compatKey',
     modelConfig: 'compatModel',
+    deprecated: true,
   },
 };
 

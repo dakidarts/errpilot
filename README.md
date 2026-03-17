@@ -106,7 +106,7 @@ errpilot config set zaiModel <model>
 | NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` |
-| OpenAI-Compatible | `compat` | `compatKey` | `ERRPILOT_API_KEY` |
+| OpenAI-Compatible | `openai-compatible` | `openaiCompatibleKey` | `ERRPILOT_API_KEY` |
 
 ### Providers Command
 
@@ -136,7 +136,7 @@ errpilot providers doctor --json
 ### OpenAI-Compatible Providers
 
 ```bash
-errpilot --provider compat --base-url https://api.example.com/v1 --api-key sk-... --model <model>
+errpilot --provider openai-compatible --base-url http://localhost:8000/v1 --model mistral
 ```
 
 ## 📚 Docs

@@ -333,9 +333,9 @@ For providers using OpenAI's API format.
 **Configuration:**
 
 ```bash
-errpilot config set provider compat
-errpilot config set compatKey your-api-key
-errpilot config set compatModel your-model
+errpilot config set provider openai-compatible
+errpilot config set openaiCompatibleKey your-api-key
+errpilot config set openaiCompatibleModel your-model
 ```
 
 **With Custom Base URL:**
