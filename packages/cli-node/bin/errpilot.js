@@ -68,6 +68,70 @@ function extractPatchedFiles(raw) {
   return extractSection(raw, '📁 Patched Files:', ['🧾 Diff:', '🧪 Tests:', '⚠️ Notes:']);
 }
 
+async function fetchWithTimeout(url, { method = 'GET', headers, body, timeoutMs = 5000 } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { method, headers, body, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkOllama({ host, model, timeoutMs }) {
+  try {
+    const response = await fetchWithTimeout(`${host.replace(/\/+$/g, '')}/api/tags`, { timeoutMs });
+    if (!response.ok) {
+      return { ok: false, message: `HTTP ${response.status}` };
+    }
+    const data = await response.json();
+    const models = Array.isArray(data.models) ? data.models.map(m => m.name) : [];
+    const hasModel = model ? models.includes(model) : null;
+    return { ok: true, hasModel, models };
+  } catch (err) {
+    return { ok: false, message: err.message };
+  }
+}
+
+async function checkOpenAICompat({ baseUrl, apiKey, model, timeoutMs }) {
+  if (!baseUrl) return { ok: false, message: 'baseUrl not set' };
+  if (!apiKey) return { ok: false, message: 'API key missing' };
+  try {
+    const url = `${baseUrl.replace(/\/+$/g, '')}/models`;
+    const response = await fetchWithTimeout(url, {
+      timeoutMs,
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!response.ok) {
+      return { ok: false, message: `HTTP ${response.status}` };
+    }
+    const data = await response.json();
+    const list = Array.isArray(data.data) ? data.data.map(m => m.id) : [];
+    const hasModel = model ? list.includes(model) : null;
+    return { ok: true, hasModel, models: list };
+  } catch (err) {
+    return { ok: false, message: err.message };
+  }
+}
+
+async function checkGoogle({ baseUrl, apiKey, model, timeoutMs }) {
+  if (!baseUrl) return { ok: false, message: 'baseUrl not set' };
+  if (!apiKey) return { ok: false, message: 'API key missing' };
+  try {
+    const url = `${baseUrl.replace(/\/+$/g, '')}/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+    const response = await fetchWithTimeout(url, { timeoutMs });
+    if (!response.ok) {
+      return { ok: false, message: `HTTP ${response.status}` };
+    }
+    const data = await response.json();
+    const list = Array.isArray(data.models) ? data.models.map(m => m.name?.split('/').pop()).filter(Boolean) : [];
+    const hasModel = model ? list.includes(model) : null;
+    return { ok: true, hasModel, models: list };
+  } catch (err) {
+    return { ok: false, message: err.message };
+  }
+}
+
 // ─── Main Program ────────────────────────────────────────
 
 program
@@ -600,9 +664,11 @@ program
 
 // ─── Providers Command ───────────────────────────────────
 
-program
+const providersCmd = program
   .command('providers')
-  .description('List and inspect supported providers')
+  .description('List and inspect supported providers');
+
+providersCmd
   .option('--provider <id>', 'Show details for a provider id')
   .option('--active', 'Show only the active provider')
   .option('--json', 'Output JSON')
@@ -677,6 +743,101 @@ program
         if (p.modelConfig) console.log(`    model: ${p.modelConfig}`);
         console.log(`    type: ${p.type}`);
       }
+    }
+    console.log('');
+  });
+
+providersCmd
+  .command('doctor')
+  .description('Check provider connectivity and model availability (best effort)')
+  .option('--provider <id>', 'Check a specific provider id')
+  .option('--active', 'Check only the active provider')
+  .option('--model <name>', 'Override model for checks')
+  .option('--timeout <ms>', 'Request timeout in ms', parseInt, 5000)
+  .option('--json', 'Output JSON')
+  .action(async (options) => {
+    const presets = listProviderPresets();
+    const allConfig = getAllConfig();
+    const activeProvider = allConfig.provider || 'ollama';
+    const timeoutMs = Number.isFinite(options.timeout) ? options.timeout : 5000;
+
+    let list = presets.map(preset => {
+      const envKey = preset.apiKeyEnv || '';
+      const configKey = preset.apiKeyConfig || '';
+      const modelKey = preset.modelConfig || '';
+      const envValue = envKey ? process.env[envKey] : '';
+      const cfgValue = configKey ? allConfig[configKey] : '';
+      const modelValue = options.model || (modelKey ? allConfig[modelKey] : '');
+      const baseUrl = preset.baseUrl || '';
+      return {
+        id: preset.id,
+        label: preset.label || preset.id,
+        type: preset.type,
+        baseUrl,
+        apiKeyEnv: envKey,
+        apiKey: envValue || cfgValue || '',
+        model: modelValue,
+        active: preset.id === activeProvider,
+      };
+    });
+
+    if (options.provider) {
+      list = list.filter(p => p.id === options.provider);
+      if (list.length === 0) {
+        formatError(`Unknown provider "${options.provider}".`);
+        process.exit(1);
+      }
+    }
+
+    if (options.active) {
+      list = list.filter(p => p.active);
+    }
+
+    const results = [];
+    for (const p of list) {
+      let result = { id: p.id, ok: false, model: p.model || '', hasModel: null, message: '' };
+      if (p.type === 'ollama') {
+        const host = allConfig.ollamaHost || 'http://localhost:11434';
+        const check = await checkOllama({ host, model: p.model, timeoutMs });
+        result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
+        result.baseUrl = host;
+      } else if (p.type === 'google') {
+        const check = await checkGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
+        result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
+        result.baseUrl = p.baseUrl;
+      } else if (p.type === 'openai_compat') {
+        const check = await checkOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
+        result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
+        result.baseUrl = p.baseUrl;
+      } else if (p.type === 'anthropic') {
+        const ok = Boolean(p.apiKey);
+        result = { ...result, ok, hasModel: null, message: ok ? 'auth key set (connectivity check not supported)' : 'API key missing' };
+        result.baseUrl = p.baseUrl;
+      } else {
+        result = { ...result, ok: false, hasModel: null, message: 'Unsupported provider type' };
+      }
+      results.push(result);
+    }
+
+    if (options.json) {
+      console.log(JSON.stringify(results, null, 2));
+      return;
+    }
+
+    console.log('');
+    console.log(chalk.bold.white('  🩺 Provider Doctor'));
+    console.log(chalk.dim('  ─'.repeat(22)));
+    for (const r of results) {
+      const status = r.ok ? chalk.green('ok') : chalk.red('fail');
+      const modelStatus = r.hasModel === null
+        ? chalk.dim('model: unknown')
+        : r.hasModel
+          ? chalk.green('model: found')
+          : chalk.yellow('model: missing');
+      console.log(`  ${chalk.cyan(r.id)} — ${status}, ${modelStatus}`);
+      if (r.baseUrl) console.log(`    baseUrl: ${r.baseUrl}`);
+      if (r.model) console.log(`    model: ${r.model}`);
+      if (r.message) console.log(`    info: ${r.message}`);
     }
     console.log('');
   });
