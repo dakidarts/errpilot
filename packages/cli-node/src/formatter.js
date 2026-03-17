@@ -59,6 +59,9 @@ export function exportThemesJson(customThemes = {}, customThemesOnly = false) {
   return JSON.stringify(mergeThemes(customThemes, customThemesOnly), null, 2);
 }
 
+export function getThemePalette(name, customThemes = {}, customThemesOnly = false) {
+  return resolveTheme(name, customThemes, customThemesOnly);
+}
 
 function resolveTheme(name, customThemes, customThemesOnly) {
   const all = mergeThemes(customThemes, customThemesOnly);

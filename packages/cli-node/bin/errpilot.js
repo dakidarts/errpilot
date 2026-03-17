@@ -11,7 +11,7 @@ import chalk from 'chalk';
 import { analyzeErrorDetailed, analyzeFixDetailed } from '../src/engine.js';
 import { getConfig, setConfig, getAllConfig, resolveProviderConfig } from '../src/config.js';
 import { listPlugins } from '../src/plugins/index.js';
-import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes } from '../src/formatter.js';
+import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes, getThemePalette } from '../src/formatter.js';
 import { isOllamaAvailable } from '../src/providers/ollama.js';
 import { clearCache } from '../src/cache.js';
 import { extractErrorBlocks } from '../src/batch.js';
@@ -28,6 +28,33 @@ import { listProviderPresets } from '../src/providers/presets.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
+
+function shouldRenderBanner(options = {}) {
+  if (options.json || options.raw || options.compact) return false;
+  if (process.argv.includes('--help') || process.argv.includes('-h')) return false;
+  if (process.env.GITHUB_ACTIONS === 'true') return false;
+  return true;
+}
+
+function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
+  const palette = getThemePalette(theme, customThemes, customThemesOnly);
+  const art = [
+    '███████╗██████╗ ██████╗ ██████╗ ██╗██╗      ██████╗ ████████╗',
+    '██╔════╝██╔══██╗██╔══██╗██╔══██╗██║██║     ██╔═══██╗╚══██╔══╝',
+    '█████╗  ██████╔╝██████╔╝██████╔╝██║██║     ██║   ██║   ██║   ',
+    '██╔══╝  ██╔══██╗██╔═══╝ ██╔══██╗██║██║     ██║   ██║   ██║   ',
+    '███████╗██║  ██║██║     ██║  ██║██║███████╗╚██████╔╝   ██║   ',
+    '╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝  ╚═╝╚═╝╚══════╝ ╚═════╝    ╚═╝   ',
+  ];
+  const line = chalk.hex(palette.muted)('─'.repeat(64));
+  console.log('');
+  console.log(line);
+  art.forEach((row) => console.log(chalk.hex(palette.primary)(row)));
+  console.log(chalk.hex(palette.accent)('  Stop Googling errors. Understand them instantly.'));
+  console.log(chalk.hex(palette.muted)(`  v${version} • https://github.com/dakidarts/errpilot`));
+  console.log(line);
+  console.log('');
+}
 
 /**
  * Read all data from stdin (non-blocking check).
@@ -327,6 +354,12 @@ program
       if (!options.theme) {
         options.theme = getConfig('theme');
       }
+      if (shouldRenderBanner(options)) {
+        renderBanner({ theme: options.theme, customThemes, customThemesOnly });
+      }
+      if (shouldRenderBanner(options)) {
+        renderBanner({ theme: options.theme, customThemes, customThemesOnly });
+      }
       if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
         options.compact = true;
       }
@@ -451,6 +484,9 @@ const fixCmd = program
       const customThemesOnly = getConfig('customThemesOnly') || false;
       if (!options.theme) {
         options.theme = getConfig('theme');
+      }
+      if (shouldRenderBanner(options)) {
+        renderBanner({ theme: options.theme, customThemes, customThemesOnly });
       }
 
       let logText = '';
@@ -806,6 +842,9 @@ program
     const customThemesOnly = getConfig('customThemesOnly') || false;
     if (!options.theme) {
       options.theme = getConfig('theme');
+    }
+    if (shouldRenderBanner(options)) {
+      renderBanner({ theme: options.theme, customThemes, customThemesOnly });
     }
     if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
       options.compact = true;
