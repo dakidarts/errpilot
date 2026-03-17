@@ -56,8 +56,8 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   console.log('');
   console.log(line);
   art.forEach((row) => console.log(chalk.hex(palette.primary)(row)));
-  console.log(chalk.hex(palette.accent)('  🚀 AI-powered CLI to explain errors and suggest fixes'));
-  console.log(chalk.hex(palette.success)('  ✨ Most used: python app.py 2>&1 | errpilot'));
+  console.log(chalk.hex(palette.accent)('  ✧ AI-powered CLI to explain errors and suggest fixes'));
+  console.log(chalk.hex(palette.success)('  ⚑ Most used: python app.py 2>&1 | errpilot'));
   console.log(chalk.hex(palette.accent)('  ERRPILOT — Stop Googling errors. Understand them instantly.'));
   console.log(chalk.hex(palette.muted)(`  v${version} • https://github.com/dakidarts/errpilot`));
   console.log(line);
@@ -405,7 +405,7 @@ async function probeLmStudio({ host, model, timeoutMs }) {
 
 program
   .name('errpilot')
-  .description(`  🚀 Your AI debugging companion.\n  Pipe an error or pass it as an argument to get instant help.`)
+  .description(`  ✧ Your AI debugging companion.\n  Pipe an error or pass it as an argument to get instant help.`)
   .addHelpText('afterAll', '\nAliases:\n  ep → errpilot\n')
   .showSuggestionAfterError(true)
   .showHelpAfterError('\nUse one of these commands:\n  fix, run, config, plugins, providers, cache, diagnose, themes, batch\n')
@@ -491,7 +491,7 @@ program
         console.log(chalk.dim(sampleError));
         console.log('');
         if (shouldRenderBanner(options)) {
-          waveStop = startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
+          waveStop = startWaveAnimation('✧ ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
         }
         const result = await analyzeErrorDetailed(sampleError, { ...options, noSpinner: true });
         if (waveStop) waveStop();
@@ -537,7 +537,7 @@ program
         ? await buildContextFromPaths({ paths: contextPaths, baseDir: process.cwd(), options })
         : null;
       if (shouldRenderBanner(options)) {
-        waveStop = startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
+        waveStop = startWaveAnimation('✧ ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
       }
       const analysisOptions = {
         ...options,
@@ -1063,7 +1063,7 @@ program
           ? `${extraContext}\n\n${contextInfo.contextText}`
           : extraContext;
         if (shouldRenderBanner(options)) {
-          waveStop = startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
+          waveStop = startWaveAnimation('✧ ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
         }
         const analysisOptions = { ...options, extraContext: mergedContext, ...(waveStop ? { noSpinner: true } : {}) };
 

@@ -2,7 +2,7 @@
   "name": "errpilot",
   "private": true,
   "version": "1.0.0",
-  "description": "Your AI debugging co-pilot — translate cryptic error messages into clear explanations and actionable fixes.",
+  "description": "Your AI debugging companion — translate cryptic error messages into clear explanations and actionable fixes.",
   "workspaces": [
     "packages/*"
   ],
