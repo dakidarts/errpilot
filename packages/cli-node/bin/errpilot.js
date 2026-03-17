@@ -19,6 +19,8 @@ import { summarizeAnalyses } from '../src/summary.js';
 import { extractLocation, buildAnnotation } from '../src/ci.js';
 import { readFile } from 'node:fs/promises';
 import { writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import { buildFixContext } from '../src/fix.js';
 
@@ -43,6 +45,26 @@ function readStdin() {
     process.stdin.on('end', () => resolve(data));
     process.stdin.on('error', reject);
   });
+}
+
+function extractSection(raw, startHeader, nextHeaders) {
+  const lines = raw.split('\n');
+  const startIndex = lines.findIndex(line => line.startsWith(startHeader));
+  if (startIndex === -1) return '';
+  const endIndex = nextHeaders
+    .map(h => lines.findIndex((line, idx) => idx > startIndex && line.startsWith(h)))
+    .filter(i => i !== -1)
+    .sort((a, b) => a - b)[0];
+  const end = typeof endIndex === 'number' ? endIndex : lines.length;
+  return lines.slice(startIndex, end).join('\n');
+}
+
+function extractDiff(raw) {
+  return extractSection(raw, '🧾 Diff:', ['🧪 Tests:', '⚠️ Notes:']);
+}
+
+function extractPatchedFiles(raw) {
+  return extractSection(raw, '📁 Patched Files:', ['🧾 Diff:', '🧪 Tests:', '⚠️ Notes:']);
 }
 
 // ─── Main Program ────────────────────────────────────────
@@ -169,6 +191,9 @@ program
   .option('--out <file>', 'Write output to a file')
   .option('--diff-only', 'Only output the diff section')
   .option('--code-only', 'Only output patched code section')
+  .option('--apply', 'Apply the diff to the working tree')
+  .option('--apply-check', 'Validate the diff applies cleanly without changes')
+  .option('--test <command...>', 'Run tests after patch generation')
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM response without formatting')
   .option('--no-cache', 'Disable response cache')
@@ -230,21 +255,60 @@ program
       } else if (options.json) {
         output = formatFixJsonResponse(result.raw, result.meta);
       } else if (options.diffOnly || options.codeOnly) {
-        const sections = result.raw.split('\n');
-        const startDiff = sections.findIndex(line => line.startsWith('🧾 Diff:'));
-        const startCode = sections.findIndex(line => line.startsWith('📁 Patched Files:'));
-        const startNotes = sections.findIndex(line => line.startsWith('🧪 Tests:'));
-        if (options.diffOnly && startDiff !== -1) {
-          const end = startNotes !== -1 ? startNotes : sections.length;
-          output = sections.slice(startDiff, end).join('\n');
-        } else if (options.codeOnly && startCode !== -1) {
-          const end = startDiff !== -1 ? startDiff : sections.length;
-          output = sections.slice(startCode, end).join('\n');
+        if (options.diffOnly) {
+          output = extractDiff(result.raw) || result.formatted;
+        } else if (options.codeOnly) {
+          output = extractPatchedFiles(result.raw) || result.formatted;
         } else {
           output = result.formatted;
         }
       } else {
         output = result.formatted;
+      }
+
+      if (options.apply || options.applyCheck) {
+        const diffSection = extractDiff(result.raw);
+        if (!diffSection) {
+          throw new Error('No diff section found in fix response.');
+        }
+        const diffLines = diffSection.split('\n');
+        const diffBody = diffLines.slice(1).join('\n').trim();
+        if (!diffBody) {
+          throw new Error('Diff section is empty.');
+        }
+        const patchPath = path.join(tmpdir(), `errpilot-fix-${Date.now()}.patch`);
+        writeFileSync(patchPath, diffBody, 'utf8');
+        const applyArgs = options.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
+        const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
+        if (applyResult.status !== 0) {
+          const err = applyResult.stderr || applyResult.stdout || 'git apply failed';
+          throw new Error(err.trim());
+        }
+        if (options.applyCheck) {
+          formatSuccess('Diff applies cleanly (check only).');
+        } else {
+          formatSuccess('Diff applied to working tree.');
+        }
+      }
+
+      if (options.test) {
+        if (!options.apply) {
+          formatWarning('Skipping tests: --test requires --apply.');
+        } else {
+          const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
+          console.log(chalk.bold(`  🧪 Running tests: ${testCmd}`));
+          const testResult = spawnSync(testCmd, {
+            encoding: 'utf8',
+            shell: true,
+            stdio: 'inherit',
+          });
+          const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
+          if (exitCode !== 0) {
+            process.exitCode = exitCode;
+          } else {
+            formatSuccess('Tests passed.');
+          }
+        }
       }
 
       if (options.out) {

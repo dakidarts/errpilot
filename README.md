@@ -166,9 +166,12 @@ errpilot fix error.log --full-file         # Always include full file
 errpilot fix error.log --snippet           # Force snippets only
 errpilot fix error.log --include src/a.js  # Add extra file context
 errpilot fix error.log --diff-only         # Only diff section
+errpilot fix error.log --apply             # Apply diff to working tree
+errpilot fix error.log --apply --test npm test
 errpilot fix error.log --code-only         # Only patched code section
 errpilot fix error.log --out fix.txt       # Write output to file
 errpilot fix --stdin                       # Read log from stdin
+errpilot fix error.log --apply-check       # Validate diff applies cleanly
 ```
 
 ### Themes
