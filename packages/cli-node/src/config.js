@@ -22,7 +22,6 @@ const config = new Conf({
         'kimi',
         'minimax',
         'deepseek',
-        'zhipu',
         'zai',
         'nvidia',
         'meta',
@@ -99,14 +98,6 @@ const config = new Conf({
       default: '',
     },
     deepseekModel: {
-      type: 'string',
-      default: '',
-    },
-    zhipuKey: {
-      type: 'string',
-      default: '',
-    },
-    zhipuModel: {
       type: 'string',
       default: '',
     },

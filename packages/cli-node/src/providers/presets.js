@@ -71,14 +71,6 @@ export const PROVIDER_PRESETS = {
     apiKeyConfig: 'minimaxKey',
     modelConfig: 'minimaxModel',
   },
-  zhipu: {
-    type: 'openai_compat',
-    label: 'Zhipu/GLM',
-    baseUrl: 'https://api.z.ai/api/paas/v4',
-    apiKeyEnv: 'ZAI_API_KEY',
-    apiKeyConfig: 'zaiKey',
-    modelConfig: 'zaiModel',
-  },
   zai: {
     type: 'openai_compat',
     label: 'Z.ai (GLM)',
