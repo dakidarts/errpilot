@@ -56,6 +56,8 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   console.log('');
   console.log(line);
   art.forEach((row) => console.log(chalk.hex(palette.primary)(row)));
+  console.log(chalk.hex(palette.accent)('  🚀 AI-powered CLI to explain errors and suggest fixes'));
+  console.log(chalk.hex(palette.success)('  ✨ Most used: python app.py 2>&1 | errpilot'));
   console.log(chalk.hex(palette.accent)('  ERRPILOT — Stop Googling errors. Understand them instantly.'));
   console.log(chalk.hex(palette.muted)(`  v${version} • https://github.com/dakidarts/errpilot`));
   console.log(line);
@@ -403,9 +405,7 @@ async function probeLmStudio({ host, model, timeoutMs }) {
 
 program
   .name('errpilot')
-  .description(`  🚀 Your AI debugging co-pilot.\n  Pipe an error or pass it as an argument to get instant help.`)
-  .addHelpText('beforeAll', '🚀 AI-powered CLI to explain errors and suggest fixes\n')
-  .addHelpText('beforeAll', '\n✨ Most used:\n  python app.py 2>&1 | errpilot\n')
+  .description(`  🚀 Your AI debugging companion.\n  Pipe an error or pass it as an argument to get instant help.`)
   .addHelpText('afterAll', '\nAliases:\n  ep → errpilot\n')
   .showSuggestionAfterError(true)
   .showHelpAfterError('\nUse one of these commands:\n  fix, run, config, plugins, providers, cache, diagnose, themes, batch\n')
