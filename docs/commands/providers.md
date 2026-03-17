@@ -95,6 +95,7 @@ errpilot providers doctor
 | `--provider <id>` | Check a specific provider |
 | `--active` | Check only the active provider |
 | `--model <name>` | Override model for checks |
+| `--base-url <url>` | Override base URL/host for checks |
 | `--timeout <ms>` | Request timeout in ms |
 | `--probe` | Send test request to validate auth |
 | `--all-models [limit]` | List available models |
@@ -114,6 +115,9 @@ errpilot providers doctor --provider openai --model gpt-4o-mini
 
 # With custom timeout
 errpilot providers doctor --timeout 8000
+
+# Override base URL (useful for LM Studio or custom hosts)
+errpilot providers doctor --provider lmstudio --base-url http://localhost:1234
 
 # Probe auth + model
 errpilot providers doctor --provider openai --probe

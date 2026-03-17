@@ -214,6 +214,34 @@ async function probeGoogle({ baseUrl, apiKey, model, timeoutMs }) {
   }
 }
 
+async function probeLmStudio({ host, model, timeoutMs }) {
+  if (!host || !model) return { ok: false, message: 'missing host/model' };
+  try {
+    const url = `${host.replace(/\/+$/g, '')}/api/v1/chat`;
+    const response = await fetchWithTimeout(url, {
+      timeoutMs,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: 'You are a health check.' },
+          { role: 'user', content: 'Reply with OK.' },
+        ],
+        temperature: 0,
+        max_tokens: 4,
+        stream: false,
+      }),
+    });
+    if (!response.ok) {
+      return { ok: false, message: `HTTP ${response.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, message: err.message };
+  }
+}
+
 // ─── Main Program ────────────────────────────────────────
 
 program
@@ -839,6 +867,7 @@ providersCmd
   .option('--provider <id>', 'Check a specific provider id')
   .option('--active', 'Check only the active provider')
   .option('--model <name>', 'Override model for checks')
+  .option('--base-url <url>', 'Override base URL/host for checks')
   .option('--timeout <ms>', 'Request timeout in ms', parseInt, 5000)
   .option('--probe', 'Send a tiny completion to validate auth + model')
   .option('--all-models [limit]', 'Print available model list when supported (optional limit)', parseInt)
@@ -856,7 +885,7 @@ providersCmd
       const envValue = envKey ? process.env[envKey] : '';
       const cfgValue = configKey ? allConfig[configKey] : '';
       const modelValue = options.model || (modelKey ? allConfig[modelKey] : '');
-      const baseUrl = preset.baseUrl || '';
+      const baseUrl = options.baseUrl || preset.baseUrl || '';
       return {
         id: preset.id,
         label: preset.label || preset.id,
@@ -891,7 +920,7 @@ providersCmd
         if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = host;
       } else if (p.type === 'lmstudio') {
-        const host = allConfig.lmstudioHost || 'http://localhost:1234';
+        const host = options.baseUrl || allConfig.lmstudioHost || 'http://localhost:1234';
         try {
           const response = await fetchWithTimeout(`${host}/api/v1/models`, { timeoutMs });
           if (!response.ok) {
@@ -907,6 +936,11 @@ providersCmd
           result = { ...result, ok: false, hasModel: null, message: err.message };
         }
         result.baseUrl = host;
+        if (options.probe) {
+          const probe = await probeLmStudio({ host, model: p.model, timeoutMs });
+          result.probeOk = probe.ok;
+          if (!probe.ok) result.probeMessage = probe.message || 'probe failed';
+        }
       } else if (p.type === 'google') {
         const check = await checkGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
