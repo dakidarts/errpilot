@@ -31,26 +31,6 @@
 - 🩺 **Diagnostics** — Quick environment and provider checks
 - 🛠 **Fix Mode** — Generate patched code and a unified diff from error logs
 
-## 🧩 Built-In Plugins
-
-ErrPilot ships with built-in plugins for enhanced error analysis:
-
-| Plugin | Language | Features |
-| --- | --- | --- |
-| 🐍 Python | Python | Error type catalog, traceback parsing |
-| 🟨 JavaScript | JS/Node.js | Stack trace parsing, Node error codes |
-| 🦀 Rust | Rust | Borrow checker, lifetime errors, error code links |
-| 🐹 Go | Go | Panic analysis, nil pointer, concurrency errors |
-| 🐘 PHP | PHP | Fatal/parse error parsing, stack trace hints |
-| ♯ C# | C#/.NET | Exception summaries, stack trace locations |
-| 🧱 C | C | Compiler/linker/runtime memory hints |
-| 🧩 C++ | C++ | Template/overload errors, linker hints |
-| 💎 Ruby | Ruby | Error type catalog, stack trace parsing |
-| ☕ Java | Java | Exception summaries, stack trace parsing |
-| 🎯 Dart/Flutter | Dart | Widget/runtime errors, stack trace parsing |
-| 🧠 Kotlin | Kotlin | Exception summaries, stack trace parsing |
-| 🍎 Swift | Swift | Optional/array errors, stack trace parsing |
-
 ## 📦 Installation
 
 ```bash
@@ -313,16 +293,25 @@ errpilot batch build.log --json
 errpilot batch - --ci    # Read from stdin and emit annotations
 ```
 
-## 🧩 Plugins
+## 🧩 Built-In Plugins
 
 ErrPilot ships with built-in plugins for enhanced error analysis:
 
 | Plugin | Language | Features |
-|--------|----------|----------|
+| --- | --- | --- |
 | 🐍 Python | Python | Error type catalog, traceback parsing |
 | 🟨 JavaScript | JS/Node.js | Stack trace parsing, Node error codes |
 | 🦀 Rust | Rust | Borrow checker, lifetime errors, error code links |
 | 🐹 Go | Go | Panic analysis, nil pointer, concurrency errors |
+| 🐘 PHP | PHP | Fatal/parse error parsing, stack trace hints |
+| ♯ C# | C#/.NET | Exception summaries, stack trace locations |
+| 🧱 C | C | Compiler/linker/runtime memory hints |
+| 🧩 C++ | C++ | Template/overload errors, linker hints |
+| 💎 Ruby | Ruby | Error type catalog, stack trace parsing |
+| ☕ Java | Java | Exception summaries, stack trace parsing |
+| 🎯 Dart/Flutter | Dart | Widget/runtime errors, stack trace parsing |
+| 🧠 Kotlin | Kotlin | Exception summaries, stack trace parsing |
+| 🍎 Swift | Swift | Optional/array errors, stack trace parsing |
 
 ### List plugins
 
