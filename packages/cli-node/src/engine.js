@@ -9,10 +9,12 @@ import { detectLanguage } from './detector.js';
 import { buildPrompt, buildFixPrompt, PROMPT_VERSION, FIX_PROMPT_VERSION } from './prompt.js';
 import { runPlugin } from './plugins/index.js';
 import { queryProvider } from './providers/index.js';
-import { formatResponse, formatFixResponse } from './formatter.js';
+import { formatResponse, formatFixResponse, parseStructuredResponse } from './formatter.js';
 import { resolveProviderConfig, getConfig } from './config.js';
 import { buildCacheKey, getCachedResponse, setCachedResponse } from './cache.js';
 import { redactText } from './redact.js';
+import { estimateConfidence, buildSearchSuggestion } from './confidence.js';
+import { sendTelemetry } from './telemetry.js';
 
 function normalizeProviderResponse(response) {
   if (!response) return { text: '', stats: {} };
@@ -152,6 +154,11 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       provider: providerConfig.provider,
       model: providerConfig.model,
     }, cached);
+    const confidence = estimateConfidence(normalized.text);
+    const searchSuggestion = confidence.level === 'low'
+      ? buildSearchSuggestion(trimmed, detection)
+      : null;
+
     const formatted = formatResponse(normalized.text, {
       compact: options.compact,
       highlight: options.highlight,
@@ -160,6 +167,8 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       customThemes: options.customThemes,
       customThemesOnly: options.customThemesOnly,
       stats,
+      confidence,
+      searchSuggestion,
     });
     const meta = {
       provider: providerConfig.provider,
@@ -173,7 +182,19 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       promptVersion: PROMPT_VERSION,
       timestamp: new Date().toISOString(),
       stats,
+      analysisConfidence: confidence,
+      searchSuggestion,
     };
+
+    const sections = parseStructuredResponse(normalized.text);
+    void sendTelemetry('analyze', {
+      errorType: sections.error_detected || null,
+      language: detection.language,
+      provider: providerConfig.provider,
+      model: providerConfig.model,
+      confidence: confidence.level,
+      cached,
+    });
 
     return { formatted, raw: normalized.text, meta };
 
@@ -296,6 +317,13 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       timestamp: new Date().toISOString(),
       stats,
     };
+
+    void sendTelemetry('fix', {
+      language: detection.language,
+      provider: providerConfig.provider,
+      model: providerConfig.model,
+      cached,
+    });
 
     return { formatted, raw: normalized.text, meta };
 

@@ -71,6 +71,15 @@ errpilot --provider openai --model gpt-4o "error message"
 | `--no-color` | Disable color output |
 | `--theme <name>` | Color theme |
 
+### Context Options
+
+| Option | Description |
+|--------|-------------|
+| `--context <path...>` | Extra file(s) or project root for context |
+| `--context-lines <n>` | Max lines per snippet for context |
+| `--context-max-files <n>` | Max files to include for context |
+| `--context-max-bytes <bytes>` | Max file size (bytes) for full context |
+
 ### Cache Options
 
 | Option | Description |
@@ -150,6 +159,12 @@ errpilot --provider openai --model gpt-4o "error"
 
 # Use local Ollama
 errpilot --provider ollama --model qwen3.5:4b "error"
+
+# Context-aware analysis
+errpilot "TypeError: x is not a function" --context ./src/utils.js
+
+# Quickstart (self-diagnostic + sample analysis)
+errpilot --quickstart
 ```
 
 ---
@@ -232,6 +247,10 @@ Use `--json` for structured output:
 ```bash
 errpilot --json "error" | jq .
 ```
+
+### When Confidence Is Low
+
+ErrPilot will suggest a Stack Overflow search query to help you dig deeper.
 
 ### Faster Repeat Analysis
 

@@ -29,10 +29,15 @@
 - ⚡ **Fix Mode** — Patch + diff straight from error logs
 - 🧪 **CI‑ready** — GitHub Actions annotations + JSON output
 - 🗂 **Batch mode** — Analyze many logs at once
+- 📁 **Context‑aware mode** — Add files or a project root with `--context`
+- ✅ **Confidence fallback** — Low‑confidence tips + Stack Overflow search hints
+- 🧭 **Quickstart** — Self‑diagnostic + sample analysis with `--quickstart`
 - 🌍 **Multi‑provider** — Ollama, OpenAI, Anthropic, Google, Mistral, DeepSeek, and more
 - 🧩 **Plugin system** — Extend language intelligence easily
+- 🧬 **Prompt registry** — Community templates in `/prompts`
 - 🧼 **Secret redaction** — Scrubs tokens before sending to LLMs
 - 🧠 **Smart cache** — Faster repeat error analysis
+- 🛰️ **Opt‑in telemetry** — Anonymous error stats to guide plugin development
 - 📊 **Usage stats** — Provider + model, tokens, cache savings, and local tok/s
 
 ## 📦 Installation
@@ -52,6 +57,12 @@ errpilot run npm test
 
 # Fix mode from a log
 errpilot fix error.log
+
+# Context-aware analysis
+errpilot "TypeError: x is not a function" --context ./src/utils.js
+
+# Quickstart (self-diagnostic + sample analysis)
+errpilot --quickstart
 ```
 
 ## ⚙️ Configuration Guide

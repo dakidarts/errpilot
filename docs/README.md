@@ -81,10 +81,15 @@ errpilot fix error.log
 - ⚡ **Fix Mode** — Patch + diff straight from error logs
 - 🧪 **CI-ready** — GitHub Actions annotations + JSON output
 - 🗂 **Batch mode** — Analyze many logs at once
+- 📁 **Context-aware mode** — Add files or a project root with `--context`
+- ✅ **Confidence fallback** — Low-confidence tips + Stack Overflow search hints
+- 🧭 **Quickstart** — Self-diagnostic + sample analysis with `--quickstart`
 - 🌍 **Multi-provider** — Ollama, OpenAI, Anthropic, Google, and more
 - 🧩 **Plugin system** — Extend language intelligence easily
+- 🧬 **Prompt registry** — Community templates in `/prompts`
 - 🧼 **Secret redaction** — Scrubs tokens before sending to LLMs
 - 🧠 **Smart cache** — Faster repeat error analysis
+- 🛰️ **Opt-in telemetry** — Anonymous error stats to guide plugin development
 - 📊 **Usage stats** — Provider + model, tokens, cache savings, and local tok/s
 
 ---

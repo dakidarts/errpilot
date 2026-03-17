@@ -227,6 +227,8 @@ errpilot config set openaiCompatibleModel your-model
 | `redactEmails` | Redact email addresses | `false` |
 | `customThemes` | Custom theme definitions | `{}` |
 | `customThemesOnly` | Use only custom themes | `false` |
+| `telemetry` | Enable anonymous telemetry (opt-in) | `false` |
+| `telemetryEndpoint` | Telemetry endpoint URL | `""` |
 
 ---
 
@@ -247,6 +249,8 @@ You can use environment variables instead of storing API keys:
 | `ZAI_API_KEY` | Z.ai |
 | `NVIDIA_API_KEY` | NVIDIA/Meta/Nemotron |
 | `ERRPILOT_API_KEY` | OpenAI-Compatible |
+| `ERRPILOT_TELEMETRY` | Enable telemetry (`1` to enable) |
+| `ERRPILOT_TELEMETRY_URL` | Telemetry endpoint URL |
 
 ### Usage
 

@@ -159,6 +159,8 @@ See [Configuration Guide](../configuration.md) for all provider keys.
 | `theme` | Color theme | `neon` |
 | `customThemes` | Custom themes | `{}` |
 | `customThemesOnly` | Custom themes only | `false` |
+| `telemetry` | Enable anonymous telemetry (opt-in) | `false` |
+| `telemetryEndpoint` | Telemetry endpoint URL | `""` |
 
 ---
 

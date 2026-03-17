@@ -251,7 +251,7 @@ export function parseFixResponse(response) {
  * @param {string} [options.language]
  * @returns {string} Formatted, colorized string
  */
-export function formatResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false, stats = null } = {}) {
+export function formatResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false, stats = null, confidence = null, searchSuggestion = null } = {}) {
   const lines = response.split('\n');
   const output = [];
   const palette = resolveTheme(theme, customThemes, customThemesOnly);
@@ -307,6 +307,11 @@ export function formatResponse(response, { compact = false, highlight = true, la
         output.push(chalk.hex(palette.muted)(line));
       }
     }
+  }
+
+  if (confidence?.level === 'low' && searchSuggestion) {
+    output.push('');
+    output.push(chalk.hex(palette.accent)(`🔎 Next step: Try searching Stack Overflow with: "${searchSuggestion}"`));
   }
 
   const statsLines = formatStatsLines(stats, palette);

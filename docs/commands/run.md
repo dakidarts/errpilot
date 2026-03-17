@@ -68,6 +68,15 @@ errpilot run --ci npm test
 | `--no-color` | Disable color output |
 | `--theme <name>` | Color theme |
 
+### Context Options
+
+| Option | Description |
+|--------|-------------|
+| `--context <path...>` | Extra file(s) or project root for context |
+| `--context-lines <n>` | Max lines per snippet for context |
+| `--context-max-files <n>` | Max files to include for context |
+| `--context-max-bytes <bytes>` | Max file size (bytes) for full context |
+
 ### Cache Options
 
 | Option | Description |

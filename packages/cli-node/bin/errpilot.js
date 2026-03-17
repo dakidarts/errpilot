@@ -25,6 +25,7 @@ import { createRequire } from 'node:module';
 import { buildFixContext, buildPwdContext } from '../src/fix.js';
 import { detectLanguage } from '../src/detector.js';
 import { listProviderPresets } from '../src/providers/presets.js';
+import { buildContextFromPaths } from '../src/context.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -40,18 +41,16 @@ function shouldRenderBanner(options = {}) {
 function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   if (bannerRendered) return;
   bannerRendered = true;
-  const palette = getThemePalette(theme, customThemes, customThemesOnly);
+  const palette = getThemePalette(theme, customThemes, customThemesOnly);                                                                        
 
-  const art = [                                                                                 
-    '_|_|_|_|  _|_|_|    _|_|_|    _|_|_|    _|_|_|  _|          _|_|    _|_|_|_|_| ', 
-    '_|        _|    _|  _|    _|  _|    _|    _|    _|        _|    _|      _|      ',
-    '_|_|_|    _|_|_|    _|_|_|    _|_|_|      _|    _|        _|    _|      _|      ',
-    '_|        _|    _|  _|    _|  _|          _|    _|        _|    _|      _|      ',
-    '_|_|_|_|  _|    _|  _|    _|  _|        _|_|_|  _|_|_|_|    _|_|        _|      ',
-                                                                                 
-  ];                                                                              
-
-
+  const art = [
+    '.%%%%%%..%%%%%...%%%%%...%%%%%...%%%%%%..%%.......%%%%...%%%%%%.',
+    '.%%......%%..%%..%%..%%..%%..%%....%%....%%......%%..%%....%%...',
+    '.%%%%....%%%%%...%%%%%...%%%%%.....%%....%%......%%..%%....%%...',
+    '.%%......%%..%%..%%..%%..%%........%%....%%......%%..%%....%%...',
+    '.%%%%%%..%%..%%..%%..%%..%%......%%%%%%..%%%%%%...%%%%.....%%...',
+    '................................................................',
+  ];
 
   const line = chalk.hex(palette.muted)('─'.repeat(64));
   console.log('');
@@ -90,6 +89,50 @@ function startWaveAnimation(text, { theme, customThemes, customThemesOnly } = {}
     clearInterval(interval);
     clearLine();
   };
+}
+
+async function runDiagnostics() {
+  const all = getAllConfig();
+  const resolved = resolveProviderConfig({});
+  const provider = resolved.provider || 'ollama';
+  const model = resolved.model || '';
+  let providerReady = false;
+
+  console.log('');
+  console.log(chalk.bold.white('  🩺 ErrPilot Diagnostics'));
+  console.log(chalk.dim('  ─'.repeat(28)));
+  console.log(`  Node: ${process.version}`);
+  console.log(`  Platform: ${process.platform} ${process.arch}`);
+  console.log(`  Provider: ${provider}`);
+  console.log(`  Model: ${model || chalk.dim('(not set)')}`);
+  console.log(`  Redaction: ${all.redact ? 'enabled' : 'disabled'}`);
+  console.log(`  Cache: ${all.cache ? `enabled (${all.cacheTtlHours}h)` : 'disabled'}`);
+
+  if (resolved.type === 'ollama') {
+    const ollamaOk = await isOllamaAvailable(all.ollamaHost || 'http://localhost:11434');
+    providerReady = ollamaOk;
+    console.log(`  Ollama reachable: ${ollamaOk ? 'yes' : 'no'}`);
+    console.log(`  Ollama host: ${all.ollamaHost || 'http://localhost:11434'}`);
+  } else if (resolved.type === 'lmstudio') {
+    const lmHost = all.lmstudioHost || 'http://localhost:1234';
+    try {
+      const response = await fetch(`${lmHost}/api/v1/models`, { method: 'GET', signal: AbortSignal.timeout(3000) });
+      providerReady = response.ok;
+      console.log(`  LM Studio reachable: ${response.ok ? 'yes' : 'no'}`);
+    } catch {
+      console.log('  LM Studio reachable: no');
+    }
+    console.log(`  LM Studio host: ${lmHost}`);
+  } else {
+    console.log(`  Base URL: ${resolved.baseUrl || chalk.dim('(not set)')}`);
+    const configured = Boolean(resolved.apiKey);
+    providerReady = configured;
+    const hint = resolved.apiKeyEnv ? ` (${resolved.apiKeyEnv})` : '';
+    console.log(`  API key set: ${configured ? 'yes' : 'no'}${hint}`);
+  }
+
+  console.log('');
+  return { provider, model, providerReady };
 }
 
 /**
@@ -366,6 +409,11 @@ program
   .option('-m, --model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
+  .option('--quickstart', 'Run self-diagnostic and sample analysis')
+  .option('--context <path...>', 'Extra file(s) or project root for context')
+  .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
+  .option('--context-max-files <n>', 'Max files to include for context', parseInt)
+  .option('--context-max-bytes <bytes>', 'Max file size (bytes) for full context', parseInt)
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM response without formatting')
   .option('--no-cache', 'Disable response cache')
@@ -391,22 +439,38 @@ program
       if (!options.theme) {
         options.theme = getConfig('theme');
       }
+
+      if (options.quickstart) {
+        if (shouldRenderBanner(options)) {
+          renderBanner({ theme: options.theme, customThemes, customThemesOnly });
+        }
+        const diag = await runDiagnostics();
+        if (!diag.providerReady) {
+          formatWarning('Provider is not ready. Configure it before running real analyses.');
+        }
+        const sampleError = [
+          'Traceback (most recent call last):',
+          '  File \"app.py\", line 4, in <module>',
+          '    result = \"Age: \" + 42',
+          'TypeError: can only concatenate str (not \"int\") to str',
+        ].join('\\n');
+        console.log(chalk.bold('  🧪 Quickstart Example'));
+        console.log(chalk.dim('  ─────────────────────'));
+        console.log(chalk.dim(sampleError));
+        console.log('');
+        if (shouldRenderBanner(options)) {
+          waveStop = startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
+        }
+        const result = await analyzeErrorDetailed(sampleError, { ...options, noSpinner: true });
+        if (waveStop) waveStop();
+        console.log(formatResponse(result.raw, { compact: options.compact, highlight: options.highlight, language: result.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: result.meta.stats, confidence: result.meta.analysisConfidence, searchSuggestion: result.meta.searchSuggestion }));
+        return;
+      }
+
       if (shouldRenderBanner(options)) {
         renderBanner({ theme: options.theme, customThemes, customThemesOnly });
       }
-      waveStop = shouldRenderBanner(options)
-        ? startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly })
-        : null;
-      const analysisOptions = waveStop ? { ...options, noSpinner: true } : options;
-      if (shouldRenderBanner(options)) {
-        renderBanner({ theme: options.theme, customThemes, customThemesOnly });
-      }
-      if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
-        options.compact = true;
-      }
-      if (options.highlight === undefined && process.env.GITHUB_ACTIONS === 'true') {
-        options.highlight = false;
-      }
+
       if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
         options.compact = true;
       }
@@ -423,7 +487,7 @@ program
 
       if (!errorText) {
         console.log('');
-        console.log(chalk.bold.white('  🚀 ErrPilot') + chalk.dim(' — AI Error Message Translator'));
+        console.log(chalk.bold.white('  ✦ ErrPilot') + chalk.dim(' — AI Error Message Translator'));
         console.log('');
         console.log(chalk.white('  Usage:'));
         console.log(chalk.cyan('    errpilot "TypeError: unsupported operand type(s)"'));
@@ -436,6 +500,18 @@ program
       }
 
       const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
+      const contextPaths = Array.isArray(options.context) ? options.context : (options.context ? [options.context] : []);
+      const contextInfo = contextPaths.length
+        ? await buildContextFromPaths({ paths: contextPaths, baseDir: process.cwd(), options })
+        : null;
+      if (shouldRenderBanner(options)) {
+        waveStop = startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
+      }
+      const analysisOptions = {
+        ...options,
+        ...(waveStop ? { noSpinner: true } : {}),
+        ...(contextInfo ? { extraContext: contextInfo.contextText } : {}),
+      };
 
       if (options.json || options.raw) {
         const result = await analyzeErrorDetailed(errorText, analysisOptions);
@@ -466,7 +542,7 @@ program
           console.log(buildAnnotation({ level: 'error', message, ...location }));
           process.exitCode = 1;
         } else {
-          console.log(formatResponse(result.raw, { compact: options.compact, highlight: options.highlight, language: result.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: result.meta.stats }));
+          console.log(formatResponse(result.raw, { compact: options.compact, highlight: options.highlight, language: result.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: result.meta.stats, confidence: result.meta.analysisConfidence, searchSuggestion: result.meta.searchSuggestion }));
       }
       }
 
@@ -519,7 +595,6 @@ const fixCmd = program
   .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--dry-run', 'No-op (for CI smoke checks)')
   .action(async (logFileArg, options) => {
-    let waveStop = null;
     try {
       if (options.dryRun) return;
       if (options.color === false) {
@@ -533,9 +608,6 @@ const fixCmd = program
       if (shouldRenderBanner(options)) {
         renderBanner({ theme: options.theme, customThemes, customThemesOnly });
       }
-      waveStop = shouldRenderBanner(options)
-        ? startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly })
-        : null;
 
       let logText = '';
       if (options.stdin) {
@@ -563,11 +635,9 @@ const fixCmd = program
         extraContext: contextText,
         customThemes,
         customThemesOnly,
-        ...(waveStop ? { noSpinner: true } : {}),
       };
 
       const result = await analyzeFixDetailed(errorBlock, analysisOptions);
-      if (waveStop) waveStop();
       let output = '';
 
       if (options.raw) {
@@ -856,7 +926,6 @@ fixCmd
       }
       if (steps) steps.stop();
     } catch (error) {
-      if (waveStop) waveStop();
       if (steps) steps.fail('Fix failed');
       formatError(error.message);
       process.exit(1);
@@ -872,6 +941,10 @@ program
   .option('-m, --model <model>', 'LLM model name')
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
+  .option('--context <path...>', 'Extra file(s) or project root for context')
+  .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
+  .option('--context-max-files <n>', 'Max files to include for context', parseInt)
+  .option('--context-max-bytes <bytes>', 'Max file size (bytes) for full context', parseInt)
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM response without formatting')
   .option('--no-cache', 'Disable response cache')
@@ -950,10 +1023,17 @@ program
 
       try {
         const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
-        waveStop = shouldRenderBanner(options)
-          ? startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly })
+        const contextPaths = Array.isArray(options.context) ? options.context : (options.context ? [options.context] : []);
+        const contextInfo = contextPaths.length
+          ? await buildContextFromPaths({ paths: contextPaths, baseDir: process.cwd(), options })
           : null;
-        const analysisOptions = { ...options, extraContext, ...(waveStop ? { noSpinner: true } : {}) };
+        const mergedContext = contextInfo?.contextText
+          ? `${extraContext}\n\n${contextInfo.contextText}`
+          : extraContext;
+        if (shouldRenderBanner(options)) {
+          waveStop = startWaveAnimation('🚀 ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
+        }
+        const analysisOptions = { ...options, extraContext: mergedContext, ...(waveStop ? { noSpinner: true } : {}) };
 
         if (options.json || options.raw) {
           const analysis = await analyzeErrorDetailed(errorOutput, analysisOptions);
@@ -985,7 +1065,7 @@ program
             console.log('');
             console.log(chalk.bold('  🧠 AI Debug Analysis'));
             console.log(chalk.dim('  ─────────────────────────'));
-            console.log(formatResponse(analysis.raw, { compact: options.compact, highlight: options.highlight, language: analysis.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: analysis.meta.stats }));
+            console.log(formatResponse(analysis.raw, { compact: options.compact, highlight: options.highlight, language: analysis.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: analysis.meta.stats, confidence: analysis.meta.analysisConfidence, searchSuggestion: analysis.meta.searchSuggestion }));
         }
         }
 
@@ -1388,42 +1468,7 @@ program
   .command('diagnose')
   .description('Run a quick environment and provider diagnostic')
   .action(async () => {
-    const all = getAllConfig();
-    const resolved = resolveProviderConfig({});
-    const provider = resolved.provider || 'ollama';
-    const model = resolved.model || '';
-
-    console.log('');
-    console.log(chalk.bold.white('  🩺 ErrPilot Diagnostics'));
-    console.log(chalk.dim('  ─'.repeat(28)));
-    console.log(`  Node: ${process.version}`);
-    console.log(`  Platform: ${process.platform} ${process.arch}`);
-    console.log(`  Provider: ${provider}`);
-    console.log(`  Model: ${model || chalk.dim('(not set)')}`);
-    console.log(`  Redaction: ${all.redact ? 'enabled' : 'disabled'}`);
-    console.log(`  Cache: ${all.cache ? `enabled (${all.cacheTtlHours}h)` : 'disabled'}`);
-
-    if (resolved.type === 'ollama') {
-      const ollamaOk = await isOllamaAvailable(all.ollamaHost || 'http://localhost:11434');
-      console.log(`  Ollama reachable: ${ollamaOk ? 'yes' : 'no'}`);
-      console.log(`  Ollama host: ${all.ollamaHost || 'http://localhost:11434'}`);
-    } else if (resolved.type === 'lmstudio') {
-      const lmHost = all.lmstudioHost || 'http://localhost:1234';
-      try {
-        const response = await fetch(`${lmHost}/api/v1/models`, { method: 'GET', signal: AbortSignal.timeout(3000) });
-        console.log(`  LM Studio reachable: ${response.ok ? 'yes' : 'no'}`);
-      } catch {
-        console.log('  LM Studio reachable: no');
-      }
-      console.log(`  LM Studio host: ${lmHost}`);
-    } else {
-      console.log(`  Base URL: ${resolved.baseUrl || chalk.dim('(not set)')}`);
-      const configured = Boolean(resolved.apiKey);
-      const hint = resolved.apiKeyEnv ? ` (${resolved.apiKeyEnv})` : '';
-      console.log(`  API key set: ${configured ? 'yes' : 'no'}${hint}`);
-    }
-
-    console.log('');
+    await runDiagnostics();
   });
 
 // ─── Themes Command ─────────────────────────────────────
@@ -1760,7 +1805,7 @@ program
         if (!options.summaryOnly) {
           results.forEach((item, idx) => {
             console.log(chalk.dim(`  ── Error ${idx + 1}/${summary.total} ──`));
-            console.log(formatResponse(item.raw, { compact: options.compact, highlight: options.highlight, language: item.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: item.meta.stats }));
+            console.log(formatResponse(item.raw, { compact: options.compact, highlight: options.highlight, language: item.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: item.meta.stats, confidence: item.meta.analysisConfidence, searchSuggestion: item.meta.searchSuggestion }));
           });
         }
       }

@@ -70,6 +70,16 @@ See [Provider Setup](guides/provider-setup.md) for all supported providers.
 
 ---
 
+## Quickstart (One Command)
+
+```bash
+errpilot --quickstart
+```
+
+Runs a self-diagnostic, generates a sample error, and shows the full analysis flow.
+
+---
+
 ## Your First Error Analysis
 
 ### Method 1: Pipe an Error

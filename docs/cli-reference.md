@@ -48,6 +48,15 @@ errpilot --provider openai --model gpt-4o "error"
 | `--api-key <key>` | Override API key for the selected provider |
 | `--base-url <url>` | Override API base URL for the selected provider |
 
+### Context Options
+
+| Option | Description |
+|--------|-------------|
+| `--context <path...>` | Extra file(s) or project root for context |
+| `--context-lines <n>` | Max lines per snippet for context |
+| `--context-max-files <n>` | Max files to include for context |
+| `--context-max-bytes <bytes>` | Max file size (bytes) for full context |
+
 ### Output Options
 
 | Option | Description |
@@ -79,6 +88,12 @@ errpilot --provider openai --model gpt-4o "error"
 |--------|-------------|
 | `--ci` | Emit GitHub Actions annotations and set exit code |
 | `--dry-run` | No-op (for CI smoke checks) |
+
+### Quickstart
+
+| Option | Description |
+|--------|-------------|
+| `--quickstart` | Run self-diagnostic and sample analysis |
 
 ### Help
 

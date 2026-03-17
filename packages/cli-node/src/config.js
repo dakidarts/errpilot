@@ -183,6 +183,14 @@ const config = new Conf({
       type: 'boolean',
       default: false,
     },
+    telemetry: {
+      type: 'boolean',
+      default: false,
+    },
+    telemetryEndpoint: {
+      type: 'string',
+      default: '',
+    },
   },
 });
 
