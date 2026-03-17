@@ -44,6 +44,7 @@ ErrPilot ships with built-in plugins for enhanced error analysis:
 | 🐘 PHP | PHP | Fatal/parse error parsing, stack trace hints |
 | ♯ C# | C#/.NET | Exception summaries, stack trace locations |
 | 🧱 C | C | Compiler/linker/runtime memory hints |
+| 🧩 C++ | C++ | Template/overload errors, linker hints |
 | 💎 Ruby | Ruby | Error type catalog, stack trace parsing |
 
 ## 📦 Installation

@@ -11,6 +11,7 @@ import { analyzePhp, meta as phpMeta } from './php.js';
 import { analyzeCSharp, meta as csharpMeta } from './csharp.js';
 import { analyzeC, meta as cMeta } from './c.js';
 import { analyzeRuby, meta as rubyMeta } from './ruby.js';
+import { analyzeCpp, meta as cppMeta } from './cpp.js';
 
 const plugins = [
   { meta: pythonMeta, analyze: analyzePython },
@@ -20,6 +21,7 @@ const plugins = [
   { meta: phpMeta, analyze: analyzePhp },
   { meta: csharpMeta, analyze: analyzeCSharp },
   { meta: cMeta, analyze: analyzeC },
+  { meta: cppMeta, analyze: analyzeCpp },
   { meta: rubyMeta, analyze: analyzeRuby },
 ];
 
