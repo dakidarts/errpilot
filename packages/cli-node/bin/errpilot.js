@@ -1,0 +1,762 @@
+#!/usr/bin/env node
+
+/**
+ * ErrPilot CLI — AI-powered Error Message Translator
+ * "Understand errors. Fix faster."
+ */
+
+import { program } from 'commander';
+import { spawnSync } from 'node:child_process';
+import chalk from 'chalk';
+import { analyzeErrorDetailed } from '../src/engine.js';
+import { getConfig, setConfig, getAllConfig } from '../src/config.js';
+import { listPlugins } from '../src/plugins/index.js';
+import { formatError, formatSuccess, formatWarning, formatJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes } from '../src/formatter.js';
+import { isOllamaAvailable } from '../src/providers/ollama.js';
+import { clearCache } from '../src/cache.js';
+import { extractErrorBlocks } from '../src/batch.js';
+import { summarizeAnalyses } from '../src/summary.js';
+import { extractLocation, buildAnnotation } from '../src/ci.js';
+import { readFile } from 'node:fs/promises';
+import { writeFileSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { version, description } = require('../package.json');
+
+/**
+ * Read all data from stdin (non-blocking check).
+ * @returns {Promise<string>}
+ */
+function readStdin() {
+  return new Promise((resolve, reject) => {
+    // If stdin is a TTY (terminal), no piped input
+    if (process.stdin.isTTY) {
+      resolve('');
+      return;
+    }
+
+    let data = '';
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', chunk => { data += chunk; });
+    process.stdin.on('end', () => resolve(data));
+    process.stdin.on('error', reject);
+  });
+}
+
+// ─── Main Program ────────────────────────────────────────
+
+program
+  .name('errpilot')
+  .description(`${description}\n\n  🚀 Your AI debugging co-pilot.\n  Pipe an error or pass it as an argument to get instant help.`)
+  .version(version, '-v, --version')
+  .option('-p, --provider <provider>', 'LLM provider (ollama or openai)', undefined)
+  .option('-m, --model <model>', 'LLM model name', undefined)
+  .option('--json', 'Output structured JSON')
+  .option('--raw', 'Output raw LLM response without formatting')
+  .option('--no-cache', 'Disable response cache')
+  .option('--cache-ttl <hours>', 'Cache TTL in hours', parseFloat)
+  .option('--no-redact', 'Disable secret redaction')
+  .option('--redact-emails', 'Redact emails as well')
+  .option('--no-color', 'Disable color output')
+  .option('--compact', 'Compact output (minimal lines)')
+  .option('--no-highlight', 'Disable syntax highlighting')
+  .option('--theme <name>', 'Color theme (neon, mono, ocean)')
+  .option('--ci', 'Emit GitHub Actions annotations and set exit code')
+  .argument('[error...]', 'Error message to analyze')
+  .action(async (errorParts, options) => {
+    try {
+      if (options.color === false) {
+        chalk.level = 0;
+      }
+      const customThemes = getConfig('customThemes') || {};
+      const customThemesOnly = getConfig('customThemesOnly') || false;
+      if (!options.theme) {
+        options.theme = getConfig('theme');
+      }
+      if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
+        options.compact = true;
+      }
+      if (options.highlight === undefined && process.env.GITHUB_ACTIONS === 'true') {
+        options.highlight = false;
+      }
+
+      // Priority: piped stdin > argument
+      let errorText = await readStdin();
+
+      if (!errorText && errorParts.length > 0) {
+        errorText = errorParts.join(' ');
+      }
+
+      if (!errorText) {
+        console.log('');
+        console.log(chalk.bold.white('  🚀 ErrPilot') + chalk.dim(' — AI Error Message Translator'));
+        console.log('');
+        console.log(chalk.white('  Usage:'));
+        console.log(chalk.cyan('    errpilot "TypeError: unsupported operand type(s)"'));
+        console.log(chalk.cyan('    python app.py 2>&1 | errpilot'));
+        console.log(chalk.cyan('    errpilot run python app.py'));
+        console.log('');
+        console.log(chalk.dim('  Run errpilot --help for more options'));
+        console.log('');
+        return;
+      }
+
+      const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
+
+      if (options.json || options.raw) {
+        const result = await analyzeErrorDetailed(errorText, options);
+        if (options.raw) {
+          console.log(result.raw);
+        } else {
+          console.log(formatJsonResponse(result.raw, result.meta));
+        }
+        if (ciMode) {
+          const sections = parseStructuredResponse(result.raw);
+          const location = extractLocation(errorText);
+          const title = sections.error_detected || 'Error detected';
+          const detail = (sections.what_happened || '').split('\n')[0].trim();
+          const message = detail ? `${title} — ${detail}` : title;
+          console.error(buildAnnotation({ level: 'error', message, ...location }));
+          process.exitCode = 1;
+        }
+      } else {
+        const result = await analyzeErrorDetailed(errorText, options);
+        if (ciMode) {
+          const sections = parseStructuredResponse(result.raw);
+          const location = extractLocation(errorText);
+          const title = sections.error_detected || 'Error detected';
+            const detail = (sections.what_happened || '').split('\n')[0].trim();
+          const message = detail ? `${title} — ${detail}` : title;
+          console.log(buildAnnotation({ level: 'error', message, ...location }));
+          process.exitCode = 1;
+        } else {
+          console.log(formatResponse(result.raw, { compact: options.compact, highlight: options.highlight, language: result.meta.language, theme: options.theme, customThemes, customThemesOnly }));
+      }
+      }
+
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+// ─── Run Command ─────────────────────────────────────────
+
+program
+  .command('run <command...>')
+  .description('Execute a command and analyze any errors')
+  .option('-p, --provider <provider>', 'LLM provider')
+  .option('-m, --model <model>', 'LLM model name')
+  .option('--json', 'Output structured JSON')
+  .option('--raw', 'Output raw LLM response without formatting')
+  .option('--no-cache', 'Disable response cache')
+  .option('--cache-ttl <hours>', 'Cache TTL in hours', parseFloat)
+  .option('--no-redact', 'Disable secret redaction')
+  .option('--redact-emails', 'Redact emails as well')
+  .option('--no-color', 'Disable color output')
+  .option('--compact', 'Compact output (minimal lines)')
+  .option('--no-highlight', 'Disable syntax highlighting')
+  .option('--theme <name>', 'Color theme (neon, mono, ocean)')
+  .option('--ci', 'Emit GitHub Actions annotations and set exit code')
+  .action(async (commandParts, options) => {
+    const cmd = commandParts.join(' ');
+
+    if (options.color === false) {
+      chalk.level = 0;
+    }
+    const customThemes = getConfig('customThemes') || {};
+    const customThemesOnly = getConfig('customThemesOnly') || false;
+    if (!options.theme) {
+      options.theme = getConfig('theme');
+    }
+    if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
+      options.compact = true;
+    }
+    if (options.highlight === undefined && process.env.GITHUB_ACTIONS === 'true') {
+      options.highlight = false;
+    }
+
+    console.log(chalk.bold(`  🚀 Running: ${cmd}`));
+    console.log('');
+
+    try {
+      const result = spawnSync(cmd, {
+        encoding: 'utf8',
+        shell: true,
+        stdio: ['inherit', 'pipe', 'pipe'],
+      });
+
+      const stdout = result.stdout || '';
+      const stderr = result.stderr || '';
+      const exitCode = typeof result.status === 'number' ? result.status : 1;
+
+      if (stdout) process.stdout.write(stdout);
+      if (stderr) process.stderr.write(stderr);
+
+      if (exitCode === 0) {
+        formatSuccess('Command completed successfully — no errors detected!');
+        return;
+      }
+
+      console.log('');
+      console.log(chalk.bold.red('  ❌ Execution failed'));
+      console.log('');
+      console.log(chalk.dim('  ── Raw Error Output ──'));
+      if (stderr) {
+        console.log(chalk.dim(stderr));
+      } else if (stdout) {
+        console.log(chalk.dim(stdout));
+      } else {
+        console.log(chalk.dim('(no output captured)'));
+      }
+
+      const errorOutput = stderr || stdout || `Process exited with code ${exitCode}`;
+
+      const extraContext = [
+        `Command: ${cmd}`,
+        `Exit code: ${exitCode}`,
+        stdout ? `Stdout (first 2000 chars):\n${stdout.slice(0, 2000)}` : 'Stdout: (empty)',
+        stderr ? `Stderr (first 2000 chars):\n${stderr.slice(0, 2000)}` : 'Stderr: (empty)',
+      ].join('\n');
+
+      try {
+        const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
+        const analysisOptions = { ...options, extraContext, noSpinner: true };
+
+        if (options.json || options.raw) {
+          const analysis = await analyzeErrorDetailed(errorOutput, analysisOptions);
+          if (options.raw) {
+            console.log(analysis.raw);
+          } else {
+            console.log(formatJsonResponse(analysis.raw, analysis.meta));
+          }
+          if (ciMode) {
+            const sections = parseStructuredResponse(analysis.raw);
+            const location = extractLocation(errorOutput);
+            const title = sections.error_detected || 'Error detected';
+            const detail = (sections.what_happened || '').split('\n')[0].trim();
+            const message = detail ? `${title} — ${detail}` : title;
+            console.error(buildAnnotation({ level: 'error', message, ...location }));
+          }
+        } else {
+          const analysis = await analyzeErrorDetailed(errorOutput, analysisOptions);
+          if (ciMode) {
+            const sections = parseStructuredResponse(analysis.raw);
+            const location = extractLocation(errorOutput);
+            const title = sections.error_detected || 'Error detected';
+            const detail = (sections.what_happened || '').split('\n')[0].trim();
+            const message = detail ? `${title} — ${detail}` : title;
+            console.log(buildAnnotation({ level: 'error', message, ...location }));
+          } else {
+            console.log('');
+            console.log(chalk.bold('  🧠 AI Debug Analysis'));
+            console.log(chalk.dim('  ─────────────────────────'));
+            console.log(formatResponse(analysis.raw, { compact: options.compact, highlight: options.highlight, language: analysis.meta.language, theme: options.theme, customThemes, customThemesOnly }));
+        }
+        }
+
+        if (ciMode) process.exitCode = 1;
+        else process.exitCode = exitCode || 1;
+      } catch (analyzeErr) {
+        formatError(analyzeErr.message);
+        process.exit(1);
+      }
+    } catch (execError) {
+      formatError(execError.message);
+      process.exit(1);
+    }
+  });
+
+// ─── Config Command ──────────────────────────────────────
+
+const configCmd = program
+  .command('config')
+  .description('Manage ErrPilot configuration');
+
+configCmd
+  .command('set <key> <value>')
+  .description('Set a config value (provider, model, ollamaHost, openaiKey, etc.)')
+  .action((key, value) => {
+    try {
+      setConfig(key, value);
+      formatSuccess(`Set ${key} = ${key.toLowerCase().includes('key') ? '****' : value}`);
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+configCmd
+  .command('get <key>')
+  .description('Get a config value')
+  .action((key) => {
+    const value = getConfig(key);
+    if (value !== undefined) {
+      const display = key.toLowerCase().includes('key') && value
+        ? value.slice(0, 8) + '****'
+        : value;
+      console.log(`  ${key} = ${display}`);
+    } else {
+      formatWarning(`Config key "${key}" is not set.`);
+    }
+  });
+
+configCmd
+  .command('list')
+  .description('List all config values')
+  .action(() => {
+    const all = getAllConfig();
+    console.log('');
+    console.log(chalk.bold.white('  ⚙️  ErrPilot Configuration'));
+    console.log(chalk.dim('  ─'.repeat(25)));
+    for (const [key, value] of Object.entries(all)) {
+      const display = key.toLowerCase().includes('key') && value
+        ? value.slice(0, 8) + '****'
+        : value;
+      console.log(`  ${chalk.cyan(key)}: ${display || chalk.dim('(not set)')}`);
+    }
+    console.log('');
+  });
+
+configCmd
+  .command('reset')
+  .description('Reset all configuration to defaults')
+  .action(() => {
+    const defaults = {
+      provider: 'ollama',
+      ollamaModel: 'mistral',
+      openaiModel: 'gpt-4o-mini',
+      ollamaHost: 'http://localhost:11434',
+      model: '',
+      openaiKey: '',
+      cache: true,
+      cacheTtlHours: 48,
+      redact: true,
+      redactEmails: false,
+      theme: 'neon',
+      customThemes: {},
+      customThemesOnly: false,
+    };
+    for (const [k, v] of Object.entries(defaults)) setConfig(k, v);
+    formatSuccess('Configuration reset to defaults.');
+  });
+
+// ─── Plugins Command ─────────────────────────────────────
+
+program
+  .command('plugins')
+  .description('List available language plugins')
+  .action(() => {
+    const plugins = listPlugins();
+    console.log('');
+    console.log(chalk.bold.white('  🧩 Available Plugins'));
+    console.log(chalk.dim('  ─'.repeat(25)));
+    for (const plugin of plugins) {
+      console.log(`  ${chalk.green('●')} ${chalk.bold(plugin.name)} ${chalk.dim(`(${plugin.language})`)}`);
+    }
+    console.log('');
+    console.log(chalk.dim('  Want to add a plugin? Contribute at https://github.com/dakidarts/errpilot'));
+    console.log('');
+  });
+
+// ─── Cache Command ──────────────────────────────────────
+
+program
+  .command('cache')
+  .description('Manage the response cache')
+  .command('clear')
+  .description('Clear the response cache')
+  .action(() => {
+    clearCache();
+    formatSuccess('Cache cleared.');
+  });
+
+// ─── Diagnose Command ───────────────────────────────────
+
+program
+  .command('diagnose')
+  .description('Run a quick environment and provider diagnostic')
+  .action(async () => {
+    const all = getAllConfig();
+    const provider = all.provider || 'ollama';
+    const model = all.model || (provider === 'openai' ? all.openaiModel : all.ollamaModel);
+
+    console.log('');
+    console.log(chalk.bold.white('  🩺 ErrPilot Diagnostics'));
+    console.log(chalk.dim('  ─'.repeat(28)));
+    console.log(`  Node: ${process.version}`);
+    console.log(`  Platform: ${process.platform} ${process.arch}`);
+    console.log(`  Provider: ${provider}`);
+    console.log(`  Model: ${model}`);
+    console.log(`  Redaction: ${all.redact ? 'enabled' : 'disabled'}`);
+    console.log(`  Cache: ${all.cache ? `enabled (${all.cacheTtlHours}h)` : 'disabled'}`);
+
+    const ollamaOk = await isOllamaAvailable(all.ollamaHost || 'http://localhost:11434');
+    console.log(`  Ollama reachable: ${ollamaOk ? 'yes' : 'no'}`);
+
+    const openaiConfigured = Boolean(process.env.OPENAI_API_KEY || all.openaiKey);
+    console.log(`  OpenAI key set: ${openaiConfigured ? 'yes' : 'no'}`);
+
+    console.log('');
+  });
+
+// ─── Themes Command ─────────────────────────────────────
+
+const themesCmd = program
+  .command('themes')
+  .description('Manage color themes');
+
+themesCmd
+  .command('list')
+  .description('List available themes')
+  .option('--custom-only', 'List only custom themes')
+  .action(() => {
+    const customThemes = getConfig('customThemes') || {};
+    const customThemesOnly = getConfig('customThemesOnly') || false;
+    console.log('');
+    console.log(chalk.bold.white('  🎨 Themes'));
+    console.log(chalk.dim('  ─'.repeat(12)));
+    const names = getAvailableThemes(customThemes, customThemesOnly);
+    const list = arguments[0]?.customOnly ? Object.keys(customThemes) : names;
+    list.forEach(t => console.log(`  ${t}`));
+    console.log('');
+  });
+
+themesCmd
+  .command('export <file>')
+  .description('Export themes to a JSON file')
+  .option('--only-custom', 'Export only custom themes')
+  .action((file, options) => {
+    const customThemes = getConfig('customThemes') || {};
+    const customThemesOnly = getConfig('customThemesOnly') || false;
+    const payload = options.onlyCustom
+      ? JSON.stringify(customThemes || {}, null, 2)
+      : exportThemesJson(customThemes, customThemesOnly);
+    writeFileSync(file, payload, 'utf8');
+    formatSuccess(`Exported themes to ${file}`);
+  });
+
+themesCmd
+  .command('import <file>')
+  .description('Import custom themes from a JSON file')
+  .option('--replace', 'Replace all existing custom themes')
+  .option('--replace-defaults', 'Use imported themes as the only available themes')
+  .option('--set-active <name>', 'Set active theme after import')
+  .option('--strict', 'Fail if unknown keys are present')
+  .action((file, options) => {
+    const hexPattern = /^#[0-9A-Fa-f]{6}$/;
+    const keys = ['primary', 'accent', 'success', 'danger', 'muted'];
+    try {
+      const data = readFileSync(file, 'utf8');
+      const parsed = JSON.parse(data);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        formatError('Theme file must be a JSON object keyed by theme name.');
+        process.exit(1);
+      }
+
+      const validThemes = {};
+      const errors = [];
+      for (const [name, theme] of Object.entries(parsed)) {
+        if (!name || typeof name !== 'string') {
+          errors.push('Theme name must be a string.');
+          continue;
+        }
+        if (!theme || typeof theme !== 'object' || Array.isArray(theme)) {
+          errors.push(`Theme "${name}" must be an object.`);
+          continue;
+        }
+        const missing = keys.filter(k => !(k in theme));
+        if (missing.length) {
+          errors.push(`Theme "${name}" missing keys: ${missing.join(', ')}.`);
+          continue;
+        }
+        const extras = Object.keys(theme).filter(k => !keys.includes(k));
+        if (extras.length && options.strict) {
+          errors.push(`Theme "${name}" has unknown keys: ${extras.join(', ')}.`);
+          continue;
+        }
+        const bad = keys.filter(k => typeof theme[k] !== 'string' || !hexPattern.test(theme[k]));
+        if (bad.length) {
+          errors.push(`Theme "${name}" has invalid hex colors: ${bad.join(', ')}.`);
+          continue;
+        }
+        validThemes[name] = theme;
+      }
+
+      if (Object.keys(validThemes).length === 0) {
+        errors.forEach(e => formatWarning(e));
+        formatError('No valid themes found in file.');
+        process.exit(1);
+      }
+
+      if (errors.length) {
+        formatWarning(`Imported with ${errors.length} warning(s).`);
+        errors.slice(0, 5).forEach(e => formatWarning(e));
+      }
+
+      const existing = options.replace || options.replaceDefaults ? {} : (getConfig('customThemes') || {});
+      setConfig('customThemes', { ...existing, ...validThemes });
+      if (options.replaceDefaults) setConfig('customThemesOnly', true);
+      if (options.setActive) {
+        const name = options.setActive;
+        const allThemes = options.replaceDefaults
+          ? { ...validThemes }
+          : { ...(getConfig('customThemes') || {}), ...validThemes };
+        if (!allThemes[name] && !options.replaceDefaults) {
+          formatWarning(`Active theme "${name}" not found in imported file; keeping current theme.`);
+        } else if (options.replaceDefaults && !validThemes[name]) {
+          formatWarning(`Active theme "${name}" not found in imported file; keeping current theme.`);
+        } else {
+          setConfig('theme', name);
+        }
+      }
+      formatSuccess(`Imported ${Object.keys(validThemes).length} theme(s).`);
+    } catch (err) {
+      formatError(err.message);
+      process.exit(1);
+    }
+  });
+
+themesCmd
+  .command('preview')
+  .description('Preview all themes in the terminal')
+  .option('--active', 'Preview only the active theme')
+  .action((options) => {
+    const customThemes = getConfig('customThemes') || {};
+    const customThemesOnly = getConfig('customThemesOnly') || false;
+    const themes = getAvailableThemes(customThemes, customThemesOnly);
+    const sample = [
+      '❌ TypeError Detected',
+      '',
+      '🧠 What happened:',
+      'Adding a string to a number.',
+      '',
+      '📍 Why it happened:',
+      'A variable was an unexpected type.',
+      '',
+      '💡 How to fix it:',
+      'str(age) + \" years\"',
+      '',
+      '⚡ Pro Tip:',
+      'Use f-strings: f\"{age} years\"',
+    ].join('\\n');
+
+    const active = getConfig('theme');
+    const list = options.active ? themes.filter(t => t === active) : themes;
+    list.forEach((theme) => {
+      console.log('');
+      console.log(chalk.bold(`Theme: ${theme}`));
+      console.log(formatResponse(sample, { theme, customThemes, customThemesOnly }));
+    });
+  });
+
+themesCmd
+  .command('template [file]')
+  .description('Generate a sample theme JSON template')
+  .action((file, options) => {
+    const template = {
+      'my-theme': {
+        primary: '#00B3FF',
+        accent: '#FFB000',
+        success: '#2BD67B',
+        danger: '#FF4D4F',
+        muted: '#6B7280',
+      },
+    };
+    const output = JSON.stringify(template, null, 2);
+    if (file) {
+      writeFileSync(file, output, 'utf8');
+      formatSuccess(`Wrote template to ${file}`);
+    } else {
+      console.log(output);
+    }
+  });
+
+themesCmd
+  .command('validate <file>')
+  .description('Validate a theme JSON file (no changes made)')
+  .option('--strict', 'Fail if unknown keys are present')
+  .action((file) => {
+    const hexPattern = /^#[0-9A-Fa-f]{6}$/;
+    const keys = ['primary', 'accent', 'success', 'danger', 'muted'];
+    try {
+      const data = readFileSync(file, 'utf8');
+      const parsed = JSON.parse(data);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        formatError('Theme file must be a JSON object keyed by theme name.');
+        process.exit(1);
+      }
+
+      const errors = [];
+      let validCount = 0;
+      for (const [name, theme] of Object.entries(parsed)) {
+        if (!name || typeof name !== 'string') {
+          errors.push('Theme name must be a string.');
+          continue;
+        }
+        if (!theme || typeof theme !== 'object' || Array.isArray(theme)) {
+          errors.push(`Theme "${name}" must be an object.`);
+          continue;
+        }
+        const missing = keys.filter(k => !(k in theme));
+        if (missing.length) {
+          errors.push(`Theme "${name}" missing keys: ${missing.join(', ')}.`);
+          continue;
+        }
+        const extras = Object.keys(theme).filter(k => !keys.includes(k));
+        if (extras.length && options.strict) {
+          errors.push(`Theme "${name}" has unknown keys: ${extras.join(', ')}.`);
+          continue;
+        }
+        const bad = keys.filter(k => typeof theme[k] !== 'string' || !hexPattern.test(theme[k]));
+        if (bad.length) {
+          errors.push(`Theme "${name}" has invalid hex colors: ${bad.join(', ')}.`);
+          continue;
+        }
+        validCount += 1;
+      }
+
+      if (errors.length) {
+        errors.forEach(e => formatWarning(e));
+        formatError(`Validation failed (${errors.length} issue(s)).`);
+        process.exit(1);
+      }
+
+      formatSuccess(`Theme file is valid (${validCount} theme(s)).`);
+    } catch (err) {
+      formatError(err.message);
+      process.exit(1);
+    }
+  });
+
+// ─── Batch Command ──────────────────────────────────────
+
+program
+  .command('batch <inputs...>')
+  .description('Analyze many errors from log files and summarize')
+  .option('-p, --provider <provider>', 'LLM provider')
+  .option('-m, --model <model>', 'LLM model name')
+  .option('--json', 'Output structured JSON')
+  .option('--raw', 'Output raw LLM responses only')
+  .option('--summary-only', 'Only output summary')
+  .option('--max-errors <n>', 'Max errors to analyze', parseInt, 20)
+  .option('--no-cache', 'Disable response cache')
+  .option('--cache-ttl <hours>', 'Cache TTL in hours', parseFloat)
+  .option('--no-redact', 'Disable secret redaction')
+  .option('--redact-emails', 'Redact emails as well')
+  .option('--no-color', 'Disable color output')
+  .option('--compact', 'Compact output (minimal lines)')
+  .option('--no-highlight', 'Disable syntax highlighting')
+  .option('--theme <name>', 'Color theme (neon, mono, ocean)')
+  .option('--ci', 'Emit GitHub Actions annotations and set exit code')
+  .action(async (inputs, options) => {
+    try {
+      if (options.color === false) {
+        chalk.level = 0;
+      }
+      const customThemes = getConfig('customThemes') || {};
+      const customThemesOnly = getConfig('customThemesOnly') || false;
+      if (!options.theme) {
+        options.theme = getConfig('theme');
+      }
+      if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
+        options.compact = true;
+      }
+      if (options.highlight === undefined && process.env.GITHUB_ACTIONS === 'true') {
+        options.highlight = false;
+      }
+
+      const texts = [];
+      for (const input of inputs) {
+        if (input === '-') {
+          texts.push(await readStdin());
+        } else {
+          const data = await readFile(input, 'utf8');
+          texts.push(data);
+        }
+      }
+
+      const blocks = texts.flatMap(t => extractErrorBlocks(t, { maxBlocks: options.maxErrors }));
+      if (blocks.length === 0) {
+        formatWarning('No error blocks detected.');
+        return;
+      }
+
+      const results = [];
+      const limit = Math.min(blocks.length, options.maxErrors);
+      for (let i = 0; i < limit; i++) {
+        const block = blocks[i];
+        const analysis = await analyzeErrorDetailed(block, { ...options, noSpinner: true });
+        const sections = parseStructuredResponse(analysis.raw);
+        const location = extractLocation(block);
+        results.push({
+          meta: analysis.meta,
+          sections,
+          location,
+          error: block,
+          raw: analysis.raw,
+        });
+      }
+
+      const summary = summarizeAnalyses(results);
+      const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
+
+      if (options.raw) {
+        for (const item of results) console.log(item.raw);
+      } else if (options.json) {
+        console.log(JSON.stringify({ summary, results }, null, 2));
+      } else if (ciMode) {
+        for (const item of results) {
+          const title = item.sections.error_detected || 'Error detected';
+          const detail = (item.sections.what_happened || '').split('\n')[0].trim();
+          const message = detail ? `${title} — ${detail}` : title;
+          console.log(buildAnnotation({ level: 'error', message, ...item.location }));
+        }
+        const top = summary.topErrorTypes.map(t => `${t.key} (${t.count})`).join(', ');
+        const notice = top ? `ErrPilot analyzed ${summary.total} errors. Top: ${top}` : `ErrPilot analyzed ${summary.total} errors.`;
+        console.log(buildAnnotation({ level: 'notice', message: notice }));
+      } else {
+        console.log('');
+        console.log(chalk.bold.white(`  🧾 Batch Summary (${summary.total} errors)`));
+        if (summary.topErrorTypes.length) {
+          console.log(`  Top errors: ${summary.topErrorTypes.map(t => `${t.key} (${t.count})`).join(', ')}`);
+        }
+        if (summary.topLanguages.length) {
+          console.log(`  Top languages: ${summary.topLanguages.map(t => `${t.key} (${t.count})`).join(', ')}`);
+        }
+        if (summary.topFiles.length) {
+          console.log(`  Top files: ${summary.topFiles.map(t => `${t.key} (${t.count})`).join(', ')}`);
+        }
+        console.log('');
+
+        if (!options.summaryOnly) {
+          results.forEach((item, idx) => {
+            console.log(chalk.dim(`  ── Error ${idx + 1}/${summary.total} ──`));
+            console.log(formatResponse(item.raw, { compact: options.compact, highlight: options.highlight, language: item.meta.language, theme: options.theme, customThemes, customThemesOnly }));
+          });
+        }
+      }
+
+      if (ciMode && (options.json || options.raw)) {
+        for (const item of results) {
+          const title = item.sections.error_detected || 'Error detected';
+          const detail = (item.sections.what_happened || '').split('\n')[0].trim();
+          const message = detail ? `${title} — ${detail}` : title;
+          console.error(buildAnnotation({ level: 'error', message, ...item.location }));
+        }
+        const top = summary.topErrorTypes.map(t => `${t.key} (${t.count})`).join(', ');
+        const notice = top ? `ErrPilot analyzed ${summary.total} errors. Top: ${top}` : `ErrPilot analyzed ${summary.total} errors.`;
+        console.error(buildAnnotation({ level: 'notice', message: notice }));
+      }
+
+      if (ciMode) process.exitCode = 1;
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+// ─── Parse & Run ─────────────────────────────────────────
+
+program.parse();

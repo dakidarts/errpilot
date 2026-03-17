@@ -1,0 +1,292 @@
+/**
+ * Terminal output formatter.
+ * Renders LLM responses with beautiful colors and formatting.
+ */
+
+import chalk from 'chalk';
+
+const THEMES = {
+  neon: {
+    primary: '#00B3FF',
+    accent: '#FFB000',
+    success: '#2BD67B',
+    danger: '#FF4D4F',
+    muted: '#6B7280',
+  },
+  mono: {
+    primary: '#E5E7EB',
+    accent: '#9CA3AF',
+    success: '#D1D5DB',
+    danger: '#F3F4F6',
+    muted: '#6B7280',
+  },
+  ocean: {
+    primary: '#38BDF8',
+    accent: '#A3E635',
+    success: '#22C55E',
+    danger: '#F97316',
+    muted: '#94A3B8',
+  },
+  'terminal-green': {
+    primary: '#22C55E',
+    accent: '#16A34A',
+    success: '#4ADE80',
+    danger: '#F97316',
+    muted: '#65A30D',
+  },
+  sunset: {
+    primary: '#F97316',
+    accent: '#F43F5E',
+    success: '#FDBA74',
+    danger: '#EF4444',
+    muted: '#A855F7',
+  },
+};
+
+const DEFAULT_THEME = 'neon';
+
+function mergeThemes(customThemes, customThemesOnly) {
+  if (!customThemes || typeof customThemes !== 'object') return THEMES;
+  if (customThemesOnly && Object.keys(customThemes).length > 0) return customThemes;
+  return { ...THEMES, ...customThemes };
+}
+
+export function getAvailableThemes(customThemes = {}, customThemesOnly = false) {
+  return Object.keys(mergeThemes(customThemes, customThemesOnly));
+}
+
+export function exportThemesJson(customThemes = {}, customThemesOnly = false) {
+  return JSON.stringify(mergeThemes(customThemes, customThemesOnly), null, 2);
+}
+
+
+function resolveTheme(name, customThemes, customThemesOnly) {
+  const all = mergeThemes(customThemes, customThemesOnly);
+  if (!name) return all[DEFAULT_THEME];
+  return all[name] || all[DEFAULT_THEME];
+}
+
+const SECTION_KEYS = {
+  '❌': 'error_detected',
+  '🧠 What happened:': 'what_happened',
+  '📍 Why it happened:': 'why_happened',
+  '💡 How to fix it:': 'how_to_fix',
+  '⚡ Pro Tip:': 'pro_tip',
+};
+
+const NUMBER_PATTERN = /\b\d+(\.\d+)?\b/g;
+const STRING_PATTERN = /(["'`])(?:\\.|(?!\1).)*\1/g;
+
+const STRING_PATTERNS = {
+  python: /("""[\s\S]*?"""|'''[\s\S]*?'''|(["'`])(?:\\.|(?!\2).)*\2)/g,
+  rust: /(r#*"(?:[^"]|"(?!"#))*"#*|(["'`])(?:\\.|(?!\2).)*\2)/g,
+};
+
+const COMMENT_PATTERNS = {
+  javascript: /(\/\/.*$)/g,
+  typescript: /(\/\/.*$)/g,
+  rust: /(\/\/.*$)/g,
+  go: /(\/\/.*$)/g,
+  python: /(#.*$)/g,
+};
+
+const KEYWORDS = {
+  javascript: /\b(const|let|var|function|return|class|if|else|for|while|try|catch|throw|import|from|export|async|await|switch|case|break|continue|true|false|null|undefined|new)\b/g,
+  typescript: /\b(const|let|var|function|return|class|interface|type|enum|implements|extends|if|else|for|while|try|catch|throw|import|from|export|async|await|switch|case|break|continue|true|false|null|undefined|new)\b/g,
+  python: /\b(def|class|return|if|elif|else|for|while|try|except|raise|import|from|as|async|await|True|False|None|with|lambda|yield)\b/g,
+  rust: /\b(let|mut|fn|pub|impl|struct|enum|trait|match|if|else|for|while|loop|use|mod|crate|super|self|Self|return|break|continue|async|await|move|ref|const|static)\b/g,
+  go: /\b(func|package|import|return|if|else|for|range|switch|case|break|continue|go|defer|struct|interface|map|chan|select|const|var|type)\b/g,
+};
+
+/**
+ * Basic syntax highlighting for code-like lines.
+ * @param {string} line
+ * @param {string} language
+ * @param {boolean} highlight
+ * @returns {string}
+ */
+function guessLanguageFromCode(lines) {
+  const scores = { javascript: 0, python: 0, rust: 0, go: 0, typescript: 0 };
+  const text = lines.join('\n');
+
+  if (/\bdef\b|\bNone\b|\belif\b/.test(text)) scores.python += 2;
+  if (/"""|'''/.test(text)) scores.python += 2;
+  if (/\bfn\b|\blet mut\b|::/.test(text)) scores.rust += 2;
+  if (/r#*".*"#*/.test(text)) scores.rust += 2;
+  if (/\bfunc\b|\bpackage\b|:=/.test(text)) scores.go += 2;
+  if (/\binterface\b|\btype\b|\benum\b/.test(text)) scores.typescript += 2;
+  if (/\bconst\b|\blet\b|\bfunction\b|=>/.test(text)) scores.javascript += 1;
+
+  const winner = Object.entries(scores).sort((a, b) => b[1] - a[1])[0];
+  return winner && winner[1] > 0 ? winner[0] : 'javascript';
+}
+
+function highlightCode(line, language, highlight, theme, customThemes, customThemesOnly) {
+  if (!highlight) return line;
+  const palette = resolveTheme(theme, customThemes, customThemesOnly);
+  let out = line;
+  const commentPattern = COMMENT_PATTERNS[language] || COMMENT_PATTERNS.javascript;
+  out = out.replace(commentPattern, match => chalk.hex(palette.muted)(match));
+  const stringPattern = STRING_PATTERNS[language] || STRING_PATTERN;
+  out = out.replace(stringPattern, match => chalk.hex(palette.success)(match));
+  out = out.replace(NUMBER_PATTERN, match => chalk.hex(palette.accent)(match));
+  const keywordPattern = KEYWORDS[language] || KEYWORDS.javascript;
+  out = out.replace(keywordPattern, match => chalk.hex(palette.primary)(match));
+  return out;
+}
+
+/**
+ * Parse the structured LLM response into sections.
+ * @param {string} response
+ * @returns {object}
+ */
+export function parseStructuredResponse(response) {
+  const lines = response.split('\n');
+  const result = {};
+  let currentKey = null;
+
+  for (const line of lines) {
+    const trimmed = line.trimEnd();
+    let matched = false;
+    for (const [prefix, key] of Object.entries(SECTION_KEYS)) {
+      if (trimmed.startsWith(prefix)) {
+        currentKey = key;
+        const value = trimmed.slice(prefix.length).trim();
+        result[currentKey] = value;
+        matched = true;
+        break;
+      }
+    }
+
+    if (!matched && currentKey) {
+      if (!result[currentKey]) {
+        result[currentKey] = trimmed;
+      } else if (trimmed !== '') {
+        result[currentKey] += `\n${trimmed}`;
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Format the LLM response for terminal output.
+ * @param {string} response - Raw LLM response text
+ * @param {object} [options]
+ * @param {boolean} [options.compact]
+ * @param {boolean} [options.highlight]
+ * @param {string} [options.language]
+ * @returns {string} Formatted, colorized string
+ */
+export function formatResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false } = {}) {
+  const lines = response.split('\n');
+  const output = [];
+  const palette = resolveTheme(theme, customThemes, customThemesOnly);
+  const effectiveLanguage = language && language !== 'unknown'
+    ? language
+    : guessLanguageFromCode(lines);
+
+  const header = lines.find(l => l.startsWith('❌')) || '❌ Error Detected';
+  const topLine = '━'.repeat(Math.max(27, header.length + 2));
+  const divider = chalk.hex(palette.muted)('─'.repeat(60));
+  const SECTION_STYLES = {
+    '❌': chalk.bold.hex(palette.danger),
+    '🧠 What happened:': chalk.bold.hex(palette.primary),
+    '📍 Why it happened:': chalk.bold.hex(palette.accent),
+    '💡 How to fix it:': chalk.bold.hex(palette.success),
+    '⚡ Pro Tip:': chalk.bold.hex(palette.accent),
+  };
+
+  if (!compact) {
+    output.push('');
+    output.push(chalk.hex(palette.muted)(topLine));
+    output.push(chalk.bold.hex(palette.primary)(header));
+    output.push(chalk.hex(palette.muted)(topLine));
+    output.push('');
+  } else {
+    output.push(chalk.bold.hex(palette.primary)(header));
+  }
+
+  let currentSection = null;
+
+  for (const line of lines) {
+    if (line === header) continue;
+    let styled = false;
+    for (const [prefix, styleFn] of Object.entries(SECTION_STYLES)) {
+      if (line.startsWith(prefix)) {
+        output.push(styleFn(line));
+        const key = SECTION_KEYS[prefix] || null;
+        currentSection = key;
+        styled = true;
+        break;
+      }
+    }
+
+    if (!styled) {
+      // Check if it looks like a code snippet (indented or has code markers)
+      const isFixSection = currentSection === 'how_to_fix' || currentSection === 'pro_tip';
+      if (line.startsWith('  ') || line.startsWith('\t') || isFixSection) {
+        const indented = line.trim() ? `   ${line.trimStart()}` : line;
+        output.push(highlightCode(indented, effectiveLanguage, highlight, theme, customThemes, customThemesOnly));
+      } else if (line.trim() === '') {
+        if (!compact) output.push('');
+      } else {
+        output.push(chalk.hex(palette.muted)(line));
+      }
+    }
+  }
+
+  if (!compact) {
+    output.push('');
+    output.push(divider);
+    output.push(chalk.hex(palette.muted)('  Powered by ErrPilot — https://github.com/dakidarts/errpilot'));
+    output.push(divider);
+    output.push('');
+  }
+
+  return output.join('\n');
+}
+
+/**
+ * Format the LLM response as JSON.
+ * @param {string} response
+ * @param {object} meta
+ * @returns {string}
+ */
+export function formatJsonResponse(response, meta = {}) {
+  const sections = parseStructuredResponse(response);
+  const payload = {
+    meta,
+    sections,
+    raw: response,
+  };
+
+  return JSON.stringify(payload, null, 2);
+}
+
+/**
+ * Display an error message to the user.
+ * @param {string} message - Error message
+ */
+export function formatError(message) {
+  console.error('');
+  console.error(chalk.red.bold('  ✖ Error: ') + chalk.red(message));
+  console.error('');
+}
+
+/**
+ * Display a warning message.
+ * @param {string} message - Warning message
+ */
+export function formatWarning(message) {
+  console.error(chalk.yellow.bold('  ⚠ ') + chalk.yellow(message));
+}
+
+/**
+ * Display a success message.
+ * @param {string} message - Success message
+ */
+export function formatSuccess(message) {
+  console.log(chalk.green.bold('  ✔ ') + chalk.green(message));
+}

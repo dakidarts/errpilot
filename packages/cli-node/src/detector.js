@@ -1,0 +1,168 @@
+/**
+ * Language & framework auto-detector.
+ * Analyzes error text patterns to identify the source language/framework.
+ */
+
+const LANGUAGE_PATTERNS = [
+  {
+    language: 'python',
+    patterns: [
+      /Traceback \(most recent call last\)/i,
+      /File ".*\.py", line \d+/i,
+      /^\w*Error:/m,
+      /^\w*Warning:/m,
+      /ModuleNotFoundError/,
+      /IndentationError/,
+      /SyntaxError/,
+      /NameError/,
+      /AttributeError/,
+      /ImportError/,
+    ],
+    frameworks: [
+      { name: 'django', patterns: [/django\./i, /manage\.py/i, /views\.py/i, /models\.py/i] },
+      { name: 'flask', patterns: [/flask\./i, /werkzeug/i] },
+      { name: 'fastapi', patterns: [/fastapi/i, /uvicorn/i, /starlette/i] },
+      { name: 'pytest', patterns: [/pytest/i, /FAILED.*\.py::/] },
+    ],
+  },
+  {
+    language: 'javascript',
+    patterns: [
+      /ReferenceError:/,
+      /TypeError:.*is not a function/,
+      /TypeError:.*is not defined/,
+      /SyntaxError:.*Unexpected token/,
+      /at Object\.<anonymous>/,
+      /at Module\._compile/,
+      /\.js:\d+:\d+/,
+      /ERR_MODULE_NOT_FOUND/,
+      /Cannot find module/,
+    ],
+    frameworks: [
+      { name: 'react', patterns: [/react/i, /jsx/i, /component/i, /useState/i] },
+      { name: 'nextjs', patterns: [/next/i, /getServerSideProps/i, /getStaticProps/i] },
+      { name: 'express', patterns: [/express/i, /middleware/i, /router/i] },
+      { name: 'node', patterns: [/node:/i, /at Module/i, /node_modules/] },
+    ],
+  },
+  {
+    language: 'typescript',
+    patterns: [
+      /\.ts:\d+:\d+/,
+      /TS\d{4}:/,
+      /error TS\d+/,
+      /Type .* is not assignable to type/,
+      /Property .* does not exist on type/,
+    ],
+    frameworks: [
+      { name: 'angular', patterns: [/angular/i, /@Component/i] },
+      { name: 'nestjs', patterns: [/nestjs/i, /@Injectable/i] },
+    ],
+  },
+  {
+    language: 'rust',
+    patterns: [
+      /error\[E\d{4}\]/,
+      /error: aborting due to/,
+      /cannot borrow .* as mutable/,
+      /lifetime .* required/,
+      /lifetime may not live long enough/,
+      /does not live long enough/,
+      /move occurs because/,
+      /borrowed value does not live long enough/,
+      /missing lifetime specifier/,
+      /cargo/i,
+      /rustc/i,
+    ],
+    frameworks: [
+      { name: 'actix', patterns: [/actix/i] },
+      { name: 'tokio', patterns: [/tokio/i] },
+    ],
+  },
+  {
+    language: 'go',
+    patterns: [
+      /panic:/,
+      /goroutine \d+/,
+      /runtime error:/,
+      /\.go:\d+/,
+      /undefined:.*\w+/,
+      /cannot use .* as .* in/,
+      /imported and not used/,
+      /declared but not used/,
+      /go build/i,
+      /go run/i,
+    ],
+    frameworks: [
+      { name: 'gin', patterns: [/gin\./i, /gin-gonic/i] },
+      { name: 'echo', patterns: [/echo\./i, /labstack/i] },
+    ],
+  },
+  {
+    language: 'java',
+    patterns: [
+      /Exception in thread/,
+      /at .*\(.*\.java:\d+\)/,
+      /NullPointerException/,
+      /ClassNotFoundException/,
+      /\.java:\d+/,
+    ],
+    frameworks: [
+      { name: 'spring', patterns: [/springframework/i, /spring boot/i] },
+    ],
+  },
+  {
+    language: 'c_cpp',
+    patterns: [
+      /error:.*\.c:\d+/,
+      /error:.*\.cpp:\d+/,
+      /undefined reference to/,
+      /segmentation fault/i,
+      /core dumped/i,
+      /gcc/i,
+      /g\+\+/i,
+      /clang/i,
+    ],
+    frameworks: [],
+  },
+];
+
+/**
+ * Detect the language and framework from an error message.
+ * @param {string} errorText - The raw error text
+ * @returns {{ language: string, framework: string|null, confidence: number }}
+ */
+export function detectLanguage(errorText) {
+  let bestMatch = { language: 'unknown', framework: null, confidence: 0 };
+
+  for (const langDef of LANGUAGE_PATTERNS) {
+    let matchCount = 0;
+
+    for (const pattern of langDef.patterns) {
+      if (pattern.test(errorText)) {
+        matchCount++;
+      }
+    }
+
+    if (matchCount === 0) continue;
+
+    const confidence = matchCount / langDef.patterns.length;
+
+    if (confidence > bestMatch.confidence) {
+      bestMatch = { language: langDef.language, framework: null, confidence };
+
+      // Check for framework matches
+      for (const fw of langDef.frameworks) {
+        for (const fwPattern of fw.patterns) {
+          if (fwPattern.test(errorText)) {
+            bestMatch.framework = fw.name;
+            break;
+          }
+        }
+        if (bestMatch.framework) break;
+      }
+    }
+  }
+
+  return bestMatch;
+}

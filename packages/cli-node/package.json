@@ -1,0 +1,42 @@
+{
+  "name": "errpilot",
+  "version": "1.0.0",
+  "description": "🚀 AI-powered Error Message Translator CLI — Understand errors. Fix faster.",
+  "type": "module",
+  "bin": {
+    "errpilot": "./bin/errpilot.js"
+  },
+  "main": "./src/engine.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node bin/errpilot.js"
+  },
+  "keywords": [
+    "cli",
+    "error",
+    "debugger",
+    "ai",
+    "llm",
+    "copilot",
+    "developer-tools",
+    "ollama",
+    "openai",
+    "error-translator"
+  ],
+  "author": "ErrPilot Contributors",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dakidarts/errpilot"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "commander": "^12.1.0",
+    "conf": "^13.0.1",
+    "openai": "^4.73.0",
+    "ora": "^8.1.1"
+  }
+}

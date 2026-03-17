@@ -1,0 +1,13 @@
+{
+  "name": "errpilot",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ErrPilot monorepo",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm --workspace packages/cli-node test",
+    "start": "npm --workspace packages/cli-node start"
+  }
+}

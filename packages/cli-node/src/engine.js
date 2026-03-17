@@ -1,0 +1,131 @@
+/**
+ * ErrPilot Engine.
+ * Main orchestrator that ties detection, plugins, prompts,
+ * LLM providers, and formatting together.
+ */
+
+import ora from 'ora';
+import { detectLanguage } from './detector.js';
+import { buildPrompt, PROMPT_VERSION } from './prompt.js';
+import { runPlugin } from './plugins/index.js';
+import { queryProvider } from './providers/index.js';
+import { formatResponse } from './formatter.js';
+import { resolveProviderConfig, getConfig } from './config.js';
+import { buildCacheKey, getCachedResponse, setCachedResponse } from './cache.js';
+import { redactText } from './redact.js';
+
+/**
+ * Analyze an error message and return a human-friendly explanation.
+ * @param {string} errorText - The raw error text
+ * @param {object} [options] - CLI options (provider, model, etc.)
+ * @returns {Promise<string>} Formatted explanation
+ */
+export async function analyzeError(errorText, options = {}) {
+  const result = await analyzeErrorDetailed(errorText, options);
+  return result.formatted;
+}
+
+/**
+ * Analyze an error message and return structured details.
+ * @param {string} errorText - The raw error text
+ * @param {object} [options] - CLI options (provider, model, etc.)
+ * @returns {Promise<{ formatted: string, raw: string, meta: object }>}
+ */
+export async function analyzeErrorDetailed(errorText, options = {}) {
+  const trimmed = errorText.trim();
+
+  if (!trimmed) {
+    throw new Error('No error message provided. Pipe an error or pass it as an argument.');
+  }
+
+  const useSpinner = options.noSpinner !== true;
+  const spinner = useSpinner
+    ? ora({
+      text: 'Analyzing your error...',
+      spinner: 'dots',
+    }).start()
+    : null;
+
+  try {
+    const redactEnabled = options.redact ?? getConfig('redact');
+    const redactEmails = options.redactEmails ?? getConfig('redactEmails');
+    const { redacted, redactedCount } = redactEnabled
+      ? redactText(trimmed, { redactEmails })
+      : { redacted: trimmed, redactedCount: 0 };
+
+    // Step 1: Detect language/framework
+    if (spinner) spinner.text = 'Detecting language...';
+    const detection = detectLanguage(redacted);
+
+    if (detection.language !== 'unknown') {
+      if (spinner) {
+        spinner.text = `Detected ${detection.language}${detection.framework ? ` (${detection.framework})` : ''}. Analyzing...`;
+      }
+    }
+
+    // Step 2: Run language plugin for enhanced context
+    const pluginContext = runPlugin(detection.language, redacted);
+
+    // Step 3: Build the prompt
+    const prompt = buildPrompt(redacted, detection, pluginContext, options.extraContext || null);
+
+    // Step 4: Resolve provider config
+    const providerConfig = resolveProviderConfig(options);
+    if (spinner) spinner.text = `Asking ${providerConfig.provider} (${providerConfig.model})...`;
+
+    // Step 5: Cache lookup
+    const cacheEnabled = options.cache ?? getConfig('cache');
+    const ttlHours = Number(options.cacheTtl ?? options.cacheTtlHours ?? getConfig('cacheTtlHours') ?? 0);
+    const ttlMs = Number.isFinite(ttlHours) && ttlHours > 0 ? ttlHours * 60 * 60 * 1000 : 0;
+
+    const cacheKey = cacheEnabled
+      ? buildCacheKey({
+        provider: providerConfig.provider,
+        model: providerConfig.model,
+        system: prompt.system,
+        user: prompt.user,
+        promptVersion: PROMPT_VERSION,
+      })
+      : null;
+
+    let response = null;
+    let cached = false;
+
+    if (cacheKey) {
+      response = getCachedResponse(cacheKey);
+      if (response) {
+        cached = true;
+        if (spinner) spinner.text = 'Loaded from cache.';
+      }
+    }
+
+    // Step 6: Query the LLM if needed
+    if (!response) {
+      response = await queryProvider(providerConfig, prompt);
+      if (cacheKey) setCachedResponse(cacheKey, response, ttlMs);
+    }
+
+    if (spinner) spinner.stop();
+
+    // Step 7: Format and return
+    const formatted = formatResponse(response);
+    const meta = {
+      provider: providerConfig.provider,
+      model: providerConfig.model,
+      language: detection.language,
+      framework: detection.framework,
+      confidence: detection.confidence,
+      cached,
+      redacted: redactEnabled,
+      redactedCount,
+      promptVersion: PROMPT_VERSION,
+      timestamp: new Date().toISOString(),
+    };
+
+    return { formatted, raw: response, meta };
+
+  } catch (error) {
+    if (spinner) spinner.stop();
+    throw error;
+  }
+}

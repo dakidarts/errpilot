@@ -1,0 +1,264 @@
+<div align="center">
+
+# 🚀 ErrPilot
+
+### Your AI Debugging Co-Pilot
+
+**Understand errors. Fix faster.**
+
+[![npm version](https://img.shields.io/npm/v/errpilot.svg)](https://www.npmjs.com/package/errpilot)
+[![ErrPilot CI Example](https://github.com/dakidarts/errpilot/actions/workflows/errpilot-ci.yml/badge.svg)](https://github.com/dakidarts/errpilot/actions/workflows/errpilot-ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+</div>
+
+---
+
+**ErrPilot** is an open-source CLI tool that translates cryptic compiler and runtime error messages into plain English explanations with suggested fixes. Powered by local LLMs (Ollama) or OpenAI.
+
+## ✨ Features
+
+- 🧠 **Plain English explanations** — No more deciphering cryptic errors
+- 💡 **Suggested fixes** — With actual code examples
+- 🔍 **Auto-detects language** — Python, JavaScript, TypeScript, Rust, Go, Java, C/C++
+- 🧩 **Plugin system** — Community-contributed language enhancers
+- 🏠 **Local-first** — Uses Ollama by default (free, private, no API key needed)
+- ☁️ **Cloud fallback** — OpenAI support when you need it
+- ⚡ **Multiple input modes** — Pipe, argument, or run commands directly
+- 🧼 **Secret redaction** — Scrubs common tokens before sending to LLMs
+- 🧠 **Smart cache** — Avoids repeat calls and speeds up frequent errors
+- 🧾 **JSON output** — Perfect for CI, bots, and integrations
+- 🩺 **Diagnostics** — Quick environment and provider checks
+
+## 📦 Installation
+
+```bash
+npm install -g errpilot
+```
+
+## 🧱 Monorepo Structure
+
+```
+errpilot/
+├── packages/
+│   ├── cli-node/     # npm package
+│   ├── cli-python/   # pip package (coming)
+│   └── core/         # shared logic (future)
+├── docs/
+└── plugins/
+```
+
+## 🚀 Quick Start
+
+### Pipe an error
+
+```bash
+python app.py 2>&1 | errpilot
+```
+
+### Pass directly
+
+```bash
+errpilot "TypeError: unsupported operand type(s) for +: 'int' and 'str'"
+```
+
+### Run a command
+
+```bash
+errpilot run python app.py
+```
+
+### Example Output
+
+```
+──────────────────────────────────────────────────────────
+  🚀 ErrPilot Analysis
+──────────────────────────────────────────────────────────
+
+❌ Error Detected: TypeError
+
+🧠 What it means:
+You're trying to add a string and an integer together,
+which Python doesn't allow.
+
+📍 Where:
+line 42 in app.py
+
+🔍 Root Cause:
+Python requires explicit type conversion when combining
+different types with the + operator.
+
+💡 Fix:
+Convert the integer to a string first:
+  result = str(age) + " years old"
+
+🔗 Related:
+Use f-strings for cleaner formatting:
+  result = f"{age} years old"
+
+──────────────────────────────────────────────────────────
+  Powered by ErrPilot
+──────────────────────────────────────────────────────────
+```
+
+## ⚙️ Configuration
+
+### Set up Ollama (default, free)
+
+1. Install [Ollama](https://ollama.ai)
+2. Pull a model:
+   ```bash
+   ollama pull mistral
+   ```
+3. Done! ErrPilot uses Ollama by default.
+
+### Use OpenAI instead
+
+```bash
+errpilot config set provider openai
+errpilot config set openaiKey sk-your-key-here
+```
+
+### All config commands
+
+```bash
+errpilot config list          # Show all settings
+errpilot config set key val   # Set a value
+errpilot config get key       # Get a value
+errpilot config reset         # Reset to defaults
+```
+
+### CLI Flags
+
+```bash
+errpilot --provider openai "your error"   # Override provider
+errpilot --model llama3 "your error"      # Override model
+errpilot --json "your error"              # Structured JSON output
+errpilot --raw "your error"               # Raw LLM response
+errpilot --no-cache "your error"          # Disable cache
+errpilot --cache-ttl 6 "your error"       # Cache TTL in hours
+errpilot --no-redact "your error"         # Disable redaction
+errpilot --redact-emails "your error"     # Redact emails too
+errpilot --no-color "your error"          # Disable ANSI colors
+errpilot --ci "your error"                # GitHub Actions annotations + exit code
+errpilot --theme ocean "your error"       # Theme: neon (default), mono, ocean, terminal-green, sunset
+errpilot --no-highlight "your error"      # Disable code highlighting
+errpilot -v                                # Show version
+```
+
+### Themes
+
+```bash
+errpilot themes list
+errpilot themes list --custom-only
+errpilot themes export themes.json
+errpilot themes export themes.json --only-custom
+errpilot themes import themes.json
+errpilot themes import themes.json --replace
+errpilot themes import themes.json --replace-defaults
+errpilot themes import themes.json --replace-defaults --set-active my-theme
+errpilot themes preview
+errpilot themes preview --active
+errpilot themes template theme-template.json
+errpilot themes validate themes.json
+errpilot themes validate themes.json --strict
+errpilot config set theme terminal-green
+```
+
+### Theme Gallery
+
+| Theme | Preview |
+| --- | --- |
+| `neon` | <span style="display:inline-block;width:12px;height:12px;background:#00B3FF;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#FFB000;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#2BD67B;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#FF4D4F;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#6B7280;border-radius:2px;"></span> |
+| `mono` | <span style="display:inline-block;width:12px;height:12px;background:#E5E7EB;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#9CA3AF;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#D1D5DB;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#F3F4F6;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#6B7280;border-radius:2px;"></span> |
+| `ocean` | <span style="display:inline-block;width:12px;height:12px;background:#38BDF8;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#A3E635;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#22C55E;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#F97316;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#94A3B8;border-radius:2px;"></span> |
+| `terminal-green` | <span style="display:inline-block;width:12px;height:12px;background:#22C55E;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#16A34A;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#4ADE80;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#F97316;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#65A30D;border-radius:2px;"></span> |
+| `sunset` | <span style="display:inline-block;width:12px;height:12px;background:#F97316;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#F43F5E;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#FDBA74;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#EF4444;border-radius:2px;"></span> <span style="display:inline-block;width:12px;height:12px;background:#A855F7;border-radius:2px;"></span> |
+
+### Diagnostics & Cache
+
+```bash
+errpilot diagnose        # Environment & provider check
+errpilot cache clear     # Clear response cache
+```
+
+### CI Mode (GitHub Actions)
+
+```bash
+errpilot --ci "error text"
+errpilot run --ci npm test
+```
+
+Example workflow: `.github/workflows/errpilot-ci.yml`
+
+### Batch Log Ingestion
+
+```bash
+errpilot batch build.log
+errpilot batch build.log test.log --summary-only
+errpilot batch build.log --json
+errpilot batch - --ci    # Read from stdin and emit annotations
+```
+
+## 🧩 Plugins
+
+ErrPilot ships with built-in plugins for enhanced error analysis:
+
+| Plugin | Language | Features |
+|--------|----------|----------|
+| 🐍 Python | Python | Error type catalog, traceback parsing |
+| 🟨 JavaScript | JS/Node.js | Stack trace parsing, Node error codes |
+| 🦀 Rust | Rust | Borrow checker, lifetime errors, error code links |
+| 🐹 Go | Go | Panic analysis, nil pointer, concurrency errors |
+
+### List plugins
+
+```bash
+errpilot plugins
+```
+
+### Contributing a plugin
+
+Want to add support for a new language? Create a file in `packages/cli-node/src/plugins/` that exports:
+
+```javascript
+export function analyzeMyLanguage(errorText) {
+  // Return enhanced context string or null
+}
+
+export const meta = {
+  language: 'mylanguage',
+  name: 'My Language Analyzer',
+};
+```
+
+Then register it in `packages/cli-node/src/plugins/index.js`. Open a PR!
+
+## 🗺️ Roadmap
+
+- [ ] **Fix Mode** — `errpilot fix error.log` outputs patched code + diff
+- [ ] **VS Code Extension** — Hover over errors for instant explanations
+- [ ] **Offline Mode** — Bundled small model for low-connectivity environments
+- [ ] **CI Integration** — Pipe CI errors for automatic analysis
+- [ ] **More plugins** — Django, React, Spring, Rails, and more
+
+## 🤝 Contributing
+
+Contributions are welcome! Whether it's:
+
+- 🧩 New language plugins
+- 📝 Better prompt templates
+- 🐛 Bug fixes
+- 📖 Documentation improvements
+
+## 📄 License
+
+MIT © [ErrPilot Contributors](LICENSE)
+
+---
+
+<div align="center">
+
+**Stop guessing. Start fixing.** 🚀
+
+</div>
