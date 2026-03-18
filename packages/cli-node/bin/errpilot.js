@@ -408,7 +408,6 @@ program
   .description(`  ✧ Your AI debugging companion.\n  Pipe an error or pass it as an argument to get instant help.`)
   .addHelpText('afterAll', '\nAliases:\n  ep → errpilot\n')
   .showSuggestionAfterError(true)
-  .showHelpAfterError('\nUse one of these commands:\n  fix, run, config, plugins, providers, cache, diagnose, themes, batch\n')
   .version(version, '-v, --version')
   .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta, nemotron, openai-compatible)', undefined)
   .option('-m, --model <model>', 'LLM model name', undefined)
@@ -1860,6 +1859,15 @@ program
       process.exit(1);
     }
   });
+
+program.on('command:*', (operands) => {
+  formatError(`Unknown command: ${operands[0]}`);
+  console.log(chalk.bold('  Available commands:'));
+  const names = program.commands.map(cmd => cmd.name()).sort();
+  names.forEach(name => console.log(`  ${name}`));
+  console.log('');
+  process.exit(1);
+});
 
 // ─── Parse & Run ─────────────────────────────────────────
 

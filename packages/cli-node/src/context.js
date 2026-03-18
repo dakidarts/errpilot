@@ -3,7 +3,7 @@
  */
 
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, createReadStream } from 'node:fs';
 import path from 'node:path';
 
 const DEFAULT_MAX_FILES = 4;
@@ -44,10 +44,9 @@ async function readFileContext(resolvedPath, options = {}) {
   const forceSnippet = options.snippet === true;
   const includeFull = forceFull || (!forceSnippet && stats.size <= maxBytes);
 
-  const content = await readFile(resolvedPath, 'utf8');
-  const lines = content.split('\n');
-
   if (includeFull) {
+    const content = await readFile(resolvedPath, 'utf8');
+    const lines = content.split('\n');
     return {
       mode: 'full',
       startLine: 1,
@@ -58,17 +57,59 @@ async function readFileContext(resolvedPath, options = {}) {
   }
 
   const contextLines = Math.max(5, Number(options.contextLines ?? DEFAULT_CONTEXT_LINES));
-  const start = 1;
-  const end = Math.min(lines.length, contextLines * 2);
-  const slice = lines.slice(start - 1, end);
+  const maxLines = contextLines * 2;
+  const snippet = await readSnippetFromStream(resolvedPath, maxLines, maxBytes);
 
   return {
     mode: 'snippet',
-    startLine: start,
-    endLine: end,
-    content: formatNumberedLines(slice, start),
-    totalLines: lines.length,
+    startLine: 1,
+    endLine: snippet.endLine,
+    content: formatNumberedLines(snippet.lines, 1),
+    totalLines: snippet.totalLines,
+    truncated: snippet.truncated,
   };
+}
+
+async function readSnippetFromStream(resolvedPath, maxLines, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const stream = createReadStream(resolvedPath, { encoding: 'utf8' });
+    let buffer = '';
+    let lines = [];
+    let bytes = 0;
+    let truncated = false;
+    let totalLines = 0;
+
+    stream.on('data', (chunk) => {
+      bytes += Buffer.byteLength(chunk, 'utf8');
+      buffer += chunk;
+      const parts = buffer.split('\n');
+      buffer = parts.pop() || '';
+      for (const line of parts) {
+        totalLines += 1;
+        if (lines.length < maxLines) {
+          lines.push(line);
+        }
+      }
+      if (lines.length >= maxLines || bytes >= maxBytes) {
+        if (bytes >= maxBytes) truncated = true;
+        stream.destroy();
+      }
+    });
+
+    stream.on('error', (err) => reject(err));
+    stream.on('close', () => {
+      if (buffer && lines.length < maxLines) {
+        totalLines += 1;
+        lines.push(buffer);
+      }
+      resolve({
+        lines,
+        endLine: lines.length,
+        totalLines,
+        truncated,
+      });
+    });
+  });
 }
 
 async function collectFilesFromDir(root, maxFiles) {

@@ -4,7 +4,8 @@
   "description": "🚀 AI-powered Error Message Translator CLI — Understand errors. Fix faster.",
   "type": "module",
   "bin": {
-    "errpilot": "./bin/errpilot.js"
+    "errpilot": "./bin/errpilot.js",
+    "ep": "./bin/errpilot.js"
   },
   "main": "./src/engine.js",
   "scripts": {

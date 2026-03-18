@@ -3,7 +3,7 @@
  */
 
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, createReadStream } from 'node:fs';
 import { readFile, stat, readdir } from 'node:fs/promises';
 import { extractErrorBlocks } from './batch.js';
 
@@ -153,10 +153,9 @@ async function readFileContext(resolvedPath, line, options) {
   const forceSnippet = options.snippet === true;
   const includeFull = forceFull || (!forceSnippet && stats.size <= maxBytes);
 
-  const content = await readFile(resolvedPath, 'utf8');
-  const lines = content.split('\n');
-
   if (includeFull) {
+    const content = await readFile(resolvedPath, 'utf8');
+    const lines = content.split('\n');
     return {
       mode: 'full',
       startLine: 1,
@@ -167,18 +166,69 @@ async function readFileContext(resolvedPath, line, options) {
   }
 
   const contextLines = Math.max(5, Number(options.contextLines ?? 80));
-  const center = Number.isFinite(line) ? line : Math.min(lines.length, contextLines);
-  const start = Math.max(1, center - contextLines);
-  const end = Math.min(lines.length, center + contextLines);
-  const slice = lines.slice(start - 1, end);
+  const center = Number.isFinite(line) ? line : undefined;
+  const snippet = await readSnippetFromStream(resolvedPath, center, contextLines, maxBytes);
 
   return {
     mode: 'snippet',
-    startLine: start,
-    endLine: end,
-    content: formatNumberedLines(slice, start),
-    totalLines: lines.length,
+    startLine: snippet.startLine,
+    endLine: snippet.endLine,
+    content: formatNumberedLines(snippet.lines, snippet.startLine),
+    totalLines: snippet.totalLines,
+    truncated: snippet.truncated,
   };
+}
+
+async function readSnippetFromStream(resolvedPath, centerLine, contextLines, maxBytes) {
+  const startLine = Math.max(1, (centerLine || 1) - contextLines);
+  const endLine = centerLine ? centerLine + contextLines : startLine + contextLines * 2;
+  return new Promise((resolve, reject) => {
+    const stream = createReadStream(resolvedPath, { encoding: 'utf8' });
+    let buffer = '';
+    let lines = [];
+    let bytes = 0;
+    let truncated = false;
+    let currentLine = 0;
+
+    const pushLine = (line) => {
+      currentLine += 1;
+      if (currentLine >= startLine && currentLine <= endLine) {
+        lines.push(line);
+      }
+    };
+
+    stream.on('data', (chunk) => {
+      bytes += Buffer.byteLength(chunk, 'utf8');
+      buffer += chunk;
+      const parts = buffer.split('\n');
+      buffer = parts.pop() || '';
+      for (const line of parts) {
+        pushLine(line);
+        if (currentLine >= endLine) {
+          stream.destroy();
+          break;
+        }
+      }
+      if (bytes >= maxBytes && currentLine < endLine) {
+        truncated = true;
+        stream.destroy();
+      }
+    });
+
+    stream.on('error', (err) => reject(err));
+    stream.on('close', () => {
+      if (buffer && currentLine < endLine) {
+        pushLine(buffer);
+      }
+      resolve({
+        lines,
+        startLine,
+        endLine: Math.min(endLine, currentLine),
+        totalLines: currentLine,
+        truncated,
+      });
+    });
+  });
 }
 
 export async function buildFixContext({
