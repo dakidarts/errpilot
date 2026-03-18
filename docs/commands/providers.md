@@ -165,6 +165,7 @@ errpilot providers doctor --json
 | DeepSeek | `deepseek` | Cloud | `DEEPSEEK_API_KEY` |
 | Z.ai/GLM | `zai` | Cloud | `ZAI_API_KEY` |
 | NVIDIA (NIM) | `nvidia` | Cloud | `NVIDIA_API_KEY` |
+| Meta Llama API (official) | `meta-llama` | Cloud | `LLAMA_API_KEY` |
 | Meta (via NIM) | `meta` | Cloud | `NVIDIA_API_KEY` |
 | Nemotron (via NIM) | `nemotron` | Cloud | `NVIDIA_API_KEY` |
 | OpenAI-Compatible | `openai-compatible` | Custom | `ERRPILOT_API_KEY` |

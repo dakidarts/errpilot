@@ -31,6 +31,8 @@ DEFAULTS: Dict[str, Any] = {
     "zai_model": "",
     "nvidia_key": "",
     "nvidia_model": "",
+    "llama_key": "",
+    "llama_model": "",
     "meta_model": "",
     "nemotron_model": "",
     "openai_compatible_key": "",

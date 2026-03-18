@@ -299,6 +299,23 @@ errpilot config set zaiModel glm-4
 
 ---
 
+### Meta Llama API (official)
+
+**Get API Key:**
+
+1. Sign up for Meta's Llama API access
+2. Create a `LLAMA_API_KEY`
+
+**Configuration:**
+
+```bash
+errpilot config set provider meta-llama
+errpilot config set llamaKey xxxxxxxxxxxx
+errpilot config set llamaModel llama-3.1-70b-instruct
+```
+
+---
+
 ### NVIDIA (NIM)
 
 Access to Meta and Nemotron models.
@@ -311,7 +328,7 @@ Access to Meta and Nemotron models.
 **Configuration:**
 
 ```bash
-# For Meta models
+# For Meta models (via NIM)
 errpilot config set provider meta
 errpilot config set nvidiaKey xxxxxxxxxxxx
 errpilot config set metaModel meta-llama-3.1-70b-instruct

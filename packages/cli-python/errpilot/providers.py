@@ -31,6 +31,7 @@ PROVIDERS: Dict[str, ProviderPreset] = {
     "minimax": ProviderPreset("minimax", "openai_compat", "MiniMax", base_url="https://api.minimax.chat/v1", api_key_env="MINIMAX_API_KEY", api_key_config="minimax_key", model_config="minimax_model"),
     "zai": ProviderPreset("zai", "openai_compat", "Z.ai (GLM)", base_url="https://api.z.ai/api/paas/v4", api_key_env="ZAI_API_KEY", api_key_config="zai_key", model_config="zai_model"),
     "nvidia": ProviderPreset("nvidia", "openai_compat", "NVIDIA NIM", base_url="https://integrate.api.nvidia.com/v1", api_key_env="NVIDIA_API_KEY", api_key_config="nvidia_key", model_config="nvidia_model"),
+    "meta-llama": ProviderPreset("meta-llama", "openai_compat", "Meta Llama API (official)", base_url="https://api.llama.com/v1", api_key_env="LLAMA_API_KEY", api_key_config="llama_key", model_config="llama_model"),
     "meta": ProviderPreset("meta", "openai_compat", "Meta (via NIM)", base_url="https://integrate.api.nvidia.com/v1", api_key_env="NVIDIA_API_KEY", api_key_config="nvidia_key", model_config="meta_model"),
     "nemotron": ProviderPreset("nemotron", "openai_compat", "Nemotron (via NIM)", base_url="https://integrate.api.nvidia.com/v1", api_key_env="NVIDIA_API_KEY", api_key_config="nvidia_key", model_config="nemotron_model"),
     "openai-compatible": ProviderPreset("openai-compatible", "openai_compat", "OpenAI-Compatible", base_url="", api_key_env="ERRPILOT_API_KEY", api_key_config="openai_compatible_key", model_config="openai_compatible_model"),

@@ -25,6 +25,7 @@ const config = new Conf({
         'deepseek',
         'zai',
         'nvidia',
+        'meta-llama',
         'meta',
         'nemotron',
         'openai-compatible',
@@ -120,6 +121,14 @@ const config = new Conf({
       default: '',
     },
     nvidiaModel: {
+      type: 'string',
+      default: '',
+    },
+    llamaKey: {
+      type: 'string',
+      default: '',
+    },
+    llamaModel: {
       type: 'string',
       default: '',
     },

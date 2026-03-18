@@ -116,6 +116,7 @@ errpilot config set zaiModel <model>
 | DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` |
 | Z.ai/GLM | `zai` | `zaiKey` | `ZAI_API_KEY` |
 | NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` |
+| Meta Llama API (official) | `meta-llama` | `llamaKey` | `LLAMA_API_KEY` |
 | Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | OpenAI-Compatible | `openai-compatible` | `openaiCompatibleKey` | `ERRPILOT_API_KEY` |

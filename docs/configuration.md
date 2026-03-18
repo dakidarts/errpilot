@@ -130,6 +130,7 @@ errpilot config reset
 | DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` | `deepseekModel` |
 | Z.ai/GLM | `zai` | `zaiKey` | `ZAI_API_KEY` | `zaiModel` |
 | NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` | `nvidiaModel` |
+| Meta Llama API (official) | `meta-llama` | `llamaKey` | `LLAMA_API_KEY` | `llamaModel` |
 | Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` | `metaModel` |
 | Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` | `nemotronModel` |
 | OpenAI-Compatible | `openai-compatible` | `openaiCompatibleKey` | `ERRPILOT_API_KEY` | `openaiCompatibleModel` |
@@ -215,6 +216,8 @@ errpilot config set openaiCompatibleModel your-model
 | `zaiModel` | Z.ai model | `""` |
 | `nvidiaKey` | NVIDIA API key | `""` |
 | `nvidiaModel` | NVIDIA model | `""` |
+| `llamaKey` | Meta Llama API key (official) | `""` |
+| `llamaModel` | Meta Llama API model (official) | `""` |
 | `metaModel` | Meta model (via NIM) | `""` |
 | `nemotronModel` | Nemotron model (via NIM) | `""` |
 | `openaiCompatibleKey` | OpenAI-compatible API key | `""` |
@@ -253,7 +256,8 @@ You can use environment variables instead of storing API keys:
 | `MINIMAX_API_KEY` | MiniMax |
 | `DEEPSEEK_API_KEY` | DeepSeek |
 | `ZAI_API_KEY` | Z.ai |
-| `NVIDIA_API_KEY` | NVIDIA/Meta/Nemotron |
+| `LLAMA_API_KEY` | Meta Llama API (official) |
+| `NVIDIA_API_KEY` | NVIDIA NIM / Meta (via NIM) / Nemotron |
 | `ERRPILOT_API_KEY` | OpenAI-Compatible |
 | `ERRPILOT_TELEMETRY` | Enable telemetry (`1` to enable) |
 | `ERRPILOT_TELEMETRY_URL` | Telemetry endpoint URL |

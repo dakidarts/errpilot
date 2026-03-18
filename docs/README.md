@@ -113,6 +113,7 @@ errpilot fix error.log
 | DeepSeek | Cloud |
 | Z.ai/GLM | Cloud |
 | NVIDIA (NIM) | Cloud |
+| Meta Llama API (official) | Cloud |
 | Meta (via NIM) | Cloud |
 | Nemotron (via NIM) | Cloud |
 | OpenAI-Compatible | Custom |

@@ -219,6 +219,7 @@ Configuration can also be set via environment variables:
 | `MINIMAX_API_KEY` | `minimaxKey` |
 | `DEEPSEEK_API_KEY` | `deepseekKey` |
 | `ZAI_API_KEY` | `zaiKey` |
+| `LLAMA_API_KEY` | `llamaKey` |
 | `NVIDIA_API_KEY` | `nvidiaKey` |
 | `ERRPILOT_API_KEY` | `openaiCompatibleKey` |
 

@@ -91,6 +91,14 @@ export const PROVIDER_PRESETS = {
     apiKeyConfig: 'nvidiaKey',
     modelConfig: 'nvidiaModel',
   },
+  'meta-llama': {
+    type: 'openai_compat',
+    label: 'Meta Llama API (official)',
+    baseUrl: 'https://api.llama.com/v1',
+    apiKeyEnv: 'LLAMA_API_KEY',
+    apiKeyConfig: 'llamaKey',
+    modelConfig: 'llamaModel',
+  },
   meta: {
     type: 'openai_compat',
     label: 'Meta (via NIM)',
