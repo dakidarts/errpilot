@@ -3,6 +3,8 @@ from __future__ import annotations
 PROMPT_VERSION = "3"
 FIX_PROMPT_VERSION = "1"
 
+_PROMPT_CACHE: list[tuple[str, str]] | None = None
+
 SYSTEM_PROMPT = """You are ErrPilot, an expert software debugging assistant.
 Your job is to analyze error messages and explain them clearly.
 
@@ -92,25 +94,49 @@ def build_fix_prompt(error_text: str, detection: dict, plugin_context: str | Non
     return {"system": system_message, "user": user_message}
 
 
-def load_prompt_templates(error_text: str, extra_text: str | None = None) -> str | None:
+def _load_prompt_index() -> list[tuple[str, str]]:
+    global _PROMPT_CACHE
+    if _PROMPT_CACHE is not None:
+        return _PROMPT_CACHE
     import os
     from pathlib import Path
     base = os.getenv("ERRPILOT_PROMPTS_DIR")
-    if base:
-        root = Path(base)
-    else:
-        root = Path(__file__).resolve().parents[3] / "prompts"
+    root = Path(base) if base else (Path(__file__).resolve().parents[3] / "prompts")
     if not root.exists():
-        return None
-    matches = []
-    lower = (error_text + "\n" + (extra_text or "")).lower()
+        _PROMPT_CACHE = []
+        return _PROMPT_CACHE
+    items: list[tuple[str, str]] = []
     for path in root.glob("*.md"):
         name = path.stem.lower()
+        if not name:
+            continue
+        try:
+            items.append((name, path.read_text()))
+        except Exception:
+            continue
+    _PROMPT_CACHE = items
+    return items
+
+
+def list_prompt_templates() -> list[str]:
+    return [name for name, _ in _load_prompt_index()]
+
+
+def load_prompt_templates(error_text: str, extra_text: str | None = None, prompt_name: str | None = None) -> str | None:
+    import os
+    from pathlib import Path
+    matches = []
+    lower = (error_text + "\n" + (extra_text or "")).lower()
+    index = _load_prompt_index()
+    if prompt_name:
+        forced = next((content for name, content in index if name == prompt_name.lower()), None)
+        if forced:
+            matches.append(forced)
+    for name, content in index:
+        if prompt_name and name == prompt_name.lower():
+            continue
         if name in lower:
-            try:
-                matches.append(path.read_text())
-            except Exception:
-                continue
+            matches.append(content)
     if not matches:
         return None
     return "\n\n".join(matches)

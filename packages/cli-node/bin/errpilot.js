@@ -429,6 +429,7 @@ program
   .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--quickstart', 'Run self-diagnostic and sample analysis')
   .option('--context <path...>', 'Extra file(s) or project root for context')
+  .option('--prompt <name>', 'Force a prompt template name')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)
   .option('--context-max-bytes <bytes>', 'Max file size (bytes) for full context', parseInt)
@@ -610,6 +611,7 @@ const fixCmd = program
   .option('--max-blocks <n>', 'Max error blocks to detect', parseInt)
   .option('--max-lines-per-block <n>', 'Max lines per error block', parseInt)
   .option('--context-lines <n>', 'Context lines around the error line', parseInt)
+  .option('--prompt <name>', 'Force a prompt template name')
   .option('--max-files <n>', 'Max files to include for patching', parseInt)
   .option('--max-file-bytes <bytes>', 'Max file size for full context', parseInt)
   .option('--full-file', 'Always include full file content')
@@ -794,6 +796,7 @@ fixCmd
   .option('--max-files <n>', 'Max files to include', parseInt)
   .option('--max-file-bytes <bytes>', 'Max file size for full context', parseInt)
   .option('--context-lines <n>', 'Context lines when snippetting', parseInt)
+  .option('--prompt <name>', 'Force a prompt template name')
   .option('--full-file', 'Always include full file content')
   .option('--snippet', 'Always include snippets only')
   .option('--out <file>', 'Write output to a file')
@@ -992,6 +995,7 @@ program
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--context <path...>', 'Extra file(s) or project root for context')
+  .option('--prompt <name>', 'Force a prompt template name')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)
   .option('--context-max-bytes <bytes>', 'Max file size (bytes) for full context', parseInt)
@@ -1351,6 +1355,7 @@ providersCmd
   .option('--model <name>', 'Override model for checks')
   .option('--base-url <url>', 'Override base URL/host for checks')
   .option('--timeout <ms>', 'Request timeout in ms', parseInt, 5000)
+  .option('--auto', 'Auto-detect common local provider hosts')
   .option('--probe', 'Send a tiny completion to validate auth + model')
   .option('--all-models [limit]', 'Print available model list when supported (optional limit)', parseInt)
   .option('--fix', 'Print suggested config commands')
@@ -1398,6 +1403,23 @@ providersCmd
     }
 
     const results = [];
+    let autoResults = [];
+    if (options.auto) {
+      const candidates = [
+        { id: 'ollama', url: 'http://localhost:11434/api/tags' },
+        { id: 'lmstudio', url: 'http://localhost:1234/api/v1/models' },
+        { id: 'vllm', url: 'http://localhost:8000/v1/models' },
+        { id: 'localai', url: 'http://localhost:8080/v1/models' },
+      ];
+      autoResults = await Promise.all(candidates.map(async (c) => {
+        try {
+          const res = await fetchWithTimeout(c.url, { timeoutMs });
+          return { id: c.id, url: c.url, ok: res.ok, status: res.status };
+        } catch (err) {
+          return { id: c.id, url: c.url, ok: false, status: null, error: err.message };
+        }
+      }));
+    }
     for (const p of list) {
       let result = { id: p.id, ok: false, model: p.model || '', hasModel: null, message: '' };
       if (p.type === 'ollama') {
@@ -1464,13 +1486,21 @@ providersCmd
     }
 
     if (options.json) {
-      console.log(JSON.stringify(results, null, 2));
+      console.log(JSON.stringify({ results, auto: autoResults }, null, 2));
       return;
     }
 
     console.log('');
     console.log(chalk.bold.white('  🩺 Provider Doctor'));
     console.log(chalk.dim('  ─'.repeat(22)));
+    if (options.auto && autoResults.length) {
+      console.log(chalk.bold.white('  🔎 Auto-detect'));
+      autoResults.forEach(r => {
+        const status = r.ok ? chalk.green('up') : chalk.red('down');
+        console.log(`  ${chalk.cyan(r.id)} — ${status} (${r.url})`);
+      });
+      console.log('');
+    }
     for (const r of results) {
       const status = r.ok ? chalk.green('ok') : chalk.red('fail');
       const modelStatus = r.hasModel === null
@@ -1789,6 +1819,7 @@ program
   .description('Analyze many errors from log files and summarize')
   .option('-p, --provider <provider>', 'LLM provider')
   .option('-m, --model <model>', 'LLM model name')
+  .option('--prompt <name>', 'Force a prompt template name')
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--json', 'Output structured JSON')

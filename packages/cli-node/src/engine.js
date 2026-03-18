@@ -106,7 +106,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
 
     // Step 2: Run language plugin for enhanced context
     const pluginContext = runPlugin(detection.language, redacted);
-    const templateContext = loadPromptTemplates(redacted, options.extraContext || '');
+    const templateContext = loadPromptTemplates(redacted, options.extraContext || '', options);
     const combinedContext = [pluginContext, templateContext, options.extraContext].filter(Boolean).join('\n\n');
 
     // Step 3: Build the prompt
@@ -254,7 +254,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     }
 
     const pluginContext = runPlugin(detection.language, redacted);
-    const templateContext = loadPromptTemplates(redacted, options.extraContext || '');
+    const templateContext = loadPromptTemplates(redacted, options.extraContext || '', options);
     const combinedContext = [pluginContext, templateContext, options.extraContext].filter(Boolean).join('\n\n');
     const prompt = buildFixPrompt(redacted, detection, pluginContext, combinedContext || null);
 

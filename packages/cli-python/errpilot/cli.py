@@ -243,6 +243,7 @@ def analyze(
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -283,6 +284,7 @@ def analyze(
             "timeout": timeout,
             "retries": retries,
             "retry_backoff": retry_backoff,
+            "prompt_name": prompt,
         })
     except Exception as exc:
         render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
@@ -347,6 +349,7 @@ def fix(
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -409,6 +412,7 @@ def fix(
             "timeout": timeout,
             "retries": retries,
             "retry_backoff": retry_backoff,
+            "prompt_name": prompt,
         })
     except Exception as exc:
         if progress:
@@ -504,6 +508,7 @@ def fix_pwd(
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -536,21 +541,22 @@ def fix_pwd(
     prompt_goal = goal or "Review the provided project context, identify likely issues, and propose safe fixes."
     if security:
         prompt_goal = f"{prompt_goal}\nFocus on defensive security hardening and safe fixes."
-    result = analyze_fix_detailed(prompt_goal, {
-        "provider": provider,
-        "model": model,
-        "api_key": api_key,
-        "base_url": base_url,
-        "extra_context": context_text,
-        "cache": cache,
-        "cache_ttl_hours": cache_ttl,
-        "redact": redact,
-        "redact_emails": redact_emails,
-        "timeout": timeout,
-        "retries": retries,
-        "retry_backoff": retry_backoff,
-        "language_hint": detection if detection.get("language") != "unknown" else None,
-    })
+        result = analyze_fix_detailed(prompt_goal, {
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "extra_context": context_text,
+            "cache": cache,
+            "cache_ttl_hours": cache_ttl,
+            "redact": redact,
+            "redact_emails": redact_emails,
+            "timeout": timeout,
+            "retries": retries,
+            "retry_backoff": retry_backoff,
+            "language_hint": detection if detection.get("language") != "unknown" else None,
+            "prompt_name": prompt,
+        })
     if progress:
         progress.stop()
     if raw:
@@ -607,6 +613,7 @@ def fix_project(
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -653,6 +660,7 @@ def fix_project(
             "retries": retries,
             "retry_backoff": retry_backoff,
             "language_hint": detection if detection.get("language") != "unknown" else None,
+            "prompt_name": prompt,
         })
     except Exception as exc:
         if progress:
@@ -745,6 +753,7 @@ def run(
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -786,6 +795,7 @@ def run(
             "timeout": timeout,
             "retries": retries,
             "retry_backoff": retry_backoff,
+            "prompt_name": prompt,
         })
     except Exception as exc:
         render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
@@ -955,6 +965,7 @@ def providers_doctor(
     active: bool = typer.Option(False, "--active"),
     model: Optional[str] = typer.Option(None, "--model"),
     timeout: int = typer.Option(5000, "--timeout"),
+    auto: bool = typer.Option(False, "--auto"),
     probe: bool = typer.Option(False, "--probe"),
     all_models: Optional[int] = typer.Option(None, "--all-models"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
@@ -974,6 +985,24 @@ def providers_doctor(
         list_items = [p for p in list_items if p.id == active_provider]
 
     results = []
+    auto_results = []
+    if auto:
+        try:
+            import requests
+            candidates = [
+                ("ollama", "http://localhost:11434/api/tags"),
+                ("lmstudio", "http://localhost:1234/api/v1/models"),
+                ("vllm", "http://localhost:8000/v1/models"),
+                ("localai", "http://localhost:8080/v1/models"),
+            ]
+            for name, url in candidates:
+                try:
+                    res = requests.get(url, timeout=timeout / 1000)
+                    auto_results.append({"id": name, "url": url, "ok": res.ok, "status": res.status_code})
+                except Exception as exc:
+                    auto_results.append({"id": name, "url": url, "ok": False, "status": None, "error": str(exc)})
+        except Exception:
+            auto_results = []
     for preset in list_items:
         cfg = resolve_provider_config(preset.id, model, base_url, None, allow_missing=True)
         item = {
@@ -1030,10 +1059,16 @@ def providers_doctor(
         results.append(item)
 
     if json_out:
-        typer.echo(json.dumps(results, indent=2))
+        typer.echo(json.dumps({"results": results, "auto": auto_results}, indent=2))
         return
 
     typer.echo("\n🔎 Provider Doctor")
+    if auto and auto_results:
+        typer.echo("Auto-detect:")
+        for item in auto_results:
+            status = "up" if item.get("ok") else "down"
+            typer.echo(f"  {item['id']}: {status} ({item['url']})")
+        typer.echo("")
     for item in results:
         typer.echo(f"Provider: {item['provider']}")
         typer.echo(f"Model: {item['model']}")
@@ -1222,6 +1257,7 @@ def batch(
                 "timeout": timeout,
                 "retries": retries,
                 "retry_backoff": retry_backoff,
+                "prompt_name": prompt,
             })
             results.append({"block": block, "result": result})
         except Exception as exc:

@@ -97,6 +97,7 @@ errpilot providers doctor
 | `--model <name>` | Override model for checks |
 | `--base-url <url>` | Override base URL/host for checks |
 | `--timeout <ms>` | Request timeout in ms |
+| `--auto` | Auto-detect common local provider hosts |
 | `--probe` | Send test request to validate auth |
 | `--all-models [limit]` | List available models |
 | `--fix` | Print suggested config commands |

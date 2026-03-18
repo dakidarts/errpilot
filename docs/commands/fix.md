@@ -121,6 +121,7 @@ errpilot fix project --goal "Review and patch the project"
 | `--timeout` | Provider request timeout in seconds |
 | `--retries` | Provider retry count |
 | `--retry-backoff` | Retry backoff base seconds |
+| `--prompt <name>` | Force a prompt template name |
 
 ### Apply Options
 

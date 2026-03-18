@@ -16,5 +16,7 @@ def test_providers_doctor_json(tmp_path: Path, monkeypatch):
     result = runner.invoke(app, ["providers", "doctor", "--json", "--provider", "ollama"])
     assert result.exit_code == 0
     data = json.loads(result.stdout)
-    assert isinstance(data, list)
-    assert data[0]["provider"] == "ollama"
+    assert isinstance(data, dict)
+    results = data.get("results", [])
+    assert isinstance(results, list)
+    assert results[0]["provider"] == "ollama"

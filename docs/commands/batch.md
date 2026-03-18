@@ -76,6 +76,7 @@ errpilot batch build.log test.log --json
 | `--retries` | Provider retry count |
 | `--retry-backoff` | Retry backoff base seconds |
 | `--debug` | Print safe request metadata |
+| `--prompt <name>` | Force a prompt template name |
 | `--theme <name>` | Color theme |
 
 ### Processing Options
