@@ -19,6 +19,21 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "configuration": {
+      "title": "ErrPilot",
+      "properties": {
+        "errpilot.cliPath": {
+          "type": "string",
+          "default": "",
+          "description": "Custom path to the ErrPilot CLI (e.g. /usr/local/bin/errpilot or /path/to/errpilot.js)."
+        },
+        "errpilot.useWorkspaceCli": {
+          "type": "boolean",
+          "default": true,
+          "description": "When a workspace is open, prefer the repo CLI at packages/cli-node/bin/errpilot.js."
+        }
+      }
+    },
     "commands": [
       {
         "command": "errpilot.openPanel",

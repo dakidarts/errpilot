@@ -200,24 +200,46 @@ function getWorkspaceRoot(): string | undefined {
   return folder?.uri.fsPath;
 }
 
-function getErrpilotCliPath(): string {
-  return path.join(getWorkspaceRoot() || '', 'packages', 'cli-node', 'bin', 'errpilot.js');
+function getRunCwd(fallbackPath?: string): string | undefined {
+  const workspaceRoot = getWorkspaceRoot();
+  if (workspaceRoot) return workspaceRoot;
+  if (fallbackPath) return path.dirname(fallbackPath);
+  const editorPath = vscode.window.activeTextEditor?.document?.uri?.fsPath;
+  return editorPath ? path.dirname(editorPath) : undefined;
 }
 
-function runErrpilotArgs(args: string[]): Promise<string> {
+function resolveCliPath(): { command: string; useNode: boolean } {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const cliPath = cfg.get<string>('cliPath');
+  const useWorkspaceCli = cfg.get<boolean>('useWorkspaceCli', true);
+  const workspaceRoot = getWorkspaceRoot();
+
+  if (cliPath && cliPath.trim().length > 0) {
+    const isJs = cliPath.endsWith('.js');
+    return { command: cliPath, useNode: isJs };
+  }
+
+  if (useWorkspaceCli && workspaceRoot) {
+    const candidate = path.join(workspaceRoot, 'packages', 'cli-node', 'bin', 'errpilot.js');
+    if (fs.existsSync(candidate)) {
+      return { command: candidate, useNode: true };
+    }
+  }
+
+  return { command: 'errpilot', useNode: false };
+}
+
+function runErrpilotArgs(args: string[], cwd?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const workspaceRoot = getWorkspaceRoot();
-    if (!workspaceRoot) {
-      reject(new Error('Open a workspace folder first.'));
+    const runCwd = cwd || getRunCwd();
+    if (!runCwd) {
+      reject(new Error('Open a file or folder first.'));
       return;
     }
-    const cliPath = getErrpilotCliPath();
-    if (!fs.existsSync(cliPath)) {
-      reject(new Error('ErrPilot CLI not found in repo.'));
-      return;
-    }
-    const fullArgs = [cliPath, ...args];
-    execFile(process.execPath, fullArgs, { cwd: workspaceRoot, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const resolved = resolveCliPath();
+    const command = resolved.useNode ? process.execPath : resolved.command;
+    const fullArgs = resolved.useNode ? [resolved.command, ...args] : args;
+    execFile(command, fullArgs, { cwd: runCwd, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
         reject(new Error(stderr || err.message));
         return;
@@ -227,8 +249,8 @@ function runErrpilotArgs(args: string[]): Promise<string> {
   });
 }
 
-async function runErrpilot(input: string): Promise<{ raw: string; meta: any }> {
-  const stdout = await runErrpilotArgs(['--json', input]);
+async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; meta: any }> {
+  const stdout = await runErrpilotArgs(['--json', input], cwd);
   try {
     const parsed = JSON.parse(stdout);
     return { raw: parsed.raw || '', meta: parsed.meta || {} };
@@ -253,9 +275,9 @@ function formatSteps(steps: Array<{ label: string; ms: number }>): string {
 }
 
 async function applyPatchToWorkspace(diff: string) {
-  const workspaceRoot = getWorkspaceRoot();
-  if (!workspaceRoot) {
-    void vscode.window.showErrorMessage('Open a workspace folder first.');
+  const runCwd = getRunCwd();
+  if (!runCwd) {
+    void vscode.window.showErrorMessage('Open a file or folder first.');
     return;
   }
   if (!diff || diff.trim().length === 0) {
@@ -264,7 +286,7 @@ async function applyPatchToWorkspace(diff: string) {
   }
   const tmp = path.join(os.tmpdir(), `errpilot-${Date.now()}.patch`);
   fs.writeFileSync(tmp, diff, 'utf8');
-  execFile('git', ['apply', tmp], { cwd: workspaceRoot }, (err, _stdout, stderr) => {
+  execFile('git', ['apply', tmp], { cwd: runCwd }, (err, _stdout, stderr) => {
     if (err) {
       void vscode.window.showErrorMessage(`Failed to apply patch: ${stderr || err.message}`);
       return;
@@ -296,13 +318,14 @@ export function activate(context: vscode.ExtensionContext) {
       }
       const selection = editor.selection;
       const text = selection && !selection.isEmpty ? editor.document.getText(selection) : editor.document.lineAt(selection.active.line).text;
+      const filePath = editor.document.uri.fsPath;
       panel.postMessage({ type: 'status', text: 'Analyzing selection...' });
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
       steps.push({ label: 'Collect input', ms: 0 });
       panel.postMessage({ type: 'steps', text: formatSteps(steps) });
       try {
-        const result = await runErrpilot(text);
+        const result = await runErrpilot(text, getRunCwd(filePath));
         const diff = extractDiff(result.raw);
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
@@ -327,13 +350,14 @@ export function activate(context: vscode.ExtensionContext) {
         return;
       }
       const text = editor.document.getText();
+      const filePath = editor.document.uri.fsPath;
       panel.postMessage({ type: 'status', text: 'Analyzing file...' });
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
       steps.push({ label: 'Collect input', ms: 0 });
       panel.postMessage({ type: 'steps', text: formatSteps(steps) });
       try {
-        const result = await runErrpilot(text);
+        const result = await runErrpilot(text, getRunCwd(filePath));
         const diff = extractDiff(result.raw);
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
@@ -368,7 +392,7 @@ export function activate(context: vscode.ExtensionContext) {
       steps.push({ label: 'Collect input', ms: 0 });
       panel.postMessage({ type: 'steps', text: formatSteps(steps) });
       try {
-        const result = await runErrpilot(text);
+        const result = await runErrpilot(text, getRunCwd(uri.fsPath));
         const diff = extractDiff(result.raw);
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
@@ -393,7 +417,7 @@ export function activate(context: vscode.ExtensionContext) {
       steps.push({ label: 'Collect input', ms: 0 });
       panel.postMessage({ type: 'steps', text: formatSteps(steps) });
       try {
-        const stdout = await runErrpilotArgs(['providers', 'doctor', '--json']);
+        const stdout = await runErrpilotArgs(['providers', 'doctor', '--json'], getRunCwd());
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         panel.postMessage({ type: 'steps', text: formatSteps(steps) });
@@ -417,7 +441,7 @@ export function activate(context: vscode.ExtensionContext) {
       steps.push({ label: 'Collect input', ms: 0 });
       panel.postMessage({ type: 'steps', text: formatSteps(steps) });
       try {
-        const stdout = await runErrpilotArgs(['--quickstart']);
+        const stdout = await runErrpilotArgs(['--quickstart'], getRunCwd());
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         panel.postMessage({ type: 'steps', text: formatSteps(steps) });
