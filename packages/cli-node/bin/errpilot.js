@@ -1353,6 +1353,7 @@ providersCmd
   .option('--timeout <ms>', 'Request timeout in ms', parseInt, 5000)
   .option('--probe', 'Send a tiny completion to validate auth + model')
   .option('--all-models [limit]', 'Print available model list when supported (optional limit)', parseInt)
+  .option('--fix', 'Print suggested config commands')
   .option('--json', 'Output JSON')
   .action(async (options) => {
     const presets = listProviderPresets();
@@ -1488,6 +1489,37 @@ providersCmd
       if (r.model) console.log(`    model: ${r.model}`);
       if (r.message) console.log(`    info: ${r.message}`);
       if (r.probeMessage) console.log(`    probe: ${r.probeMessage}`);
+      if (options.fix) {
+        const preset = presets.find(p => p.id === r.id);
+        const cfgKey = preset?.apiKeyConfig;
+        const envKey = preset?.apiKeyEnv;
+        const modelKey = preset?.modelConfig;
+        const suggestions = [];
+        if (preset && preset.type !== 'ollama' && preset.type !== 'lmstudio') {
+          if (!envKey && !cfgKey && !r.message) {
+            // no-op
+          }
+          if (!r.ok && !r.message.includes('model')) {
+            if (envKey) suggestions.push(`export ${envKey}=YOUR_KEY`);
+            if (cfgKey) suggestions.push(`errpilot config set ${cfgKey} YOUR_KEY`);
+          }
+        }
+        if (!r.model && modelKey) {
+          suggestions.push(`errpilot config set ${modelKey} <model>`);
+        }
+        if (preset?.type === 'ollama' && r.ok === false) {
+          suggestions.push('ollama serve');
+          suggestions.push('errpilot config set ollamaHost http://localhost:11434');
+        }
+        if (preset?.type === 'lmstudio' && r.ok === false) {
+          suggestions.push('Start LM Studio server on http://localhost:1234');
+          suggestions.push('errpilot config set lmstudioHost http://localhost:1234');
+        }
+        if (suggestions.length) {
+          console.log('    suggested fixes:');
+          suggestions.forEach(s => console.log(`      ${s}`));
+        }
+      }
       if (options.allModels && Array.isArray(r.models) && r.models.length) {
         const missing = r.model && !r.models.includes(r.model);
         const header = missing ? chalk.yellow('    models (missing selected):') : '    models:';

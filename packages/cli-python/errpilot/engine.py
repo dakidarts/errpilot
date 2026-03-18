@@ -196,7 +196,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     if isinstance(hint, dict) and hint.get("language"):
         detection = hint
     plugin_context = run_plugin(detection["language"], redacted)
-    template_context = load_prompt_templates(redacted)
+    template_context = load_prompt_templates(redacted, options.get("extra_context") or "")
     combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context")] if c])
     prompt = build_prompt(redacted, detection, plugin_context, combined_context)
 
@@ -286,7 +286,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     if isinstance(hint, dict) and hint.get("language"):
         detection = hint
     plugin_context = run_plugin(detection["language"], trimmed)
-    template_context = load_prompt_templates(trimmed)
+    template_context = load_prompt_templates(trimmed, options.get("extra_context") or "")
     combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context")] if c])
     prompt = build_fix_prompt(trimmed, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))

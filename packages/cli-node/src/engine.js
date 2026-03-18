@@ -7,6 +7,7 @@
 import ora from 'ora';
 import { detectLanguage } from './detector.js';
 import { buildPrompt, buildFixPrompt, PROMPT_VERSION, FIX_PROMPT_VERSION } from './prompt.js';
+import { loadPromptTemplates } from './prompts.js';
 import { runPlugin } from './plugins/index.js';
 import { queryProvider } from './providers/index.js';
 import { formatResponse, formatFixResponse, parseStructuredResponse } from './formatter.js';
@@ -105,9 +106,11 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
 
     // Step 2: Run language plugin for enhanced context
     const pluginContext = runPlugin(detection.language, redacted);
+    const templateContext = loadPromptTemplates(redacted, options.extraContext || '');
+    const combinedContext = [pluginContext, templateContext, options.extraContext].filter(Boolean).join('\n\n');
 
     // Step 3: Build the prompt
-    const prompt = buildPrompt(redacted, detection, pluginContext, options.extraContext || null);
+    const prompt = buildPrompt(redacted, detection, pluginContext, combinedContext || null);
 
     // Step 4: Resolve provider config
     const providerConfig = resolveProviderConfig(options);
@@ -251,7 +254,9 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     }
 
     const pluginContext = runPlugin(detection.language, redacted);
-    const prompt = buildFixPrompt(redacted, detection, pluginContext, options.extraContext || null);
+    const templateContext = loadPromptTemplates(redacted, options.extraContext || '');
+    const combinedContext = [pluginContext, templateContext, options.extraContext].filter(Boolean).join('\n\n');
+    const prompt = buildFixPrompt(redacted, detection, pluginContext, combinedContext || null);
 
     const providerConfig = resolveProviderConfig(options);
     if (spinner) spinner.text = `Asking ${providerConfig.provider} (${providerConfig.model})...`;

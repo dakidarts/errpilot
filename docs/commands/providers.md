@@ -99,6 +99,7 @@ errpilot providers doctor
 | `--timeout <ms>` | Request timeout in ms |
 | `--probe` | Send test request to validate auth |
 | `--all-models [limit]` | List available models |
+| `--fix` | Print suggested config commands |
 | `--json` | Output JSON |
 
 **Examples:**

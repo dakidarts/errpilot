@@ -958,6 +958,7 @@ def providers_doctor(
     probe: bool = typer.Option(False, "--probe"),
     all_models: Optional[int] = typer.Option(None, "--all-models"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    fix: bool = typer.Option(False, "--fix"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     presets = list_providers()
@@ -1008,6 +1009,24 @@ def providers_doctor(
                 models = []
             item["models"] = models
             item["missing_model"] = cfg["model"] not in models if models else False
+        if fix:
+            suggestions = []
+            if cfg["type"] not in ("ollama", "lmstudio"):
+                if not cfg.get("api_key"):
+                    if preset.api_key_env:
+                        suggestions.append(f"export {preset.api_key_env}=YOUR_KEY")
+                    if preset.api_key_config:
+                        suggestions.append(f"errpilot config set {preset.api_key_config} YOUR_KEY")
+            if not cfg.get("model") and preset.model_config:
+                suggestions.append(f"errpilot config set {preset.model_config} <model>")
+            if cfg["type"] == "ollama" and item.get("probe") is False:
+                suggestions.append("ollama serve")
+                suggestions.append("errpilot config set ollama_host http://localhost:11434")
+            if cfg["type"] == "lmstudio" and item.get("probe") is False:
+                suggestions.append("Start LM Studio server on http://localhost:1234")
+                suggestions.append("errpilot config set lmstudio_host http://localhost:1234")
+            if suggestions:
+                item["suggestions"] = suggestions
         results.append(item)
 
     if json_out:
@@ -1036,6 +1055,10 @@ def providers_doctor(
                     typer.echo(f"\n⚠️  Configured model not found: {item['model']}")
             else:
                 typer.echo("\nModels: unavailable")
+        if fix and item.get("suggestions"):
+            typer.echo("\nSuggested fixes:")
+            for line in item["suggestions"]:
+                typer.echo(f"  {line}")
         typer.echo("")
 
 

@@ -92,7 +92,7 @@ def build_fix_prompt(error_text: str, detection: dict, plugin_context: str | Non
     return {"system": system_message, "user": user_message}
 
 
-def load_prompt_templates(error_text: str) -> str | None:
+def load_prompt_templates(error_text: str, extra_text: str | None = None) -> str | None:
     import os
     from pathlib import Path
     base = os.getenv("ERRPILOT_PROMPTS_DIR")
@@ -103,7 +103,7 @@ def load_prompt_templates(error_text: str) -> str | None:
     if not root.exists():
         return None
     matches = []
-    lower = error_text.lower()
+    lower = (error_text + "\n" + (extra_text or "")).lower()
     for path in root.glob("*.md"):
         name = path.stem.lower()
         if name in lower:
