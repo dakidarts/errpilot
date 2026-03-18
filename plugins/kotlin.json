@@ -1,0 +1,9 @@
+{
+  "id": "kotlin",
+  "label": "Kotlin",
+  "language": ["kotlin"],
+  "description": "Kotlin exceptions.",
+  "rules": [
+    {"pattern": "Exception", "message": "Kotlin exception detected: check stack trace."}
+  ]
+}

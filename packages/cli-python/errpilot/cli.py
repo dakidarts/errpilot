@@ -17,10 +17,10 @@ from rich.text import Text
 
 from .cache import clear_cache
 from .config import get_config, set_config, get_all_config, reset_config
-from .context import build_context
+from .context import build_context, discover_project_files
 from .engine import analyze_error_detailed, analyze_fix_detailed, resolve_provider_config
 from .fix import build_fix_context
-from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner, get_available_themes, THEMES
+from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner, get_available_themes, THEMES, format_debug
 from .ci import extract_location, build_annotation
 from . import __version__
 from .providers import (
@@ -35,6 +35,7 @@ from .providers import (
     probe_lmstudio,
 )
 from .batch import extract_error_blocks
+from .plugins import list_plugins
 
 app = typer.Typer(add_completion=False, help="AI-powered CLI to explain errors and suggest fixes.")
 config_app = typer.Typer(add_completion=False)
@@ -157,6 +158,7 @@ def analyze(
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
+    debug: bool = typer.Option(False, "--debug"),
     ci: bool = typer.Option(False, "--ci"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
@@ -203,6 +205,8 @@ def analyze(
         typer.echo(json.dumps({"meta": result["meta"], "raw": result["raw"]}, indent=2))
     else:
         formatted = format_response(result["raw"], result["meta"], theme or get_config("theme"))
+        if debug:
+            formatted += "\n\n🧪 Debug\n" + format_debug(result["meta"])
         if ci:
             sections = parse_structured_response(result["raw"])
             loc = extract_location(text)
@@ -252,6 +256,7 @@ def fix(
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
+    debug: bool = typer.Option(False, "--debug"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     if ctx.invoked_subcommand is not None:
@@ -325,6 +330,8 @@ def fix(
             out.write_text(output)
         typer.echo(json.dumps({"meta": result["meta"], "raw": output}, indent=2))
     else:
+        if debug:
+            output += "\n\n🧪 Debug\n" + format_debug(result["meta"])
         if diff_only:
             output = extract_diff(output) or output
         if code_only:
@@ -350,14 +357,18 @@ def fix(
         patch_path.write_text(diff_body)
         if apply_backup:
             apply_backup.write_text(diff_body)
-        args = ["git", "apply", "--check", str(patch_path)] if apply_check else ["git", "apply", str(patch_path)]
-        res = subprocess.run(args, capture_output=True, text=True)
+        # Always check patch applies cleanly first.
+        res = subprocess.run(["git", "apply", "--check", str(patch_path)], capture_output=True, text=True)
         if res.returncode != 0:
-            render_error(res.stderr or res.stdout, theme or get_config("theme"))
+            render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
             raise typer.Exit(1)
-        if apply_check:
+        if apply_check and not apply:
             typer.echo("Diff applies cleanly (check only).")
         else:
+            res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
+            if res.returncode != 0:
+                render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+                raise typer.Exit(1)
             typer.echo("Diff applied to working tree.")
             if apply_stage:
                 subprocess.run(["git", "add", "-A"], check=False)
@@ -395,6 +406,7 @@ def fix_pwd(
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
+    debug: bool = typer.Option(False, "--debug"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     progress = None
@@ -440,15 +452,150 @@ def fix_pwd(
             table = Table(title="Files Included")
             table.add_column("File")
             table.add_column("Status")
+            table.add_column("Size")
             console = Console()
             for entry in ctx["files"]:
                 if entry.get("missing"):
-                    table.add_row(str(entry["file"]), "missing")
+                    table.add_row(str(entry["file"]), "missing", "-")
                 else:
-                    table.add_row(str(entry["file"]), "ok")
+                    size = entry.get("bytes", 0) or 0
+                    table.add_row(str(entry["file"]), "ok", f"{size}b")
             console.print(table)
-        render_output(result["raw"], theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
+            total_bytes = ctx.get("total_bytes") or 0
+            typer.echo(f"Total size: {total_bytes}b")
+        output = result["raw"]
+        if debug:
+            output += "\n\n🧪 Debug\n" + format_debug(result["meta"])
+    render_output(output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
+
+@fix_app.command("project")
+def fix_project(
+    goal: Optional[str] = typer.Argument(None),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    max_files: int = typer.Option(12, "--max-files"),
+    context_lines: int = typer.Option(80, "--context-lines"),
+    max_file_bytes: int = typer.Option(200000, "--max-file-bytes"),
+    apply: bool = typer.Option(False, "--apply"),
+    apply_check: bool = typer.Option(False, "--apply-check"),
+    apply_stage: bool = typer.Option(False, "--apply-stage"),
+    apply_backup: Optional[Path] = typer.Option(None, "--apply-backup"),
+    apply_rollback: bool = typer.Option(False, "--apply-rollback"),
+    test: Optional[str] = typer.Option(None, "--test"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    json_out: bool = typer.Option(False, "--json"),
+    raw: bool = typer.Option(False, "--raw"),
+    compact: bool = typer.Option(False, "--compact"),
+    cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
+    cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
+    redact_emails: bool = typer.Option(False, "--redact-emails"),
+    no_color: bool = typer.Option(False, "--no-color"),
+    no_highlight: bool = typer.Option(False, "--no-highlight"),
+    debug: bool = typer.Option(False, "--debug"),
+    theme: Optional[str] = typer.Option(None, "--theme"),
+):
+    if dry_run:
+        return
+    apply_color_setting(no_color)
+    custom_themes, custom_only = get_theme_config()
+    progress = None
+    if not raw and not json_out and not compact:
+        progress = Progress(SpinnerColumn(), TextColumn("{task.description}"), TimeElapsedColumn(), transient=True)
+        progress.start()
+        task = progress.add_task("Scanning project...", total=None)
+    if should_render_banner(json_out, raw, compact):
+        render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
+
+    files = discover_project_files(Path.cwd(), max_files)
+    ctx = build_context([str(p) for p in files], Path.cwd(), max_files, context_lines, max_file_bytes)
+    context_text = ctx["context_text"]
+    if progress:
+        progress.update(task, description="Analyzing project...")
+    prompt_goal = goal or "Review the project context, identify likely issues, and propose safe minimal fixes with a unified diff."
+    try:
+        result = analyze_fix_detailed(prompt_goal, {
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "extra_context": context_text,
+            "cache": cache,
+            "cache_ttl_hours": cache_ttl,
+            "redact": redact,
+            "redact_emails": redact_emails,
+        })
+    except Exception as exc:
+        if progress:
+            progress.stop()
+        render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
+        raise typer.Exit(1)
+    if progress:
+        progress.stop()
+
+    output = result["raw"]
+    if raw:
+        typer.echo(output)
+    elif json_out:
+        typer.echo(json.dumps({"meta": result["meta"], "raw": output}, indent=2))
+    else:
+        if ctx.get("files"):
+            table = Table(title="Files Included")
+            table.add_column("File")
+            table.add_column("Status")
+            table.add_column("Size")
+            console = Console()
+            for entry in ctx["files"]:
+                if entry.get("missing"):
+                    table.add_row(str(entry["file"]), "missing", "-")
+                else:
+                    size = entry.get("bytes", 0) or 0
+                    table.add_row(str(entry["file"]), "ok", f"{size}b")
+            console.print(table)
+            total_bytes = ctx.get("total_bytes") or 0
+            typer.echo(f"Total size: {total_bytes}b")
+        if debug:
+            output += "\n\n🧪 Debug\n" + format_debug(result["meta"])
+        render_output(output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
+
+    if apply or apply_check:
+        diff_section = extract_diff(result["raw"])
+        if not diff_section:
+            render_error("No diff section found in fix response.", theme or get_config("theme"), custom_themes, custom_only)
+            raise typer.Exit(1)
+        diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
+        if not diff_body:
+            render_error("Diff section is empty.", theme or get_config("theme"), custom_themes, custom_only)
+            raise typer.Exit(1)
+        patch_path = Path(os.getenv("TMPDIR", "/tmp")) / f"errpilot-fix-{os.getpid()}.patch"
+        patch_path.write_text(diff_body)
+        if apply_backup:
+            apply_backup.write_text(diff_body)
+        res = subprocess.run(["git", "apply", "--check", str(patch_path)], capture_output=True, text=True)
+        if res.returncode != 0:
+            render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+            raise typer.Exit(1)
+        if apply_check and not apply:
+            typer.echo("Diff applies cleanly (check only).")
+        else:
+            res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
+            if res.returncode != 0:
+                render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+                raise typer.Exit(1)
+            typer.echo("Diff applied to working tree.")
+            if apply_stage:
+                subprocess.run(["git", "add", "-A"], check=False)
+        if test:
+            if not apply:
+                typer.echo("Skipping tests: --test requires --apply.")
+            else:
+                res = subprocess.run(test, shell=True)
+                if res.returncode != 0 and apply_rollback:
+                    subprocess.run(["git", "checkout", "--", "."], check=False)
+                    typer.echo("Tests failed; changes rolled back.")
 
 @app.command()
 def run(
@@ -471,6 +618,7 @@ def run(
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
+    debug: bool = typer.Option(False, "--debug"),
     ci: bool = typer.Option(False, "--ci"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
@@ -517,6 +665,8 @@ def run(
         typer.echo(json.dumps({"meta": result["meta"], "raw": result["raw"]}, indent=2))
     else:
         formatted = format_response(result["raw"], result["meta"], theme or get_config("theme"))
+        if debug:
+            formatted += "\n\n🧪 Debug\n" + format_debug(result["meta"])
         if ci:
             sections = parse_structured_response(result["raw"])
             loc = extract_location(error_output)
@@ -825,7 +975,12 @@ def themes_preview(custom_only: bool = typer.Option(False, "--custom-only")):
 
 @plugins_app.command("list")
 def plugins_list():
-    typer.echo("python\njavascript\nrust\ngo\njava\ncpp\nc\ncsharp\nruby\nphp\ndart\nkotlin\nswift")
+    items = list_plugins()
+    if not items:
+        typer.echo("No plugins found. Add JSON files to ./plugins or set ERRPILOT_PLUGINS_DIR.")
+        return
+    for plugin in items:
+        typer.echo(plugin.id)
 
 
 @config_app.command("get")
@@ -879,6 +1034,7 @@ def batch(
     no_highlight: bool = typer.Option(False, "--no-highlight"),
     theme: Optional[str] = typer.Option(None, "--theme"),
     ci: bool = typer.Option(False, "--ci"),
+    debug: bool = typer.Option(False, "--debug"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     if dry_run:
@@ -953,7 +1109,10 @@ def batch(
                 if raw:
                     typer.echo(entry["result"]["raw"])
                 else:
-                    render_output(format_response(entry["result"]["raw"], entry["result"]["meta"], theme_name), theme_name, compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
+                    formatted = format_response(entry["result"]["raw"], entry["result"]["meta"], theme_name)
+                    if debug:
+                        formatted += "\n\n🧪 Debug\n" + format_debug(entry["result"]["meta"])
+                    render_output(formatted, theme_name, compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
 
 @app.callback(invoke_without_command=True)

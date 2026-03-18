@@ -1,0 +1,9 @@
+{
+  "id": "go",
+  "label": "Go",
+  "language": ["go"],
+  "description": "Panic analysis, nil pointers, concurrency issues.",
+  "rules": [
+    {"pattern": "panic:", "flags": "i", "message": "Go panic detected: inspect stack trace and nil dereferences."}
+  ]
+}

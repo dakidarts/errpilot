@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 from typing import List
 
 from .fix import read_snippet_from_stream, format_numbered_lines
@@ -26,6 +27,27 @@ CODE_EXTS = {
     ".json", ".yml", ".yaml",
 }
 
+KEY_FILES = {
+    "package.json",
+    "tsconfig.json",
+    "Cargo.toml",
+    "go.mod",
+    "go.sum",
+    "pyproject.toml",
+    "requirements.txt",
+    "Pipfile",
+    "Gemfile",
+    "composer.json",
+    "Makefile",
+    "CMakeLists.txt",
+    "build.gradle",
+    "settings.gradle",
+    "gradle.properties",
+    "pom.xml",
+    "Podfile",
+    "pubspec.yaml",
+}
+
 
 def collect_files(root: Path, max_files: int) -> List[Path]:
     files: List[Path] = []
@@ -48,6 +70,26 @@ def collect_files(root: Path, max_files: int) -> List[Path]:
     return files
 
 
+def discover_project_files(base_dir: Path, max_files: int) -> List[Path]:
+    selected: List[Path] = []
+    for name in KEY_FILES:
+        candidate = base_dir / name
+        if candidate.exists() and candidate.is_file():
+            selected.append(candidate)
+            if len(selected) >= max_files:
+                return selected
+
+    for root, dirs, files in os.walk(base_dir):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for file in files:
+            if len(selected) >= max_files:
+                return selected
+            path = Path(root) / file
+            if path.suffix.lower() in CODE_EXTS:
+                selected.append(path)
+    return selected
+
+
 def build_context(paths: List[str], base_dir: Path, max_files: int, context_lines: int, max_bytes: int):
     file_entries = []
     roots = []
@@ -62,12 +104,22 @@ def build_context(paths: List[str], base_dir: Path, max_files: int, context_line
             roots.append(resolved)
             for file in collect_files(resolved, max_files - len(file_entries)):
                 snippet = read_snippet_from_stream(file, None, context_lines, max_bytes)
-                file_entries.append({"file": str(file), "context": snippet})
+                size = 0
+                try:
+                    size = file.stat().st_size
+                except Exception:
+                    size = 0
+                file_entries.append({"file": str(file), "context": snippet, "bytes": size})
                 if len(file_entries) >= max_files:
                     break
         else:
             snippet = read_snippet_from_stream(resolved, None, context_lines, max_bytes)
-            file_entries.append({"file": str(resolved), "context": snippet})
+            size = 0
+            try:
+                size = resolved.stat().st_size
+            except Exception:
+                size = 0
+            file_entries.append({"file": str(resolved), "context": snippet, "bytes": size})
         if len(file_entries) >= max_files:
             break
 
@@ -84,4 +136,5 @@ def build_context(paths: List[str], base_dir: Path, max_files: int, context_line
         lines.append("CONTENT:")
         lines.append(format_numbered_lines(ctx["lines"], ctx["start_line"]))
 
-    return {"context_text": "\n".join(lines), "files": file_entries}
+    total_bytes = sum(entry.get("bytes", 0) for entry in file_entries if not entry.get("missing"))
+    return {"context_text": "\n".join(lines), "files": file_entries, "total_bytes": total_bytes}

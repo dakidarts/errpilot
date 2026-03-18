@@ -1,0 +1,11 @@
+{
+  "id": "javascript",
+  "label": "JavaScript / Node.js",
+  "language": ["javascript", "js", "node"],
+  "description": "JS/Node stack trace parsing and error codes.",
+  "rules": [
+    {"pattern": "TypeError", "message": "TypeError: check undefined variables and function calls."},
+    {"pattern": "ReferenceError", "message": "ReferenceError: variable is not defined in scope."},
+    {"pattern": "ERR_", "message": "Node.js error code detected; check Node docs for the code."}
+  ]
+}

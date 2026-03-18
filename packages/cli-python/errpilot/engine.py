@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from typing import Any, Dict
 
 from .cache import build_cache_key, get_cached_response, set_cached_response
@@ -56,74 +57,123 @@ def resolve_provider_config(provider: str | None, model: str | None, base_url: s
 def _normalize_response(text: str, stats: Dict[str, Any]) -> Dict[str, Any]:
     return {"text": text or "", "stats": stats or {}}
 
+class ProviderError(Exception):
+    def __init__(self, message: str, provider: str, base_url: str | None = None, retryable: bool = False):
+        super().__init__(message)
+        self.provider = provider
+        self.base_url = base_url
+        self.retryable = retryable
 
-def query_provider(cfg: Dict[str, Any], prompt: Dict[str, str]) -> Dict[str, Any]:
-    if cfg["type"] == "ollama":
-        data = query_ollama(cfg["host"], cfg["model"], prompt["system"], prompt["user"])
-        text = data.get("message", {}).get("content", "")
-        stats = {
-            "usage": {
-                "promptTokens": data.get("prompt_eval_count"),
-                "completionTokens": data.get("eval_count"),
-                "totalTokens": (data.get("prompt_eval_count") or 0) + (data.get("eval_count") or 0),
-            },
-            "performance": {
-                "tokensPerSecond": None,
-            },
-        }
-        return _normalize_response(text, stats)
+    def __str__(self) -> str:
+        host = f" ({self.base_url})" if self.base_url else ""
+        return f"{self.provider} request failed{host}: {super().__str__()}"
 
-    if cfg["type"] == "lmstudio":
-        data = query_lmstudio(cfg["host"], cfg["model"], prompt["system"], prompt["user"])
-        text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-        usage = data.get("usage", {})
-        stats = {
-            "usage": {
-                "promptTokens": usage.get("prompt_tokens") or usage.get("input_tokens"),
-                "completionTokens": usage.get("completion_tokens") or usage.get("output_tokens"),
-                "totalTokens": usage.get("total_tokens"),
+
+def query_provider(cfg: Dict[str, Any], prompt: Dict[str, str], timeout: float, retries: int, backoff: float) -> Dict[str, Any]:
+    attempt = 0
+    last_error: Exception | None = None
+    while attempt <= retries:
+        start = time.monotonic()
+        try:
+            if cfg["type"] == "ollama":
+                data = query_ollama(cfg["host"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout)
+                text = data.get("message", {}).get("content", "")
+                stats = {
+                    "usage": {
+                        "promptTokens": data.get("prompt_eval_count"),
+                        "completionTokens": data.get("eval_count"),
+                        "totalTokens": (data.get("prompt_eval_count") or 0) + (data.get("eval_count") or 0),
+                    },
+                    "performance": {
+                        "tokensPerSecond": None,
+                    },
+                }
+                stats["request"] = {
+                    "attempts": attempt + 1,
+                    "timeout": timeout,
+                    "durationMs": int((time.monotonic() - start) * 1000),
+                }
+                return _normalize_response(text, stats)
+
+            if cfg["type"] == "lmstudio":
+                data = query_lmstudio(cfg["host"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout)
+                text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+                usage = data.get("usage", {})
+                stats = {
+                    "usage": {
+                        "promptTokens": usage.get("prompt_tokens") or usage.get("input_tokens"),
+                        "completionTokens": usage.get("completion_tokens") or usage.get("output_tokens"),
+                        "totalTokens": usage.get("total_tokens"),
+                    }
+                }
+                stats["request"] = {
+                    "attempts": attempt + 1,
+                    "timeout": timeout,
+                    "durationMs": int((time.monotonic() - start) * 1000),
+                }
+                return _normalize_response(text, stats)
+
+            if cfg["type"] == "anthropic":
+                data = query_anthropic(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout)
+                text = data.get("content", [{}])[0].get("text", "")
+                usage = data.get("usage", {})
+                stats = {
+                    "usage": {
+                        "promptTokens": usage.get("input_tokens"),
+                        "completionTokens": usage.get("output_tokens"),
+                        "totalTokens": (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0),
+                    }
+                }
+                stats["request"] = {
+                    "attempts": attempt + 1,
+                    "timeout": timeout,
+                    "durationMs": int((time.monotonic() - start) * 1000),
+                }
+                return _normalize_response(text, stats)
+
+            if cfg["type"] == "google":
+                data = query_google(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout)
+                text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                usage = data.get("usageMetadata", {})
+                stats = {
+                    "usage": {
+                        "promptTokens": usage.get("promptTokenCount"),
+                        "completionTokens": usage.get("candidatesTokenCount"),
+                        "totalTokens": usage.get("totalTokenCount"),
+                    }
+                }
+                stats["request"] = {
+                    "attempts": attempt + 1,
+                    "timeout": timeout,
+                    "durationMs": int((time.monotonic() - start) * 1000),
+                }
+                return _normalize_response(text, stats)
+
+            data = query_openai_compat(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout)
+            text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+            usage = data.get("usage", {})
+            stats = {
+                "usage": {
+                    "promptTokens": usage.get("prompt_tokens") or usage.get("input_tokens"),
+                    "completionTokens": usage.get("completion_tokens") or usage.get("output_tokens"),
+                    "totalTokens": usage.get("total_tokens"),
+                }
             }
-        }
-        return _normalize_response(text, stats)
-
-    if cfg["type"] == "anthropic":
-        data = query_anthropic(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"])
-        text = data.get("content", [{}])[0].get("text", "")
-        usage = data.get("usage", {})
-        stats = {
-            "usage": {
-                "promptTokens": usage.get("input_tokens"),
-                "completionTokens": usage.get("output_tokens"),
-                "totalTokens": (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0),
+            stats["request"] = {
+                "attempts": attempt + 1,
+                "timeout": timeout,
+                "durationMs": int((time.monotonic() - start) * 1000),
             }
-        }
-        return _normalize_response(text, stats)
-
-    if cfg["type"] == "google":
-        data = query_google(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"])
-        text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-        usage = data.get("usageMetadata", {})
-        stats = {
-            "usage": {
-                "promptTokens": usage.get("promptTokenCount"),
-                "completionTokens": usage.get("candidatesTokenCount"),
-                "totalTokens": usage.get("totalTokenCount"),
-            }
-        }
-        return _normalize_response(text, stats)
-
-    # openai compatible
-    data = query_openai_compat(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"])
-    text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-    usage = data.get("usage", {})
-    stats = {
-        "usage": {
-            "promptTokens": usage.get("prompt_tokens") or usage.get("input_tokens"),
-            "completionTokens": usage.get("completion_tokens") or usage.get("output_tokens"),
-            "totalTokens": usage.get("total_tokens"),
-        }
-    }
-    return _normalize_response(text, stats)
+            return _normalize_response(text, stats)
+        except Exception as exc:
+            last_error = exc
+            if attempt < retries:
+                time.sleep(backoff * (2 ** attempt))
+                attempt += 1
+                continue
+            raise ProviderError(str(exc), cfg["provider"], cfg.get("base_url"), retryable=False)
+    raise ProviderError(str(last_error) if last_error else "Unknown error", cfg["provider"], cfg.get("base_url"))
+    raise ProviderError("Unknown provider type", cfg["provider"], cfg.get("base_url"))
 
 
 def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, Any]:
@@ -150,6 +200,12 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
     cache_enabled = options.get("cache", get_config("cache"))
     ttl_hours = options.get("cache_ttl_hours", get_config("cache_ttl_hours"))
+    timeout = float(options.get("timeout", get_config("request_timeout") or 30))
+    retries = int(options.get("retries", get_config("request_retries") or 0))
+    backoff = float(options.get("retry_backoff", get_config("retry_backoff") or 0.2))
+    timeout = float(options.get("timeout", get_config("request_timeout") or 30))
+    retries = int(options.get("retries", get_config("request_retries") or 0))
+    backoff = float(options.get("retry_backoff", get_config("retry_backoff") or 0.2))
     ttl_seconds = int(ttl_hours * 3600) if ttl_hours else None
 
     cache_key = build_cache_key(cfg["provider"], cfg["model"], prompt["system"], prompt["user"], PROMPT_VERSION) if cache_enabled else None
@@ -161,7 +217,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             cached = True
 
     if not response:
-        response = query_provider(cfg, prompt)
+        response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
         if cache_key:
             set_cached_response(cache_key, response, ttl_seconds)
 
@@ -169,6 +225,9 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     stats = response.get("stats", {})
     stats["provider"] = cfg["provider"]
     stats["model"] = cfg["model"]
+    stats.setdefault("request", {})
+    stats["request"]["timeout"] = timeout
+    stats["request"]["retries"] = retries
     if cached:
         stats.setdefault("cache", {})["hit"] = True
 
@@ -188,6 +247,13 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "stats": stats,
         "analysisConfidence": confidence,
         "searchSuggestion": search_suggestion,
+        "debug": {
+            "provider": cfg["provider"],
+            "model": cfg["model"],
+            "baseUrl": cfg.get("base_url"),
+            "cacheHit": cached,
+            "request": stats.get("request", {}),
+        },
     }
 
     sections = parse_structured_response(text)
@@ -228,7 +294,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
             cached = True
 
     if not response:
-        response = query_provider(cfg, prompt)
+        response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
         if cache_key:
             set_cached_response(cache_key, response, ttl_seconds)
 
@@ -236,6 +302,9 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     stats = response.get("stats", {})
     stats["provider"] = cfg["provider"]
     stats["model"] = cfg["model"]
+    stats.setdefault("request", {})
+    stats["request"]["timeout"] = timeout
+    stats["request"]["retries"] = retries
     if cached:
         stats.setdefault("cache", {})["hit"] = True
 
@@ -248,6 +317,13 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "cached": cached,
         "promptVersion": FIX_PROMPT_VERSION,
         "stats": stats,
+        "debug": {
+            "provider": cfg["provider"],
+            "model": cfg["model"],
+            "baseUrl": cfg.get("base_url"),
+            "cacheHit": cached,
+            "request": stats.get("request", {}),
+        },
     }
 
     send_telemetry("fix", {

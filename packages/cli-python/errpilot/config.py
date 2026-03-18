@@ -44,6 +44,9 @@ DEFAULTS: Dict[str, Any] = {
     "telemetry_endpoint": "",
     "custom_themes": {},
     "custom_themes_only": False,
+    "request_timeout": 30,
+    "request_retries": 1,
+    "retry_backoff": 0.4,
 }
 
 CONFIG_DIR = user_config_path("errpilot")

@@ -164,6 +164,34 @@ def format_response(text: str, meta: dict, theme: str = "neon") -> str:
     return out
 
 
+def format_debug(meta: dict) -> str:
+    debug = meta.get("debug") or {}
+    if not debug:
+        return ""
+    req = debug.get("request") or {}
+    parts = [
+        f"Provider: {debug.get('provider')} {debug.get('model')}".strip(),
+    ]
+    if debug.get("baseUrl"):
+        parts.append(f"Base URL: {debug.get('baseUrl')}")
+    if "cacheHit" in debug:
+        parts.append(f"Cache hit: {'yes' if debug.get('cacheHit') else 'no'}")
+    if req:
+        attempts = req.get("attempts")
+        timeout = req.get("timeout")
+        duration = req.get("durationMs")
+        retries = req.get("retries")
+        if attempts is not None:
+            parts.append(f"Attempts: {attempts}")
+        if retries is not None:
+            parts.append(f"Retries: {retries}")
+        if timeout is not None:
+            parts.append(f"Timeout: {timeout}s")
+        if duration is not None:
+            parts.append(f"Duration: {duration}ms")
+    return "\n".join([p for p in parts if p])
+
+
 def parse_structured_response(text: str) -> dict:
     sections = {}
     current = None

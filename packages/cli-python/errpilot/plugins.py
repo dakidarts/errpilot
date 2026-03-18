@@ -1,126 +1,133 @@
 from __future__ import annotations
 
+import json
 import re
-
-PLUGIN_ANALYZERS = {}
-
-
-def _register(name):
-    def wrap(fn):
-        PLUGIN_ANALYZERS[name] = fn
-        return fn
-    return wrap
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional
 
 
-@_register("python")
-def analyze_python(text: str) -> str | None:
-    context = []
-    if "Traceback" in text:
-        context.append("Python traceback detected.")
-    if "TypeError" in text:
-        context.append("TypeError: often caused by mismatched types or calling non-callables.")
-    if "ModuleNotFoundError" in text:
-        context.append("ModuleNotFoundError: verify package name and virtual environment.")
-    return "\n".join(context) if context else None
+@dataclass
+class PluginRule:
+    pattern: str
+    message: Optional[str] = None
+    template: Optional[str] = None
+    flags: str = ""
+
+    def compile(self) -> re.Pattern:
+        flag_value = 0
+        if "i" in self.flags:
+            flag_value |= re.I
+        if "m" in self.flags:
+            flag_value |= re.M
+        if "s" in self.flags:
+            flag_value |= re.S
+        return re.compile(self.pattern, flag_value)
 
 
-@_register("javascript")
-def analyze_js(text: str) -> str | None:
-    context = []
-    if "TypeError" in text:
-        context.append("TypeError: check undefined variables and function calls.")
-    if "ReferenceError" in text:
-        context.append("ReferenceError: variable is not defined in scope.")
-    if "ERR_" in text:
-        context.append("Node.js error code detected; check Node docs for the code.")
-    return "\n".join(context) if context else None
+@dataclass
+class Plugin:
+    id: str
+    label: str
+    language: List[str]
+    description: str = ""
+    rules: List[PluginRule] = field(default_factory=list)
+    links: List[str] = field(default_factory=list)
 
 
-@_register("rust")
-def analyze_rust(text: str) -> str | None:
-    context = []
-    m = re.search(r"E(\d{4})", text)
-    if m:
-        context.append(f"Rust error code: E{m.group(1)}")
-        context.append(f"Lookup: https://doc.rust-lang.org/error_codes/E{m.group(1)}.html")
-    return "\n".join(context) if context else None
+_PLUGIN_CACHE: Dict[str, Plugin] | None = None
 
 
-@_register("go")
-def analyze_go(text: str) -> str | None:
-    context = []
-    if "panic:" in text:
-        context.append("Go panic detected: inspect stack trace and nil dereferences.")
-    return "\n".join(context) if context else None
+def _plugins_dir() -> Path:
+    import os
+    env_raw = os.getenv("ERRPILOT_PLUGINS_DIR") or ""
+    if env_raw:
+        return Path(env_raw)
+    return Path(__file__).resolve().parents[3] / "plugins"
 
 
-@_register("java")
-def analyze_java(text: str) -> str | None:
-    context = []
-    if "Exception" in text:
-        context.append("Java exception detected: check stack trace and null references.")
-    return "\n".join(context) if context else None
+def _load_plugin(path: Path) -> Optional[Plugin]:
+    try:
+        data = json.loads(path.read_text())
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    pid = data.get("id")
+    label = data.get("label") or pid
+    language = data.get("language") or pid
+    if not pid or not label:
+        return None
+    if isinstance(language, str):
+        language_list = [language]
+    else:
+        language_list = list(language or [])
+    rules = []
+    for raw in data.get("rules", []) or []:
+        if not isinstance(raw, dict):
+            continue
+        pattern = raw.get("pattern")
+        if not pattern:
+            continue
+        rules.append(PluginRule(
+            pattern=pattern,
+            message=raw.get("message"),
+            template=raw.get("template"),
+            flags=raw.get("flags") or "",
+        ))
+    links = [str(x) for x in (data.get("links") or [])]
+    return Plugin(
+        id=str(pid),
+        label=str(label),
+        language=language_list,
+        description=str(data.get("description") or ""),
+        rules=rules,
+        links=links,
+    )
 
 
-@_register("csharp")
-def analyze_csharp(text: str) -> str | None:
-    context = []
-    if "System." in text:
-        context.append(".NET exception detected: check stack trace and null values.")
-    return "\n".join(context) if context else None
+def load_plugins(force: bool = False) -> Dict[str, Plugin]:
+    global _PLUGIN_CACHE
+    if _PLUGIN_CACHE is not None and not force:
+        return _PLUGIN_CACHE
+    plugins: Dict[str, Plugin] = {}
+    root = _plugins_dir()
+    if root.exists():
+        for path in sorted(root.glob("*.json")):
+            plugin = _load_plugin(path)
+            if plugin:
+                plugins[plugin.id] = plugin
+    _PLUGIN_CACHE = plugins
+    return plugins
 
 
-@_register("cpp")
-@_register("c")
-def analyze_c(text: str) -> str | None:
-    context = []
-    if "undefined reference" in text.lower():
-        context.append("Linker error: check libraries and function definitions.")
-    return "\n".join(context) if context else None
+def list_plugins() -> List[Plugin]:
+    return list(load_plugins().values())
 
 
-@_register("ruby")
-def analyze_ruby(text: str) -> str | None:
-    context = []
-    if "NoMethodError" in text:
-        context.append("NoMethodError: check nil objects and method names.")
-    return "\n".join(context) if context else None
-
-
-@_register("php")
-def analyze_php(text: str) -> str | None:
-    context = []
-    if "Undefined" in text:
-        context.append("Undefined variable or index: check array keys and scope.")
-    return "\n".join(context) if context else None
-
-
-@_register("dart")
-def analyze_dart(text: str) -> str | None:
-    context = []
-    if "Flutter" in text or "flutter" in text:
-        context.append("Flutter error: check widget build methods and state updates.")
-    return "\n".join(context) if context else None
-
-
-@_register("kotlin")
-def analyze_kotlin(text: str) -> str | None:
-    context = []
-    if "Exception" in text:
-        context.append("Kotlin exception detected: check stack trace.")
-    return "\n".join(context) if context else None
-
-
-@_register("swift")
-def analyze_swift(text: str) -> str | None:
-    context = []
-    if "fatal error" in text.lower():
-        context.append("Swift fatal error: check force unwraps and optionals.")
-    return "\n".join(context) if context else None
+def _apply_template(template: str, match: re.Match) -> str:
+    out = template
+    out = out.replace("{0}", match.group(0))
+    for idx, val in enumerate(match.groups(), start=1):
+        out = out.replace(f"{{{idx}}}", val or "")
+    return out
 
 
 def run_plugin(language: str, text: str) -> str | None:
-    fn = PLUGIN_ANALYZERS.get(language)
-    if not fn:
-        return None
-    return fn(text)
+    plugins = load_plugins()
+    messages: List[str] = []
+    for plugin in plugins.values():
+        if language not in plugin.language and plugin.id != language:
+            continue
+        for rule in plugin.rules:
+            pattern = rule.compile()
+            match = pattern.search(text)
+            if not match:
+                continue
+            if rule.template:
+                messages.append(_apply_template(rule.template, match))
+            elif rule.message:
+                messages.append(rule.message)
+        if plugin.links:
+            messages.extend(plugin.links)
+    return "\n".join(messages) if messages else None

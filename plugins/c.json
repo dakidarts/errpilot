@@ -1,0 +1,9 @@
+{
+  "id": "c",
+  "label": "C",
+  "language": ["c"],
+  "description": "Linker and compile errors.",
+  "rules": [
+    {"pattern": "undefined reference", "flags": "i", "message": "Linker error: check libraries and function definitions."}
+  ]
+}
