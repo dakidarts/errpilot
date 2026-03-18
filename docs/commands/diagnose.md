@@ -10,6 +10,9 @@
 errpilot diagnose
 ```
 
+```bash
+errpilot diagnose --json
+```
 ---
 
 ## Description
@@ -32,6 +35,12 @@ It shows:
 
 ```bash
 errpilot diagnose
+```
+
+### JSON Output (CI)
+
+```bash
+errpilot diagnose --json
 ```
 
 ---

@@ -93,47 +93,71 @@ function startWaveAnimation(text, { theme, customThemes, customThemesOnly } = {}
   };
 }
 
-async function runDiagnostics() {
+async function runDiagnostics({ json = false } = {}) {
   const all = getAllConfig();
   const resolved = resolveProviderConfig({});
   const provider = resolved.provider || 'ollama';
   const model = resolved.model || '';
   let providerReady = false;
 
-  console.log('');
-  console.log(chalk.bold.white('  🩺 ErrPilot Diagnostics'));
-  console.log(chalk.dim('  ─'.repeat(28)));
-  console.log(`  Node: ${process.version}`);
-  console.log(`  Platform: ${process.platform} ${process.arch}`);
-  console.log(`  Provider: ${provider}`);
-  console.log(`  Model: ${model || chalk.dim('(not set)')}`);
-  console.log(`  Redaction: ${all.redact ? 'enabled' : 'disabled'}`);
-  console.log(`  Cache: ${all.cache ? `enabled (${all.cacheTtlHours}h)` : 'disabled'}`);
+  if (!json) {
+    console.log('');
+    console.log(chalk.bold.white('  🩺 ErrPilot Diagnostics'));
+    console.log(chalk.dim('  ─'.repeat(28)));
+    console.log(`  Node: ${process.version}`);
+    console.log(`  Platform: ${process.platform} ${process.arch}`);
+    console.log(`  Provider: ${provider}`);
+    console.log(`  Model: ${model || chalk.dim('(not set)')}`);
+    console.log(`  Redaction: ${all.redact ? 'enabled' : 'disabled'}`);
+    console.log(`  Cache: ${all.cache ? `enabled (${all.cacheTtlHours}h)` : 'disabled'}`);
+  }
 
   if (resolved.type === 'ollama') {
     const ollamaOk = await isOllamaAvailable(all.ollamaHost || 'http://localhost:11434');
     providerReady = ollamaOk;
-    console.log(`  Ollama reachable: ${ollamaOk ? 'yes' : 'no'}`);
-    console.log(`  Ollama host: ${all.ollamaHost || 'http://localhost:11434'}`);
+    if (!json) {
+      console.log(`  Ollama reachable: ${ollamaOk ? 'yes' : 'no'}`);
+      console.log(`  Ollama host: ${all.ollamaHost || 'http://localhost:11434'}`);
+    }
   } else if (resolved.type === 'lmstudio') {
     const lmHost = all.lmstudioHost || 'http://localhost:1234';
     try {
       const response = await fetch(`${lmHost}/api/v1/models`, { method: 'GET', signal: AbortSignal.timeout(3000) });
       providerReady = response.ok;
-      console.log(`  LM Studio reachable: ${response.ok ? 'yes' : 'no'}`);
+      if (!json) {
+        console.log(`  LM Studio reachable: ${response.ok ? 'yes' : 'no'}`);
+      }
     } catch {
-      console.log('  LM Studio reachable: no');
+      if (!json) {
+        console.log('  LM Studio reachable: no');
+      }
     }
-    console.log(`  LM Studio host: ${lmHost}`);
+    if (!json) {
+      console.log(`  LM Studio host: ${lmHost}`);
+    }
   } else {
-    console.log(`  Base URL: ${resolved.baseUrl || chalk.dim('(not set)')}`);
     const configured = Boolean(resolved.apiKey);
     providerReady = configured;
     const hint = resolved.apiKeyEnv ? ` (${resolved.apiKeyEnv})` : '';
-    console.log(`  API key set: ${configured ? 'yes' : 'no'}${hint}`);
+    if (!json) {
+      console.log(`  Base URL: ${resolved.baseUrl || chalk.dim('(not set)')}`);
+      console.log(`  API key set: ${configured ? 'yes' : 'no'}${hint}`);
+    }
   }
 
-  console.log('');
+  if (json) {
+    console.log(JSON.stringify({
+      provider,
+      model,
+      providerReady,
+      platform: `${process.platform} ${process.arch}`,
+      node: process.version,
+      cache: Boolean(all.cache),
+      redaction: Boolean(all.redact),
+    }, null, 2));
+  } else {
+    console.log('');
+  }
   return { provider, model, providerReady };
 }
 
@@ -427,9 +451,12 @@ program
   .option('-m, --model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
+  .option('--security', 'Focus on defensive security hardening')
   .option('--quickstart', 'Run self-diagnostic and sample analysis')
   .option('--context <path...>', 'Extra file(s) or project root for context')
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--security', 'Focus on defensive security hardening')
+  .option('--security', 'Focus on defensive security hardening')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)
   .option('--context-max-bytes <bytes>', 'Max file size (bytes) for full context', parseInt)
@@ -553,10 +580,13 @@ program
       if (shouldRenderBanner(options)) {
         waveStop = startWaveAnimation('✧ ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
       }
+      const securityNote = options.security
+        ? 'Security mode: Focus on defensive security hardening and safe fixes.'
+        : '';
       const analysisOptions = {
         ...options,
         ...(waveStop ? { noSpinner: true } : {}),
-        ...(contextInfo ? { extraContext: contextInfo.contextText } : {}),
+        ...(contextInfo ? { extraContext: `${contextInfo.contextText}${securityNote ? `\n\n${securityNote}` : ''}` } : (securityNote ? { extraContext: securityNote } : {})),
       };
 
       if (options.json || options.raw) {
@@ -996,6 +1026,7 @@ program
   .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--context <path...>', 'Extra file(s) or project root for context')
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--security', 'Focus on defensive security hardening')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)
   .option('--context-max-bytes <bytes>', 'Max file size (bytes) for full context', parseInt)
@@ -1074,6 +1105,9 @@ program
         stdout ? `Stdout (first 2000 chars):\n${stdout.slice(0, 2000)}` : 'Stdout: (empty)',
         stderr ? `Stderr (first 2000 chars):\n${stderr.slice(0, 2000)}` : 'Stderr: (empty)',
       ].join('\n');
+      const securityNote = options.security
+        ? '\n\nSecurity mode: Focus on defensive security hardening and safe fixes.'
+        : '';
 
       try {
         const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
@@ -1082,8 +1116,8 @@ program
           ? await buildContextFromPaths({ paths: contextPaths, baseDir: process.cwd(), options })
           : null;
         const mergedContext = contextInfo?.contextText
-          ? `${extraContext}\n\n${contextInfo.contextText}`
-          : extraContext;
+          ? `${extraContext}\n\n${contextInfo.contextText}${securityNote}`
+          : `${extraContext}${securityNote}`;
         if (shouldRenderBanner(options)) {
           waveStop = startWaveAnimation('✧ ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
         }
@@ -1579,8 +1613,9 @@ program
 program
   .command('diagnose')
   .description('Run a quick environment and provider diagnostic')
-  .action(async () => {
-    await runDiagnostics();
+  .option('--json', 'Output JSON')
+  .action(async (options) => {
+    await runDiagnostics({ json: options.json });
   });
 
 // ─── Themes Command ─────────────────────────────────────
@@ -1870,9 +1905,12 @@ program
 
       const results = [];
       const limit = Math.min(blocks.length, options.maxErrors);
+      const securityNote = options.security
+        ? 'Security mode: Focus on defensive security hardening and safe fixes.'
+        : '';
       for (let i = 0; i < limit; i++) {
         const block = blocks[i];
-        const analysis = await analyzeErrorDetailed(block, { ...options, noSpinner: true });
+        const analysis = await analyzeErrorDetailed(block, { ...options, noSpinner: true, extraContext: securityNote });
         const sections = parseStructuredResponse(analysis.raw);
         const location = extractLocation(block);
         results.push({

@@ -70,6 +70,7 @@ errpilot run --ci npm test
 | `--retry-backoff` | Retry backoff base seconds |
 | `--debug` | Print safe request metadata |
 | `--prompt <name>` | Force a prompt template name |
+| `--security` | Focus on defensive security hardening |
 | `--no-color` | Disable color output |
 | `--theme <name>` | Color theme |
 

@@ -249,6 +249,7 @@ def analyze(
     no_color: bool = typer.Option(False, "--no-color"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
     debug: bool = typer.Option(False, "--debug"),
+    security: bool = typer.Option(False, "--security"),
     ci: bool = typer.Option(False, "--ci"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
@@ -266,6 +267,9 @@ def analyze(
     extra_context = None
     if context:
         extra_context = build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)["context_text"]
+    if security:
+        note = "Security mode: Focus on defensive security hardening and safe fixes."
+        extra_context = f"{extra_context}\n\n{note}" if extra_context else note
 
     wave = None
     if should_animate(json_out, raw, compact):
@@ -759,6 +763,7 @@ def run(
     no_color: bool = typer.Option(False, "--no-color"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
     debug: bool = typer.Option(False, "--debug"),
+    security: bool = typer.Option(False, "--security"),
     ci: bool = typer.Option(False, "--ci"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
@@ -777,6 +782,8 @@ def run(
         render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
     if context:
         extra_context += "\n\n" + build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)["context_text"]
+    if security:
+        extra_context += "\n\nSecurity mode: Focus on defensive security hardening and safe fixes."
 
     wave = None
     if should_animate(json_out, raw, compact):
@@ -823,9 +830,20 @@ def run(
 
 
 @app.command()
-def diagnose():
+def diagnose(json_out: bool = typer.Option(False, "--json")):
     cfg = get_all_config()
     resolved = resolve_provider_config(None, None, None, None)
+    payload = {
+        "python": sys.version.split()[0],
+        "provider": resolved["provider"],
+        "model": resolved["model"],
+        "cache": bool(cfg.get("cache")),
+        "redaction": bool(cfg.get("redact")),
+        "platform": sys.platform,
+    }
+    if json_out:
+        typer.echo(json.dumps(payload, indent=2))
+        return
     typer.echo("\n🩺 ErrPilot Diagnostics")
     typer.echo(f"Node: python {sys.version.split()[0]}")
     typer.echo(f"Provider: {resolved['provider']}")
@@ -1226,6 +1244,7 @@ def batch(
     no_highlight: bool = typer.Option(False, "--no-highlight"),
     theme: Optional[str] = typer.Option(None, "--theme"),
     ci: bool = typer.Option(False, "--ci"),
+    security: bool = typer.Option(False, "--security"),
     debug: bool = typer.Option(False, "--debug"),
     json_out: bool = typer.Option(False, "--json"),
 ):
@@ -1243,6 +1262,7 @@ def batch(
             break
     results = []
     errors = 0
+    security_note = "Security mode: Focus on defensive security hardening and safe fixes." if security else ""
     for block in blocks:
         try:
             result = analyze_error_detailed(block, {
@@ -1258,6 +1278,7 @@ def batch(
                 "retries": retries,
                 "retry_backoff": retry_backoff,
                 "prompt_name": prompt,
+                "extra_context": security_note if security_note else None,
             })
             results.append({"block": block, "result": result})
         except Exception as exc:
