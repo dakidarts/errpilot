@@ -141,6 +141,10 @@ ErrPilot includes plugins for enhanced error analysis:
 npm install -g errpilot
 ```
 
+```bash
+pip install errpilot
+```
+
 See [Getting Started](getting-started.md) for detailed installation instructions.
 
 ---

@@ -46,6 +46,10 @@
 npm install -g errpilot
 ```
 
+```bash
+pip install errpilot
+```
+
 ## 🚀 Quick Start
 
 ```bash
