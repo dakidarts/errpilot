@@ -1,0 +1,63 @@
+{
+  "name": "errpilot",
+  "displayName": "ErrPilot",
+  "description": "AI-powered error explainer and fixer for your editor.",
+  "version": "0.1.0",
+  "publisher": "dakidarts",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["Other", "Debuggers"],
+  "activationEvents": [
+    "onCommand:errpilot.openPanel",
+    "onCommand:errpilot.analyzeSelection",
+    "onCommand:errpilot.analyzeFile",
+    "onCommand:errpilot.analyzeLog",
+    "onCommand:errpilot.providersDoctor",
+    "onCommand:errpilot.quickstart",
+    "onCommand:errpilot.fixWithErrpilot"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "errpilot.openPanel",
+        "title": "ErrPilot: Open Panel"
+      },
+      {
+        "command": "errpilot.analyzeSelection",
+        "title": "ErrPilot: Analyze Selection"
+      },
+      {
+        "command": "errpilot.analyzeFile",
+        "title": "ErrPilot: Analyze File"
+      },
+      {
+        "command": "errpilot.analyzeLog",
+        "title": "ErrPilot: Analyze Log File"
+      },
+      {
+        "command": "errpilot.providersDoctor",
+        "title": "ErrPilot: Providers Doctor"
+      },
+      {
+        "command": "errpilot.quickstart",
+        "title": "ErrPilot: Quickstart"
+      },
+      {
+        "command": "errpilot.fixWithErrpilot",
+        "title": "ErrPilot: Fix with ErrPilot"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.30",
+    "@types/vscode": "^1.90.0",
+    "typescript": "^5.6.3"
+  }
+}
