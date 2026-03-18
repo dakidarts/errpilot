@@ -13,12 +13,26 @@ let statusItem: vscode.StatusBarItem | undefined;
 const recentRuns: string[] = [];
 let lastDiff: { text: string; baseDir?: string } | null = null;
 const diagnostics = vscode.languages.createDiagnosticCollection('errpilot');
+let sidebarProvider: ErrPilotSidebarProvider | null = null;
+const terminalBuffers = new Map<string, string>();
+let lastTerminalSummary = 'No terminal summary yet.';
 
 function recordRun(panel: ErrPilotPanel, label: string, status: string) {
   const ts = new Date().toLocaleTimeString();
   recentRuns.unshift(`${ts} • ${label} — ${status}`);
   if (recentRuns.length > 5) recentRuns.pop();
   panel.postMessage({ type: 'recent', text: recentRuns.join('\\n') });
+  sidebarProvider?.postMessage({ type: 'recent', text: recentRuns.join('\\n') });
+}
+
+function postAll(panel: ErrPilotPanel, payload: unknown) {
+  panel.postMessage(payload);
+  sidebarProvider?.postMessage(payload);
+}
+
+function postToOpenViews(payload: unknown) {
+  ErrPilotPanel.getCurrent()?.postMessage(payload);
+  sidebarProvider?.postMessage(payload);
 }
 
 function scanForErrors(document: vscode.TextDocument) {
@@ -35,6 +49,50 @@ function scanForErrors(document: vscode.TextDocument) {
     }
   }
   diagnostics.set(document.uri, diagnosticsList);
+}
+
+function getTerminalKey(terminal: vscode.Terminal): string {
+  return String(terminal.processId || terminal.name);
+}
+
+function appendTerminalData(terminal: vscode.Terminal, data: string) {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  if (!cfg.get<boolean>('terminalCapture', true)) return;
+  const maxChars = cfg.get<number>('terminalCaptureMaxChars', 12000);
+  const key = getTerminalKey(terminal);
+  const current = terminalBuffers.get(key) || '';
+  const next = (current + data).slice(-maxChars);
+  terminalBuffers.set(key, next);
+}
+
+async function summarizeTerminal() {
+  const terminal = vscode.window.activeTerminal;
+  const key = terminal ? getTerminalKey(terminal) : Array.from(terminalBuffers.keys()).pop();
+  if (!key) {
+    void vscode.window.showWarningMessage('No terminal output captured yet.');
+    return;
+  }
+  const buffer = terminalBuffers.get(key) || '';
+  if (!buffer.trim()) {
+    void vscode.window.showWarningMessage('Terminal buffer is empty.');
+    return;
+  }
+  postToOpenViews({ type: 'status', text: 'Summarizing terminal output...' });
+  try {
+    const prevCwd = process.cwd();
+    const runCwd = getRunCwd();
+    if (runCwd) process.chdir(runCwd);
+    const options = buildEngineOptions();
+    const result = await analyzeErrorDetailed(buffer, { ...options, noSpinner: true, highlight: false, extraContext: 'Summarize the terminal output, highlight key errors, and suggest fixes.' });
+    if (runCwd) process.chdir(prevCwd);
+    lastTerminalSummary = result.raw || result.formatted || '';
+    postToOpenViews({ type: 'terminal', text: lastTerminalSummary });
+    postToOpenViews({ type: 'status', text: 'Done' });
+    ErrPilotPanel.getCurrent() && recordRun(ErrPilotPanel.getCurrent()!, 'Terminal Summary', 'Done');
+  } catch (err: any) {
+    postToOpenViews({ type: 'status', text: 'Failed' });
+    void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
+  }
 }
 
 class ErrPilotPanel {
@@ -60,21 +118,37 @@ class ErrPilotPanel {
     return ErrPilotPanel.currentPanel;
   }
 
+  static getCurrent(): ErrPilotPanel | undefined {
+    return ErrPilotPanel.currentPanel;
+  }
+
   private constructor(panel: vscode.WebviewPanel, context: vscode.ExtensionContext) {
     this.panel = panel;
     this.context = context;
-    this.panel.webview.html = this.getHtml();
+    this.panel.webview.html = getWebviewHtml(this.panel.webview, this.context, 'panel');
     this.panel.onDidDispose(() => {
       ErrPilotPanel.currentPanel = undefined;
     });
     this.panel.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'applyDiff') {
         const target = message.diff || lastDiff?.text || '';
-        void applyPatchToWorkspace(target);
+        void applyPatchToWorkspace(target, message.files);
       }
       if (message?.type === 'copyDiff') {
         void vscode.env.clipboard.writeText(message.diff || lastDiff?.text || '');
         void vscode.window.showInformationMessage('ErrPilot diff copied to clipboard.');
+      }
+      if (message?.type === 'previewDiff') {
+        if (message.filePath && message.patch) {
+          void showDiffPreview(message.patch, lastDiff?.baseDir, message.filePath);
+        }
+      }
+      if (message?.type === 'summarizeTerminal') {
+        void summarizeTerminal();
+      }
+      if (message?.type === 'ready') {
+        this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
+        this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
       }
     });
   }
@@ -82,30 +156,65 @@ class ErrPilotPanel {
   public postMessage(payload: unknown) {
     void this.panel.webview.postMessage(payload);
   }
+}
 
-  private getHtml(): string {
-    const nonce = String(Date.now());
-    const scriptUri = this.panel.webview.asWebviewUri(
-      vscode.Uri.joinPath(this.context.extensionUri, 'media', 'webview.js')
-    );
-    const styleUri = this.panel.webview.asWebviewUri(
-      vscode.Uri.joinPath(this.context.extensionUri, 'media', 'webview.css')
-    );
-    return `<!DOCTYPE html>
+class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
+  private view?: vscode.WebviewView;
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  resolveWebviewView(webviewView: vscode.WebviewView) {
+    this.view = webviewView;
+    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'sidebar');
+    webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'applyDiff') {
+        const target = message.diff || lastDiff?.text || '';
+        void applyPatchToWorkspace(target, message.files);
+      }
+      if (message?.type === 'previewDiff') {
+        if (message.filePath && message.patch) {
+          void showDiffPreview(message.patch, lastDiff?.baseDir, message.filePath);
+        }
+      }
+      if (message?.type === 'summarizeTerminal') {
+        void summarizeTerminal();
+      }
+      if (message?.type === 'ready') {
+        webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
+        webviewView.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
+      }
+    });
+  }
+
+  postMessage(payload: unknown) {
+    if (!this.view) return;
+    void this.view.webview.postMessage(payload);
+  }
+}
+
+function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar'): string {
+  const nonce = String(Date.now());
+  const scriptUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(context.extensionUri, 'media', 'webview.js')
+  );
+  const styleUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(context.extensionUri, 'media', 'webview.css')
+  );
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ErrPilot</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${this.panel.webview.cspSource}; script-src 'nonce-${nonce}';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';" />
   <link rel="stylesheet" href="${styleUri}">
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root" data-view="${view}"></div>
+  <script nonce="${nonce}">window.__ERRPILOT_VIEW__ = "${view}";</script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
-  }
 }
 
 function getWorkspaceRoot(): string | undefined {
@@ -229,7 +338,7 @@ async function runQuickstartSample(cwd?: string): Promise<string> {
   return result.formatted || result.raw || '';
 }
 
-async function applyPatchToWorkspace(diff: string) {
+async function applyPatchToWorkspace(diff: string, files?: string[]) {
   const runCwd = lastDiff?.baseDir || getRunCwd();
   if (!runCwd) {
     void vscode.window.showErrorMessage('Open a file or folder first.');
@@ -246,6 +355,7 @@ async function applyPatchToWorkspace(diff: string) {
   }
   let applied = 0;
   for (const block of blocks) {
+    if (files && files.length && !files.includes(block.filePath)) continue;
     const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(runCwd, block.filePath);
     if (!fs.existsSync(filePath)) continue;
     const original = fs.readFileSync(filePath, 'utf8');
@@ -273,10 +383,10 @@ function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string
   }).filter((entry) => entry.filePath.length > 0);
 }
 
-async function showDiffPreview(diff: string, baseDir?: string) {
+async function showDiffPreview(diff: string, baseDir?: string, preferFile?: string) {
   const blocks = parsePatchBlocks(diff);
   if (!blocks.length) return;
-  const first = blocks[0];
+  const first = preferFile ? blocks.find((b) => b.filePath === preferFile) || blocks[0] : blocks[0];
   const root = baseDir || getRunCwd();
   if (!root) return;
   const originalPath = path.isAbsolute(first.filePath) ? first.filePath : path.join(root, first.filePath);
@@ -309,15 +419,31 @@ export function activate(context: vscode.ExtensionContext) {
   statusItem.show();
   context.subscriptions.push(statusItem);
 
+  sidebarProvider = new ErrPilotSidebarProvider(context);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider('errpilot.sidebar', sidebarProvider)
+  );
+
   vscode.workspace.textDocuments.forEach(scanForErrors);
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument(scanForErrors),
     vscode.workspace.onDidChangeTextDocument((event) => scanForErrors(event.document))
   );
+  context.subscriptions.push(
+    vscode.window.onDidWriteTerminalData((event) => {
+      appendTerminalData(event.terminal, event.data);
+    })
+  );
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openPanel', () => {
       ErrPilotPanel.createOrShow(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.summarizeTerminal', async () => {
+      await summarizeTerminal();
     })
   );
 
@@ -377,23 +503,23 @@ export function activate(context: vscode.ExtensionContext) {
       const selection = range ?? editor.selection;
       const text = selection && !selection.isEmpty ? editor.document.getText(selection) : editor.document.lineAt(selection.active.line).text;
       const filePath = editor.document.uri.fsPath;
-      panel.postMessage({ type: 'status', text: 'Analyzing selection...' });
+      postAll(panel, { type: 'status', text: 'Analyzing selection...' });
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
       steps.push({ label: 'Collect input', ms: 0 });
-      panel.postMessage({ type: 'steps', text: formatSteps(steps) });
+      postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const result = await runErrpilot(text, getRunCwd(filePath));
         const diff = extractDiff(result.raw);
         lastDiff = diff ? { text: diff, baseDir: getRunCwd(filePath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
-        panel.postMessage({ type: 'steps', text: formatSteps(steps) });
-        panel.postMessage({ type: 'result', text: result.raw, diff: diff || 'No diff found.' });
-        panel.postMessage({ type: 'status', text: 'Done' });
+        postAll(panel, { type: 'steps', text: formatSteps(steps) });
+        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '').map(b => ({ filePath: b.filePath, patch: b.patch })) });
+        postAll(panel, { type: 'status', text: 'Done' });
         recordRun(panel, 'Analyze Selection', 'Done');
       } catch (err: any) {
-        panel.postMessage({ type: 'status', text: 'Failed' });
+        postAll(panel, { type: 'status', text: 'Failed' });
         void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
         recordRun(panel, 'Analyze Selection', 'Failed');
       }
@@ -410,23 +536,23 @@ export function activate(context: vscode.ExtensionContext) {
       }
       const text = editor.document.getText();
       const filePath = editor.document.uri.fsPath;
-      panel.postMessage({ type: 'status', text: 'Analyzing file...' });
+      postAll(panel, { type: 'status', text: 'Analyzing file...' });
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
       steps.push({ label: 'Collect input', ms: 0 });
-      panel.postMessage({ type: 'steps', text: formatSteps(steps) });
+      postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const result = await runErrpilot(text, getRunCwd(filePath));
         const diff = extractDiff(result.raw);
         lastDiff = diff ? { text: diff, baseDir: getRunCwd(filePath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
-        panel.postMessage({ type: 'steps', text: formatSteps(steps) });
-        panel.postMessage({ type: 'result', text: result.raw, diff: diff || 'No diff found.' });
-        panel.postMessage({ type: 'status', text: 'Done' });
+        postAll(panel, { type: 'steps', text: formatSteps(steps) });
+        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '').map(b => ({ filePath: b.filePath, patch: b.patch })) });
+        postAll(panel, { type: 'status', text: 'Done' });
         recordRun(panel, 'Analyze File', 'Done');
       } catch (err: any) {
-        panel.postMessage({ type: 'status', text: 'Failed' });
+        postAll(panel, { type: 'status', text: 'Failed' });
         void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
         recordRun(panel, 'Analyze File', 'Failed');
       }
@@ -446,23 +572,23 @@ export function activate(context: vscode.ExtensionContext) {
       }
       const uri = picked[0];
       const text = fs.readFileSync(uri.fsPath, 'utf8');
-      panel.postMessage({ type: 'status', text: `Analyzing ${path.basename(uri.fsPath)}...` });
+      postAll(panel, { type: 'status', text: `Analyzing ${path.basename(uri.fsPath)}...` });
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
       steps.push({ label: 'Collect input', ms: 0 });
-      panel.postMessage({ type: 'steps', text: formatSteps(steps) });
+      postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const result = await runErrpilot(text, getRunCwd(uri.fsPath));
         const diff = extractDiff(result.raw);
         lastDiff = diff ? { text: diff, baseDir: getRunCwd(uri.fsPath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
-        panel.postMessage({ type: 'steps', text: formatSteps(steps) });
-        panel.postMessage({ type: 'result', text: result.raw, diff: diff || 'No diff found.' });
-        panel.postMessage({ type: 'status', text: 'Done' });
+        postAll(panel, { type: 'steps', text: formatSteps(steps) });
+        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '').map(b => ({ filePath: b.filePath, patch: b.patch })) });
+        postAll(panel, { type: 'status', text: 'Done' });
         recordRun(panel, `Analyze Log (${path.basename(uri.fsPath)})`, 'Done');
       } catch (err: any) {
-        panel.postMessage({ type: 'status', text: 'Failed' });
+        postAll(panel, { type: 'status', text: 'Failed' });
         void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
         recordRun(panel, `Analyze Log (${path.basename(uri.fsPath)})`, 'Failed');
       }
@@ -472,21 +598,21 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.providersDoctor', async () => {
       const panel = ErrPilotPanel.createOrShow(context);
-      panel.postMessage({ type: 'status', text: 'Running providers doctor...' });
+      postAll(panel, { type: 'status', text: 'Running providers doctor...' });
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
       steps.push({ label: 'Collect input', ms: 0 });
-      panel.postMessage({ type: 'steps', text: formatSteps(steps) });
+      postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const stdout = await runProviderDoctor();
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
-        panel.postMessage({ type: 'steps', text: formatSteps(steps) });
-        panel.postMessage({ type: 'result', text: stdout.trim(), diff: 'No diff found.' });
-        panel.postMessage({ type: 'status', text: 'Done' });
+        postAll(panel, { type: 'steps', text: formatSteps(steps) });
+        postAll(panel, { type: 'result', text: stdout.trim(), diff: 'No diff found.', diffFiles: [] });
+        postAll(panel, { type: 'status', text: 'Done' });
         recordRun(panel, 'Providers Doctor', 'Done');
       } catch (err: any) {
-        panel.postMessage({ type: 'status', text: 'Failed' });
+        postAll(panel, { type: 'status', text: 'Failed' });
         void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
         recordRun(panel, 'Providers Doctor', 'Failed');
       }
@@ -496,21 +622,21 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.quickstart', async () => {
       const panel = ErrPilotPanel.createOrShow(context);
-      panel.postMessage({ type: 'status', text: 'Running quickstart...' });
+      postAll(panel, { type: 'status', text: 'Running quickstart...' });
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
       steps.push({ label: 'Collect input', ms: 0 });
-      panel.postMessage({ type: 'steps', text: formatSteps(steps) });
+      postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const stdout = await runQuickstartSample(getRunCwd());
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
-        panel.postMessage({ type: 'steps', text: formatSteps(steps) });
-        panel.postMessage({ type: 'result', text: stdout.trim(), diff: 'No diff found.' });
-        panel.postMessage({ type: 'status', text: 'Done' });
+        postAll(panel, { type: 'steps', text: formatSteps(steps) });
+        postAll(panel, { type: 'result', text: stdout.trim(), diff: 'No diff found.', diffFiles: [] });
+        postAll(panel, { type: 'status', text: 'Done' });
         recordRun(panel, 'Quickstart', 'Done');
       } catch (err: any) {
-        panel.postMessage({ type: 'status', text: 'Failed' });
+        postAll(panel, { type: 'status', text: 'Failed' });
         void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
         recordRun(panel, 'Quickstart', 'Failed');
       }
@@ -528,26 +654,26 @@ export function activate(context: vscode.ExtensionContext) {
       const selection = range ?? editor.selection;
       const text = selection && !selection.isEmpty ? editor.document.getText(selection) : editor.document.lineAt(selection.active.line).text;
       const filePath = editor.document.uri.fsPath;
-      panel.postMessage({ type: 'status', text: 'Generating fix...' });
+      postAll(panel, { type: 'status', text: 'Generating fix...' });
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
       steps.push({ label: 'Collect input', ms: 0 });
-      panel.postMessage({ type: 'steps', text: formatSteps(steps) });
+      postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const result = await runErrpilotFix(text, getRunCwd(filePath));
         const diff = extractDiff(result.raw);
         lastDiff = diff ? { text: diff, baseDir: getRunCwd(filePath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
-        panel.postMessage({ type: 'steps', text: formatSteps(steps) });
-        panel.postMessage({ type: 'result', text: result.formatted, diff: diff || 'No diff found.' });
-        panel.postMessage({ type: 'status', text: 'Done' });
+        postAll(panel, { type: 'steps', text: formatSteps(steps) });
+        postAll(panel, { type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '').map(b => ({ filePath: b.filePath, patch: b.patch })) });
+        postAll(panel, { type: 'status', text: 'Done' });
         recordRun(panel, 'Fix with ErrPilot', 'Done');
         if (diff) {
           void showDiffPreview(diff, getRunCwd(filePath));
         }
       } catch (err: any) {
-        panel.postMessage({ type: 'status', text: 'Failed' });
+        postAll(panel, { type: 'status', text: 'Failed' });
         void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
         recordRun(panel, 'Fix with ErrPilot', 'Failed');
       }

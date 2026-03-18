@@ -51,6 +51,10 @@ body {
   gap: 14px;
 }
 
+.app.sidebar .grid {
+  grid-template-columns: 1fr;
+}
+
 .card {
   border: 1px solid var(--vscode-panel-border);
   border-radius: 12px;
@@ -78,6 +82,34 @@ body {
   display: flex;
   gap: 8px;
   margin-top: 10px;
+}
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.review-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.review-item label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.review-actions {
+  display: flex;
+  gap: 6px;
 }
 
 button {

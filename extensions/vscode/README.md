@@ -23,3 +23,4 @@ This is the VS Code extension for ErrPilot. It provides in-editor analysis and f
 - Run `npm install` inside `extensions/vscode` before building.
 - Build with `npm run build` (or `npm run watch`).
 - The UI is rendered by a React webview bundle in `extensions/vscode/webview`.
+- The sidebar view is registered under the ErrPilot activity bar icon.

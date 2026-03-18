@@ -10,6 +10,7 @@
   "categories": ["Other", "Debuggers"],
   "activationEvents": [
     "onStartupFinished",
+    "onView:errpilot.sidebar",
     "onCommand:errpilot.openPanel",
     "onCommand:errpilot.analyzeSelection",
     "onCommand:errpilot.analyzeFile",
@@ -87,8 +88,39 @@
           "type": "boolean",
           "default": false,
           "description": "Show debug metadata in responses."
+        },
+        "errpilot.terminalCapture": {
+          "type": "boolean",
+          "default": true,
+          "description": "Capture terminal output for ErrPilot summaries."
+        },
+        "errpilot.terminalCaptureMaxChars": {
+          "type": "number",
+          "default": 12000,
+          "description": "Maximum characters to retain from terminal output."
         }
       }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "errpilot",
+          "title": "ErrPilot",
+          "icon": {
+            "light": "media/img/logo-icon-black.svg",
+            "dark": "media/img/logo-icon-white.svg"
+          }
+        }
+      ]
+    },
+    "views": {
+      "errpilot": [
+        {
+          "id": "errpilot.sidebar",
+          "name": "ErrPilot",
+          "type": "webview"
+        }
+      ]
     },
     "commands": [
       {
@@ -114,6 +146,10 @@
       {
         "command": "errpilot.quickstart",
         "title": "ErrPilot: Quickstart"
+      },
+      {
+        "command": "errpilot.summarizeTerminal",
+        "title": "ErrPilot: Summarize Terminal"
       },
       {
         "command": "errpilot.fixWithErrpilot",
