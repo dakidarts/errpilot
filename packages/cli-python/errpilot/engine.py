@@ -192,6 +192,9 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         redacted_count = 0
 
     detection = detect_language(redacted)
+    hint = options.get("language_hint")
+    if isinstance(hint, dict) and hint.get("language"):
+        detection = hint
     plugin_context = run_plugin(detection["language"], redacted)
     template_context = load_prompt_templates(redacted)
     combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context")] if c])
@@ -206,8 +209,6 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     timeout = float(timeout_raw if timeout_raw is not None else (get_config("request_timeout") or 30))
     retries = int(retries_raw if retries_raw is not None else (get_config("request_retries") or 0))
     backoff = float(backoff_raw if backoff_raw is not None else (get_config("retry_backoff") or 0.2))
-    timeout_raw = options.get("timeout")
-    retries_raw = options.get("retries")
     backoff_raw = options.get("retry_backoff")
     timeout = float(timeout_raw if timeout_raw is not None else (get_config("request_timeout") or 30))
     retries = int(retries_raw if retries_raw is not None else (get_config("request_retries") or 0))
@@ -281,6 +282,9 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         raise ValueError("No error log provided.")
 
     detection = detect_language(trimmed)
+    hint = options.get("language_hint")
+    if isinstance(hint, dict) and hint.get("language"):
+        detection = hint
     plugin_context = run_plugin(detection["language"], trimmed)
     template_context = load_prompt_templates(trimmed)
     combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context")] if c])
@@ -290,6 +294,12 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     cache_enabled = options.get("cache", get_config("cache"))
     ttl_hours = options.get("cache_ttl_hours", get_config("cache_ttl_hours"))
     ttl_seconds = int(ttl_hours * 3600) if ttl_hours else None
+    timeout_raw = options.get("timeout")
+    retries_raw = options.get("retries")
+    backoff_raw = options.get("retry_backoff")
+    timeout = float(timeout_raw if timeout_raw is not None else (get_config("request_timeout") or 30))
+    retries = int(retries_raw if retries_raw is not None else (get_config("request_retries") or 0))
+    backoff = float(backoff_raw if backoff_raw is not None else (get_config("retry_backoff") or 0.2))
     cache_key = build_cache_key(cfg["provider"], cfg["model"], prompt["system"], prompt["user"], FIX_PROMPT_VERSION) if cache_enabled else None
 
     cached = False

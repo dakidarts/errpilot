@@ -19,6 +19,7 @@ from .cache import clear_cache
 from .config import get_config, set_config, get_all_config, reset_config
 from .context import build_context, discover_project_files
 from .engine import analyze_error_detailed, analyze_fix_detailed, resolve_provider_config
+from .detector import detect_language
 from .fix import build_fix_context
 from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner, get_available_themes, THEMES, format_debug
 from .ci import extract_location, build_annotation
@@ -90,6 +91,91 @@ def get_theme_config():
     cfg = get_all_config()
     return cfg.get("custom_themes") or {}, bool(cfg.get("custom_themes_only"))
 
+
+def build_detection_text(entries: list[dict], limit: int = 20000) -> str:
+    chunks = []
+    for entry in entries:
+        ctx = entry.get("context") or {}
+        lines = ctx.get("lines") or []
+        if lines:
+            chunks.append("\n".join(lines))
+    return "\n".join(chunks)[:limit]
+
+
+def summarize_extensions(entries: list[dict]) -> str:
+    counts: dict[str, int] = {}
+    for entry in entries:
+        path = str(entry.get("file") or "")
+        if "." not in path:
+            continue
+        ext = path.rsplit(".", 1)[-1].lower()
+        counts[ext] = counts.get(ext, 0) + 1
+    top = sorted(counts.items(), key=lambda x: x[1], reverse=True)[:5]
+    return ", ".join([f".{ext} ({count})" for ext, count in top]) if top else "n/a"
+
+
+def infer_language_from_files(files: list[Path]) -> str | None:
+    ext_map = {
+        "py": "python",
+        "js": "javascript",
+        "ts": "typescript",
+        "tsx": "typescript",
+        "go": "go",
+        "rs": "rust",
+        "java": "java",
+        "kt": "kotlin",
+        "swift": "swift",
+        "cs": "csharp",
+        "php": "php",
+        "rb": "ruby",
+        "c": "c",
+        "h": "c",
+        "cpp": "cpp",
+        "cxx": "cpp",
+        "hpp": "cpp",
+        "dart": "dart",
+    }
+    counts: dict[str, int] = {}
+    for path in files:
+        ext = path.suffix.lower().lstrip(".")
+        lang = ext_map.get(ext)
+        if not lang:
+            continue
+        counts[lang] = counts.get(lang, 0) + 1
+    if not counts:
+        return None
+    return max(counts.items(), key=lambda x: x[1])[0]
+
+
+def prioritize_files(files: list[Path], language: str | None) -> list[Path]:
+    if not language:
+        return files
+    preferred_exts = {
+        "python": [".py"],
+        "javascript": [".js", ".jsx"],
+        "typescript": [".ts", ".tsx"],
+        "go": [".go"],
+        "rust": [".rs"],
+        "java": [".java"],
+        "kotlin": [".kt"],
+        "swift": [".swift"],
+        "csharp": [".cs"],
+        "php": [".php"],
+        "ruby": [".rb"],
+        "c": [".c", ".h"],
+        "cpp": [".cpp", ".cxx", ".hpp", ".cc"],
+        "dart": [".dart"],
+    }
+    prefs = preferred_exts.get(language, [])
+    ranked = []
+    rest = []
+    for path in files:
+        if path.suffix.lower() in prefs:
+            ranked.append(path)
+        else:
+            rest.append(path)
+    return ranked + rest
+
 def start_wave_animation(theme: str, custom_themes: dict | None = None, custom_only: bool = False) -> threading.Event:
     palette = get_theme(theme, custom_themes, custom_only)
     console = Console()
@@ -154,24 +240,6 @@ def analyze(
     dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
-    timeout: Optional[float] = typer.Option(None, "--timeout"),
-    retries: Optional[int] = typer.Option(None, "--retries"),
-    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
-    timeout: Optional[float] = typer.Option(None, "--timeout"),
-    retries: Optional[int] = typer.Option(None, "--retries"),
-    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
-    timeout: Optional[float] = typer.Option(None, "--timeout"),
-    retries: Optional[int] = typer.Option(None, "--retries"),
-    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
-    timeout: Optional[float] = typer.Option(None, "--timeout"),
-    retries: Optional[int] = typer.Option(None, "--retries"),
-    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
-    timeout: Optional[float] = typer.Option(None, "--timeout"),
-    retries: Optional[int] = typer.Option(None, "--retries"),
-    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
-    timeout: Optional[float] = typer.Option(None, "--timeout"),
-    retries: Optional[int] = typer.Option(None, "--retries"),
-    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
@@ -276,6 +344,9 @@ def fix(
     compact: bool = typer.Option(False, "--compact"),
     cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -424,11 +495,15 @@ def fix_pwd(
     context_lines: int = typer.Option(80, "--context-lines"),
     max_file_bytes: int = typer.Option(200000, "--max-file-bytes"),
     apply: bool = typer.Option(False, "--apply"),
+    security: bool = typer.Option(False, "--security"),
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
     compact: bool = typer.Option(False, "--compact"),
     cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -454,23 +529,28 @@ def fix_pwd(
         raise typer.Exit(1)
     ctx = build_context(files + dirs, Path.cwd(), max_files, context_lines, max_file_bytes)
     context_text = ctx["context_text"]
+    detection_text = build_detection_text(ctx.get("files", []))
+    detection = detect_language(detection_text)
     if progress:
         progress.update(task, description="Analyzing project...")
     prompt_goal = goal or "Review the provided project context, identify likely issues, and propose safe fixes."
-        result = analyze_fix_detailed(prompt_goal, {
-            "provider": provider,
-            "model": model,
-            "api_key": api_key,
-            "base_url": base_url,
-            "extra_context": context_text,
-            "cache": cache,
-            "cache_ttl_hours": cache_ttl,
-            "redact": redact,
-            "redact_emails": redact_emails,
-            "timeout": timeout,
-            "retries": retries,
-            "retry_backoff": retry_backoff,
-        })
+    if security:
+        prompt_goal = f"{prompt_goal}\nFocus on defensive security hardening and safe fixes."
+    result = analyze_fix_detailed(prompt_goal, {
+        "provider": provider,
+        "model": model,
+        "api_key": api_key,
+        "base_url": base_url,
+        "extra_context": context_text,
+        "cache": cache,
+        "cache_ttl_hours": cache_ttl,
+        "redact": redact,
+        "redact_emails": redact_emails,
+        "timeout": timeout,
+        "retries": retries,
+        "retry_backoff": retry_backoff,
+        "language_hint": detection if detection.get("language") != "unknown" else None,
+    })
     if progress:
         progress.stop()
     if raw:
@@ -493,6 +573,8 @@ def fix_pwd(
             console.print(table)
             total_bytes = ctx.get("total_bytes") or 0
             typer.echo(f"Total size: {total_bytes}b")
+            typer.echo(f"Detected language: {detection.get('language')}")
+            typer.echo(f"Top extensions: {summarize_extensions(ctx.get('files', []))}")
         output = result["raw"]
         if debug:
             output += "\n\n🧪 Debug\n" + format_debug(result["meta"])
@@ -510,6 +592,7 @@ def fix_project(
     context_lines: int = typer.Option(80, "--context-lines"),
     max_file_bytes: int = typer.Option(200000, "--max-file-bytes"),
     apply: bool = typer.Option(False, "--apply"),
+    security: bool = typer.Option(False, "--security"),
     apply_check: bool = typer.Option(False, "--apply-check"),
     apply_stage: bool = typer.Option(False, "--apply-stage"),
     apply_backup: Optional[Path] = typer.Option(None, "--apply-backup"),
@@ -521,6 +604,9 @@ def fix_project(
     compact: bool = typer.Option(False, "--compact"),
     cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -541,11 +627,17 @@ def fix_project(
         render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
 
     files = discover_project_files(Path.cwd(), max_files)
+    inferred = infer_language_from_files(files)
+    files = prioritize_files(files, inferred)
     ctx = build_context([str(p) for p in files], Path.cwd(), max_files, context_lines, max_file_bytes)
     context_text = ctx["context_text"]
+    detection_text = build_detection_text(ctx.get("files", []))
+    detection = detect_language(detection_text)
     if progress:
         progress.update(task, description="Analyzing project...")
     prompt_goal = goal or "Review the project context, identify likely issues, and propose safe minimal fixes with a unified diff."
+    if security:
+        prompt_goal = f"{prompt_goal}\nFocus on defensive security hardening and safe fixes."
     try:
         result = analyze_fix_detailed(prompt_goal, {
             "provider": provider,
@@ -560,6 +652,7 @@ def fix_project(
             "timeout": timeout,
             "retries": retries,
             "retry_backoff": retry_backoff,
+            "language_hint": detection if detection.get("language") != "unknown" else None,
         })
     except Exception as exc:
         if progress:
@@ -590,6 +683,8 @@ def fix_project(
             console.print(table)
             total_bytes = ctx.get("total_bytes") or 0
             typer.echo(f"Total size: {total_bytes}b")
+            typer.echo(f"Detected language: {detection.get('language')}")
+            typer.echo(f"Top extensions: {summarize_extensions(ctx.get('files', []))}")
         if debug:
             output += "\n\n🧪 Debug\n" + format_debug(result["meta"])
         render_output(output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
@@ -647,6 +742,9 @@ def run(
     dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),

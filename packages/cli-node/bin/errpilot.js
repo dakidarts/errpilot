@@ -227,6 +227,20 @@ function renderFileSummary(files = []) {
   }
 }
 
+function summarizeExtensions(files = []) {
+  const counts = {};
+  for (const file of files) {
+    if (!file || !file.file) continue;
+    const parts = String(file.file).split('.');
+    if (parts.length < 2) continue;
+    const ext = parts.pop().toLowerCase();
+    counts[ext] = (counts[ext] || 0) + 1;
+  }
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  if (top.length === 0) return 'n/a';
+  return top.map(([ext, count]) => `.${ext} (${count})`).join(', ');
+}
+
 async function fetchWithTimeout(url, { method = 'GET', headers, body, timeoutMs = 5000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -844,6 +858,11 @@ fixCmd
 
       steps.next('Detecting language');
       const detection = detectLanguage(detectionText || '');
+      console.log(chalk.dim(`  Detected language: ${detection.language}`));
+      if (detection.framework) {
+        console.log(chalk.dim(`  Detected framework: ${detection.framework}`));
+      }
+      console.log(chalk.dim(`  Top extensions: ${summarizeExtensions(includedFiles)}`));
 
       const goal = options.goal || 'Review the provided code and fix the most likely bugs and defensive security risks.';
       const goalText = options.security
