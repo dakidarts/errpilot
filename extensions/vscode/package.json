@@ -9,6 +9,7 @@
   },
   "categories": ["Other", "Debuggers"],
   "activationEvents": [
+    "onStartupFinished",
     "onCommand:errpilot.openPanel",
     "onCommand:errpilot.analyzeSelection",
     "onCommand:errpilot.analyzeFile",
@@ -19,6 +20,76 @@
   ],
   "main": "./dist/extension.cjs",
   "contributes": {
+    "configuration": {
+      "title": "ErrPilot",
+      "properties": {
+        "errpilot.provider": {
+          "type": "string",
+          "default": "",
+          "description": "Provider override for ErrPilot (e.g. ollama, openai, anthropic)."
+        },
+        "errpilot.model": {
+          "type": "string",
+          "default": "",
+          "description": "Model override for the selected provider."
+        },
+        "errpilot.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "API key override for the selected provider."
+        },
+        "errpilot.baseUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Base URL override for OpenAI-compatible providers."
+        },
+        "errpilot.cache": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable response caching."
+        },
+        "errpilot.cacheTtlHours": {
+          "type": "number",
+          "default": 48,
+          "description": "Cache TTL in hours."
+        },
+        "errpilot.redact": {
+          "type": "boolean",
+          "default": true,
+          "description": "Redact secrets from prompts."
+        },
+        "errpilot.redactEmails": {
+          "type": "boolean",
+          "default": false,
+          "description": "Redact emails from prompts."
+        },
+        "errpilot.theme": {
+          "type": "string",
+          "default": "",
+          "description": "Theme override (neon, mono, ocean)."
+        },
+        "errpilot.compact": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use compact output mode."
+        },
+        "errpilot.highlight": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable syntax highlighting in responses."
+        },
+        "errpilot.security": {
+          "type": "boolean",
+          "default": false,
+          "description": "Add security-focused guidance to responses."
+        },
+        "errpilot.debug": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show debug metadata in responses."
+        }
+      }
+    },
     "commands": [
       {
         "command": "errpilot.openPanel",
@@ -58,7 +129,10 @@
   "devDependencies": {
     "@types/node": "^20.11.30",
     "@types/vscode": "^1.90.0",
+    "diff": "^5.2.0",
     "esbuild": "^0.25.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "typescript": "^5.6.3"
   }
 }

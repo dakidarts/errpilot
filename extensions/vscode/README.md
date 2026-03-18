@@ -20,3 +20,6 @@ This is the VS Code extension for ErrPilot. It provides in-editor analysis and f
 
 - The extension bundles ErrPilot core logic, so no CLI install is required.
 - Prompt templates are synced from the repo `prompts/` folder during build.
+- Run `npm install` inside `extensions/vscode` before building.
+- Build with `npm run build` (or `npm run watch`).
+- The UI is rendered by a React webview bundle in `extensions/vscode/webview`.

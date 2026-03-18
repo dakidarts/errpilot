@@ -1,21 +1,40 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import * as os from 'os';
 import { analyzeErrorDetailed } from '../../packages/cli-node/src/engine.js';
+import { analyzeFixDetailed } from '../../packages/cli-node/src/engine.js';
 import { resolveProviderConfig } from '../../packages/cli-node/src/config.js';
 import { queryProvider } from '../../packages/cli-node/src/providers/index.js';
 import { isOllamaAvailable } from '../../packages/cli-node/src/providers/ollama.js';
 import { isLmStudioAvailable } from '../../packages/cli-node/src/providers/lmstudio.js';
+import { applyPatch as applyUnifiedPatch } from 'diff';
 
 let statusItem: vscode.StatusBarItem | undefined;
 const recentRuns: string[] = [];
+let lastDiff: { text: string; baseDir?: string } | null = null;
+const diagnostics = vscode.languages.createDiagnosticCollection('errpilot');
 
 function recordRun(panel: ErrPilotPanel, label: string, status: string) {
   const ts = new Date().toLocaleTimeString();
   recentRuns.unshift(`${ts} • ${label} — ${status}`);
   if (recentRuns.length > 5) recentRuns.pop();
   panel.postMessage({ type: 'recent', text: recentRuns.join('\\n') });
+}
+
+function scanForErrors(document: vscode.TextDocument) {
+  if (document.uri.scheme !== 'file') return;
+  const maxLines = Math.min(document.lineCount, 5000);
+  const diagnosticsList: vscode.Diagnostic[] = [];
+  const pattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError)/i;
+  for (let i = 0; i < maxLines; i += 1) {
+    const line = document.lineAt(i);
+    if (pattern.test(line.text)) {
+      const range = new vscode.Range(i, 0, i, Math.min(line.text.length, 200));
+      const diag = new vscode.Diagnostic(range, 'ErrPilot detected an error-like line. Run ErrPilot to analyze.', vscode.DiagnosticSeverity.Information);
+      diagnosticsList.push(diag);
+    }
+  }
+  diagnostics.set(document.uri, diagnosticsList);
 }
 
 class ErrPilotPanel {
@@ -50,10 +69,11 @@ class ErrPilotPanel {
     });
     this.panel.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'applyDiff') {
-        void applyPatchToWorkspace(message.diff);
+        const target = message.diff || lastDiff?.text || '';
+        void applyPatchToWorkspace(target);
       }
       if (message?.type === 'copyDiff') {
-        void vscode.env.clipboard.writeText(message.diff || '');
+        void vscode.env.clipboard.writeText(message.diff || lastDiff?.text || '');
         void vscode.window.showInformationMessage('ErrPilot diff copied to clipboard.');
       }
     });
@@ -65,135 +85,24 @@ class ErrPilotPanel {
 
   private getHtml(): string {
     const nonce = String(Date.now());
+    const scriptUri = this.panel.webview.asWebviewUri(
+      vscode.Uri.joinPath(this.context.extensionUri, 'media', 'webview.js')
+    );
+    const styleUri = this.panel.webview.asWebviewUri(
+      vscode.Uri.joinPath(this.context.extensionUri, 'media', 'webview.css')
+    );
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ErrPilot</title>
-  <style>
-    :root {
-      color-scheme: light dark;
-    }
-    body {
-      font-family: var(--vscode-font-family);
-      color: var(--vscode-foreground);
-      background: var(--vscode-editor-background);
-      margin: 0;
-      padding: 16px;
-    }
-    .header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid var(--vscode-panel-border);
-      padding-bottom: 12px;
-      margin-bottom: 16px;
-    }
-    .title {
-      font-size: 18px;
-      font-weight: 600;
-    }
-    .status {
-      font-size: 12px;
-      color: var(--vscode-descriptionForeground);
-    }
-    .card {
-      border: 1px solid var(--vscode-panel-border);
-      border-radius: 8px;
-      padding: 12px;
-      margin-bottom: 12px;
-      background: var(--vscode-editorWidget-background);
-    }
-    pre {
-      white-space: pre-wrap;
-      word-wrap: break-word;
-      font-family: var(--vscode-editor-font-family);
-      font-size: 12px;
-    }
-    .actions {
-      display: flex;
-      gap: 8px;
-      margin-top: 8px;
-    }
-    button {
-      background: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
-      border: none;
-      padding: 6px 10px;
-      border-radius: 6px;
-      cursor: pointer;
-    }
-    button.secondary {
-      background: var(--vscode-button-secondaryBackground);
-      color: var(--vscode-button-secondaryForeground);
-    }
-  </style>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${this.panel.webview.cspSource}; script-src 'nonce-${nonce}';" />
+  <link rel="stylesheet" href="${styleUri}">
 </head>
 <body>
-  <div class="header">
-    <div class="title">ErrPilot</div>
-    <div class="status" id="status">Ready</div>
-  </div>
-
-  <div class="card">
-    <strong>Result</strong>
-    <pre id="result">Run “ErrPilot: Analyze Selection” to get started.</pre>
-  </div>
-
-  <div class="card">
-    <strong>Steps</strong>
-    <pre id="steps">Idle</pre>
-  </div>
-
-  <div class="card">
-    <strong>Recent Runs</strong>
-    <pre id="recent">No runs yet.</pre>
-  </div>
-
-  <div class="card">
-    <strong>Diff</strong>
-    <pre id="diff">No diff yet.</pre>
-    <div class="actions">
-      <button id="apply">Apply</button>
-      <button class="secondary" id="copy">Copy</button>
-    </div>
-  </div>
-
-  <script nonce="${nonce}">
-    const vscode = acquireVsCodeApi();
-    const statusEl = document.getElementById('status');
-    const resultEl = document.getElementById('result');
-    const stepsEl = document.getElementById('steps');
-    const recentEl = document.getElementById('recent');
-    const diffEl = document.getElementById('diff');
-    const applyBtn = document.getElementById('apply');
-    const copyBtn = document.getElementById('copy');
-
-    applyBtn.addEventListener('click', () => {
-      vscode.postMessage({ type: 'applyDiff', diff: diffEl.textContent || '' });
-    });
-    copyBtn.addEventListener('click', () => {
-      vscode.postMessage({ type: 'copyDiff', diff: diffEl.textContent || '' });
-    });
-
-    window.addEventListener('message', (event) => {
-      const message = event.data || {};
-      if (message.type === 'status') {
-        statusEl.textContent = message.text || 'Ready';
-      }
-      if (message.type === 'result') {
-        resultEl.textContent = message.text || '';
-        diffEl.textContent = message.diff || 'No diff found.';
-      }
-      if (message.type === 'steps') {
-        stepsEl.textContent = message.text || 'Idle';
-      }
-      if (message.type === 'recent') {
-        recentEl.textContent = message.text || 'No runs yet.';
-      }
-    });
-  </script>
+  <div id="root"></div>
+  <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
   }
@@ -220,11 +129,28 @@ async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; 
   if (cwd) {
     process.chdir(cwd);
   }
-  const result = await analyzeErrorDetailed(input, { noSpinner: true, highlight: false });
+  const options = buildEngineOptions();
+  const result = await analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false });
   if (cwd) {
     process.chdir(prevCwd);
   }
   return { raw: result.raw || '', meta: result.meta || {} };
+}
+
+async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: string; formatted: string; meta: any }> {
+  if (!input || !input.trim()) {
+    throw new Error('No error text provided.');
+  }
+  const prevCwd = process.cwd();
+  if (cwd) {
+    process.chdir(cwd);
+  }
+  const options = buildEngineOptions();
+  const result = await analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false });
+  if (cwd) {
+    process.chdir(prevCwd);
+  }
+  return { raw: result.raw || '', formatted: result.formatted || result.raw || '', meta: result.meta || {} };
 }
 
 function extractDiff(text: string): string | null {
@@ -242,8 +168,27 @@ function formatSteps(steps: Array<{ label: string; ms: number }>): string {
   return steps.map((step) => `${step.label.padEnd(22)} ${step.ms}ms`).join('\\n');
 }
 
+function buildEngineOptions() {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  return {
+    provider: cfg.get<string>('provider'),
+    model: cfg.get<string>('model'),
+    apiKey: cfg.get<string>('apiKey'),
+    baseUrl: cfg.get<string>('baseUrl'),
+    cache: cfg.get<boolean>('cache'),
+    cacheTtlHours: cfg.get<number>('cacheTtlHours'),
+    redact: cfg.get<boolean>('redact'),
+    redactEmails: cfg.get<boolean>('redactEmails'),
+    theme: cfg.get<string>('theme'),
+    compact: cfg.get<boolean>('compact'),
+    highlight: cfg.get<boolean>('highlight'),
+    security: cfg.get<boolean>('security'),
+    debug: cfg.get<boolean>('debug'),
+  };
+}
+
 async function runProviderDoctor(): Promise<string> {
-  const cfg = resolveProviderConfig({});
+  const cfg = resolveProviderConfig(buildEngineOptions());
   const lines: string[] = [];
   lines.push(`Provider: ${cfg.provider}`);
   if (cfg.baseUrl) lines.push(`Base URL: ${cfg.baseUrl}`);
@@ -285,7 +230,7 @@ async function runQuickstartSample(cwd?: string): Promise<string> {
 }
 
 async function applyPatchToWorkspace(diff: string) {
-  const runCwd = getRunCwd();
+  const runCwd = lastDiff?.baseDir || getRunCwd();
   if (!runCwd) {
     void vscode.window.showErrorMessage('Open a file or folder first.');
     return;
@@ -294,18 +239,58 @@ async function applyPatchToWorkspace(diff: string) {
     void vscode.window.showWarningMessage('No diff to apply.');
     return;
   }
-  const tmp = path.join(os.tmpdir(), `errpilot-${Date.now()}.patch`);
-  fs.writeFileSync(tmp, diff, 'utf8');
-  execFile('git', ['apply', tmp], { cwd: runCwd }, (err, _stdout, stderr) => {
-    if (err) {
-      void vscode.window.showErrorMessage(`Failed to apply patch: ${stderr || err.message}`);
-      return;
-    }
-    void vscode.window.showInformationMessage('ErrPilot patch applied.');
-  });
+  const blocks = parsePatchBlocks(diff);
+  if (!blocks.length) {
+    void vscode.window.showWarningMessage('No patch blocks found.');
+    return;
+  }
+  let applied = 0;
+  for (const block of blocks) {
+    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(runCwd, block.filePath);
+    if (!fs.existsSync(filePath)) continue;
+    const original = fs.readFileSync(filePath, 'utf8');
+    const patched = applyUnifiedPatch(original, block.patch);
+    if (patched === false) continue;
+    fs.writeFileSync(filePath, patched, 'utf8');
+    applied += 1;
+  }
+  if (applied > 0) {
+    void vscode.window.showInformationMessage(`ErrPilot applied patch to ${applied} file(s).`);
+  } else {
+    void vscode.window.showErrorMessage('Failed to apply patch.');
+  }
+}
+
+function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string }> {
+  const trimmed = diff.trim();
+  if (!trimmed) return [];
+  const chunks = trimmed.split(/^diff --git /m).filter(Boolean);
+  const blocks = chunks.map((chunk) => `diff --git ${chunk}`.trim());
+  return blocks.map((block) => {
+    const match = block.match(/^\+\+\+\s+b\/(.+)$/m) || block.match(/^\+\+\+\s+(.+)$/m);
+    const filePath = match ? match[1].trim() : '';
+    return { filePath, patch: block };
+  }).filter((entry) => entry.filePath.length > 0);
+}
+
+async function showDiffPreview(diff: string, baseDir?: string) {
+  const blocks = parsePatchBlocks(diff);
+  if (!blocks.length) return;
+  const first = blocks[0];
+  const root = baseDir || getRunCwd();
+  if (!root) return;
+  const originalPath = path.isAbsolute(first.filePath) ? first.filePath : path.join(root, first.filePath);
+  if (!fs.existsSync(originalPath)) return;
+  const original = fs.readFileSync(originalPath, 'utf8');
+  const patched = applyUnifiedPatch(original, first.patch);
+  if (patched === false) return;
+  const originalDoc = await vscode.workspace.openTextDocument(originalPath);
+  const patchedDoc = await vscode.workspace.openTextDocument({ content: patched, language: originalDoc.languageId });
+  await vscode.commands.executeCommand('vscode.diff', originalDoc.uri, patchedDoc.uri, 'ErrPilot: Proposed Fix');
 }
 
 export function activate(context: vscode.ExtensionContext) {
+  context.subscriptions.push(diagnostics);
   const workspacePrompts = getWorkspaceRoot()
     ? path.join(getWorkspaceRoot() as string, 'prompts')
     : null;
@@ -324,21 +309,72 @@ export function activate(context: vscode.ExtensionContext) {
   statusItem.show();
   context.subscriptions.push(statusItem);
 
+  vscode.workspace.textDocuments.forEach(scanForErrors);
+  context.subscriptions.push(
+    vscode.workspace.onDidOpenTextDocument(scanForErrors),
+    vscode.workspace.onDidChangeTextDocument((event) => scanForErrors(event.document))
+  );
+
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openPanel', () => {
       ErrPilotPanel.createOrShow(context);
     })
   );
 
+  const codelensProvider: vscode.CodeLensProvider = {
+    provideCodeLenses(document) {
+      const lenses: vscode.CodeLens[] = [];
+      const pattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError)/i;
+      for (let i = 0; i < document.lineCount; i += 1) {
+        const line = document.lineAt(i);
+        if (pattern.test(line.text)) {
+          const range = new vscode.Range(i, 0, i, line.text.length);
+          lenses.push(new vscode.CodeLens(range, {
+            title: 'ErrPilot: Analyze',
+            command: 'errpilot.analyzeSelection',
+            arguments: [range],
+          }));
+          lenses.push(new vscode.CodeLens(range, {
+            title: 'ErrPilot: Fix',
+            command: 'errpilot.fixWithErrpilot',
+            arguments: [range],
+          }));
+        }
+      }
+      return lenses;
+    },
+  };
   context.subscriptions.push(
-    vscode.commands.registerCommand('errpilot.analyzeSelection', async () => {
+    vscode.languages.registerCodeLensProvider({ scheme: 'file' }, codelensProvider)
+  );
+
+  context.subscriptions.push(
+    vscode.languages.registerHoverProvider({ scheme: 'file' }, {
+      provideHover(document, position) {
+        const line = document.lineAt(position.line);
+        const pattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError)/i;
+        if (!pattern.test(line.text)) return null;
+        const range = new vscode.Range(position.line, 0, position.line, line.text.length);
+        const args = encodeURIComponent(JSON.stringify([range]));
+        const md = new vscode.MarkdownString(
+          `[Analyze with ErrPilot](command:errpilot.analyzeSelection?${args}) · ` +
+          `[Fix with ErrPilot](command:errpilot.fixWithErrpilot?${args})`
+        );
+        md.isTrusted = true;
+        return new vscode.Hover(md, range);
+      },
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.analyzeSelection', async (range?: vscode.Range) => {
       const panel = ErrPilotPanel.createOrShow(context);
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
         void vscode.window.showErrorMessage('No active editor.');
         return;
       }
-      const selection = editor.selection;
+      const selection = range ?? editor.selection;
       const text = selection && !selection.isEmpty ? editor.document.getText(selection) : editor.document.lineAt(selection.active.line).text;
       const filePath = editor.document.uri.fsPath;
       panel.postMessage({ type: 'status', text: 'Analyzing selection...' });
@@ -349,6 +385,7 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         const result = await runErrpilot(text, getRunCwd(filePath));
         const diff = extractDiff(result.raw);
+        lastDiff = diff ? { text: diff, baseDir: getRunCwd(filePath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         panel.postMessage({ type: 'steps', text: formatSteps(steps) });
@@ -381,6 +418,7 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         const result = await runErrpilot(text, getRunCwd(filePath));
         const diff = extractDiff(result.raw);
+        lastDiff = diff ? { text: diff, baseDir: getRunCwd(filePath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         panel.postMessage({ type: 'steps', text: formatSteps(steps) });
@@ -416,6 +454,7 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         const result = await runErrpilot(text, getRunCwd(uri.fsPath));
         const diff = extractDiff(result.raw);
+        lastDiff = diff ? { text: diff, baseDir: getRunCwd(uri.fsPath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         panel.postMessage({ type: 'steps', text: formatSteps(steps) });
@@ -479,8 +518,39 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('errpilot.fixWithErrpilot', async () => {
-      void vscode.commands.executeCommand('errpilot.analyzeSelection');
+    vscode.commands.registerCommand('errpilot.fixWithErrpilot', async (range?: vscode.Range) => {
+      const panel = ErrPilotPanel.createOrShow(context);
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        void vscode.window.showErrorMessage('No active editor.');
+        return;
+      }
+      const selection = range ?? editor.selection;
+      const text = selection && !selection.isEmpty ? editor.document.getText(selection) : editor.document.lineAt(selection.active.line).text;
+      const filePath = editor.document.uri.fsPath;
+      panel.postMessage({ type: 'status', text: 'Generating fix...' });
+      const start = Date.now();
+      const steps: Array<{ label: string; ms: number }> = [];
+      steps.push({ label: 'Collect input', ms: 0 });
+      panel.postMessage({ type: 'steps', text: formatSteps(steps) });
+      try {
+        const result = await runErrpilotFix(text, getRunCwd(filePath));
+        const diff = extractDiff(result.raw);
+        lastDiff = diff ? { text: diff, baseDir: getRunCwd(filePath) } : null;
+        steps.push({ label: 'Run provider', ms: Date.now() - start });
+        steps.push({ label: 'Render output', ms: Date.now() - start });
+        panel.postMessage({ type: 'steps', text: formatSteps(steps) });
+        panel.postMessage({ type: 'result', text: result.formatted, diff: diff || 'No diff found.' });
+        panel.postMessage({ type: 'status', text: 'Done' });
+        recordRun(panel, 'Fix with ErrPilot', 'Done');
+        if (diff) {
+          void showDiffPreview(diff, getRunCwd(filePath));
+        }
+      } catch (err: any) {
+        panel.postMessage({ type: 'status', text: 'Failed' });
+        void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
+        recordRun(panel, 'Fix with ErrPilot', 'Failed');
+      }
     })
   );
 }

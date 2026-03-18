@@ -5,14 +5,23 @@ import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 const extensionRoot = path.resolve(process.cwd(), 'extensions', 'vscode');
 const repoRoot = path.resolve(extensionRoot, '..', '..');
 const outFile = path.join(extensionRoot, 'dist', 'extension.cjs');
+const webviewOutFile = path.join(extensionRoot, 'media', 'webview.js');
+const webviewCss = path.join(extensionRoot, 'media', 'webview.css');
 const promptsSrc = path.join(repoRoot, 'prompts');
 const promptsDest = path.join(extensionRoot, 'prompts');
+const webviewCssSrc = path.join(extensionRoot, 'webview', 'src', 'styles.css');
 
 function syncPrompts() {
   if (!existsSync(promptsSrc)) return;
   rmSync(promptsDest, { recursive: true, force: true });
   mkdirSync(promptsDest, { recursive: true });
   cpSync(promptsSrc, promptsDest, { recursive: true });
+}
+
+function syncWebviewCss() {
+  if (!existsSync(webviewCssSrc)) return;
+  mkdirSync(path.dirname(webviewCss), { recursive: true });
+  cpSync(webviewCssSrc, webviewCss);
 }
 
 const watch = process.argv.includes('--watch');
@@ -28,12 +37,27 @@ const buildOptions = {
   sourcemap: true,
 };
 
+const webviewOptions = {
+  entryPoints: [path.join(extensionRoot, 'webview', 'src', 'index.tsx')],
+  bundle: true,
+  platform: 'browser',
+  format: 'iife',
+  target: 'es2020',
+  outfile: webviewOutFile,
+  sourcemap: true,
+};
+
 if (watch) {
   const ctx = await esbuild.context(buildOptions);
+  const webviewCtx = await esbuild.context(webviewOptions);
   await ctx.watch();
+  await webviewCtx.watch();
   syncPrompts();
+  syncWebviewCss();
   console.log('ErrPilot VS Code extension: watching...');
 } else {
   await esbuild.build(buildOptions);
+  await esbuild.build(webviewOptions);
   syncPrompts();
+  syncWebviewCss();
 }
