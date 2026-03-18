@@ -18,6 +18,5 @@ This is the VS Code extension for ErrPilot. It provides in-editor analysis and f
 
 ## Notes
 
-- The extension shells out to the ErrPilot CLI.
-- If a workspace is open, it will prefer `packages/cli-node/bin/errpilot.js`.
-- If no workspace is open, it will use `errpilot` from your `PATH`, or the configured `errpilot.cliPath`.
+- The extension bundles ErrPilot core logic, so no CLI install is required.
+- Prompt templates are synced from the repo `prompts/` folder during build.

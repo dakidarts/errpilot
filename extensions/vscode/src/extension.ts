@@ -2,7 +2,11 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import { execFile } from 'child_process';
+import { analyzeErrorDetailed } from '../../packages/cli-node/src/engine.js';
+import { resolveProviderConfig } from '../../packages/cli-node/src/config.js';
+import { queryProvider } from '../../packages/cli-node/src/providers/index.js';
+import { isOllamaAvailable } from '../../packages/cli-node/src/providers/ollama.js';
+import { isLmStudioAvailable } from '../../packages/cli-node/src/providers/lmstudio.js';
 
 let statusItem: vscode.StatusBarItem | undefined;
 const recentRuns: string[] = [];
@@ -208,55 +212,19 @@ function getRunCwd(fallbackPath?: string): string | undefined {
   return editorPath ? path.dirname(editorPath) : undefined;
 }
 
-function resolveCliPath(): { command: string; useNode: boolean } {
-  const cfg = vscode.workspace.getConfiguration('errpilot');
-  const cliPath = cfg.get<string>('cliPath');
-  const useWorkspaceCli = cfg.get<boolean>('useWorkspaceCli', true);
-  const workspaceRoot = getWorkspaceRoot();
-
-  if (cliPath && cliPath.trim().length > 0) {
-    const isJs = cliPath.endsWith('.js');
-    return { command: cliPath, useNode: isJs };
-  }
-
-  if (useWorkspaceCli && workspaceRoot) {
-    const candidate = path.join(workspaceRoot, 'packages', 'cli-node', 'bin', 'errpilot.js');
-    if (fs.existsSync(candidate)) {
-      return { command: candidate, useNode: true };
-    }
-  }
-
-  return { command: 'errpilot', useNode: false };
-}
-
-function runErrpilotArgs(args: string[], cwd?: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const runCwd = cwd || getRunCwd();
-    if (!runCwd) {
-      reject(new Error('Open a file or folder first.'));
-      return;
-    }
-    const resolved = resolveCliPath();
-    const command = resolved.useNode ? process.execPath : resolved.command;
-    const fullArgs = resolved.useNode ? [resolved.command, ...args] : args;
-    execFile(command, fullArgs, { cwd: runCwd, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) {
-        reject(new Error(stderr || err.message));
-        return;
-      }
-      resolve(stdout);
-    });
-  });
-}
-
 async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; meta: any }> {
-  const stdout = await runErrpilotArgs(['--json', input], cwd);
-  try {
-    const parsed = JSON.parse(stdout);
-    return { raw: parsed.raw || '', meta: parsed.meta || {} };
-  } catch (err) {
-    throw new Error('Failed to parse ErrPilot output.');
+  if (!input || !input.trim()) {
+    throw new Error('No error text provided.');
   }
+  const prevCwd = process.cwd();
+  if (cwd) {
+    process.chdir(cwd);
+  }
+  const result = await analyzeErrorDetailed(input, { noSpinner: true, highlight: false });
+  if (cwd) {
+    process.chdir(prevCwd);
+  }
+  return { raw: result.raw || '', meta: result.meta || {} };
 }
 
 function extractDiff(text: string): string | null {
@@ -272,6 +240,48 @@ function extractDiff(text: string): string | null {
 function formatSteps(steps: Array<{ label: string; ms: number }>): string {
   if (!steps.length) return 'Idle';
   return steps.map((step) => `${step.label.padEnd(22)} ${step.ms}ms`).join('\\n');
+}
+
+async function runProviderDoctor(): Promise<string> {
+  const cfg = resolveProviderConfig({});
+  const lines: string[] = [];
+  lines.push(`Provider: ${cfg.provider}`);
+  if (cfg.baseUrl) lines.push(`Base URL: ${cfg.baseUrl}`);
+  if (cfg.host) lines.push(`Host: ${cfg.host}`);
+
+  if (cfg.provider === 'ollama') {
+    const ok = await isOllamaAvailable(cfg.host);
+    lines.push(ok ? 'Ollama: reachable' : 'Ollama: not reachable');
+    return lines.join('\n');
+  }
+  if (cfg.provider === 'lmstudio') {
+    const ok = await isLmStudioAvailable(cfg.host);
+    lines.push(ok ? 'LM Studio: reachable' : 'LM Studio: not reachable');
+    if (!cfg.model) lines.push('Model: missing (set lmstudioModel or config model)');
+    return lines.join('\n');
+  }
+
+  if (!cfg.apiKey) lines.push('API key: missing');
+  if (!cfg.model) lines.push('Model: missing');
+  if (!cfg.apiKey || !cfg.model) return lines.join('\n');
+
+  const prompt = { system: 'You are a terse assistant.', user: 'ping' };
+  try {
+    await queryProvider(cfg, prompt);
+    lines.push('Probe: ok');
+  } catch (err: any) {
+    lines.push(`Probe: failed (${err?.message || 'error'})`);
+  }
+  return lines.join('\n');
+}
+
+async function runQuickstartSample(cwd?: string): Promise<string> {
+  const sample = `Traceback (most recent call last):\n  File \"app.py\", line 2, in <module>\n    print(\"age: \" + 42)\nTypeError: can only concatenate str (not \"int\") to str`;
+  const prevCwd = process.cwd();
+  if (cwd) process.chdir(cwd);
+  const result = await analyzeErrorDetailed(sample, { noSpinner: true, highlight: false });
+  if (cwd) process.chdir(prevCwd);
+  return result.formatted || result.raw || '';
 }
 
 async function applyPatchToWorkspace(diff: string) {
@@ -296,6 +306,18 @@ async function applyPatchToWorkspace(diff: string) {
 }
 
 export function activate(context: vscode.ExtensionContext) {
+  const workspacePrompts = getWorkspaceRoot()
+    ? path.join(getWorkspaceRoot() as string, 'prompts')
+    : null;
+  const extensionPrompts = path.join(context.extensionPath, 'prompts');
+  if (!process.env.ERRPILOT_PROMPTS_DIR) {
+    if (workspacePrompts && fs.existsSync(workspacePrompts)) {
+      process.env.ERRPILOT_PROMPTS_DIR = workspacePrompts;
+    } else if (fs.existsSync(extensionPrompts)) {
+      process.env.ERRPILOT_PROMPTS_DIR = extensionPrompts;
+    }
+  }
+
   statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusItem.text = 'ErrPilot';
   statusItem.command = 'errpilot.openPanel';
@@ -417,7 +439,7 @@ export function activate(context: vscode.ExtensionContext) {
       steps.push({ label: 'Collect input', ms: 0 });
       panel.postMessage({ type: 'steps', text: formatSteps(steps) });
       try {
-        const stdout = await runErrpilotArgs(['providers', 'doctor', '--json'], getRunCwd());
+        const stdout = await runProviderDoctor();
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         panel.postMessage({ type: 'steps', text: formatSteps(steps) });
@@ -441,7 +463,7 @@ export function activate(context: vscode.ExtensionContext) {
       steps.push({ label: 'Collect input', ms: 0 });
       panel.postMessage({ type: 'steps', text: formatSteps(steps) });
       try {
-        const stdout = await runErrpilotArgs(['--quickstart'], getRunCwd());
+        const stdout = await runQuickstartSample(getRunCwd());
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         panel.postMessage({ type: 'steps', text: formatSteps(steps) });
