@@ -64,6 +64,7 @@ errpilot fix error.log --apply --test npm test --apply-rollback
 ```bash
 errpilot fix pwd --file src/index.js --goal "Fix runtime crash"
 errpilot fix pwd --dir src --discover --security
+errpilot fix project --goal "Review and patch the project"
 ```
 
 ---
@@ -111,6 +112,15 @@ errpilot fix pwd --dir src --discover --security
 | `--code-only` | Only output patched code section |
 | `--json` | Output structured JSON |
 | `--raw` | Output raw LLM response |
+| `--debug` | Print safe request metadata |
+
+### Reliability Options
+
+| Option | Description |
+|--------|-------------|
+| `--timeout` | Provider request timeout in seconds |
+| `--retries` | Provider retry count |
+| `--retry-backoff` | Retry backoff base seconds |
 
 ### Apply Options
 

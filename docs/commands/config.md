@@ -16,6 +16,8 @@ errpilot config <subcommand> [options]
 
 The `config` command manages ErrPilot's configuration settings including provider, model, API keys, and behavior options.
 
+**Python CLI note:** Python uses snake_case keys (e.g., `openai_key`, `request_timeout`). The Node CLI uses camelCase (e.g., `openaiKey`, `requestTimeout`).
+
 Configuration is stored in a platform-specific location and persists between sessions.
 
 ---

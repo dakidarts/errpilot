@@ -72,6 +72,10 @@ errpilot batch build.log test.log --json
 | `--no-color` | Disable color output |
 | `--compact` | Compact output |
 | `--no-highlight` | Disable syntax highlighting |
+| `--timeout` | Provider request timeout in seconds |
+| `--retries` | Provider retry count |
+| `--retry-backoff` | Retry backoff base seconds |
+| `--debug` | Print safe request metadata |
 | `--theme <name>` | Color theme |
 
 ### Processing Options

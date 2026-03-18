@@ -8,7 +8,8 @@ This guide will help you install ErrPilot and start analyzing errors in minutes.
 
 ## Prerequisites
 
-- **Node.js** 18.0.0 or higher
+- **Node.js** 18.0.0 or higher (Node CLI)
+- **Python** 3.9+ (Python CLI)
 - **npm** (comes with Node.js)
 - Optional: **Ollama** for local AI inference
 
@@ -16,10 +17,16 @@ This guide will help you install ErrPilot and start analyzing errors in minutes.
 
 ## Installation
 
-### Install via npm
+### Install via npm (Node CLI)
 
 ```bash
 npm install -g errpilot
+```
+
+### Install via pip (Python CLI)
+
+```bash
+pip install errpilot
 ```
 
 ### Verify Installation

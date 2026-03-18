@@ -97,6 +97,9 @@ Example output:
   cacheTtlHours: 48
   redact: true
   theme: neon
+  request_timeout: 30
+  request_retries: 1
+  retry_backoff: 0.4
 ```
 
 ### `errpilot config reset`
@@ -227,6 +230,9 @@ errpilot config set openaiCompatibleModel your-model
 | `redactEmails` | Redact email addresses | `false` |
 | `customThemes` | Custom theme definitions | `{}` |
 | `customThemesOnly` | Use only custom themes | `false` |
+| `requestTimeout` | Provider request timeout (seconds) | `30` |
+| `requestRetries` | Provider retry count | `1` |
+| `retryBackoff` | Retry backoff base seconds | `0.4` |
 | `telemetry` | Enable anonymous telemetry (opt-in) | `false` |
 | `telemetryEndpoint` | Telemetry endpoint URL | `""` |
 
@@ -273,6 +279,8 @@ ErrPilot stores configuration in a platform-specific location:
 | macOS | `~/Library/Application Support/errpilot/config` |
 | Linux | `~/.config/errpilot/config` |
 | Windows | `%APPDATA%\errpilot\config` |
+
+**Python CLI note:** Python stores config as TOML with snake_case keys (e.g., `openai_key`, `request_timeout`). Use the same keys via `errpilot config set <key> <value>`.
 
 ---
 

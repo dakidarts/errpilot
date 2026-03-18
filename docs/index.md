@@ -11,6 +11,7 @@ ErrPilot is a fast CLI that turns cryptic compiler/runtime errors into clear exp
 ```bash
 # Install
 npm install -g errpilot
+pip install errpilot
 
 # Pipe an error
 python app.py 2>&1 | errpilot
@@ -33,6 +34,7 @@ errpilot fix error.log
 | [Getting Started](getting-started.md) | Installation and first steps |
 | [Configuration](configuration.md) | Complete configuration reference |
 | [CLI Reference](cli-reference.md) | Full command-line options |
+| [Python CLI](python-cli.md) | Python-specific install + usage |
 
 ### Commands
 
@@ -56,6 +58,7 @@ errpilot fix error.log
 | [Provider Setup](guides/provider-setup.md) | Detailed setup for all providers |
 | [CI Integration](guides/ci-integration.md) | GitHub Actions and CI workflows |
 | [Fix Mode Workflow](guides/fix-mode.md) | Complete fix mode guide |
+| [Plugins](guides/plugins.md) | Plugin system overview |
 
 ### Contributing
 

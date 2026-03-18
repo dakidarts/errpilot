@@ -21,6 +21,7 @@ For the full documentation with navigation, see **[index.md](index.md)**.
 | [Getting Started](getting-started.md) | Installation and first steps |
 | [Configuration](configuration.md) | Complete configuration reference |
 | [CLI Reference](cli-reference.md) | Full command-line options |
+| [Python CLI](python-cli.md) | Python install + usage |
 
 ### Commands
 
@@ -44,6 +45,7 @@ For the full documentation with navigation, see **[index.md](index.md)**.
 | [Provider Setup](guides/provider-setup.md) | Detailed setup for all providers |
 | [CI Integration](guides/ci-integration.md) | GitHub Actions and CI workflows |
 | [Fix Mode Workflow](guides/fix-mode.md) | Complete fix mode guide |
+| [Plugins](guides/plugins.md) | Plugin system overview |
 
 ### Contributing
 
@@ -58,6 +60,7 @@ For the full documentation with navigation, see **[index.md](index.md)**.
 ```bash
 # Install
 npm install -g errpilot
+pip install errpilot
 
 # Analyze an error
 errpilot "TypeError: unsupported operand type(s)"

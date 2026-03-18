@@ -93,6 +93,23 @@ No configuration needed — plugins work automatically.
 
 ## Plugin Structure
 
+### Python CLI Plugins (JSON)
+
+Python loads plugins from `./plugins/*.json` (or `ERRPILOT_PLUGINS_DIR`). Example:
+
+```json
+{
+  "id": "python",
+  "label": "Python",
+  "language": ["python"],
+  "rules": [
+    {"pattern": "TypeError", "message": "TypeError: often caused by mismatched types."}
+  ]
+}
+```
+
+### Node CLI Plugins (JS Modules)
+
 Plugins are JavaScript modules that export:
 
 ```javascript

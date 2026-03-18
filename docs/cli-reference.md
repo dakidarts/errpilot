@@ -65,6 +65,10 @@ errpilot --provider openai --model gpt-4o "error"
 | `--raw` | Output raw LLM response without formatting |
 | `--compact` | Compact output (minimal lines) |
 | `--no-highlight` | Disable syntax highlighting (Node: token-based; Python: heuristic line tinting) |
+| `--timeout` | Provider request timeout in seconds |
+| `--retries` | Provider retry count |
+| `--retry-backoff` | Retry backoff base seconds |
+| `--debug` | Print safe request metadata |
 | `--no-color` | Disable color output |
 | `--theme <name>` | Color theme (neon, mono, ocean, terminal-green, sunset) |
 

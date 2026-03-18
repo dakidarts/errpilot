@@ -154,6 +154,27 @@ def analyze(
     dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -191,6 +212,9 @@ def analyze(
             "cache_ttl_hours": cache_ttl,
             "redact": redact,
             "redact_emails": redact_emails,
+            "timeout": timeout,
+            "retries": retries,
+            "retry_backoff": retry_backoff,
         })
     except Exception as exc:
         render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
@@ -311,6 +335,9 @@ def fix(
             "cache_ttl_hours": cache_ttl,
             "redact": redact,
             "redact_emails": redact_emails,
+            "timeout": timeout,
+            "retries": retries,
+            "retry_backoff": retry_backoff,
         })
     except Exception as exc:
         if progress:
@@ -430,17 +457,20 @@ def fix_pwd(
     if progress:
         progress.update(task, description="Analyzing project...")
     prompt_goal = goal or "Review the provided project context, identify likely issues, and propose safe fixes."
-    result = analyze_fix_detailed(prompt_goal, {
-        "provider": provider,
-        "model": model,
-        "api_key": api_key,
-        "base_url": base_url,
-        "extra_context": context_text,
-        "cache": cache,
-        "cache_ttl_hours": cache_ttl,
-        "redact": redact,
-        "redact_emails": redact_emails,
-    })
+        result = analyze_fix_detailed(prompt_goal, {
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "extra_context": context_text,
+            "cache": cache,
+            "cache_ttl_hours": cache_ttl,
+            "redact": redact,
+            "redact_emails": redact_emails,
+            "timeout": timeout,
+            "retries": retries,
+            "retry_backoff": retry_backoff,
+        })
     if progress:
         progress.stop()
     if raw:
@@ -527,6 +557,9 @@ def fix_project(
             "cache_ttl_hours": cache_ttl,
             "redact": redact,
             "redact_emails": redact_emails,
+            "timeout": timeout,
+            "retries": retries,
+            "retry_backoff": retry_backoff,
         })
     except Exception as exc:
         if progress:
@@ -652,6 +685,9 @@ def run(
             "cache_ttl_hours": cache_ttl,
             "redact": redact,
             "redact_emails": redact_emails,
+            "timeout": timeout,
+            "retries": retries,
+            "retry_backoff": retry_backoff,
         })
     except Exception as exc:
         render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
@@ -1062,6 +1098,9 @@ def batch(
                 "cache_ttl_hours": cache_ttl,
                 "redact": redact,
                 "redact_emails": redact_emails,
+                "timeout": timeout,
+                "retries": retries,
+                "retry_backoff": retry_backoff,
             })
             results.append({"block": block, "result": result})
         except Exception as exc:
