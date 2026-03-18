@@ -46,6 +46,28 @@ def render_error(message: str, theme: str = "neon") -> None:
     palette = get_theme(theme)
     Console().print(f"[bold {palette['danger']}]✖ {message}[/]")
 
+def render_banner(theme: str = "neon", version: str = "") -> None:
+    palette = get_theme(theme)
+    console = Console()
+    art = [
+        ".%%%%%%..%%%%%...%%%%%...%%%%%...%%%%%%..%%.......%%%%...%%%%%%.",
+        ".%%......%%..%%..%%..%%..%%..%%....%%....%%......%%..%%....%%...",
+        ".%%%%....%%%%%...%%%%%...%%%%%.....%%....%%......%%..%%....%%...",
+        ".%%......%%..%%..%%..%%..%%........%%....%%......%%..%%....%%...",
+        ".%%%%%%..%%..%%..%%..%%..%%......%%%%%%..%%%%%%...%%%%.....%%...",
+        "................................................................",
+    ]
+    line = "─" * 64
+    console.print(f"[{palette['muted']}]{line}[/]")
+    for row in art:
+        console.print(f"[{palette['primary']}]{row}[/]")
+    console.print(f"[{palette['accent']}]  🚀 AI-powered CLI to explain errors and suggest fixes[/]")
+    console.print(f"[{palette['success']}]  ✨ Most used: python app.py 2>&1 | errpilot[/]")
+    console.print(f"[{palette['accent']}]  ERRPILOT — Stop Googling errors. Understand them instantly.[/]")
+    suffix = f"v{version} • " if version else ""
+    console.print(f"[{palette['muted']}]  {suffix}https://github.com/dakidarts/errpilot[/]")
+    console.print(f"[{palette['muted']}]{line}[/]")
+
 
 def format_stats(meta: dict) -> str:
     stats = meta.get("stats", {})

@@ -140,3 +140,68 @@ def query_lmstudio(host: str, model: str, system: str, user: str, timeout: int =
     )
     response.raise_for_status()
     return response.json()
+
+
+def list_models_openai_compat(base_url: str, api_key: str, timeout: int = 10) -> list[str]:
+    url = base_url.rstrip("/") + "/models"
+    response = requests.get(url, headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout)
+    response.raise_for_status()
+    data = response.json()
+    items = data.get("data", [])
+    return [m.get("id") for m in items if m.get("id")]
+
+
+def list_models_ollama(host: str, timeout: int = 10) -> list[str]:
+    url = host.rstrip("/") + "/api/tags"
+    response = requests.get(url, timeout=timeout)
+    response.raise_for_status()
+    data = response.json()
+    return [m.get("name") for m in data.get("models", []) if m.get("name")]
+
+
+def list_models_lmstudio(host: str, timeout: int = 10) -> list[str]:
+    url = host.rstrip("/") + "/api/v1/models"
+    response = requests.get(url, timeout=timeout)
+    response.raise_for_status()
+    data = response.json()
+    return [m.get("id") for m in data.get("data", []) if m.get("id")]
+
+
+def probe_openai_compat(base_url: str, api_key: str, model: str, timeout: int = 10) -> bool:
+    try:
+        query_openai_compat(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
+def probe_anthropic(base_url: str, api_key: str, model: str, timeout: int = 10) -> bool:
+    try:
+        query_anthropic(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
+def probe_google(base_url: str, api_key: str, model: str, timeout: int = 10) -> bool:
+    try:
+        query_google(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
+def probe_ollama(host: str, model: str, timeout: int = 10) -> bool:
+    try:
+        query_ollama(host, model, "You are a health check.", "Reply with OK.", timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
+def probe_lmstudio(host: str, model: str, timeout: int = 10) -> bool:
+    try:
+        query_lmstudio(host, model, "You are a health check.", "Reply with OK.", timeout=timeout)
+        return True
+    except Exception:
+        return False
