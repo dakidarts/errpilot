@@ -105,8 +105,9 @@ errpilot config set zaiModel <model>
 
 | Provider | Provider ID | API Key Config | API Key Env |
 | --- | --- | --- | --- |
-| OpenAI | `openai` | `openaiKey` | `OPENAI_API_KEY` |
+| Ollama (local) | `ollama` | — | — |
 | LM Studio (local) | `lmstudio` | — | — |
+| OpenAI | `openai` | `openaiKey` | `OPENAI_API_KEY` |
 | Anthropic | `anthropic` | `anthropicKey` | `ANTHROPIC_API_KEY` |
 | Google (Gemini) | `google` | `googleKey` | `GOOGLE_API_KEY` |
 | Mistral | `mistral` | `mistralKey` | `MISTRAL_API_KEY` |
