@@ -8,6 +8,9 @@ from pathlib import Path
 from typing import Optional
 
 import typer
+from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
+from rich.table import Table
+from rich.console import Console
 
 from .cache import clear_cache
 from .config import get_config, set_config, get_all_config
@@ -15,6 +18,7 @@ from .context import build_context
 from .engine import analyze_error_detailed, analyze_fix_detailed, resolve_provider_config
 from .fix import build_fix_context
 from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner
+from .ci import extract_location, build_annotation
 from . import __version__
 from .providers import (
     list_providers,
@@ -89,6 +93,7 @@ def analyze(
     context_max_bytes: int = typer.Option(200000, "--context-max-bytes"),
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
+    ci: bool = typer.Option(False, "--ci"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     text = error or read_stdin()
@@ -100,7 +105,7 @@ def analyze(
 
     extra_context = None
     if context:
-        extra_context = build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)
+        extra_context = build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)["context_text"]
 
     result = analyze_error_detailed(text, {
         "provider": provider,
@@ -116,6 +121,14 @@ def analyze(
         typer.echo(json.dumps({"meta": result["meta"], "raw": result["raw"]}, indent=2))
     else:
         formatted = format_response(result["raw"], result["meta"], theme or get_config("theme"))
+        if ci:
+            sections = parse_structured_response(result["raw"])
+            loc = extract_location(text)
+            title = sections.get("error_detected") or "Error detected"
+            detail = (sections.get("what_happened") or "").split("\n")[0].strip()
+            message = f"{title} — {detail}" if detail else title
+            typer.echo(build_annotation("error", message, **loc))
+            raise typer.Exit(1)
         render_output(formatted, theme or get_config("theme"))
 
 
@@ -142,7 +155,14 @@ def fix(
 ):
     if ctx.invoked_subcommand is not None:
         return
+    progress = None
+    if not raw and not json_out:
+        progress = Progress(SpinnerColumn(), TextColumn("{task.description}"), TimeElapsedColumn(), transient=True)
+        progress.start()
+        task = progress.add_task("Reading error log...", total=None)
     log_text = read_stdin() if log_file is None else log_file.read_text()
+    if progress:
+        progress.update(task, description="Collecting context...")
     if not log_text.strip():
         render_error("No error log provided.", theme or get_config("theme"))
         raise typer.Exit(1)
@@ -150,6 +170,8 @@ def fix(
         render_banner(theme or get_config("theme"), __version__)
 
     context_text = build_fix_context(log_text, Path.cwd(), max_files, context_lines, max_file_bytes)
+    if progress:
+        progress.update(task, description="Analyzing with provider...")
     result = analyze_fix_detailed(log_text, {
         "provider": provider,
         "model": model,
@@ -157,6 +179,8 @@ def fix(
         "base_url": base_url,
         "extra_context": context_text,
     })
+    if progress:
+        progress.stop()
 
     output = result["raw"]
     if raw:
@@ -164,7 +188,11 @@ def fix(
     elif json_out:
         typer.echo(json.dumps({"meta": result["meta"], "raw": output}, indent=2))
     else:
-        render_output(output, theme or get_config("theme"))
+        if not apply:
+            diff_section = extract_diff(output)
+            render_output(diff_section or output, theme or get_config("theme"))
+        else:
+            render_output(output, theme or get_config("theme"))
 
     if apply or apply_check:
         diff_section = extract_diff(output)
@@ -219,6 +247,11 @@ def fix_pwd(
     raw: bool = typer.Option(False, "--raw"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
+    progress = None
+    if not raw and not json_out:
+        progress = Progress(SpinnerColumn(), TextColumn("{task.description}"), TimeElapsedColumn(), transient=True)
+        progress.start()
+        task = progress.add_task("Collecting context...", total=None)
     if should_render_banner(json_out, raw):
         render_banner(theme or get_config("theme"), __version__)
     files = [str(p) for p in file] if file else []
@@ -228,7 +261,10 @@ def fix_pwd(
     if not files and not dirs:
         render_error("No files provided. Use --file, --dir, or --discover.", theme or get_config("theme"))
         raise typer.Exit(1)
-    context_text = build_context(files + dirs, Path.cwd(), max_files, context_lines, max_file_bytes)
+    ctx = build_context(files + dirs, Path.cwd(), max_files, context_lines, max_file_bytes)
+    context_text = ctx["context_text"]
+    if progress:
+        progress.update(task, description="Analyzing project...")
     prompt_goal = goal or "Review the provided project context, identify likely issues, and propose safe fixes."
     result = analyze_fix_detailed(prompt_goal, {
         "provider": provider,
@@ -237,11 +273,24 @@ def fix_pwd(
         "base_url": base_url,
         "extra_context": context_text,
     })
+    if progress:
+        progress.stop()
     if raw:
         typer.echo(result["raw"])
     elif json_out:
         typer.echo(json.dumps({"meta": result["meta"], "raw": result["raw"]}, indent=2))
     else:
+        if ctx.get("files"):
+            table = Table(title="Files Included")
+            table.add_column("File")
+            table.add_column("Status")
+            console = Console()
+            for entry in ctx["files"]:
+                if entry.get("missing"):
+                    table.add_row(str(entry["file"]), "missing")
+                else:
+                    table.add_row(str(entry["file"]), "ok")
+            console.print(table)
         render_output(result["raw"], theme or get_config("theme"))
 
 
@@ -258,6 +307,7 @@ def run(
     context_max_bytes: int = typer.Option(200000, "--context-max-bytes"),
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
+    ci: bool = typer.Option(False, "--ci"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     cmd = " ".join(command)
@@ -270,7 +320,7 @@ def run(
     if should_render_banner(json_out, raw):
         render_banner(theme or get_config("theme"), __version__)
     if context:
-        extra_context += "\n\n" + build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)
+        extra_context += "\n\n" + build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)["context_text"]
 
     result = analyze_error_detailed(error_output, {
         "provider": provider,
@@ -285,6 +335,14 @@ def run(
         typer.echo(json.dumps({"meta": result["meta"], "raw": result["raw"]}, indent=2))
     else:
         formatted = format_response(result["raw"], result["meta"], theme or get_config("theme"))
+        if ci:
+            sections = parse_structured_response(result["raw"])
+            loc = extract_location(error_output)
+            title = sections.get("error_detected") or "Error detected"
+            detail = (sections.get("what_happened") or "").split("\n")[0].strip()
+            message = f"{title} — {detail}" if detail else title
+            typer.echo(build_annotation("error", message, **loc))
+            raise typer.Exit(1)
         render_output(formatted, theme or get_config("theme"))
 
 
@@ -381,6 +439,10 @@ def providers_doctor(
             typer.echo("\nModels:")
             for name in models[:all_models]:
                 typer.echo(f"  {name}")
+            if len(models) > all_models:
+                typer.echo(f"  … and {len(models) - all_models} more")
+            if cfg["model"] and cfg["model"] not in models:
+                typer.echo(f"\n⚠️  Configured model not found: {cfg['model']}")
         else:
             typer.echo("\nModels: unavailable")
     typer.echo("")

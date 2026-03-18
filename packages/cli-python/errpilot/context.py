@@ -84,4 +84,4 @@ def build_context(paths: List[str], base_dir: Path, max_files: int, context_line
         lines.append("CONTENT:")
         lines.append(format_numbered_lines(ctx["lines"], ctx["start_line"]))
 
-    return "\n".join(lines)
+    return {"context_text": "\n".join(lines), "files": file_entries}

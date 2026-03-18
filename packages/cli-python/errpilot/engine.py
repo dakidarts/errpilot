@@ -8,7 +8,8 @@ from .confidence import estimate_confidence, build_search_suggestion
 from .config import get_config
 from .detector import detect_language
 from .formatter import parse_structured_response
-from .prompt import build_prompt, build_fix_prompt, PROMPT_VERSION, FIX_PROMPT_VERSION
+from .prompt import build_prompt, build_fix_prompt, PROMPT_VERSION, FIX_PROMPT_VERSION, load_prompt_templates
+from .plugins import run_plugin
 from .providers import (
     get_preset,
     query_openai_compat,
@@ -140,7 +141,10 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         redacted_count = 0
 
     detection = detect_language(redacted)
-    prompt = build_prompt(redacted, detection, None, options.get("extra_context"))
+    plugin_context = run_plugin(detection["language"], redacted)
+    template_context = load_prompt_templates(redacted)
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context")] if c])
+    prompt = build_prompt(redacted, detection, plugin_context, combined_context)
 
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
     cache_enabled = options.get("cache", get_config("cache"))
@@ -204,7 +208,10 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         raise ValueError("No error log provided.")
 
     detection = detect_language(trimmed)
-    prompt = build_fix_prompt(trimmed, detection, None, options.get("extra_context"))
+    plugin_context = run_plugin(detection["language"], trimmed)
+    template_context = load_prompt_templates(trimmed)
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context")] if c])
+    prompt = build_fix_prompt(trimmed, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
 
     cache_enabled = options.get("cache", get_config("cache"))

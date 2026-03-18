@@ -90,3 +90,27 @@ def build_fix_prompt(error_text: str, detection: dict, plugin_context: str | Non
         system_message += f"\n\nExecution context:\n{extra_context}"
     user_message = f"Generate a fix based on this error log and context:\n\n{error_text}"
     return {"system": system_message, "user": user_message}
+
+
+def load_prompt_templates(error_text: str) -> str | None:
+    import os
+    from pathlib import Path
+    base = os.getenv("ERRPILOT_PROMPTS_DIR")
+    if base:
+        root = Path(base)
+    else:
+        root = Path(__file__).resolve().parents[3] / "prompts"
+    if not root.exists():
+        return None
+    matches = []
+    lower = error_text.lower()
+    for path in root.glob("*.md"):
+        name = path.stem.lower()
+        if name in lower:
+            try:
+                matches.append(path.read_text())
+            except Exception:
+                continue
+    if not matches:
+        return None
+    return "\n\n".join(matches)
