@@ -64,7 +64,7 @@ errpilot --provider openai --model gpt-4o "error"
 | `--json` | Output structured JSON |
 | `--raw` | Output raw LLM response without formatting |
 | `--compact` | Compact output (minimal lines) |
-| `--no-highlight` | Disable syntax highlighting |
+| `--no-highlight` | Disable syntax highlighting (Node: token-based; Python: heuristic line tinting) |
 | `--no-color` | Disable color output |
 | `--theme <name>` | Color theme (neon, mono, ocean, terminal-green, sunset) |
 

@@ -150,6 +150,7 @@ def analyze(
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
     compact: bool = typer.Option(False, "--compact"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
@@ -159,6 +160,8 @@ def analyze(
     ci: bool = typer.Option(False, "--ci"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
+    if dry_run:
+        return
     text = error or read_stdin()
     if not text:
         render_error("No error provided. Pass an error message or pipe input.", theme or get_config("theme"))
@@ -187,6 +190,9 @@ def analyze(
             "redact": redact,
             "redact_emails": redact_emails,
         })
+    except Exception as exc:
+        render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
+        raise typer.Exit(1)
     finally:
         if wave:
             wave.set()
@@ -289,17 +295,23 @@ def fix(
     context_text = context_payload["context_text"]
     if progress:
         progress.update(task, description="Analyzing with provider...")
-    result = analyze_fix_detailed(error_block, {
-        "provider": provider,
-        "model": model,
-        "api_key": api_key,
-        "base_url": base_url,
-        "extra_context": context_text,
-        "cache": cache,
-        "cache_ttl_hours": cache_ttl,
-        "redact": redact,
-        "redact_emails": redact_emails,
-    })
+    try:
+        result = analyze_fix_detailed(error_block, {
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "extra_context": context_text,
+            "cache": cache,
+            "cache_ttl_hours": cache_ttl,
+            "redact": redact,
+            "redact_emails": redact_emails,
+        })
+    except Exception as exc:
+        if progress:
+            progress.stop()
+        render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
+        raise typer.Exit(1)
     if progress:
         progress.stop()
 
@@ -452,6 +464,7 @@ def run(
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
     compact: bool = typer.Option(False, "--compact"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
@@ -461,6 +474,8 @@ def run(
     ci: bool = typer.Option(False, "--ci"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
+    if dry_run:
+        return
     cmd = " ".join(command)
     res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
     if res.returncode == 0:
@@ -490,6 +505,9 @@ def run(
             "redact": redact,
             "redact_emails": redact_emails,
         })
+    except Exception as exc:
+        render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
+        raise typer.Exit(1)
     finally:
         if wave:
             wave.set()
@@ -528,23 +546,29 @@ def quickstart():
     render_banner(get_config("theme"), __version__, custom_themes, custom_only)
     typer.echo("🔍 Checking environment...")
     cfg = resolve_provider_config(None, None, None, None)
+    provider_ok = True
     if cfg["type"] == "ollama":
         try:
             ok = probe_ollama(cfg["host"], cfg["model"])
         except Exception:
             ok = False
+            provider_ok = False
         typer.echo(f"  {'✔' if ok else '✖'} Ollama detected")
     if cfg["type"] == "lmstudio":
         try:
             ok = probe_lmstudio(cfg["host"], cfg["model"])
         except Exception:
             ok = False
+            provider_ok = False
         typer.echo(f"  {'✔' if ok else '✖'} LM Studio detected")
     if cfg["type"] not in ("ollama", "lmstudio"):
         typer.echo(f"  {'✔' if cfg['api_key'] else '✖'} Provider configured: {cfg['provider']}")
     else:
         typer.echo(f"  ✔ Provider configured: {cfg['provider']}")
     typer.echo("\n🧪 Running sample error...")
+    if not provider_ok:
+        render_error("Skipping sample run: provider not reachable.", get_config("theme"), custom_themes, custom_only)
+        return
     sample = "\n".join([
         "Traceback (most recent call last):",
         "  File \"app.py\", line 4, in <module>",
@@ -846,6 +870,7 @@ def batch(
     compact: bool = typer.Option(False, "--compact"),
     raw: bool = typer.Option(False, "--raw"),
     summary_only: bool = typer.Option(False, "--summary-only"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
     redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
@@ -856,6 +881,8 @@ def batch(
     ci: bool = typer.Option(False, "--ci"),
     json_out: bool = typer.Option(False, "--json"),
 ):
+    if dry_run:
+        return
     apply_color_setting(no_color)
     custom_themes, custom_only = get_theme_config()
     texts = []
@@ -867,18 +894,23 @@ def batch(
         if len(blocks) >= max_errors:
             break
     results = []
+    errors = 0
     for block in blocks:
-        result = analyze_error_detailed(block, {
-            "provider": provider,
-            "model": model,
-            "api_key": api_key,
-            "base_url": base_url,
-            "cache": cache,
-            "cache_ttl_hours": cache_ttl,
-            "redact": redact,
-            "redact_emails": redact_emails,
-        })
-        results.append({"block": block, "result": result})
+        try:
+            result = analyze_error_detailed(block, {
+                "provider": provider,
+                "model": model,
+                "api_key": api_key,
+                "base_url": base_url,
+                "cache": cache,
+                "cache_ttl_hours": cache_ttl,
+                "redact": redact,
+                "redact_emails": redact_emails,
+            })
+            results.append({"block": block, "result": result})
+        except Exception as exc:
+            errors += 1
+            render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
     if json_out:
         typer.echo(json.dumps({"results": results}, indent=2))
     else:
@@ -890,6 +922,8 @@ def batch(
                 typer.echo(entry["result"]["raw"])
             return
         typer.echo(f"\n🧾 Batch Summary ({len(results)} errors)")
+        if errors:
+            typer.echo(f"Skipped: {errors} blocks failed to analyze")
         error_counts = {}
         lang_counts = {}
         for entry in results:

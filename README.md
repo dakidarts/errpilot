@@ -227,6 +227,8 @@ errpilot --no-highlight "your error"      # Disable code highlighting
 errpilot -v                                # Show version
 ```
 
+Note: In Node, highlighting uses token-based syntax coloring. In Python, highlighting is heuristic line tinting for code-like lines.
+
 ### Fix Mode Flags
 
 ```bash

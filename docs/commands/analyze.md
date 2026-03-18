@@ -221,7 +221,7 @@ Use f-strings for cleaner formatting:
 1. **Error Detection** — Identifies the error type and location
 2. **Plugin Analysis** — Language-specific plugins enhance context
 3. **LLM Analysis** — AI provides explanation and fix suggestions
-4. **Formatted Output** — Results displayed with syntax highlighting
+4. **Formatted Output** — Results displayed with syntax highlighting (Node: token-based; Python: heuristic line tinting)
 
 ---
 
