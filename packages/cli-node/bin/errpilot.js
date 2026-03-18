@@ -49,7 +49,7 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
     '.%%%%....%%%%%...%%%%%...%%%%%.....%%....%%......%%..%%....%%...',
     '.%%......%%..%%..%%..%%..%%........%%....%%......%%..%%....%%...',
     '.%%%%%%..%%..%%..%%..%%..%%......%%%%%%..%%%%%%...%%%%.....%%...',
-    '................................................................',
+    '.....................https://errpilot.com.......................',
   ];
 
   const line = chalk.hex(palette.muted)('─'.repeat(64));
@@ -57,7 +57,7 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   console.log(line);
   art.forEach((row) => console.log(chalk.hex(palette.primary)(row)));
   console.log(chalk.hex(palette.accent)('  ✧ AI-powered CLI to explain errors and suggest fixes'));
-  console.log(chalk.hex(palette.success)('  ⚑ Most used: python app.py 2>&1 | errpilot'));
+  console.log(chalk.hex(palette.success)('  ⚡︎Just Pilot It: python app.py 2>&1 | errpilot'));
   console.log(chalk.hex(palette.accent)('  ERRPILOT — Stop Googling errors. Understand them instantly.'));
   console.log(chalk.hex(palette.muted)(`  v${version} • https://github.com/dakidarts/errpilot`));
   console.log(line);
@@ -526,7 +526,7 @@ program
         console.log(chalk.cyan('    python app.py 2>&1 | errpilot'));
         console.log(chalk.cyan('    errpilot run python app.py'));
         console.log('');
-        console.log(chalk.dim('  Run errpilot --help for more options'));
+        console.log(chalk.dim('  Run errpilot --help or errpilot -h for more options'));
         console.log('');
         return;
       }
