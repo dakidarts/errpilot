@@ -1,0 +1,247 @@
+from __future__ import annotations
+
+import os
+from typing import Any, Dict
+
+from .cache import build_cache_key, get_cached_response, set_cached_response
+from .confidence import estimate_confidence, build_search_suggestion
+from .config import get_config
+from .detector import detect_language
+from .formatter import parse_structured_response
+from .prompt import build_prompt, build_fix_prompt, PROMPT_VERSION, FIX_PROMPT_VERSION
+from .providers import (
+    get_preset,
+    query_openai_compat,
+    query_anthropic,
+    query_google,
+    query_ollama,
+    query_lmstudio,
+)
+from .redact import redact_text
+from .telemetry import send_telemetry
+
+
+def resolve_provider_config(provider: str | None, model: str | None, base_url: str | None, api_key: str | None):
+    provider = provider or get_config("provider")
+    preset = get_preset(provider)
+    if not preset:
+        raise ValueError(f"Unknown provider: {provider}")
+    cfg = {
+        "provider": provider,
+        "type": preset.type,
+        "base_url": base_url or preset.base_url,
+        "api_key": api_key or (os.getenv(preset.api_key_env) if preset.api_key_env else None) or get_config(preset.api_key_config) if preset.api_key_config else None,
+        "model": model or get_config(preset.model_config) or get_config("model"),
+        "host": None,
+        "api_key_env": preset.api_key_env,
+    }
+    if preset.type == "ollama":
+        cfg["host"] = get_config("ollama_host")
+        if not cfg["model"]:
+            cfg["model"] = get_config("ollama_model")
+    if preset.type == "lmstudio":
+        cfg["host"] = get_config("lmstudio_host")
+        if not cfg["model"]:
+            cfg["model"] = get_config("lmstudio_model")
+    return cfg
+
+
+def _normalize_response(text: str, stats: Dict[str, Any]) -> Dict[str, Any]:
+    return {"text": text or "", "stats": stats or {}}
+
+
+def query_provider(cfg: Dict[str, Any], prompt: Dict[str, str]) -> Dict[str, Any]:
+    if cfg["type"] == "ollama":
+        data = query_ollama(cfg["host"], cfg["model"], prompt["system"], prompt["user"])
+        text = data.get("message", {}).get("content", "")
+        stats = {
+            "usage": {
+                "promptTokens": data.get("prompt_eval_count"),
+                "completionTokens": data.get("eval_count"),
+                "totalTokens": (data.get("prompt_eval_count") or 0) + (data.get("eval_count") or 0),
+            },
+            "performance": {
+                "tokensPerSecond": None,
+            },
+        }
+        return _normalize_response(text, stats)
+
+    if cfg["type"] == "lmstudio":
+        data = query_lmstudio(cfg["host"], cfg["model"], prompt["system"], prompt["user"])
+        text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+        usage = data.get("usage", {})
+        stats = {
+            "usage": {
+                "promptTokens": usage.get("prompt_tokens") or usage.get("input_tokens"),
+                "completionTokens": usage.get("completion_tokens") or usage.get("output_tokens"),
+                "totalTokens": usage.get("total_tokens"),
+            }
+        }
+        return _normalize_response(text, stats)
+
+    if cfg["type"] == "anthropic":
+        data = query_anthropic(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"])
+        text = data.get("content", [{}])[0].get("text", "")
+        usage = data.get("usage", {})
+        stats = {
+            "usage": {
+                "promptTokens": usage.get("input_tokens"),
+                "completionTokens": usage.get("output_tokens"),
+                "totalTokens": (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0),
+            }
+        }
+        return _normalize_response(text, stats)
+
+    if cfg["type"] == "google":
+        data = query_google(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"])
+        text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+        usage = data.get("usageMetadata", {})
+        stats = {
+            "usage": {
+                "promptTokens": usage.get("promptTokenCount"),
+                "completionTokens": usage.get("candidatesTokenCount"),
+                "totalTokens": usage.get("totalTokenCount"),
+            }
+        }
+        return _normalize_response(text, stats)
+
+    # openai compatible
+    data = query_openai_compat(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"])
+    text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+    usage = data.get("usage", {})
+    stats = {
+        "usage": {
+            "promptTokens": usage.get("prompt_tokens") or usage.get("input_tokens"),
+            "completionTokens": usage.get("completion_tokens") or usage.get("output_tokens"),
+            "totalTokens": usage.get("total_tokens"),
+        }
+    }
+    return _normalize_response(text, stats)
+
+
+def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    trimmed = error_text.strip()
+    if not trimmed:
+        raise ValueError("No error message provided.")
+
+    redact_enabled = options.get("redact", get_config("redact"))
+    redact_emails = options.get("redact_emails", get_config("redact_emails"))
+    if redact_enabled:
+        red = redact_text(trimmed, redact_emails=bool(redact_emails))
+        redacted = red["redacted"]
+        redacted_count = red["redacted_count"]
+    else:
+        redacted = trimmed
+        redacted_count = 0
+
+    detection = detect_language(redacted)
+    prompt = build_prompt(redacted, detection, None, options.get("extra_context"))
+
+    cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
+    cache_enabled = options.get("cache", get_config("cache"))
+    ttl_hours = options.get("cache_ttl_hours", get_config("cache_ttl_hours"))
+    ttl_seconds = int(ttl_hours * 3600) if ttl_hours else None
+
+    cache_key = build_cache_key(cfg["provider"], cfg["model"], prompt["system"], prompt["user"], PROMPT_VERSION) if cache_enabled else None
+    cached = False
+    response = None
+    if cache_key:
+        response = get_cached_response(cache_key)
+        if response:
+            cached = True
+
+    if not response:
+        response = query_provider(cfg, prompt)
+        if cache_key:
+            set_cached_response(cache_key, response, ttl_seconds)
+
+    text = response.get("text", "")
+    stats = response.get("stats", {})
+    stats["provider"] = cfg["provider"]
+    stats["model"] = cfg["model"]
+    if cached:
+        stats.setdefault("cache", {})["hit"] = True
+
+    confidence = estimate_confidence(text)
+    search_suggestion = build_search_suggestion(trimmed, detection) if confidence["level"] == "low" else None
+
+    meta = {
+        "provider": cfg["provider"],
+        "model": cfg["model"],
+        "language": detection["language"],
+        "framework": detection.get("framework"),
+        "confidence": detection.get("confidence"),
+        "cached": cached,
+        "redacted": redact_enabled,
+        "redactedCount": redacted_count,
+        "promptVersion": PROMPT_VERSION,
+        "stats": stats,
+        "analysisConfidence": confidence,
+        "searchSuggestion": search_suggestion,
+    }
+
+    sections = parse_structured_response(text)
+    send_telemetry("analyze", {
+        "errorType": sections.get("error_detected"),
+        "language": detection["language"],
+        "provider": cfg["provider"],
+        "model": cfg["model"],
+        "confidence": confidence["level"],
+        "cached": cached,
+    })
+
+    return {"raw": text, "meta": meta}
+
+
+def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    trimmed = error_text.strip()
+    if not trimmed:
+        raise ValueError("No error log provided.")
+
+    detection = detect_language(trimmed)
+    prompt = build_fix_prompt(trimmed, detection, None, options.get("extra_context"))
+    cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
+
+    cache_enabled = options.get("cache", get_config("cache"))
+    ttl_hours = options.get("cache_ttl_hours", get_config("cache_ttl_hours"))
+    ttl_seconds = int(ttl_hours * 3600) if ttl_hours else None
+    cache_key = build_cache_key(cfg["provider"], cfg["model"], prompt["system"], prompt["user"], FIX_PROMPT_VERSION) if cache_enabled else None
+
+    cached = False
+    response = None
+    if cache_key:
+        response = get_cached_response(cache_key)
+        if response:
+            cached = True
+
+    if not response:
+        response = query_provider(cfg, prompt)
+        if cache_key:
+            set_cached_response(cache_key, response, ttl_seconds)
+
+    text = response.get("text", "")
+    stats = response.get("stats", {})
+    stats["provider"] = cfg["provider"]
+    stats["model"] = cfg["model"]
+    if cached:
+        stats.setdefault("cache", {})["hit"] = True
+
+    meta = {
+        "provider": cfg["provider"],
+        "model": cfg["model"],
+        "language": detection["language"],
+        "framework": detection.get("framework"),
+        "confidence": detection.get("confidence"),
+        "cached": cached,
+        "promptVersion": FIX_PROMPT_VERSION,
+        "stats": stats,
+    }
+
+    send_telemetry("fix", {
+        "language": detection["language"],
+        "provider": cfg["provider"],
+        "model": cfg["model"],
+        "cached": cached,
+    })
+
+    return {"raw": text, "meta": meta}

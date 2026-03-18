@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+from typing import Any, Dict
+
+from platformdirs import user_config_path
+
+DEFAULTS: Dict[str, Any] = {
+    "provider": "ollama",
+    "model": "",
+    "ollama_host": "http://localhost:11434",
+    "lmstudio_host": "http://localhost:1234",
+    "ollama_model": "mistral",
+    "lmstudio_model": "",
+    "openai_key": "",
+    "openai_model": "gpt-4o-mini",
+    "anthropic_key": "",
+    "anthropic_model": "",
+    "google_key": "",
+    "google_model": "",
+    "mistral_key": "",
+    "mistral_model": "",
+    "alibaba_key": "",
+    "alibaba_model": "",
+    "kimi_key": "",
+    "kimi_model": "",
+    "minimax_key": "",
+    "minimax_model": "",
+    "deepseek_key": "",
+    "deepseek_model": "",
+    "zai_key": "",
+    "zai_model": "",
+    "nvidia_key": "",
+    "nvidia_model": "",
+    "meta_model": "",
+    "nemotron_model": "",
+    "openai_compatible_key": "",
+    "openai_compatible_model": "",
+    "cache": True,
+    "cache_ttl_hours": 48,
+    "redact": True,
+    "redact_emails": False,
+    "theme": "neon",
+    "telemetry": False,
+    "telemetry_endpoint": "",
+}
+
+CONFIG_DIR = user_config_path("errpilot")
+CONFIG_FILE = CONFIG_DIR / "config.toml"
+
+
+def _load() -> Dict[str, Any]:
+    if not CONFIG_FILE.exists():
+        return DEFAULTS.copy()
+    data: Dict[str, Any] = {}
+    try:
+        import tomllib
+        data = tomllib.loads(CONFIG_FILE.read_text())
+    except Exception:
+        data = {}
+    merged = DEFAULTS.copy()
+    merged.update(data)
+    return merged
+
+
+def _save(data: Dict[str, Any]) -> None:
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        import tomli_w
+        CONFIG_FILE.write_text(tomli_w.dumps(data))
+        return
+    except Exception:
+        pass
+    lines = []
+    for key, value in data.items():
+        if isinstance(value, str):
+            lines.append(f"{key} = \"{value}\"")
+        elif isinstance(value, bool):
+            lines.append(f"{key} = {'true' if value else 'false'}")
+        else:
+            lines.append(f"{key} = {value}")
+    CONFIG_FILE.write_text("\n".join(lines))
+
+
+def get_config(key: str) -> Any:
+    return _load().get(key)
+
+
+def set_config(key: str, value: Any) -> None:
+    data = _load()
+    data[key] = value
+    _save(data)
+
+
+def get_all_config() -> Dict[str, Any]:
+    return _load()

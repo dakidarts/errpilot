@@ -1,0 +1,341 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Optional
+
+import typer
+
+from .cache import clear_cache
+from .config import get_config, set_config, get_all_config
+from .context import build_context
+from .engine import analyze_error_detailed, analyze_fix_detailed, resolve_provider_config
+from .fix import build_fix_context
+from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme
+from .providers import list_providers
+
+app = typer.Typer(add_completion=False, help="AI-powered CLI to explain errors and suggest fixes.")
+providers_app = typer.Typer(add_completion=False)
+cache_app = typer.Typer(add_completion=False)
+themes_app = typer.Typer(add_completion=False)
+plugins_app = typer.Typer(add_completion=False)
+
+app.add_typer(providers_app, name="providers")
+app.add_typer(cache_app, name="cache")
+app.add_typer(themes_app, name="themes")
+app.add_typer(plugins_app, name="plugins")
+
+
+def read_stdin() -> str:
+    if sys.stdin.isatty():
+        return ""
+    return sys.stdin.read()
+
+
+def extract_section(raw: str, start_header: str, next_headers: list[str]) -> str:
+    lines = raw.splitlines()
+    try:
+        start_index = next(i for i, line in enumerate(lines) if line.startswith(start_header))
+    except StopIteration:
+        return ""
+    end_index = len(lines)
+    for i in range(start_index + 1, len(lines)):
+        if any(lines[i].startswith(h) for h in next_headers):
+            end_index = i
+            break
+    return "\n".join(lines[start_index:end_index])
+
+
+def extract_diff(raw: str) -> str:
+    return extract_section(raw, "🧾 Diff:", ["🧪 Tests:", "⚠️ Notes:"])
+
+
+@app.command()
+def analyze(
+    error: Optional[str] = typer.Argument(None, help="Error message to analyze"),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    context: Optional[list[str]] = typer.Option(None, "--context"),
+    context_lines: int = typer.Option(80, "--context-lines"),
+    context_max_files: int = typer.Option(4, "--context-max-files"),
+    context_max_bytes: int = typer.Option(200000, "--context-max-bytes"),
+    json_out: bool = typer.Option(False, "--json"),
+    raw: bool = typer.Option(False, "--raw"),
+    theme: Optional[str] = typer.Option(None, "--theme"),
+):
+    text = error or read_stdin()
+    if not text:
+        render_error("No error provided. Pass an error message or pipe input.", theme or get_config("theme"))
+        raise typer.Exit(1)
+
+    extra_context = None
+    if context:
+        extra_context = build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)
+
+    result = analyze_error_detailed(text, {
+        "provider": provider,
+        "model": model,
+        "api_key": api_key,
+        "base_url": base_url,
+        "extra_context": extra_context,
+    })
+
+    if raw:
+        typer.echo(result["raw"])
+    elif json_out:
+        typer.echo(json.dumps({"meta": result["meta"], "raw": result["raw"]}, indent=2))
+    else:
+        formatted = format_response(result["raw"], result["meta"], theme or get_config("theme"))
+        render_output(formatted, theme or get_config("theme"))
+
+
+@app.command()
+def fix(
+    log_file: Optional[Path] = typer.Argument(None, exists=False),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    max_files: int = typer.Option(4, "--max-files"),
+    context_lines: int = typer.Option(80, "--context-lines"),
+    max_file_bytes: int = typer.Option(200000, "--max-file-bytes"),
+    apply: bool = typer.Option(False, "--apply"),
+    apply_check: bool = typer.Option(False, "--apply-check"),
+    apply_stage: bool = typer.Option(False, "--apply-stage"),
+    apply_backup: Optional[Path] = typer.Option(None, "--apply-backup"),
+    apply_rollback: bool = typer.Option(False, "--apply-rollback"),
+    test: Optional[str] = typer.Option(None, "--test"),
+    json_out: bool = typer.Option(False, "--json"),
+    raw: bool = typer.Option(False, "--raw"),
+    theme: Optional[str] = typer.Option(None, "--theme"),
+):
+    log_text = read_stdin() if log_file is None else log_file.read_text()
+    if not log_text.strip():
+        render_error("No error log provided.", theme or get_config("theme"))
+        raise typer.Exit(1)
+
+    context_text = build_fix_context(log_text, Path.cwd(), max_files, context_lines, max_file_bytes)
+    result = analyze_fix_detailed(log_text, {
+        "provider": provider,
+        "model": model,
+        "api_key": api_key,
+        "base_url": base_url,
+        "extra_context": context_text,
+    })
+
+    output = result["raw"]
+    if raw:
+        typer.echo(output)
+    elif json_out:
+        typer.echo(json.dumps({"meta": result["meta"], "raw": output}, indent=2))
+    else:
+        render_output(output, theme or get_config("theme"))
+
+    if apply or apply_check:
+        diff_section = extract_diff(output)
+        if not diff_section:
+            render_error("No diff section found in fix response.", theme or get_config("theme"))
+            raise typer.Exit(1)
+        diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
+        if not diff_body:
+            render_error("Diff section is empty.", theme or get_config("theme"))
+            raise typer.Exit(1)
+        patch_path = Path(os.getenv("TMPDIR", "/tmp")) / f"errpilot-fix-{os.getpid()}.patch"
+        patch_path.write_text(diff_body)
+        if apply_backup:
+            apply_backup.write_text(diff_body)
+        args = ["git", "apply", "--check", str(patch_path)] if apply_check else ["git", "apply", str(patch_path)]
+        res = subprocess.run(args, capture_output=True, text=True)
+        if res.returncode != 0:
+            render_error(res.stderr or res.stdout, theme or get_config("theme"))
+            raise typer.Exit(1)
+        if apply_check:
+            typer.echo("Diff applies cleanly (check only).")
+        else:
+            typer.echo("Diff applied to working tree.")
+            if apply_stage:
+                subprocess.run(["git", "add", "-A"], check=False)
+
+        if test:
+            if not apply:
+                typer.echo("Skipping tests: --test requires --apply.")
+            else:
+                res = subprocess.run(test, shell=True)
+                if res.returncode != 0 and apply_rollback:
+                    subprocess.run(["git", "checkout", "--", "."], check=False)
+                    typer.echo("Tests failed; changes rolled back.")
+
+
+@app.command()
+def run(
+    command: list[str] = typer.Argument(...),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    context: Optional[list[str]] = typer.Option(None, "--context"),
+    context_lines: int = typer.Option(80, "--context-lines"),
+    context_max_files: int = typer.Option(4, "--context-max-files"),
+    context_max_bytes: int = typer.Option(200000, "--context-max-bytes"),
+    json_out: bool = typer.Option(False, "--json"),
+    raw: bool = typer.Option(False, "--raw"),
+    theme: Optional[str] = typer.Option(None, "--theme"),
+):
+    cmd = " ".join(command)
+    res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    if res.returncode == 0:
+        typer.echo("Command completed successfully — no errors detected!")
+        return
+    error_output = res.stderr or res.stdout or f"Process exited with code {res.returncode}"
+    extra_context = f"Command: {cmd}\nExit code: {res.returncode}"
+    if context:
+        extra_context += "\n\n" + build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)
+
+    result = analyze_error_detailed(error_output, {
+        "provider": provider,
+        "model": model,
+        "api_key": api_key,
+        "base_url": base_url,
+        "extra_context": extra_context,
+    })
+    if raw:
+        typer.echo(result["raw"])
+    elif json_out:
+        typer.echo(json.dumps({"meta": result["meta"], "raw": result["raw"]}, indent=2))
+    else:
+        formatted = format_response(result["raw"], result["meta"], theme or get_config("theme"))
+        render_output(formatted, theme or get_config("theme"))
+
+
+@app.command()
+def diagnose():
+    cfg = get_all_config()
+    resolved = resolve_provider_config(None, None, None, None)
+    typer.echo("\n🩺 ErrPilot Diagnostics")
+    typer.echo(f"Node: python {sys.version.split()[0]}")
+    typer.echo(f"Provider: {resolved['provider']}")
+    typer.echo(f"Model: {resolved['model']}")
+    typer.echo(f"Cache: {'enabled' if cfg.get('cache') else 'disabled'}")
+    typer.echo("")
+
+
+@app.command()
+def quickstart():
+    typer.echo("🔍 Checking environment...")
+    cfg = resolve_provider_config(None, None, None, None)
+    if cfg["type"] in ("ollama", "lmstudio"):
+        typer.echo(f"✔ Provider configured: {cfg['provider']}")
+    else:
+        typer.echo(f"{'✔' if cfg['api_key'] else '✖'} Provider configured: {cfg['provider']}")
+    typer.echo("\n🧪 Running sample error...")
+    sample = "\n".join([
+        "Traceback (most recent call last):",
+        "  File \"app.py\", line 4, in <module>",
+        "    result = \"Age: \" + 42",
+        "TypeError: can only concatenate str (not \"int\") to str",
+    ])
+    result = analyze_error_detailed(sample, {})
+    formatted = format_response(result["raw"], result["meta"], get_config("theme"))
+    render_output(formatted, get_config("theme"))
+
+
+@providers_app.command("list")
+def providers_list(details: bool = typer.Option(False, "--details")):
+    items = list_providers()
+    for p in items:
+        if details:
+            typer.echo(f"{p.id}\t{p.label}\t{p.type}\t{p.base_url}")
+        else:
+            typer.echo(p.id)
+
+
+@providers_app.command("doctor")
+def providers_doctor():
+    cfg = resolve_provider_config(None, None, None, None)
+    typer.echo("\n🔎 Provider Doctor")
+    typer.echo(f"Provider: {cfg['provider']}")
+    typer.echo(f"Model: {cfg['model']}")
+    if cfg["type"] in ("ollama", "lmstudio"):
+        typer.echo("Local provider configured.")
+    else:
+        typer.echo(f"API key set: {'yes' if cfg['api_key'] else 'no'}")
+    typer.echo("")
+
+
+@cache_app.command("clear")
+def cache_clear():
+    clear_cache()
+    typer.echo("Cache cleared.")
+
+
+@themes_app.command("list")
+def themes_list():
+    for name in get_theme("neon").keys():
+        pass
+    for name in ["neon", "mono", "ocean"]:
+        typer.echo(name)
+
+
+@plugins_app.command("list")
+def plugins_list():
+    typer.echo("python\njavascript\nrust\ngo\njava\ncpp\nc\ncsharp\nruby\nphp\ndart\nkotlin\nswift")
+
+
+@app.command()
+def config_get(key: str):
+    value = get_config(key)
+    if value is None:
+        render_error(f"Config key '{key}' is not set.", get_config("theme"))
+        raise typer.Exit(1)
+    typer.echo(f"{key} = {value}")
+
+
+@app.command()
+def config_set(key: str, value: str):
+    set_config(key, value)
+    typer.echo(f"Set {key} = {value if 'key' not in key.lower() else '****'}")
+
+
+@app.command()
+def batch(
+    inputs: list[Path],
+    max_errors: int = typer.Option(20, "--max-errors"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    blocks = []
+    for inp in inputs:
+        text = inp.read_text()
+        for block in text.split("\n\n"):
+            if "Error" in block or "Exception" in block:
+                blocks.append(block)
+                if len(blocks) >= max_errors:
+                    break
+        if len(blocks) >= max_errors:
+            break
+    results = []
+    for block in blocks:
+        results.append(analyze_error_detailed(block, {}))
+    if json_out:
+        typer.echo(json.dumps({"results": results}, indent=2))
+    else:
+        for r in results:
+            render_output(r["raw"], get_config("theme"))
+
+
+@app.callback(invoke_without_command=True)
+def main(ctx: typer.Context):
+    if ctx.invoked_subcommand is None:
+        args = ctx.args
+        if args:
+            analyze(" ".join(args))
+        else:
+            typer.echo("Use: errpilot analyze <error> or errpilot --help")
+
+
+if __name__ == "__main__":
+    app()
