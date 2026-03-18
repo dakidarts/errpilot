@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from typing import Dict, Optional
+from typing import Dict
 
+import os
 from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
@@ -31,24 +32,72 @@ THEMES: Dict[str, Dict[str, str]] = {
 }
 
 
-def get_theme(theme: str) -> Dict[str, str]:
+def get_theme(theme: str, custom_themes: Dict[str, Dict[str, str]] | None = None, custom_only: bool = False) -> Dict[str, str]:
+    custom = custom_themes or {}
+    if theme in custom:
+        return custom[theme]
+    if custom_only:
+        return THEMES["neon"]
     return THEMES.get(theme, THEMES["neon"])
 
 
-def render_output(text: str, theme: str = "neon") -> None:
-    palette = get_theme(theme)
-    console = Console()
-    panel = Panel(Text(text, style=palette["primary"]), border_style=palette["accent"])
-    console.print(panel)
+def get_available_themes(custom_themes: Dict[str, Dict[str, str]] | None = None, custom_only: bool = False) -> list[str]:
+    custom = custom_themes or {}
+    if custom_only:
+        return list(custom.keys())
+    return list(custom.keys()) + [k for k in THEMES.keys() if k not in custom]
 
 
-def render_error(message: str, theme: str = "neon") -> None:
-    palette = get_theme(theme)
-    Console().print(f"[bold {palette['danger']}]✖ {message}[/]")
+def _console_for_color() -> Console:
+    if os.getenv("ERRPILOT_NO_COLOR") == "1":
+        return Console(color_system=None, force_terminal=False)
+    return Console()
 
-def render_banner(theme: str = "neon", version: str = "") -> None:
-    palette = get_theme(theme)
-    console = Console()
+
+def _is_code_line(line: str) -> bool:
+    if line.startswith("  ") or line.startswith("\t"):
+        return True
+    stripped = line.strip()
+    starters = (
+        "result =", "const ", "let ", "var ", "def ", "class ", "return ",
+        "if ", "for ", "while ", "import ", "from ", "fn ", "struct ",
+        "impl ", "public ", "private ", "protected ", "#include", "using ",
+        "package ", "func ", "try:", "except", "catch", "throw", "new ",
+    )
+    return stripped.startswith(starters)
+
+
+def render_output(
+    text: str,
+    theme: str = "neon",
+    compact: bool = False,
+    custom_themes: Dict[str, Dict[str, str]] | None = None,
+    custom_only: bool = False,
+    highlight: bool = True,
+) -> None:
+    palette = get_theme(theme, custom_themes, custom_only)
+    console = _console_for_color()
+    lines = text.splitlines()
+    styled = Text()
+    for idx, line in enumerate(lines):
+        style = palette["accent"] if highlight and _is_code_line(line) else palette["primary"]
+        styled.append(line, style=style)
+        if idx < len(lines) - 1:
+            styled.append("\n")
+    if compact:
+        console.print(styled)
+    else:
+        panel = Panel(styled, border_style=palette["accent"])
+        console.print(panel)
+
+
+def render_error(message: str, theme: str = "neon", custom_themes: Dict[str, Dict[str, str]] | None = None, custom_only: bool = False) -> None:
+    palette = get_theme(theme, custom_themes, custom_only)
+    _console_for_color().print(f"[bold {palette['danger']}]✖ {message}[/]")
+
+def render_banner(theme: str = "neon", version: str = "", custom_themes: Dict[str, Dict[str, str]] | None = None, custom_only: bool = False) -> None:
+    palette = get_theme(theme, custom_themes, custom_only)
+    console = _console_for_color()
     art = [
         ".%%%%%%..%%%%%...%%%%%...%%%%%...%%%%%%..%%.......%%%%...%%%%%%.",
         ".%%......%%..%%..%%..%%..%%..%%....%%....%%......%%..%%....%%...",
@@ -92,7 +141,11 @@ def format_stats(meta: dict) -> str:
             parts.append("Tokens: " + " • ".join(bits))
     cache = stats.get("cache")
     if cache and cache.get("hit"):
-        parts.append("Cache: hit")
+        saved = usage.get("totalTokens") if usage else None
+        if saved is not None:
+            parts.append(f"Cache: hit • saved {saved}")
+        else:
+            parts.append("Cache: hit")
     perf = stats.get("performance")
     if perf and perf.get("tokensPerSecond"):
         parts.append(f"Speed: {perf['tokensPerSecond']:.1f} tok/s")

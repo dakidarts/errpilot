@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 from typing import List, Optional
 
+from .batch import extract_error_blocks
+
 FILE_REF_PATTERNS = [
     re.compile(r"File \"(.+?)\", line (\d+)", re.I),
     re.compile(r"\((.+?\.(?:js|ts|jsx|tsx|mjs|cjs)):(\d+):(\d+)\)"),
@@ -32,6 +34,24 @@ def extract_file_refs(text: str) -> List[dict]:
     return refs
 
 
+def normalize_path(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    return re.sub(r"[\s),;]+$", "", raw)
+
+
+def dedupe_file_refs(refs: List[dict]) -> List[dict]:
+    seen = set()
+    out = []
+    for ref in refs:
+        key = f"{ref.get('file')}:{ref.get('line') or ''}:{ref.get('col') or ''}"
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(ref)
+    return out
+
+
 def format_numbered_lines(lines: List[str], start_line: int) -> str:
     width = len(str(start_line + len(lines) - 1)) if lines else 1
     return "\n".join([f"{str(start_line + i).rjust(width)} | {line}" for i, line in enumerate(lines)])
@@ -58,27 +78,105 @@ def read_snippet_from_stream(path: Path, center_line: Optional[int], context_lin
     return {"lines": lines, "start_line": start_line, "end_line": min(end_line, total), "total_lines": total, "truncated": truncated}
 
 
-def build_fix_context(log_text: str, base_dir: Path, max_files: int, context_lines: int, max_bytes: int):
-    refs = extract_file_refs(log_text)
-    files = []
-    for ref in refs:
-        file_path = Path(ref["file"])
-        if not file_path.is_absolute():
-            file_path = base_dir / file_path
-        files.append({"path": file_path, "line": ref.get("line")})
-        if len(files) >= max_files:
-            break
+def read_file_context(path: Path, line: Optional[int], context_lines: int, max_bytes: int, full_file: bool, snippet_only: bool) -> dict:
+    size = path.stat().st_size
+    include_full = full_file or (not snippet_only and size <= max_bytes)
+    if include_full:
+        content = path.read_text(encoding="utf-8", errors="ignore").split("\n")
+        return {
+            "mode": "full",
+            "start_line": 1,
+            "end_line": len(content),
+            "content": format_numbered_lines(content, 1),
+            "total_lines": len(content),
+        }
+    snippet = read_snippet_from_stream(path, line, max(context_lines, 5), max_bytes)
+    return {
+        "mode": "snippet",
+        "start_line": snippet["start_line"],
+        "end_line": snippet["end_line"],
+        "content": format_numbered_lines(snippet["lines"], snippet["start_line"]),
+        "total_lines": snippet["total_lines"],
+        "truncated": snippet["truncated"],
+    }
 
-    lines = [f"Working directory: {base_dir}", f"Files included: {len(files)}"]
-    for entry in files:
-        path = entry["path"]
+
+def build_fix_context(
+    log_text: str,
+    base_dir: Path,
+    max_files: int,
+    context_lines: int,
+    max_bytes: int,
+    max_blocks: int = 20,
+    max_lines_per_block: int = 120,
+    block_index: int = 0,
+    include: Optional[List[str]] = None,
+    full_file: bool = False,
+    snippet_only: bool = False,
+):
+    blocks = extract_error_blocks(log_text, max_blocks=max_blocks, max_lines_per_block=max_lines_per_block)
+    block_index = max(0, block_index)
+    error_block = blocks[block_index] if blocks else log_text.strip()
+
+    refs = dedupe_file_refs(extract_file_refs(error_block))
+    include = include or []
+    all_files = [ref.get("file") for ref in refs] + include
+
+    seen = set()
+    files: List[str] = []
+    for raw in all_files:
+        normalized = normalize_path(raw)
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        files.append(normalized)
+
+    selected = files[:max_files]
+    contexts = []
+    for file in selected:
+        path = Path(file)
+        if not path.is_absolute():
+            path = base_dir / path
         if not path.exists():
-            lines.append(f"\nFILE: {path}")
+            contexts.append({"file": file, "missing": True})
+            continue
+        ref = next((r for r in refs if r.get("file") == file), {})
+        ctx = read_file_context(path, ref.get("line"), context_lines, max_bytes, full_file, snippet_only)
+        contexts.append({
+            "file": file,
+            "missing": False,
+            "line": ref.get("line"),
+            "col": ref.get("col"),
+            "context": ctx,
+        })
+
+    lines = [
+        f"Working directory: {base_dir}",
+        f"Selected error block: {block_index + 1} of {len(blocks) or 1}",
+    ]
+    if not contexts:
+        lines.append("No file references detected.")
+
+    for entry in contexts:
+        if entry.get("missing"):
+            lines.append(f"\nFILE: {entry['file']}")
             lines.append("STATUS: missing (file not found)")
             continue
-        snippet = read_snippet_from_stream(path, entry.get("line"), context_lines, max_bytes)
-        lines.append(f"\nFILE: {path}")
-        lines.append(f"RANGE: lines {snippet['start_line']}-{snippet['end_line']} of {snippet['total_lines']}")
+        ctx = entry["context"]
+        if ctx["mode"] == "full":
+            range_line = f"lines 1-{ctx['total_lines']}"
+        else:
+            range_line = f"lines {ctx['start_line']}-{ctx['end_line']} of {ctx['total_lines']}"
+        hint = ""
+        if entry.get("line"):
+            hint = f" (error line: {entry['line']}{':' + str(entry['col']) if entry.get('col') else ''})"
+        lines.append(f"\nFILE: {entry['file']}{hint}")
+        lines.append(f"RANGE: {range_line}")
         lines.append("CONTENT:")
-        lines.append(format_numbered_lines(snippet["lines"], snippet["start_line"]))
-    return "\n".join(lines)
+        lines.append(ctx["content"])
+
+    return {
+        "error_block": error_block,
+        "context_text": "\n".join(lines),
+        "file_contexts": contexts,
+    }

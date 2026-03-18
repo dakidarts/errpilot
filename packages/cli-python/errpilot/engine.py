@@ -22,7 +22,7 @@ from .redact import redact_text
 from .telemetry import send_telemetry
 
 
-def resolve_provider_config(provider: str | None, model: str | None, base_url: str | None, api_key: str | None):
+def resolve_provider_config(provider: str | None, model: str | None, base_url: str | None, api_key: str | None, allow_missing: bool = False):
     provider = provider or get_config("provider")
     preset = get_preset(provider)
     if not preset:
@@ -44,11 +44,12 @@ def resolve_provider_config(provider: str | None, model: str | None, base_url: s
         cfg["host"] = get_config("lmstudio_host")
         if not cfg["model"]:
             cfg["model"] = get_config("lmstudio_model")
-    if preset.type not in ("ollama", "lmstudio"):
-        if not cfg.get("api_key"):
-            raise ValueError(f"API key is required for provider '{provider}'.")
-    if not cfg.get("model"):
-        raise ValueError(f"Model is required for provider '{provider}'.")
+    if not allow_missing:
+        if preset.type not in ("ollama", "lmstudio"):
+            if not cfg.get("api_key"):
+                raise ValueError(f"API key is required for provider '{provider}'.")
+        if not cfg.get("model"):
+            raise ValueError(f"Model is required for provider '{provider}'.")
     return cfg
 
 

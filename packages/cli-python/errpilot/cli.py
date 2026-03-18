@@ -4,6 +4,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -11,13 +13,14 @@ import typer
 from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.table import Table
 from rich.console import Console
+from rich.text import Text
 
 from .cache import clear_cache
-from .config import get_config, set_config, get_all_config
+from .config import get_config, set_config, get_all_config, reset_config
 from .context import build_context
 from .engine import analyze_error_detailed, analyze_fix_detailed, resolve_provider_config
 from .fix import build_fix_context
-from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner
+from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner, get_available_themes, THEMES
 from .ci import extract_location, build_annotation
 from . import __version__
 from .providers import (
@@ -31,14 +34,17 @@ from .providers import (
     probe_ollama,
     probe_lmstudio,
 )
+from .batch import extract_error_blocks
 
 app = typer.Typer(add_completion=False, help="AI-powered CLI to explain errors and suggest fixes.")
+config_app = typer.Typer(add_completion=False)
 providers_app = typer.Typer(add_completion=False)
 cache_app = typer.Typer(add_completion=False)
 themes_app = typer.Typer(add_completion=False)
 plugins_app = typer.Typer(add_completion=False)
 fix_app = typer.Typer(add_completion=False, invoke_without_command=True)
 
+app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
 app.add_typer(cache_app, name="cache")
 app.add_typer(themes_app, name="themes")
@@ -52,14 +58,60 @@ def read_stdin() -> str:
     return sys.stdin.read()
 
 
-def should_render_banner(json_out: bool, raw: bool) -> bool:
+def should_render_banner(json_out: bool, raw: bool, compact: bool = False) -> bool:
     if json_out or raw:
+        return False
+    if compact:
         return False
     if "--help" in sys.argv or "-h" in sys.argv:
         return False
     if os.getenv("GITHUB_ACTIONS") == "true":
         return False
     return True
+
+
+def should_animate(json_out: bool, raw: bool, compact: bool) -> bool:
+    if json_out or raw or compact:
+        return False
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        return False
+    return sys.stdout.isatty()
+
+
+def apply_color_setting(no_color: bool) -> None:
+    if no_color:
+        os.environ["ERRPILOT_NO_COLOR"] = "1"
+    else:
+        os.environ.pop("ERRPILOT_NO_COLOR", None)
+
+
+def get_theme_config():
+    cfg = get_all_config()
+    return cfg.get("custom_themes") or {}, bool(cfg.get("custom_themes_only"))
+
+def start_wave_animation(theme: str, custom_themes: dict | None = None, custom_only: bool = False) -> threading.Event:
+    palette = get_theme(theme, custom_themes, custom_only)
+    console = Console()
+    message = "🚀 ErrPilot — AI Error Message Translator"
+    stop_event = threading.Event()
+
+    def run() -> None:
+        idx = 0
+        length = len(message)
+        while not stop_event.is_set():
+            text = Text(message, style=palette["muted"])
+            if length:
+                text.stylize(palette["accent"], idx % length, (idx % length) + 1)
+            console.print(text, end="\r", soft_wrap=False)
+            console.file.flush()
+            idx += 1
+            time.sleep(0.08)
+        console.print(" " * (len(message) + 2), end="\r", soft_wrap=False)
+        console.file.flush()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return stop_event
 
 
 def extract_section(raw: str, start_header: str, next_headers: list[str]) -> str:
@@ -80,6 +132,10 @@ def extract_diff(raw: str) -> str:
     return extract_section(raw, "🧾 Diff:", ["🧪 Tests:", "⚠️ Notes:"])
 
 
+def extract_patched_files(raw: str) -> str:
+    return extract_section(raw, "📁 Patched Files:", ["🧾 Diff:", "🧪 Tests:", "⚠️ Notes:"])
+
+
 @app.command()
 def analyze(
     error: Optional[str] = typer.Argument(None, help="Error message to analyze"),
@@ -93,6 +149,13 @@ def analyze(
     context_max_bytes: int = typer.Option(200000, "--context-max-bytes"),
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
+    compact: bool = typer.Option(False, "--compact"),
+    cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
+    cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
+    redact_emails: bool = typer.Option(False, "--redact-emails"),
+    no_color: bool = typer.Option(False, "--no-color"),
+    no_highlight: bool = typer.Option(False, "--no-highlight"),
     ci: bool = typer.Option(False, "--ci"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
@@ -100,20 +163,33 @@ def analyze(
     if not text:
         render_error("No error provided. Pass an error message or pipe input.", theme or get_config("theme"))
         raise typer.Exit(1)
-    if should_render_banner(json_out, raw):
-        render_banner(theme or get_config("theme"), __version__)
+    apply_color_setting(no_color)
+    custom_themes, custom_only = get_theme_config()
+    if should_render_banner(json_out, raw, compact):
+        render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
 
     extra_context = None
     if context:
         extra_context = build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)["context_text"]
 
-    result = analyze_error_detailed(text, {
-        "provider": provider,
-        "model": model,
-        "api_key": api_key,
-        "base_url": base_url,
-        "extra_context": extra_context,
-    })
+    wave = None
+    if should_animate(json_out, raw, compact):
+        wave = start_wave_animation(theme or get_config("theme"), custom_themes, custom_only)
+    try:
+        result = analyze_error_detailed(text, {
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "extra_context": extra_context,
+            "cache": cache,
+            "cache_ttl_hours": cache_ttl,
+            "redact": redact,
+            "redact_emails": redact_emails,
+        })
+    finally:
+        if wave:
+            wave.set()
 
     if raw:
         typer.echo(result["raw"])
@@ -129,13 +205,18 @@ def analyze(
             message = f"{title} — {detail}" if detail else title
             typer.echo(build_annotation("error", message, **loc))
             raise typer.Exit(1)
-        render_output(formatted, theme or get_config("theme"))
+        render_output(formatted, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
 
 @fix_app.callback()
 def fix(
     ctx: typer.Context,
     log_file: Optional[Path] = typer.Argument(None, exists=False),
+    log: Optional[Path] = typer.Option(None, "--log"),
+    stdin: bool = typer.Option(False, "--stdin"),
+    block: int = typer.Option(0, "--block"),
+    max_blocks: int = typer.Option(20, "--max-blocks"),
+    max_lines_per_block: int = typer.Option(120, "--max-lines-per-block"),
     provider: Optional[str] = typer.Option(None, "--provider", "-p"),
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
@@ -143,65 +224,115 @@ def fix(
     max_files: int = typer.Option(4, "--max-files"),
     context_lines: int = typer.Option(80, "--context-lines"),
     max_file_bytes: int = typer.Option(200000, "--max-file-bytes"),
+    full_file: bool = typer.Option(False, "--full-file"),
+    snippet: bool = typer.Option(False, "--snippet"),
+    include: Optional[list[Path]] = typer.Option(None, "--include"),
+    out: Optional[Path] = typer.Option(None, "--out"),
+    diff_only: bool = typer.Option(False, "--diff-only"),
+    code_only: bool = typer.Option(False, "--code-only"),
     apply: bool = typer.Option(False, "--apply"),
     apply_check: bool = typer.Option(False, "--apply-check"),
     apply_stage: bool = typer.Option(False, "--apply-stage"),
     apply_backup: Optional[Path] = typer.Option(None, "--apply-backup"),
     apply_rollback: bool = typer.Option(False, "--apply-rollback"),
     test: Optional[str] = typer.Option(None, "--test"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
+    compact: bool = typer.Option(False, "--compact"),
+    cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
+    cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
+    redact_emails: bool = typer.Option(False, "--redact-emails"),
+    no_color: bool = typer.Option(False, "--no-color"),
+    no_highlight: bool = typer.Option(False, "--no-highlight"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     if ctx.invoked_subcommand is not None:
         return
+    if dry_run:
+        return
     progress = None
-    if not raw and not json_out:
+    if not raw and not json_out and not compact:
         progress = Progress(SpinnerColumn(), TextColumn("{task.description}"), TimeElapsedColumn(), transient=True)
         progress.start()
         task = progress.add_task("Reading error log...", total=None)
-    log_text = read_stdin() if log_file is None else log_file.read_text()
+    apply_color_setting(no_color)
+    custom_themes, custom_only = get_theme_config()
+    if stdin:
+        log_text = read_stdin()
+    else:
+        target = log or log_file
+        log_text = read_stdin() if target is None else target.read_text()
     if progress:
         progress.update(task, description="Collecting context...")
     if not log_text.strip():
         render_error("No error log provided.", theme or get_config("theme"))
         raise typer.Exit(1)
-    if should_render_banner(json_out, raw):
-        render_banner(theme or get_config("theme"), __version__)
+    if should_render_banner(json_out, raw, compact):
+        render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
 
-    context_text = build_fix_context(log_text, Path.cwd(), max_files, context_lines, max_file_bytes)
+    context_payload = build_fix_context(
+        log_text,
+        Path.cwd(),
+        max_files,
+        context_lines,
+        max_file_bytes,
+        max_blocks=max_blocks,
+        max_lines_per_block=max_lines_per_block,
+        block_index=block,
+        include=[str(p) for p in include] if include else None,
+        full_file=full_file,
+        snippet_only=snippet,
+    )
+    error_block = context_payload["error_block"]
+    context_text = context_payload["context_text"]
     if progress:
         progress.update(task, description="Analyzing with provider...")
-    result = analyze_fix_detailed(log_text, {
+    result = analyze_fix_detailed(error_block, {
         "provider": provider,
         "model": model,
         "api_key": api_key,
         "base_url": base_url,
         "extra_context": context_text,
+        "cache": cache,
+        "cache_ttl_hours": cache_ttl,
+        "redact": redact,
+        "redact_emails": redact_emails,
     })
     if progress:
         progress.stop()
 
     output = result["raw"]
     if raw:
+        if out:
+            out.write_text(output)
         typer.echo(output)
     elif json_out:
+        if out:
+            out.write_text(output)
         typer.echo(json.dumps({"meta": result["meta"], "raw": output}, indent=2))
     else:
-        if not apply:
+        if diff_only:
+            output = extract_diff(output) or output
+        if code_only:
+            output = extract_patched_files(output) or output
+        if out:
+            out.write_text(output)
+        if not apply and not diff_only and not code_only:
             diff_section = extract_diff(output)
-            render_output(diff_section or output, theme or get_config("theme"))
+            render_output(diff_section or output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
         else:
-            render_output(output, theme or get_config("theme"))
+            render_output(output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
     if apply or apply_check:
-        diff_section = extract_diff(output)
+        diff_section = extract_diff(result["raw"])
         if not diff_section:
-            render_error("No diff section found in fix response.", theme or get_config("theme"))
+            render_error("No diff section found in fix response.", theme or get_config("theme"), custom_themes, custom_only)
             raise typer.Exit(1)
         diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
         if not diff_body:
-            render_error("Diff section is empty.", theme or get_config("theme"))
+            render_error("Diff section is empty.", theme or get_config("theme"), custom_themes, custom_only)
             raise typer.Exit(1)
         patch_path = Path(os.getenv("TMPDIR", "/tmp")) / f"errpilot-fix-{os.getpid()}.patch"
         patch_path.write_text(diff_body)
@@ -245,15 +376,24 @@ def fix_pwd(
     apply: bool = typer.Option(False, "--apply"),
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
+    compact: bool = typer.Option(False, "--compact"),
+    cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
+    cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
+    redact_emails: bool = typer.Option(False, "--redact-emails"),
+    no_color: bool = typer.Option(False, "--no-color"),
+    no_highlight: bool = typer.Option(False, "--no-highlight"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     progress = None
-    if not raw and not json_out:
+    if not raw and not json_out and not compact:
         progress = Progress(SpinnerColumn(), TextColumn("{task.description}"), TimeElapsedColumn(), transient=True)
         progress.start()
         task = progress.add_task("Collecting context...", total=None)
-    if should_render_banner(json_out, raw):
-        render_banner(theme or get_config("theme"), __version__)
+    apply_color_setting(no_color)
+    custom_themes, custom_only = get_theme_config()
+    if should_render_banner(json_out, raw, compact):
+        render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
     files = [str(p) for p in file] if file else []
     dirs = [str(p) for p in dir] if dir else []
     if discover:
@@ -272,6 +412,10 @@ def fix_pwd(
         "api_key": api_key,
         "base_url": base_url,
         "extra_context": context_text,
+        "cache": cache,
+        "cache_ttl_hours": cache_ttl,
+        "redact": redact,
+        "redact_emails": redact_emails,
     })
     if progress:
         progress.stop()
@@ -291,7 +435,7 @@ def fix_pwd(
                 else:
                     table.add_row(str(entry["file"]), "ok")
             console.print(table)
-        render_output(result["raw"], theme or get_config("theme"))
+        render_output(result["raw"], theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
 
 @app.command()
@@ -307,6 +451,13 @@ def run(
     context_max_bytes: int = typer.Option(200000, "--context-max-bytes"),
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
+    compact: bool = typer.Option(False, "--compact"),
+    cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
+    cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
+    redact_emails: bool = typer.Option(False, "--redact-emails"),
+    no_color: bool = typer.Option(False, "--no-color"),
+    no_highlight: bool = typer.Option(False, "--no-highlight"),
     ci: bool = typer.Option(False, "--ci"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
@@ -317,18 +468,31 @@ def run(
         return
     error_output = res.stderr or res.stdout or f"Process exited with code {res.returncode}"
     extra_context = f"Command: {cmd}\nExit code: {res.returncode}"
-    if should_render_banner(json_out, raw):
-        render_banner(theme or get_config("theme"), __version__)
+    apply_color_setting(no_color)
+    custom_themes, custom_only = get_theme_config()
+    if should_render_banner(json_out, raw, compact):
+        render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
     if context:
         extra_context += "\n\n" + build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)["context_text"]
 
-    result = analyze_error_detailed(error_output, {
-        "provider": provider,
-        "model": model,
-        "api_key": api_key,
-        "base_url": base_url,
-        "extra_context": extra_context,
-    })
+    wave = None
+    if should_animate(json_out, raw, compact):
+        wave = start_wave_animation(theme or get_config("theme"), custom_themes, custom_only)
+    try:
+        result = analyze_error_detailed(error_output, {
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "extra_context": extra_context,
+            "cache": cache,
+            "cache_ttl_hours": cache_ttl,
+            "redact": redact,
+            "redact_emails": redact_emails,
+        })
+    finally:
+        if wave:
+            wave.set()
     if raw:
         typer.echo(result["raw"])
     elif json_out:
@@ -343,7 +507,7 @@ def run(
             message = f"{title} — {detail}" if detail else title
             typer.echo(build_annotation("error", message, **loc))
             raise typer.Exit(1)
-        render_output(formatted, theme or get_config("theme"))
+        render_output(formatted, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
 
 @app.command()
@@ -360,14 +524,21 @@ def diagnose():
 
 @app.command()
 def quickstart():
-    render_banner(get_config("theme"), __version__)
+    custom_themes, custom_only = get_theme_config()
+    render_banner(get_config("theme"), __version__, custom_themes, custom_only)
     typer.echo("🔍 Checking environment...")
     cfg = resolve_provider_config(None, None, None, None)
     if cfg["type"] == "ollama":
-        ok = probe_ollama(cfg["host"], cfg["model"])
+        try:
+            ok = probe_ollama(cfg["host"], cfg["model"])
+        except Exception:
+            ok = False
         typer.echo(f"  {'✔' if ok else '✖'} Ollama detected")
     if cfg["type"] == "lmstudio":
-        ok = probe_lmstudio(cfg["host"], cfg["model"])
+        try:
+            ok = probe_lmstudio(cfg["host"], cfg["model"])
+        except Exception:
+            ok = False
         typer.echo(f"  {'✔' if ok else '✖'} LM Studio detected")
     if cfg["type"] not in ("ollama", "lmstudio"):
         typer.echo(f"  {'✔' if cfg['api_key'] else '✖'} Provider configured: {cfg['provider']}")
@@ -380,72 +551,184 @@ def quickstart():
         "    result = \"Age: \" + 42",
         "TypeError: can only concatenate str (not \"int\") to str",
     ])
-    result = analyze_error_detailed(sample, {})
+    try:
+        result = analyze_error_detailed(sample, {})
+    except Exception as exc:
+        render_error(str(exc), get_config("theme"), custom_themes, custom_only)
+        return
     formatted = format_response(result["raw"], result["meta"], get_config("theme"))
-    render_output(formatted, get_config("theme"))
+    render_output(formatted, get_config("theme"), custom_themes=custom_themes, custom_only=custom_only, highlight=True)
 
 
 @providers_app.command("list")
-def providers_list(details: bool = typer.Option(False, "--details")):
-    items = list_providers()
+def providers_list(
+    provider: Optional[str] = typer.Option(None, "--provider"),
+    active: bool = typer.Option(False, "--active"),
+    json_out: bool = typer.Option(False, "--json"),
+    env: bool = typer.Option(False, "--env"),
+    missing: bool = typer.Option(False, "--missing"),
+    details: bool = typer.Option(False, "--details"),
+):
+    presets = list_providers()
+    all_cfg = get_all_config()
+    active_provider = all_cfg.get("provider") or "ollama"
+    items = []
+    for preset in presets:
+        env_key = preset.api_key_env or ""
+        cfg_key = preset.api_key_config or ""
+        model_key = preset.model_config or ""
+        env_value = os.getenv(env_key) if env_key else ""
+        cfg_value = all_cfg.get(cfg_key) if cfg_key else ""
+        has_key = True if preset.type in ("ollama", "lmstudio") else bool(env_value or cfg_value)
+        items.append({
+            "id": preset.id,
+            "label": preset.label or preset.id,
+            "type": preset.type,
+            "baseUrl": preset.base_url,
+            "apiKeyEnv": env_key,
+            "apiKeyConfig": cfg_key,
+            "modelConfig": model_key,
+            "hasKey": has_key,
+            "active": preset.id == active_provider,
+            "deprecated": bool(preset.deprecated),
+        })
+
+    if not provider:
+        items = [p for p in items if not p["deprecated"]]
+
+    if provider:
+        items = [p for p in items if p["id"] == provider]
+        if not items:
+            render_error(f"Unknown provider '{provider}'.", get_config("theme"))
+            raise typer.Exit(1)
+
+    if active:
+        items = [p for p in items if p["active"]]
+
+    if missing:
+        items = [p for p in items if not p["hasKey"]]
+
+    if json_out:
+        typer.echo(json.dumps(items, indent=2))
+        return
+
+    if env:
+        for p in items:
+            if p["apiKeyEnv"]:
+                typer.echo(f"export {p['apiKeyEnv']}=")
+        return
+
+    custom_themes, custom_only = get_theme_config()
+    palette = get_theme(get_config("theme"), custom_themes, custom_only)
+    console = Console()
+    console.print("")
+    console.print(f"[bold {palette['primary']}]  🔌 Providers[/]")
+    console.print(f"[{palette['muted']}]  {'─' * 20}[/]")
     for p in items:
+        status = f"[{palette['success']}]active[/]" if p["active"] else f"[{palette['muted']}]idle[/]"
+        key_status = f"[{palette['success']}]key set[/]" if p["hasKey"] else f"[{palette['accent']}]key missing[/]"
+        console.print(f"  [{palette['primary']}]{p['id']}[/] [{palette['muted']}]({p['label']})[/] — {status}, {key_status}")
         if details:
-            typer.echo(f"{p.id}\t{p.label}\t{p.type}\t{p.base_url}")
-        else:
-            typer.echo(p.id)
+            if p["baseUrl"]:
+                console.print(f"    baseUrl: {p['baseUrl']}")
+            if p["apiKeyEnv"]:
+                console.print(f"    env: {p['apiKeyEnv']}")
+            if p["apiKeyConfig"]:
+                console.print(f"    config: {p['apiKeyConfig']}")
+            if p["modelConfig"]:
+                console.print(f"    model: {p['modelConfig']}")
+            console.print(f"    type: {p['type']}")
+    console.print("")
 
 
 @providers_app.command("doctor")
 def providers_doctor(
+    provider: Optional[str] = typer.Option(None, "--provider"),
+    active: bool = typer.Option(False, "--active"),
+    model: Optional[str] = typer.Option(None, "--model"),
+    timeout: int = typer.Option(5000, "--timeout"),
     probe: bool = typer.Option(False, "--probe"),
     all_models: Optional[int] = typer.Option(None, "--all-models"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    json_out: bool = typer.Option(False, "--json"),
 ):
-    cfg = resolve_provider_config(None, None, base_url, None)
-    typer.echo("\n🔎 Provider Doctor")
-    typer.echo(f"Provider: {cfg['provider']}")
-    typer.echo(f"Model: {cfg['model']}")
-    if cfg["type"] in ("ollama", "lmstudio"):
-        typer.echo("Local provider configured.")
-    else:
-        typer.echo(f"API key set: {'yes' if cfg['api_key'] else 'no'}")
+    presets = list_providers()
+    all_cfg = get_all_config()
+    active_provider = all_cfg.get("provider") or "ollama"
+    list_items = [p for p in presets if not p.deprecated]
+    if provider:
+        list_items = [p for p in list_items if p.id == provider]
+        if not list_items:
+            render_error(f"Unknown provider '{provider}'.", get_config("theme"))
+            raise typer.Exit(1)
+    if active:
+        list_items = [p for p in list_items if p.id == active_provider]
 
-    if probe:
-        ok = False
-        if cfg["type"] == "ollama":
-            ok = probe_ollama(cfg["host"], cfg["model"])
-        elif cfg["type"] == "lmstudio":
-            ok = probe_lmstudio(cfg["host"], cfg["model"])
-        elif cfg["type"] == "anthropic":
-            ok = probe_anthropic(cfg["base_url"], cfg["api_key"], cfg["model"])
-        elif cfg["type"] == "google":
-            ok = probe_google(cfg["base_url"], cfg["api_key"], cfg["model"])
-        else:
-            ok = probe_openai_compat(cfg["base_url"], cfg["api_key"], cfg["model"])
-        typer.echo(f"Probe: {'ok' if ok else 'failed'}")
-
-    if all_models:
-        models = []
-        try:
-            if cfg["type"] == "ollama":
-                models = list_models_ollama(cfg["host"])
+    results = []
+    for preset in list_items:
+        cfg = resolve_provider_config(preset.id, model, base_url, None, allow_missing=True)
+        item = {
+            "provider": cfg["provider"],
+            "model": cfg["model"],
+            "type": cfg["type"],
+            "base_url": cfg.get("base_url"),
+            "api_key_set": bool(cfg.get("api_key")) if cfg["type"] not in ("ollama", "lmstudio") else True,
+        }
+        if probe:
+            if not cfg.get("model") or (cfg["type"] not in ("ollama", "lmstudio") and not cfg.get("api_key")):
+                item["probe"] = False
+            elif cfg["type"] == "ollama":
+                item["probe"] = probe_ollama(cfg["host"], cfg["model"], timeout=timeout / 1000)
             elif cfg["type"] == "lmstudio":
-                models = list_models_lmstudio(cfg["host"])
+                item["probe"] = probe_lmstudio(cfg["host"], cfg["model"], timeout=timeout / 1000)
+            elif cfg["type"] == "anthropic":
+                item["probe"] = probe_anthropic(cfg["base_url"], cfg["api_key"], cfg["model"], timeout=timeout / 1000)
+            elif cfg["type"] == "google":
+                item["probe"] = probe_google(cfg["base_url"], cfg["api_key"], cfg["model"], timeout=timeout / 1000)
             else:
-                models = list_models_openai_compat(cfg["base_url"], cfg["api_key"])
-        except Exception:
+                item["probe"] = probe_openai_compat(cfg["base_url"], cfg["api_key"], cfg["model"], timeout=timeout / 1000)
+        if all_models:
             models = []
-        if models:
-            typer.echo("\nModels:")
-            for name in models[:all_models]:
-                typer.echo(f"  {name}")
-            if len(models) > all_models:
-                typer.echo(f"  … and {len(models) - all_models} more")
-            if cfg["model"] and cfg["model"] not in models:
-                typer.echo(f"\n⚠️  Configured model not found: {cfg['model']}")
+            try:
+                if cfg["type"] == "ollama":
+                    models = list_models_ollama(cfg["host"], timeout=timeout / 1000)
+                elif cfg["type"] == "lmstudio":
+                    models = list_models_lmstudio(cfg["host"], timeout=timeout / 1000)
+                else:
+                    models = list_models_openai_compat(cfg["base_url"], cfg["api_key"], timeout=timeout / 1000)
+            except Exception:
+                models = []
+            item["models"] = models
+            item["missing_model"] = cfg["model"] not in models if models else False
+        results.append(item)
+
+    if json_out:
+        typer.echo(json.dumps(results, indent=2))
+        return
+
+    typer.echo("\n🔎 Provider Doctor")
+    for item in results:
+        typer.echo(f"Provider: {item['provider']}")
+        typer.echo(f"Model: {item['model']}")
+        if item["type"] in ("ollama", "lmstudio"):
+            typer.echo("Local provider configured.")
         else:
-            typer.echo("\nModels: unavailable")
-    typer.echo("")
+            typer.echo(f"API key set: {'yes' if item['api_key_set'] else 'no'}")
+        if probe:
+            typer.echo(f"Probe: {'ok' if item.get('probe') else 'failed'}")
+        if all_models:
+            models = item.get("models") or []
+            if models:
+                typer.echo("\nModels:")
+                for name in models[:all_models]:
+                    typer.echo(f"  {name}")
+                if len(models) > all_models:
+                    typer.echo(f"  … and {len(models) - all_models} more")
+                if item.get("missing_model"):
+                    typer.echo(f"\n⚠️  Configured model not found: {item['model']}")
+            else:
+                typer.echo("\nModels: unavailable")
+        typer.echo("")
 
 
 @cache_app.command("clear")
@@ -455,9 +738,65 @@ def cache_clear():
 
 
 @themes_app.command("list")
-def themes_list():
-    for name in ["neon", "mono", "ocean"]:
+def themes_list(custom_only: bool = typer.Option(False, "--custom-only")):
+    cfg = get_all_config()
+    custom = cfg.get("custom_themes") or {}
+    custom_flag = custom_only or bool(cfg.get("custom_themes_only"))
+    for name in get_available_themes(custom, custom_flag):
         typer.echo(name)
+
+
+@themes_app.command("set")
+def themes_set(name: str):
+    cfg = get_all_config()
+    custom = cfg.get("custom_themes") or {}
+    custom_only = bool(cfg.get("custom_themes_only"))
+    if name not in get_available_themes(custom, custom_only):
+        render_error(f"Unknown theme '{name}'.", get_config("theme"))
+        raise typer.Exit(1)
+    set_config("theme", name)
+    typer.echo(f"Theme set to {name}.")
+
+
+@themes_app.command("export")
+def themes_export(file: Path, only_custom: bool = typer.Option(False, "--only-custom")):
+    cfg = get_all_config()
+    custom = cfg.get("custom_themes") or {}
+    data = custom if only_custom else {**THEMES, **custom}
+    file.write_text(json.dumps(data, indent=2))
+    typer.echo(f"Exported themes to {file}.")
+
+
+@themes_app.command("import")
+def themes_import(
+    file: Path,
+    replace: bool = typer.Option(False, "--replace"),
+    replace_defaults: bool = typer.Option(False, "--replace-defaults"),
+):
+    raw = file.read_text()
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not data:
+        render_error("No valid themes found in file.", get_config("theme"))
+        raise typer.Exit(1)
+    cfg = get_all_config()
+    existing = cfg.get("custom_themes") or {}
+    if replace:
+        existing = {}
+    existing.update(data)
+    set_config("custom_themes", existing)
+    if replace_defaults:
+        set_config("custom_themes_only", True)
+    typer.echo(f"Imported {len(data)} theme(s).")
+
+
+@themes_app.command("preview")
+def themes_preview(custom_only: bool = typer.Option(False, "--custom-only")):
+    cfg = get_all_config()
+    custom = cfg.get("custom_themes") or {}
+    custom_flag = custom_only or bool(cfg.get("custom_themes_only"))
+    themes = get_available_themes(custom, custom_flag)
+    for name in themes:
+        render_output(f"Theme preview: {name}", name, compact=False, custom_themes=custom, custom_only=custom_flag, highlight=True)
 
 
 @plugins_app.command("list")
@@ -465,7 +804,7 @@ def plugins_list():
     typer.echo("python\njavascript\nrust\ngo\njava\ncpp\nc\ncsharp\nruby\nphp\ndart\nkotlin\nswift")
 
 
-@app.command()
+@config_app.command("get")
 def config_get(key: str):
     value = get_config(key)
     if value is None:
@@ -474,45 +813,90 @@ def config_get(key: str):
     typer.echo(f"{key} = {value}")
 
 
-@app.command()
+@config_app.command("set")
 def config_set(key: str, value: str):
     set_config(key, value)
     typer.echo(f"Set {key} = {value if 'key' not in key.lower() else '****'}")
+
+
+@config_app.command("list")
+def config_list():
+    data = get_all_config()
+    for key in sorted(data.keys()):
+        val = data[key]
+        if "key" in key.lower() and val:
+            val = "****"
+        typer.echo(f"{key} = {val}")
+
+
+@config_app.command("reset")
+def config_reset():
+    reset_config()
+    typer.echo("Configuration reset to defaults.")
 
 
 @app.command()
 def batch(
     inputs: list[Path],
     max_errors: int = typer.Option(20, "--max-errors"),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    compact: bool = typer.Option(False, "--compact"),
+    raw: bool = typer.Option(False, "--raw"),
+    summary_only: bool = typer.Option(False, "--summary-only"),
+    cache: bool = typer.Option(True, "--no-cache", is_flag=True, flag_value=False),
+    cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    redact: bool = typer.Option(True, "--no-redact", is_flag=True, flag_value=False),
+    redact_emails: bool = typer.Option(False, "--redact-emails"),
+    no_color: bool = typer.Option(False, "--no-color"),
+    no_highlight: bool = typer.Option(False, "--no-highlight"),
+    theme: Optional[str] = typer.Option(None, "--theme"),
+    ci: bool = typer.Option(False, "--ci"),
     json_out: bool = typer.Option(False, "--json"),
 ):
-    blocks = []
+    apply_color_setting(no_color)
+    custom_themes, custom_only = get_theme_config()
+    texts = []
     for inp in inputs:
-        text = inp.read_text()
-        for block in text.split("\n\n"):
-            if "Error" in block or "Exception" in block:
-                blocks.append(block)
-                if len(blocks) >= max_errors:
-                    break
+        texts.append(inp.read_text())
+    blocks = []
+    for text in texts:
+        blocks.extend(extract_error_blocks(text, max_blocks=max_errors))
         if len(blocks) >= max_errors:
             break
     results = []
     for block in blocks:
-        results.append(analyze_error_detailed(block, {}))
+        result = analyze_error_detailed(block, {
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "cache": cache,
+            "cache_ttl_hours": cache_ttl,
+            "redact": redact,
+            "redact_emails": redact_emails,
+        })
+        results.append({"block": block, "result": result})
     if json_out:
         typer.echo(json.dumps({"results": results}, indent=2))
     else:
-        theme = get_config("theme")
-        if should_render_banner(False, False):
-            render_banner(theme, __version__)
+        theme_name = theme or get_config("theme")
+        if should_render_banner(False, False, compact):
+            render_banner(theme_name, __version__, custom_themes, custom_only)
+        if raw:
+            for entry in results:
+                typer.echo(entry["result"]["raw"])
+            return
         typer.echo(f"\n🧾 Batch Summary ({len(results)} errors)")
         error_counts = {}
         lang_counts = {}
-        for r in results:
-            sections = parse_structured_response(r["raw"])
+        for entry in results:
+            sections = parse_structured_response(entry["result"]["raw"])
             err = sections.get("error_detected") or "Unknown"
             error_counts[err] = error_counts.get(err, 0) + 1
-            lang = r["meta"].get("language") or "unknown"
+            lang = entry["result"]["meta"].get("language") or "unknown"
             lang_counts[lang] = lang_counts.get(lang, 0) + 1
         if error_counts:
             top = ", ".join([f"{k} ({v})" for k, v in sorted(error_counts.items(), key=lambda x: x[1], reverse=True)[:3]])
@@ -521,12 +905,28 @@ def batch(
             top = ", ".join([f"{k} ({v})" for k, v in sorted(lang_counts.items(), key=lambda x: x[1], reverse=True)[:3]])
             typer.echo(f"Top languages: {top}")
         typer.echo("")
-        for r in results:
-            render_output(format_response(r["raw"], r["meta"], theme), theme)
+        if ci:
+            for entry in results:
+                sections = parse_structured_response(entry["result"]["raw"])
+                loc = extract_location(entry["block"])
+                title = sections.get("error_detected") or "Error detected"
+                detail = (sections.get("what_happened") or "").split("\n")[0].strip()
+                message = f"{title} — {detail}" if detail else title
+                typer.echo(build_annotation("error", message, **loc))
+            raise typer.Exit(1)
+        if not summary_only:
+            for entry in results:
+                if raw:
+                    typer.echo(entry["result"]["raw"])
+                else:
+                    render_output(format_response(entry["result"]["raw"], entry["result"]["meta"], theme_name), theme_name, compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
 
 @app.callback(invoke_without_command=True)
-def main(ctx: typer.Context):
+def main(ctx: typer.Context, quickstart_flag: bool = typer.Option(False, "--quickstart")):
+    if quickstart_flag:
+        quickstart()
+        return
     if ctx.invoked_subcommand is None:
         args = ctx.args
         if args:

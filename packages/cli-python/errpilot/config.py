@@ -42,6 +42,8 @@ DEFAULTS: Dict[str, Any] = {
     "theme": "neon",
     "telemetry": False,
     "telemetry_endpoint": "",
+    "custom_themes": {},
+    "custom_themes_only": False,
 }
 
 CONFIG_DIR = user_config_path("errpilot")
@@ -93,3 +95,7 @@ def set_config(key: str, value: Any) -> None:
 
 def get_all_config() -> Dict[str, Any]:
     return _load()
+
+
+def reset_config() -> None:
+    _save(DEFAULTS.copy())
