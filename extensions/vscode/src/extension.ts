@@ -381,6 +381,15 @@ class ErrPilotPanel {
       if (message?.type === 'signature:preview') {
         void previewSignature(message.signature);
       }
+      if (message?.type === 'action:fixProject') {
+        void runFixProject();
+      }
+      if (message?.type === 'action:fixPwd') {
+        void runFixPwd();
+      }
+      if (message?.type === 'action:batchSummary') {
+        void runBatchSummary();
+      }
       if (message?.type === 'ready') {
         this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
         this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
@@ -424,6 +433,15 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'signature:preview') {
         void previewSignature(message.signature);
+      }
+      if (message?.type === 'action:fixProject') {
+        void runFixProject();
+      }
+      if (message?.type === 'action:fixPwd') {
+        void runFixPwd();
+      }
+      if (message?.type === 'action:batchSummary') {
+        void runBatchSummary();
       }
       if (message?.type === 'ready') {
         webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });

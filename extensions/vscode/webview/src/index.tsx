@@ -143,6 +143,13 @@ function App() {
         </div>
         <div className="status">{statusText}</div>
       </header>
+      {viewMode === 'sidebar' && (
+        <div className="header-actions">
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixProject' })}>Fix Project</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixPwd' })}>Fix PWD</button>
+          <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })}>Batch Summary</button>
+        </div>
+      )}
 
       {viewMode === 'settings' && (
         <section className="settings">
