@@ -14,6 +14,7 @@ import { extractErrorBlocks } from '../../packages/cli-node/src/batch.js';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 
 let statusItem: vscode.StatusBarItem | undefined;
+let trustStatusItem: vscode.StatusBarItem | undefined;
 const recentRuns: string[] = [];
 const recentRunDetails: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt: number; line?: number }> = [];
 let lastDiff: { text: string; baseDir?: string } | null = null;
@@ -104,6 +105,18 @@ function logInfo(message: string) {
 function logProviderMeta(context: string, options: ReturnType<typeof buildEngineOptions>) {
   const cfg = resolveProviderConfig(options);
   logDebug(`${context}: provider=${cfg.provider} model=${cfg.model || 'n/a'} baseUrl=${cfg.baseUrl || 'n/a'} host=${cfg.host || 'n/a'}`);
+}
+
+function updateTrustStatus(trusted: boolean) {
+  if (!trustStatusItem) return;
+  if (trusted) {
+    trustStatusItem.hide();
+    return;
+  }
+  trustStatusItem.text = '$(shield) Trust Workspace';
+  trustStatusItem.command = 'workbench.trust.manage';
+  trustStatusItem.tooltip = 'ErrPilot requires workspace trust to apply patches.';
+  trustStatusItem.show();
 }
 
 function scanForErrors(document: vscode.TextDocument) {
@@ -493,6 +506,12 @@ class ErrPilotPanel {
       }
       if (message?.type === 'prompts:apply') {
         void applyPromptTemplate(message.name || '');
+      }
+      if (message?.type === 'workspace:request') {
+        void this.panel.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted });
+      }
+      if (message?.type === 'workspace:trust') {
+        void vscode.commands.executeCommand('workbench.trust.manage');
       }
       if (message?.type === 'applyDiff') {
         const target = message.diff || lastDiff?.text || '';
@@ -1528,12 +1547,22 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
   if (!vscode.workspace.isTrusted) {
     const choice = await vscode.window.showWarningMessage(
       'ErrPilot cannot apply patches in an untrusted workspace.',
+      'Trust & Apply',
       'Manage Trust'
     );
-    if (choice === 'Manage Trust') {
+    if (choice === 'Trust & Apply') {
       await vscode.commands.executeCommand('workbench.trust.manage');
+      const trusted = await waitForWorkspaceTrust(15000);
+      if (!trusted) {
+        void vscode.window.showWarningMessage('Workspace is still untrusted. Patch not applied.');
+        return;
+      }
+    } else if (choice === 'Manage Trust') {
+      await vscode.commands.executeCommand('workbench.trust.manage');
+      return;
+    } else {
+      return;
     }
-    return;
   }
   if (!diff || diff.trim().length === 0) {
     void vscode.window.showWarningMessage('No diff to apply.');
@@ -1578,6 +1607,23 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     logInfo('Patch apply failed.');
     void vscode.window.showErrorMessage('Failed to apply patch.');
   }
+}
+
+async function waitForWorkspaceTrust(timeoutMs: number): Promise<boolean> {
+  if (vscode.workspace.isTrusted) return true;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      disposable.dispose();
+      resolve(vscode.workspace.isTrusted);
+    }, timeoutMs);
+    const disposable = vscode.workspace.onDidChangeWorkspaceTrust((trusted) => {
+      if (trusted) {
+        clearTimeout(timer);
+        disposable.dispose();
+        resolve(true);
+      }
+    });
+  });
 }
 
 function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; hunkPatches: string[] }> {
@@ -1733,6 +1779,10 @@ export function activate(context: vscode.ExtensionContext) {
   statusItem.show();
   context.subscriptions.push(statusItem);
 
+  trustStatusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
+  context.subscriptions.push(trustStatusItem);
+  updateTrustStatus(vscode.workspace.isTrusted);
+
   sidebarProvider = new ErrPilotSidebarProvider(context);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('errpilot.sidebar', sidebarProvider)
@@ -1768,6 +1818,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidChangeWorkspaceTrust((trusted) => {
       postToOpenViews({ type: 'workspace:trust', trusted });
       promptsProvider?.postPrompts();
+      updateTrustStatus(trusted);
     })
   );
 
