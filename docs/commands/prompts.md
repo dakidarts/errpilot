@@ -10,6 +10,8 @@ errpilot prompts list --json
 errpilot prompts list --tag-only python
 errpilot prompts list --format plain
 errpilot prompts list --sort tag-count
+errpilot prompts list --format plain --no-header
+errpilot prompts list --columns name,tags
 ```
 
 Shows the prompt name plus metadata such as `title`, `tags`, and a short summary.

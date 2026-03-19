@@ -1201,6 +1201,8 @@ def prompts_list(
     tag_only: Optional[str] = typer.Option(None, "--tag-only"),
     sort: str = typer.Option("name", "--sort"),
     fmt: str = typer.Option("table", "--format"),
+    no_header: bool = typer.Option(False, "--no-header"),
+    columns: str = typer.Option("name,title,tags,summary", "--columns"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     items = list_prompt_template_meta()
@@ -1222,9 +1224,21 @@ def prompts_list(
         typer.echo("No prompt templates found. Add .md files to ./prompts.")
         return
     if fmt.lower() == "plain":
+        cols = [c.strip() for c in columns.split(",") if c.strip()]
+        def resolve(item: dict, col: str) -> str:
+            if col == "name":
+                return str(item.get("name") or "")
+            if col == "title":
+                return str(item.get("title") or "")
+            if col == "tags":
+                return ",".join(item.get("tags") or [])
+            if col == "summary":
+                return str(item.get("summary") or "")
+            return ""
+        if not no_header:
+            typer.echo("\t".join(cols))
         for item in items:
-            tag_text = ",".join(item.get("tags") or [])
-            typer.echo(f"{item.get('name')}\t{item.get('title') or ''}\t{tag_text}\t{item.get('summary') or ''}")
+            typer.echo("\t".join(resolve(item, col) for col in cols))
         return
     typer.echo("\n🧩 Prompt Templates")
     for item in items:

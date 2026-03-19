@@ -1310,6 +1310,8 @@ promptsCmd
   .option('--tag-only <tag>', 'Filter templates by tag')
   .option('--sort <mode>', 'Sort by "name" or "tag-count"', 'name')
   .option('--format <mode>', 'Output format: table, json, plain', 'table')
+  .option('--no-header', 'Omit header for plain output')
+  .option('--columns <list>', 'Comma-separated columns (name,title,tags,summary)')
   .option('--json', 'Output JSON')
   .action((options) => {
     let items = listPromptTemplateMeta();
@@ -1333,9 +1335,22 @@ promptsCmd
       return;
     }
     if (format === 'plain') {
+      const columns = String(options.columns || 'name,title,tags,summary')
+        .split(',')
+        .map(c => c.trim())
+        .filter(Boolean);
+      const resolve = (item, col) => {
+        if (col === 'name') return item.name || '';
+        if (col === 'title') return item.title || '';
+        if (col === 'tags') return item.tags?.length ? item.tags.join(',') : '';
+        if (col === 'summary') return item.summary || '';
+        return '';
+      };
+      if (!options.noHeader) {
+        console.log(columns.join('\t'));
+      }
       items.forEach((item) => {
-        const tagText = item.tags?.length ? item.tags.join(',') : '';
-        console.log([item.name, item.title || '', tagText, item.summary || ''].join('\t'));
+        console.log(columns.map(col => resolve(item, col)).join('\t'));
       });
       return;
     }
