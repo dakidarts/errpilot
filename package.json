@@ -8,6 +8,8 @@
   ],
   "scripts": {
     "test": "npm --workspace packages/cli-node test",
-    "start": "npm --workspace packages/cli-node start"
+    "start": "npm --workspace packages/cli-node start",
+    "check:prompts": "node ./scripts/check-prompts.mjs",
+    "check:docs": "node ./scripts/check-docs-sync.mjs"
   }
 }

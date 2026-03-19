@@ -14,6 +14,7 @@ import { buildPwdContext } from '../../../packages/cli-node/src/fix.js';
 import { detectLanguage } from '../../../packages/cli-node/src/detector.js';
 import { extractErrorBlocks } from '../../../packages/cli-node/src/batch.js';
 import { applyPatch as applyUnifiedPatch } from 'diff';
+import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -636,7 +637,7 @@ async function rerunSignature(signature: string, mode: 'analyze' | 'fix') {
       steps.push({ label: 'Run provider', ms: Date.now() - start });
       steps.push({ label: 'Render output', ms: Date.now() - start });
       postToOpenViews({ type: 'steps', text: formatSteps(steps) });
-      postToOpenViews(withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') }, result.raw));
+      postToOpenViews(withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
       setStatus('Done');
       recordRun(panel, 'Signature Fix', 'Done');
     } else {
@@ -645,7 +646,7 @@ async function rerunSignature(signature: string, mode: 'analyze' | 'fix') {
       steps.push({ label: 'Run provider', ms: Date.now() - start });
       steps.push({ label: 'Render output', ms: Date.now() - start });
       postToOpenViews({ type: 'steps', text: formatSteps(steps) });
-      postToOpenViews(withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') }, result.raw));
+      postToOpenViews(withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
       setStatus('Done');
       recordRun(panel, 'Signature Analyze', 'Done');
     }
@@ -681,7 +682,7 @@ async function previewSignature(signature: string) {
     if (diff) {
       lastDiff = { text: diff, baseDir: cwd };
       if (formatted) {
-        postToOpenViews(withFixSafety({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff) }, formatted));
+        postToOpenViews(withFixSafety({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff, getFileStats) }, formatted));
       }
       await showDiffPreview(diff, cwd, entry.filePath);
     } else {
@@ -757,7 +758,7 @@ async function previewAndApplySignature(signature: string) {
   }
   lastDiff = { text: diff, baseDir: cwd };
   if (formatted) {
-    postToOpenViews(withFixSafety({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff) }, formatted));
+    postToOpenViews(withFixSafety({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff, getFileStats) }, formatted));
   }
   await showDiffPreview(diff, cwd, entry.filePath);
   const confirm = await vscode.window.showWarningMessage(`Apply fix for ${signature}?`, 'Apply', 'Cancel');
@@ -805,7 +806,7 @@ async function runFixProject() {
   const result = await analyzeFixDetailed(goal || 'Review the project and propose minimal fixes.', { ...analysisOptions, noSpinner: true, highlight: false });
   const diff = extractDiff(result.raw);
   lastDiff = diff ? { text: diff, baseDir: root } : null;
-  postToOpenViews(withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') }, result.raw));
+  postToOpenViews(withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
   recordRun(panel, 'Fix Project', 'Done');
 }
 
@@ -853,7 +854,7 @@ async function runFixPwd() {
   const result = await analyzeFixDetailed(goal || 'Review the provided code and fix the most likely bugs.', { ...analysisOptions, noSpinner: true, highlight: false });
   const diff = extractDiff(result.raw);
   lastDiff = diff ? { text: diff, baseDir: root } : null;
-  postToOpenViews(withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') }, result.raw));
+  postToOpenViews(withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
   recordRun(panel, 'Fix PWD', 'Done');
 }
 
@@ -1814,7 +1815,7 @@ async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: n
       const safetyScore = computeFixSafetyScore(safety);
       if (diff) {
         lastDiff = { text: diff, baseDir: cwd };
-        const files = parsePatchBlocks(diff);
+        const files = parsePatchBlocks(diff, getFileStats);
         postToOpenViews({ type: 'result', text: result.formatted, diff, diffFiles: files, fixSafety: safety, fixSafetyScore: safetyScore ?? undefined });
         const hash = diff ? createHash('sha1').update(diff).digest('hex') : '';
         if (hash === liveFixLastHash) return;
@@ -1852,24 +1853,6 @@ function stopLiveFix() {
     liveFixDebounce = null;
   }
   postLiveFixStatus(false, null);
-}
-
-function extractDiff(text: string): string | null {
-  const fenced = text.match(/```diff\n([\s\S]*?)\n```/i);
-  if (fenced) return fenced[1].trim();
-  const idx = text.indexOf('diff --git');
-  if (idx >= 0) return text.slice(idx).trim();
-  const plusMinus = text.match(/(^---[\s\S]*?^\+\+\+)/m);
-  if (plusMinus) return plusMinus[0].trim();
-  return null;
-}
-
-function countDiffChangedLines(diffBody: string): number {
-  return diffBody.split('\n').filter((line) => {
-    if (line.startsWith('+++') || line.startsWith('---')) return false;
-    if (line.startsWith('@@') || line.startsWith('diff --git') || line.startsWith('index ')) return false;
-    return line.startsWith('+') || line.startsWith('-');
-  }).length;
 }
 
 function extractSection(text: string, header: string, stops: string[]): string | null {
@@ -2374,7 +2357,7 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     void vscode.window.showWarningMessage('No diff to apply.');
     return;
   }
-  const blocks = parsePatchBlocks(diff);
+  const blocks = parsePatchBlocks(diff, getFileStats);
   if (!blocks.length) {
     void vscode.window.showWarningMessage('No patch blocks found.');
     return;
@@ -2432,80 +2415,6 @@ async function waitForWorkspaceTrust(timeoutMs: number): Promise<boolean> {
   });
 }
 
-function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; hunkPatches: string[] }> {
-  const trimmed = diff.trim();
-  if (!trimmed) return [];
-  const chunks = trimmed.split(/^diff --git /m).filter(Boolean);
-  const blocks = chunks.map((chunk) => `diff --git ${chunk}`.trim());
-  return blocks.map((block) => {
-    const match = block.match(/^\+\+\+\s+b\/(.+)$/m) || block.match(/^\+\+\+\s+(.+)$/m);
-    const filePath = match ? match[1].trim() : '';
-    const added = block.split('\n').filter((line) => line.startsWith('+') && !line.startsWith('+++')).length;
-    const removed = block.split('\n').filter((line) => line.startsWith('-') && !line.startsWith('---')).length;
-    const hunks = block.split('\n').filter((line) => line.startsWith('@@')).length;
-    const risk = classifyRisk(filePath, added, removed, hunks);
-    const stats = getFileStats(filePath);
-    const hunkHeaders = block.split('\n').filter((line) => line.startsWith('@@'));
-    const hunkSnippets = extractHunkSnippets(block);
-    const hunkPatches = buildHunkPatches(block);
-    return { filePath, patch: block, added, removed, hunks, risk, sizeBytes: stats.sizeBytes, language: stats.language, hunkHeaders, hunkSnippets, hunkPatches };
-  }).filter((entry) => entry.filePath.length > 0);
-}
-
-function extractHunkSnippets(patch: string): string[] {
-  const lines = patch.split('\n');
-  const snippets: string[] = [];
-  let buffer: string[] = [];
-  let inHunk = false;
-  for (const line of lines) {
-    if (line.startsWith('@@')) {
-      if (buffer.length) {
-        snippets.push(buffer.join('\n'));
-      }
-      buffer = [line];
-      inHunk = true;
-      continue;
-    }
-    if (inHunk) {
-      buffer.push(line);
-      if (buffer.length >= 10) {
-        snippets.push(buffer.join('\n'));
-        buffer = [];
-        inHunk = false;
-      }
-    }
-  }
-  if (buffer.length) snippets.push(buffer.join('\n'));
-  return snippets;
-}
-
-function buildHunkPatches(fullPatch: string): string[] {
-  const lines = fullPatch.split('\n');
-  const headerLines: string[] = [];
-  const hunks: string[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    if (line.startsWith('@@')) break;
-    headerLines.push(line);
-    i += 1;
-  }
-  while (i < lines.length) {
-    if (!lines[i].startsWith('@@')) {
-      i += 1;
-      continue;
-    }
-    const hunk: string[] = [];
-    while (i < lines.length && (hunk.length === 0 || !lines[i].startsWith('@@') || hunk.length === 0)) {
-      if (hunk.length > 0 && lines[i].startsWith('@@')) break;
-      hunk.push(lines[i]);
-      i += 1;
-    }
-    hunks.push([...headerLines, ...hunk].join('\n'));
-  }
-  return hunks;
-}
-
 function getFileStats(filePath: string): { sizeBytes: number; language: string } {
   const root = lastDiff?.baseDir || getRunCwd();
   const abs = root ? (path.isAbsolute(filePath) ? filePath : path.join(root, filePath)) : filePath;
@@ -2522,17 +2431,8 @@ function getFileStats(filePath: string): { sizeBytes: number; language: string }
   return { sizeBytes, language };
 }
 
-function classifyRisk(filePath: string, added: number, removed: number, hunks: number): string {
-  const lower = filePath.toLowerCase();
-  const risky = ['auth', 'security', 'crypto', 'payment', 'billing', 'config', '.env', 'secrets', 'token'];
-  if (risky.some((key) => lower.includes(key))) return 'high';
-  const total = added + removed;
-  if (total > 80 || hunks >= 4) return 'medium';
-  return 'low';
-}
-
 async function showDiffPreview(diff: string, baseDir?: string, preferFile?: string, hunkPatch?: string) {
-  const blocks = parsePatchBlocks(diff);
+  const blocks = parsePatchBlocks(diff, getFileStats);
   if (!blocks.length) return;
   const first = preferFile ? blocks.find((b) => b.filePath === preferFile) || blocks[0] : blocks[0];
   const patchToApply = hunkPatch || first.patch;
@@ -2553,13 +2453,6 @@ async function showDiffPreview(diff: string, baseDir?: string, preferFile?: stri
     editor.selection = new vscode.Selection(pos, pos);
     editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
   }
-}
-
-function extractFirstHunkLine(patch: string): number | null {
-  const match = patch.match(/\+\+\+\s+b\/[^\n]+\n@@\s*-\d+(?:,\d+)?\s+\+(\d+)/);
-  if (match) return Number(match[1]);
-  const alt = patch.match(/@@\s*-\d+(?:,\d+)?\s+\+(\d+)/);
-  return alt ? Number(alt[1]) : null;
 }
 
 export function activate(context: vscode.ExtensionContext) {
@@ -2812,7 +2705,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') }, result.raw));
+        postAll(panel, withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Analyze Selection', 'Done');
       } catch (err: any) {
@@ -2848,7 +2741,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') }, result.raw));
+        postAll(panel, withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Analyze File', 'Done');
       } catch (err: any) {
@@ -2887,7 +2780,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') }, result.raw));
+        postAll(panel, withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
         setStatusAll(panel, 'Done');
         recordRun(panel, `Analyze Log (${path.basename(uri.fsPath)})`, 'Done');
       } catch (err: any) {
@@ -2971,7 +2864,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') }, result.raw));
+        postAll(panel, withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Fix with ErrPilot', 'Done');
         if (diff) {

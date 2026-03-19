@@ -11,7 +11,7 @@ from .detector import detect_language
 from .formatter import parse_structured_response
 from .prompt import build_prompt, build_fix_prompt, PROMPT_VERSION, FIX_PROMPT_VERSION, load_prompt_templates
 from .plugins import run_plugin
-from .metrics import record_provider_metric
+from .metrics import record_provider_metric, record_command_metric
 from .providers import (
     get_preset,
     query_openai_compat,
@@ -22,6 +22,7 @@ from .providers import (
 )
 from .redact import redact_text
 from .telemetry import send_telemetry
+from .provider_contract import validate_and_normalize_provider_response
 
 
 def resolve_provider_config(provider: str | None, model: str | None, base_url: str | None, api_key: str | None, allow_missing: bool = False):
@@ -178,6 +179,7 @@ def query_provider(cfg: Dict[str, Any], prompt: Dict[str, str], timeout: float, 
 
 
 def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    started_at = time.time()
     trimmed = error_text.strip()
     if not trimmed:
         raise ValueError("No error message provided.")
@@ -235,8 +237,9 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         if cache_key:
             set_cached_response(cache_key, response, ttl_seconds)
 
-    text = response.get("text", "")
-    stats = response.get("stats", {})
+    normalized = validate_and_normalize_provider_response(response)
+    text = normalized.get("text", "")
+    stats = normalized.get("stats", {})
     stats["provider"] = cfg["provider"]
     stats["model"] = cfg["model"]
     stats.setdefault("request", {})
@@ -279,11 +282,13 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "confidence": confidence["level"],
         "cached": cached,
     })
+    record_command_metric("analyze", cfg["provider"], cfg["model"], bool(cached), (time.time() - started_at) * 1000)
 
     return {"raw": text, "meta": meta}
 
 
 def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    started_at = time.time()
     trimmed = error_text.strip()
     if not trimmed:
         raise ValueError("No error log provided.")
@@ -327,8 +332,9 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         if cache_key:
             set_cached_response(cache_key, response, ttl_seconds)
 
-    text = response.get("text", "")
-    stats = response.get("stats", {})
+    normalized = validate_and_normalize_provider_response(response)
+    text = normalized.get("text", "")
+    stats = normalized.get("stats", {})
     stats["provider"] = cfg["provider"]
     stats["model"] = cfg["model"]
     stats.setdefault("request", {})
@@ -361,5 +367,6 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "model": cfg["model"],
         "cached": cached,
     })
+    record_command_metric("fix", cfg["provider"], cfg["model"], bool(cached), (time.time() - started_at) * 1000)
 
     return {"raw": text, "meta": meta}

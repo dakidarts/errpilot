@@ -1,0 +1,4 @@
+{
+  "analysisRaw": "❌ Error Detected:\\nTypeError\\n\\n🧠 What it means:\\nSomething failed.\\n\\n📍 Why it happened:\\nBad input type.\\n\\n💡 Fix:\\nConvert value to string.\\n\\n⚡ Pro Tip:\\nValidate inputs.",
+  "expectedAnnotation": "::error file=src/app.js,line=10,col=2::Bad %25 line%0ANext"
+}

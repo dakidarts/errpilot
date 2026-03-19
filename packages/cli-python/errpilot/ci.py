@@ -3,42 +3,37 @@ from __future__ import annotations
 import re
 
 LOCATION_PATTERNS = [
-    re.compile(r"File \"(.+?)\", line (\d+)", re.I),
-    re.compile(r"\((.+?):(\d+):(\d+)\)"),
-    re.compile(r"(^|\s)([^\s]+\.(?:js|ts|jsx|tsx)):(\d+):(\d+)", re.M),
-    re.compile(r"(^|\s)([^\s]+\.go):(\d+)", re.M),
-    re.compile(r"--> (.+?):(\d+):(\d+)", re.M),
-    re.compile(r"\(([^()]+\.java):(\d+)\)"),
-    re.compile(r"(^|\s)([^\s]+\.(?:c|cc|cpp|cxx|h|hpp|hh)):(\d+)", re.M),
+    {"regex": re.compile(r"File \"(.+?)\", line (\d+)", re.I), "file": 1, "line": 2},
+    {"regex": re.compile(r"\((.+?):(\d+):(\d+)\)"), "file": 1, "line": 2, "col": 3},
+    {"regex": re.compile(r"(^|\s)([^\s]+\.(?:js|ts|jsx|tsx)):(\d+):(\d+)", re.M), "file": 2, "line": 3, "col": 4},
+    {"regex": re.compile(r"(^|\s)([^\s]+\.go):(\d+)", re.M), "file": 2, "line": 3},
+    {"regex": re.compile(r"--> (.+?):(\d+):(\d+)", re.M), "file": 1, "line": 2, "col": 3},
+    {"regex": re.compile(r"\(([^()]+\.java):(\d+)\)"), "file": 1, "line": 2},
+    {"regex": re.compile(r"(^|\s)([^\s]+\.(?:c|cc|cpp|cxx|h|hpp|hh)):(\d+)", re.M), "file": 2, "line": 3},
 ]
 
 
 def extract_location(text: str) -> dict:
     for pattern in LOCATION_PATTERNS:
-        match = pattern.search(text)
+        match = pattern["regex"].search(text)
         if not match:
             continue
-        groups = match.groups()
-        if len(groups) >= 3:
-            file = groups[0] or groups[1]
-            try:
-                line = int(groups[1] or groups[2])
-            except Exception:
-                line = None
-            try:
-                col = int(groups[2] or groups[3])
-            except Exception:
-                col = None
-            if file and line:
-                return {"file": file, "line": line, "col": col}
-        if len(groups) >= 2:
-            file = groups[0] or groups[1]
-            try:
-                line = int(groups[1] or groups[2])
-            except Exception:
-                line = None
-            if file and line:
-                return {"file": file, "line": line}
+        file = (match.group(pattern["file"]) or "").strip()
+        line_raw = match.group(pattern["line"])
+        try:
+            line = int(line_raw)
+        except Exception:
+            line = None
+        if not file or not line:
+            continue
+        col_idx = pattern.get("col")
+        if not col_idx:
+            return {"file": file, "line": line}
+        try:
+            col = int(match.group(col_idx))
+        except Exception:
+            col = None
+        return {"file": file, "line": line, **({"col": col} if col else {})}
     return {}
 
 

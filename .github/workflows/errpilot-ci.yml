@@ -22,6 +22,10 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Prompt lint and version parity
+        run: npm run check:prompts
+      - name: Docs/CLI sync check
+        run: npm run check:docs
       - name: Run Node CLI tests
         run: npm --workspace packages/cli-node test
 

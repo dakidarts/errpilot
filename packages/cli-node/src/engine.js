@@ -10,24 +10,14 @@ import { buildPrompt, buildFixPrompt, PROMPT_VERSION, FIX_PROMPT_VERSION } from 
 import { loadPromptTemplates } from './prompts.js';
 import { runPlugin } from './plugins/index.js';
 import { queryProvider } from './providers/index.js';
-import { recordProviderMetric } from './metrics.js';
+import { recordProviderMetric, recordCommandMetric } from './metrics.js';
 import { formatResponse, formatFixResponse, parseStructuredResponse } from './formatter.js';
 import { resolveProviderConfig, getConfig } from './config.js';
 import { buildCacheKey, getCachedResponse, setCachedResponse } from './cache.js';
 import { redactText } from './redact.js';
 import { estimateConfidence, buildSearchSuggestion } from './confidence.js';
 import { sendTelemetry } from './telemetry.js';
-
-function normalizeProviderResponse(response) {
-  if (!response) return { text: '', stats: {} };
-  if (typeof response === 'string') return { text: response, stats: {} };
-  if (typeof response === 'object') {
-    const text = response.text ?? response.content ?? response.message?.content ?? '';
-    const stats = response.stats && typeof response.stats === 'object' ? response.stats : {};
-    return { text, stats };
-  }
-  return { text: String(response), stats: {} };
-}
+import { validateAndNormalizeProviderResponse } from './provider-contract.js';
 
 function withCacheStats(stats, cached) {
   if (!cached) return stats;
@@ -65,6 +55,7 @@ export async function analyzeError(errorText, options = {}) {
  * @returns {Promise<{ formatted: string, raw: string, meta: object }>}
  */
 export async function analyzeErrorDetailed(errorText, options = {}) {
+  const startedAt = Date.now();
   const trimmed = errorText.trim();
 
   if (!trimmed) {
@@ -169,7 +160,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     if (spinner) spinner.stop();
 
     // Step 7: Format and return
-    const normalized = normalizeProviderResponse(response);
+    const normalized = validateAndNormalizeProviderResponse(response);
     const stats = withCacheStats({
       ...normalized.stats,
       provider: providerConfig.provider,
@@ -216,6 +207,13 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       confidence: confidence.level,
       cached,
     });
+    recordCommandMetric({
+      command: 'analyze',
+      provider: providerConfig.provider,
+      model: providerConfig.model,
+      cached,
+      durationMs: Date.now() - startedAt,
+    });
 
     return { formatted, raw: normalized.text, meta };
 
@@ -232,6 +230,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
  * @returns {Promise<{ formatted: string, raw: string, meta: object }>}
  */
 export async function analyzeFixDetailed(errorText, options = {}) {
+  const startedAt = Date.now();
   const trimmed = errorText.trim();
 
   if (!trimmed) {
@@ -328,7 +327,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
 
     if (spinner) spinner.stop();
 
-    const normalized = normalizeProviderResponse(response);
+    const normalized = validateAndNormalizeProviderResponse(response);
     const stats = withCacheStats({
       ...normalized.stats,
       provider: providerConfig.provider,
@@ -363,6 +362,13 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       provider: providerConfig.provider,
       model: providerConfig.model,
       cached,
+    });
+    recordCommandMetric({
+      command: 'fix',
+      provider: providerConfig.provider,
+      model: providerConfig.model,
+      cached,
+      durationMs: Date.now() - startedAt,
     });
 
     return { formatted, raw: normalized.text, meta };

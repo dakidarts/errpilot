@@ -25,7 +25,7 @@ from .detector import detect_language
 from .fix import build_fix_context
 from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner, get_available_themes, THEMES, format_debug
 from .ci import extract_location, build_annotation
-from .metrics import get_provider_metrics
+from .metrics import get_provider_metrics, get_observability_metrics, clear_metrics
 from . import __version__
 from .providers import (
     list_providers,
@@ -46,6 +46,7 @@ from .providers import (
 from .batch import extract_error_blocks
 from .plugins import list_plugins
 from .prompt import list_prompt_template_meta, get_prompt_template, get_prompts_dir, get_prompt_cache_info, clear_prompt_cache_file, rebuild_prompt_cache
+from .rollback import extract_diff_paths, capture_snapshot, restore_snapshot
 
 app = typer.Typer(
     add_completion=False,
@@ -118,54 +119,6 @@ def classify_severity(text: str) -> str:
 def get_theme_config():
     cfg = get_all_config()
     return cfg.get("custom_themes") or {}, bool(cfg.get("custom_themes_only"))
-
-
-def extract_diff_paths(diff_body: str) -> list[Path]:
-    paths: list[Path] = []
-    seen = set()
-    for line in diff_body.splitlines():
-        if not line.startswith("+++ "):
-            continue
-        raw = line[4:].strip()
-        if not raw or raw == "/dev/null":
-            continue
-        normalized = re.sub(r"^b/", "", raw)
-        if normalized in seen:
-            continue
-        seen.add(normalized)
-        paths.append(Path(normalized))
-    return paths
-
-
-def capture_snapshot(paths: list[Path], base_dir: Path) -> dict[str, dict]:
-    snapshot: dict[str, dict] = {}
-    for rel in paths:
-        abs_path = rel if rel.is_absolute() else (base_dir / rel)
-        key = str(rel)
-        if abs_path.exists():
-            snapshot[key] = {"path": abs_path, "existed": True, "content": abs_path.read_bytes()}
-        else:
-            snapshot[key] = {"path": abs_path, "existed": False, "content": None}
-    return snapshot
-
-
-def restore_snapshot(snapshot: dict[str, dict], unstage: bool = False) -> None:
-    restored: list[str] = []
-    for entry in snapshot.values():
-        path = Path(entry["path"])
-        if entry.get("existed"):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(entry["content"] or b"")
-            restored.append(str(path))
-            continue
-        if path.exists():
-            try:
-                path.unlink()
-            except Exception:
-                pass
-        restored.append(str(path))
-    if unstage and restored:
-        subprocess.run(["git", "reset", "--", *restored], check=False)
 
 
 def build_detection_text(entries: list[dict], limit: int = 20000) -> str:
@@ -2329,6 +2282,31 @@ def check(
             render_error(f"{summary['failing']} {severity}+ errors detected ({summary['total']} scanned). Threshold: {severity}.", get_config("theme"))
     if failing:
         raise typer.Exit(1)
+
+
+@app.command()
+def metrics(
+    json_out: bool = typer.Option(False, "--json"),
+    clear: bool = typer.Option(False, "--clear"),
+):
+    payload = get_observability_metrics()
+    if json_out:
+        typer.echo(json.dumps(payload, indent=2))
+    else:
+        typer.echo("\n📈 ErrPilot Metrics")
+        commands = payload.get("commands", {})
+        providers = payload.get("providers", {})
+        for name, entry in commands.items():
+            avg = int(round(entry.get("avgDurationMs", 0)))
+            last = int(round(entry.get("lastDurationMs", 0)))
+            typer.echo(f"{name}: total {entry.get('total', 0)} • cache {entry.get('cacheHitRate', 0)}% • avg {avg}ms • last {last}ms")
+        for name, entry in providers.items():
+            avg = int(round(entry.get("avgLatencyMs", 0)))
+            typer.echo(f"{name}: {entry.get('successRate', 0)}% ok • avg {avg}ms • total {entry.get('total', 0)}")
+        typer.echo("")
+    if clear:
+        clear_metrics()
+        typer.echo("Metrics cleared.")
 
 
 @app.callback(invoke_without_command=True)

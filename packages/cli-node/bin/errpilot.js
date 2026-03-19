@@ -19,16 +19,17 @@ import { extractErrorBlocks } from '../src/batch.js';
 import { summarizeAnalyses } from '../src/summary.js';
 import { extractLocation, buildAnnotation } from '../src/ci.js';
 import { readFile, stat } from 'node:fs/promises';
-import { writeFileSync, readFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { buildFixContext, buildPwdContext } from '../src/fix.js';
 import { detectLanguage } from '../src/detector.js';
 import { listProviderPresets } from '../src/providers/presets.js';
-import { getProviderMetrics } from '../src/metrics.js';
+import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '../src/metrics.js';
 import { buildContextFromPaths } from '../src/context.js';
 import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir, getPromptCacheInfo, clearPromptCacheFile, rebuildPromptCache } from '../src/prompts.js';
+import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../src/rollback.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -283,53 +284,6 @@ function buildSelectedDiff(files, selected) {
     selectedHunks.forEach(hunk => output.push(...hunk.lines));
   });
   return output.join('\n').trim();
-}
-
-function getTouchedDiffPaths(diffBody) {
-  const files = parseUnifiedDiff(diffBody);
-  const paths = [];
-  const seen = new Set();
-  for (const file of files) {
-    const filePath = (file.path || '').trim();
-    if (!filePath || filePath === '/dev/null' || seen.has(filePath)) continue;
-    seen.add(filePath);
-    paths.push(filePath);
-  }
-  return paths;
-}
-
-function captureRollbackSnapshot(diffBody, baseDir = process.cwd()) {
-  const paths = getTouchedDiffPaths(diffBody);
-  return paths.map((relPath) => {
-    const absPath = path.resolve(baseDir, relPath);
-    if (!existsSync(absPath)) {
-      return { relPath, absPath, existed: false, content: null };
-    }
-    return { relPath, absPath, existed: true, content: readFileSync(absPath) };
-  });
-}
-
-function restoreRollbackSnapshot(snapshot, { unstage = false } = {}) {
-  if (!Array.isArray(snapshot) || snapshot.length === 0) return;
-  const touched = [];
-  for (const entry of snapshot) {
-    touched.push(entry.relPath);
-    if (entry.existed) {
-      mkdirSync(path.dirname(entry.absPath), { recursive: true });
-      writeFileSync(entry.absPath, entry.content);
-      continue;
-    }
-    if (existsSync(entry.absPath)) {
-      try {
-        unlinkSync(entry.absPath);
-      } catch {
-        // ignore cleanup failures
-      }
-    }
-  }
-  if (unstage && touched.length > 0) {
-    spawnSync('git', ['reset', '--', ...touched], { encoding: 'utf8' });
-  }
 }
 
 async function runFixReviewTui(files) {
@@ -3134,6 +3088,38 @@ program
     } catch (error) {
       formatError(error.message);
       process.exit(1);
+    }
+  });
+
+program
+  .command('metrics')
+  .description('Show local provider/cache observability metrics')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear recorded metrics after printing')
+  .action((options) => {
+    const payload = getObservabilityMetrics();
+    if (options.json) {
+      console.log(JSON.stringify(payload, null, 2));
+    } else {
+      console.log('');
+      console.log(chalk.bold.white('  📈 ErrPilot Metrics'));
+      console.log(chalk.dim('  ─'.repeat(24)));
+      const commands = payload.commands || {};
+      for (const [name, entry] of Object.entries(commands)) {
+        const avg = Math.round(entry.avgDurationMs || 0);
+        const last = Math.round(entry.lastDurationMs || 0);
+        console.log(`  ${name}: total ${entry.total || 0} • cache ${entry.cacheHitRate || 0}% • avg ${avg}ms • last ${last}ms`);
+      }
+      const providers = payload.providers || {};
+      for (const [provider, entry] of Object.entries(providers)) {
+        const avg = Math.round(entry.avgLatencyMs || 0);
+        console.log(`  ${provider}: ${entry.successRate || 0}% ok • avg ${avg}ms • total ${entry.total || 0}`);
+      }
+      console.log('');
+    }
+    if (options.clear) {
+      clearMetrics();
+      formatSuccess('Metrics cleared.');
     }
   });
 
