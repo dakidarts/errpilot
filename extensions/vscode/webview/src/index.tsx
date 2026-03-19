@@ -107,6 +107,15 @@ function App() {
             }));
           }
         }
+        if (message.type === 'result') {
+          setTimeout(() => {
+            document.querySelectorAll('.card[data-pulse]').forEach((el) => {
+              el.classList.remove('pulse');
+              void (el as HTMLElement).offsetWidth;
+              el.classList.add('pulse');
+            });
+          }, 50);
+        }
         if (message.type === 'steps') next.steps = message.text || 'Idle';
         if (message.type === 'recent') next.recent = message.text || 'No runs yet.';
         if (message.type === 'terminal') next.terminal = message.text || 'No terminal summary yet.';
@@ -454,7 +463,7 @@ function App() {
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'prompts:apply', name: '' })}>Clear</button>
           </div>
         </div>
-        <div className="card">
+        <div className="card interactive" data-pulse="result">
           <div className="card-title">Result</div>
           <pre className="mono">{state.result}</pre>
         </div>
@@ -466,7 +475,7 @@ function App() {
           <div className="card-title">Recent Runs</div>
           <pre className="mono">{state.recent}</pre>
         </div>
-        <div className="card">
+        <div className="card interactive" data-pulse="signatures">
           <div className="card-title">Error Signatures</div>
           <div className="toggle-row">
             <label>
@@ -498,7 +507,7 @@ function App() {
           </div>
           {renderSignatureChart(state.signatureItems, state.trendWindow)}
         </div>
-        <div className="card">
+        <div className="card interactive" data-pulse="terminal">
           <div className="card-title">Terminal Summary</div>
           <pre className="mono">{state.terminal}</pre>
           <div className="actions">
@@ -519,7 +528,7 @@ function App() {
           </div>
           <pre className="mono terminal-live">{filterTerminal(state.terminalLive, state.terminalErrorsOnly)}</pre>
         </div>
-        <div className="card">
+        <div className="card interactive" data-pulse="diff">
           <div className="card-title">Diff</div>
           <pre className="mono">{state.diff}</pre>
           <div className="actions">
@@ -527,7 +536,7 @@ function App() {
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'copyDiff', diff: state.diff })}>Copy</button>
           </div>
         </div>
-        <div className="card">
+        <div className="card interactive" data-pulse="fix">
           <div className="card-title">Fix Review</div>
           {!state.workspaceTrusted && (
             <div className="trust-banner inline">

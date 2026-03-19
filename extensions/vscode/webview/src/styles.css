@@ -250,9 +250,25 @@ body {
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
-.card:hover {
+.card.interactive:hover {
   box-shadow: 0 10px 26px color-mix(in srgb, var(--vscode-button-background) 18%, rgba(0, 0, 0, 0.2));
   transform: translateY(-1px);
+}
+
+.card.pulse {
+  animation: pulseGlow 0.9s ease;
+}
+
+@keyframes pulseGlow {
+  0% {
+    box-shadow: 0 0 0 color-mix(in srgb, var(--vscode-button-background) 10%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 14px color-mix(in srgb, var(--vscode-button-background) 28%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 color-mix(in srgb, var(--vscode-button-background) 10%, transparent);
+  }
 }
 
 .card-title {
@@ -667,6 +683,9 @@ button:focus-visible {
   .card {
     animation: none;
     transition: none;
+  }
+  .card.pulse {
+    animation: none;
   }
   button {
     transition: none;
