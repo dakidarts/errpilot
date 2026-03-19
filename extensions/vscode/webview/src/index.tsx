@@ -16,10 +16,12 @@ type State = {
   terminalErrorsOnly: boolean;
   diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; hunkPatches: string[]; selected: boolean }>;
   settings: Record<string, any> | null;
-  promptTemplates: Array<{ name: string }>;
+  promptTemplates: Array<{ name: string; title?: string; tags?: string[]; summary?: string }>;
   promptPreview: string;
   promptActive: string;
   promptSelected: string;
+  promptSearch: string;
+  promptTag: string;
   signatures: string;
   signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number; line?: number; cacheAgeMs?: number }>;
   signatureGroupBy: 'none' | 'language' | 'file';
@@ -45,6 +47,8 @@ const initialState: State = {
   promptPreview: 'Select a template to preview.',
   promptActive: '',
   promptSelected: '',
+  promptSearch: '',
+  promptTag: '',
   signatures: 'No signatures yet.',
   signatureItems: [],
   signatureGroupBy: 'language',
@@ -144,7 +148,7 @@ function App() {
     if ((window as any).__ERRPILOT_VIEW__ === 'diagnostics') {
       vscode.postMessage({ type: 'diagnostics:request' });
     }
-    if ((window as any).__ERRPILOT_VIEW__ === 'sidebar' || (window as any).__ERRPILOT_VIEW__ === 'panel') {
+    if ((window as any).__ERRPILOT_VIEW__ === 'sidebar' || (window as any).__ERRPILOT_VIEW__ === 'panel' || (window as any).__ERRPILOT_VIEW__ === 'prompts') {
       vscode.postMessage({ type: 'prompts:request' });
     }
     return () => window.removeEventListener('message', handler);
@@ -308,6 +312,58 @@ function App() {
             <pre className="mono">{state.diagnostics}</pre>
             <div className="settings-actions">
               <button onClick={() => vscode.postMessage({ type: 'diagnostics:run' })}>Run Health Checks</button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {viewMode === 'prompts' && (
+        <section className="settings">
+          <div className="card">
+            <div className="card-title">Prompt Templates</div>
+            <div className="card-desc">Search, preview, and force-apply templates.</div>
+            <div className="prompt-search">
+              <input
+                type="text"
+                placeholder="Search prompts..."
+                value={state.promptSearch}
+                onChange={(event) => setState((prev) => ({ ...prev, promptSearch: event.target.value }))}
+              />
+              <select
+                value={state.promptTag}
+                onChange={(event) => setState((prev) => ({ ...prev, promptTag: event.target.value }))}
+              >
+                <option value="">All tags</option>
+                {collectTags(state.promptTemplates).map((tag) => (
+                  <option key={tag} value={tag}>{tag}</option>
+                ))}
+              </select>
+            </div>
+            <div className="prompt-list">
+              {filterPrompts(state.promptTemplates, state.promptSearch, state.promptTag).map((tpl) => (
+                <div key={tpl.name} className={`prompt-item ${state.promptActive === tpl.name ? 'active' : ''}`}>
+                  <div className="prompt-title">{tpl.title || tpl.name}</div>
+                  {tpl.summary && <div className="prompt-summary">{tpl.summary}</div>}
+                  {tpl.tags && tpl.tags.length > 0 && (
+                    <div className="prompt-tags">
+                      {tpl.tags.map((tag) => (
+                        <span key={`${tpl.name}-${tag}`} className="prompt-tag">{tag}</span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="prompt-actions">
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'prompts:preview', name: tpl.name })}>Preview</button>
+                    <button onClick={() => vscode.postMessage({ type: 'prompts:apply', name: tpl.name })}>Force Apply</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="prompt-preview">
+              <div className="prompt-preview-title">Preview</div>
+              <pre className="mono">{state.promptPreview}</pre>
+              <div className="actions">
+                <button className="secondary" onClick={() => vscode.postMessage({ type: 'prompts:apply', name: '' })}>Clear</button>
+              </div>
             </div>
           </div>
         </section>
@@ -631,4 +687,28 @@ function renderCacheStatus(cacheAgeMs?: number) {
   const minutes = Math.round(cacheAgeMs / 60000);
   const freshness = cacheAgeMs < 10 * 60 * 1000 ? 'fresh' : 'stale';
   return `Cache: ${freshness} · ${minutes}m`;
+}
+
+function collectTags(items: Array<{ tags?: string[] }>) {
+  const set = new Set<string>();
+  for (const item of items) {
+    (item.tags || []).forEach((tag) => set.add(tag));
+  }
+  return Array.from(set).sort();
+}
+
+function filterPrompts(
+  items: Array<{ name: string; title?: string; tags?: string[]; summary?: string }>,
+  search: string,
+  tag: string
+) {
+  const needle = search.trim().toLowerCase();
+  return items.filter((item) => {
+    const matchesSearch = !needle
+      || item.name.toLowerCase().includes(needle)
+      || (item.title || '').toLowerCase().includes(needle)
+      || (item.summary || '').toLowerCase().includes(needle);
+    const matchesTag = !tag || (item.tags || []).includes(tag);
+    return matchesSearch && matchesTag;
+  });
 }

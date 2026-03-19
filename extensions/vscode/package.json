@@ -14,6 +14,7 @@
     "onView:errpilot.settings",
     "onView:errpilot.providers",
     "onView:errpilot.diagnostics",
+    "onView:errpilot.prompts",
     "onCommand:errpilot.openPanel",
     "onCommand:errpilot.analyzeSelection",
     "onCommand:errpilot.analyzeFile",
@@ -157,6 +158,11 @@
           "id": "errpilot.diagnostics",
           "name": "Diagnostics",
           "type": "webview"
+        },
+        {
+          "id": "errpilot.prompts",
+          "name": "Prompt Templates",
+          "type": "webview"
         }
       ]
     },
@@ -200,6 +206,10 @@
       {
         "command": "errpilot.openDiagnostics",
         "title": "ErrPilot: Diagnostics"
+      },
+      {
+        "command": "errpilot.openPrompts",
+        "title": "ErrPilot: Prompt Templates"
       },
       {
         "command": "errpilot.fixProject",

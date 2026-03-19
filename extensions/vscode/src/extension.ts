@@ -8,7 +8,6 @@ import { queryProvider } from '../../packages/cli-node/src/providers/index.js';
 import { isOllamaAvailable } from '../../packages/cli-node/src/providers/ollama.js';
 import { isLmStudioAvailable, listLmStudioModels } from '../../packages/cli-node/src/providers/lmstudio.js';
 import { listProviderPresets } from '../../packages/cli-node/src/providers/presets.js';
-import { listPromptTemplates } from '../../packages/cli-node/src/prompts.js';
 import { buildPwdContext } from '../../packages/cli-node/src/fix.js';
 import { detectLanguage } from '../../packages/cli-node/src/detector.js';
 import { extractErrorBlocks } from '../../packages/cli-node/src/batch.js';
@@ -23,6 +22,7 @@ let sidebarProvider: ErrPilotSidebarProvider | null = null;
 let settingsProvider: ErrPilotSettingsProvider | null = null;
 let providersProvider: ErrPilotProvidersProvider | null = null;
 let diagnosticsProvider: ErrPilotDiagnosticsProvider | null = null;
+let promptsProvider: ErrPilotPromptsProvider | null = null;
 let extensionContext: vscode.ExtensionContext | null = null;
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
@@ -820,6 +820,34 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
   }
 }
 
+class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
+  private view?: vscode.WebviewView;
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  resolveWebviewView(webviewView: vscode.WebviewView) {
+    this.view = webviewView;
+    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'prompts');
+    webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'prompts:request') {
+        postPromptTemplates(webviewView.webview);
+      }
+      if (message?.type === 'prompts:preview') {
+        const preview = loadPromptPreview(message.name || '');
+        void webviewView.webview.postMessage({ type: 'prompts:preview', name: message.name, preview });
+      }
+      if (message?.type === 'prompts:apply') {
+        void applyPromptTemplate(message.name || '');
+      }
+    });
+  }
+
+  postPrompts() {
+    if (!this.view) return;
+    postPromptTemplates(this.view.webview);
+  }
+}
+
 async function switchProvider(providerId: string) {
   const cfg = vscode.workspace.getConfiguration('errpilot');
   const prevProvider = cfg.get<string>('provider');
@@ -1214,9 +1242,78 @@ function loadPromptPreview(name: string): string {
   }
 }
 
-function listPromptTemplateEntries(): Array<{ name: string }> {
-  const names = listPromptTemplates();
-  return names.map((name) => ({ name }));
+type PromptTemplateEntry = {
+  name: string;
+  title?: string;
+  tags: string[];
+  summary?: string;
+};
+
+function parseFrontmatter(content: string): { meta: Record<string, string | string[]>; body: string } {
+  const trimmed = content.trimStart();
+  if (!trimmed.startsWith('---')) return { meta: {}, body: content };
+  const endIndex = trimmed.indexOf('\n---', 3);
+  if (endIndex === -1) return { meta: {}, body: content };
+  const rawFrontmatter = trimmed.slice(3, endIndex).trim();
+  const body = trimmed.slice(endIndex + 4).trimStart();
+  const meta: Record<string, string | string[]> = {};
+  let currentKey = '';
+  for (const line of rawFrontmatter.split('\n')) {
+    const keyMatch = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (keyMatch) {
+      const key = keyMatch[1].toLowerCase();
+      const value = keyMatch[2].trim();
+      currentKey = key;
+      if (key === 'tags') {
+        if (value.startsWith('[') && value.endsWith(']')) {
+          const inner = value.slice(1, -1);
+          meta.tags = inner.split(',').map((t) => t.trim()).filter(Boolean);
+        } else if (value) {
+          meta.tags = value.split(',').map((t) => t.trim()).filter(Boolean);
+        } else {
+          meta.tags = [];
+        }
+      } else if (value) {
+        meta[key] = value;
+      }
+      continue;
+    }
+    const listMatch = line.match(/^-\s*(.+)$/);
+    if (listMatch && currentKey === 'tags') {
+      const tags = Array.isArray(meta.tags) ? meta.tags : [];
+      tags.push(listMatch[1].trim());
+      meta.tags = tags;
+    }
+  }
+  return { meta, body };
+}
+
+function summarizePromptBody(body: string): string {
+  const lines = body.split('\n').map((line) => line.trim()).filter(Boolean);
+  if (!lines.length) return '';
+  return lines[0].slice(0, 140);
+}
+
+function listPromptTemplateEntries(): PromptTemplateEntry[] {
+  const dir = getPromptsDir();
+  if (!dir || !fs.existsSync(dir)) return [];
+  const entries: PromptTemplateEntry[] = [];
+  const files = fs.readdirSync(dir).filter((file) => file.endsWith('.md') && file.toLowerCase() !== 'readme.md');
+  for (const file of files) {
+    const name = path.basename(file, '.md').toLowerCase();
+    if (!name) continue;
+    try {
+      const content = fs.readFileSync(path.join(dir, file), 'utf8');
+      const parsed = parseFrontmatter(content);
+      const tags = Array.isArray(parsed.meta.tags) ? (parsed.meta.tags as string[]) : [];
+      const title = typeof parsed.meta.title === 'string' ? parsed.meta.title : '';
+      const summary = summarizePromptBody(parsed.body);
+      entries.push({ name, title: title || undefined, tags, summary: summary || undefined });
+    } catch {
+      entries.push({ name, tags: [] });
+    }
+  }
+  return entries;
 }
 
 function postPromptTemplates(webview: vscode.Webview) {
@@ -1231,6 +1328,7 @@ async function applyPromptTemplate(name: string) {
   await cfg.update('prompt', name || '', vscode.ConfigurationTarget.Global);
   const active = cfg.get<string>('prompt', '');
   postToOpenViews({ type: 'prompts:active', active });
+  promptsProvider?.postPrompts();
   settingsProvider?.postSettings();
   if (active) {
     void vscode.window.showInformationMessage(`ErrPilot prompt template set to ${active}`);
@@ -1493,6 +1591,10 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('errpilot.diagnostics', diagnosticsProvider)
   );
+  promptsProvider = new ErrPilotPromptsProvider(context);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider('errpilot.prompts', promptsProvider)
+  );
 
   vscode.workspace.textDocuments.forEach(scanForErrors);
   context.subscriptions.push(
@@ -1528,6 +1630,12 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.openDiagnostics', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       diagnosticsProvider?.postDiagnostics();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.openPrompts', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      promptsProvider?.postPrompts();
     })
   );
   context.subscriptions.push(
