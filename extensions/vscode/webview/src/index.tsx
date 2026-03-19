@@ -13,7 +13,8 @@ type State = {
   diff: string;
   terminal: string;
   terminalLive: string;
-  diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; selected: boolean }>;
+  terminalErrorsOnly: boolean;
+  diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; selected: boolean }>;
   settings: Record<string, any> | null;
 };
 
@@ -25,6 +26,7 @@ const initialState: State = {
   diff: 'No diff yet.',
   terminal: 'No terminal summary yet.',
   terminalLive: 'No terminal stream yet.',
+  terminalErrorsOnly: false,
   diffFiles: [],
   settings: null,
 };
@@ -62,6 +64,7 @@ function App() {
               sizeBytes: item.sizeBytes ?? 0,
               language: item.language ?? 'unknown',
               hunkHeaders: Array.isArray(item.hunkHeaders) ? item.hunkHeaders : [],
+              hunkSnippets: Array.isArray(item.hunkSnippets) ? item.hunkSnippets : [],
               selected: true,
             }));
           }
@@ -119,6 +122,10 @@ function App() {
               {renderInput('model', 'Model', state.settings, updateSetting)}
               {renderInput('apiKey', 'API Key', state.settings, updateSetting, 'password')}
               {renderInput('baseUrl', 'Base URL', state.settings, updateSetting)}
+            </div>
+            <div className="settings-actions">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:import' })}>Import</button>
+              <button onClick={() => vscode.postMessage({ type: 'settings:export' })}>Export</button>
             </div>
           </div>
           <div className="card">
@@ -179,7 +186,17 @@ function App() {
         </div>
         <div className="card">
           <div className="card-title">Terminal Live Feed</div>
-          <pre className="mono terminal-live">{state.terminalLive}</pre>
+          <div className="toggle-row">
+            <label>
+              <input
+                type="checkbox"
+                checked={state.terminalErrorsOnly}
+                onChange={(event) => setState((prev) => ({ ...prev, terminalErrorsOnly: event.target.checked }))}
+              />
+              Errors only
+            </label>
+          </div>
+          <pre className="mono terminal-live">{filterTerminal(state.terminalLive, state.terminalErrorsOnly)}</pre>
         </div>
         <div className="card">
           <div className="card-title">Diff</div>
@@ -217,6 +234,11 @@ function App() {
                       {file.hunkHeaders.map((hunk, hIdx) => (
                         <span key={`${file.filePath}-h${hIdx}`} className="hunk-chip">{hunk}</span>
                       ))}
+                    </div>
+                  )}
+                  {file.hunkSnippets && file.hunkSnippets.length > 0 && (
+                    <div className="hunk-preview">
+                      <pre className="mono">{file.hunkSnippets[0]}</pre>
                     </div>
                   )}
                 </div>
@@ -264,4 +286,13 @@ function renderToggle(key: string, label: string, settings: Record<string, any> 
       />
     </label>
   );
+}
+
+function filterTerminal(text: string, errorsOnly: boolean) {
+  if (!errorsOnly) return text;
+  const pattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|UnhandledPromiseRejection|FATAL|ERROR:|WARN|Warning)/i;
+  return text
+    .split('\n')
+    .filter((line) => pattern.test(line))
+    .join('\n');
 }

@@ -67,6 +67,12 @@ body {
   gap: 12px;
 }
 
+.settings-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .setting {
   display: flex;
   flex-direction: column;
@@ -125,6 +131,14 @@ body {
   border-radius: 8px;
 }
 
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
 .actions {
   display: flex;
   gap: 8px;
@@ -174,6 +188,14 @@ body {
   border-radius: 6px;
   border: 1px solid var(--vscode-panel-border);
   color: var(--vscode-descriptionForeground);
+}
+
+.hunk-preview {
+  width: 100%;
+  margin-top: 6px;
+  background: rgba(0, 0, 0, 0.18);
+  border-radius: 8px;
+  padding: 8px;
 }
 
 .stats {

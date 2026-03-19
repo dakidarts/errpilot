@@ -239,6 +239,12 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'settings:request') {
         this.postSettings();
       }
+      if (message?.type === 'settings:export') {
+        void exportSettings();
+      }
+      if (message?.type === 'settings:import') {
+        void importSettings();
+      }
     });
   }
 
@@ -267,6 +273,61 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
     };
     void this.view.webview.postMessage({ type: 'settings:data', data: settings });
   }
+}
+
+const SETTINGS_KEYS = [
+  'provider',
+  'model',
+  'apiKey',
+  'baseUrl',
+  'cache',
+  'cacheTtlHours',
+  'redact',
+  'redactEmails',
+  'theme',
+  'compact',
+  'highlight',
+  'security',
+  'debug',
+  'terminalCapture',
+  'terminalCaptureMaxChars',
+  'terminalAutoSummary',
+  'terminalAutoCooldownMs',
+  'terminalAutoNotify',
+];
+
+async function exportSettings() {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const data: Record<string, any> = {};
+  for (const key of SETTINGS_KEYS) {
+    data[key] = cfg.get(key);
+  }
+  const uri = await vscode.window.showSaveDialog({
+    saveLabel: 'Export ErrPilot Settings',
+    filters: { JSON: ['json'] },
+  });
+  if (!uri) return;
+  await vscode.workspace.fs.writeFile(uri, Buffer.from(JSON.stringify(data, null, 2), 'utf8'));
+  void vscode.window.showInformationMessage('ErrPilot settings exported.');
+}
+
+async function importSettings() {
+  const uri = await vscode.window.showOpenDialog({
+    canSelectMany: false,
+    openLabel: 'Import ErrPilot Settings',
+    filters: { JSON: ['json'] },
+  });
+  if (!uri || uri.length === 0) return;
+  const raw = await vscode.workspace.fs.readFile(uri[0]);
+  const parsed = JSON.parse(raw.toString('utf8'));
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  for (const key of SETTINGS_KEYS) {
+    if (key in parsed) {
+      await cfg.update(key, parsed[key], vscode.ConfigurationTarget.Global);
+    }
+  }
+  settingsProvider?.postSettings();
+  void vscode.window.showInformationMessage('ErrPilot settings imported.');
 }
 
 function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar'): string {
@@ -448,7 +509,7 @@ async function applyPatchToWorkspace(diff: string, files?: string[]) {
   }
 }
 
-function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[] }> {
+function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[] }> {
   const trimmed = diff.trim();
   if (!trimmed) return [];
   const chunks = trimmed.split(/^diff --git /m).filter(Boolean);
@@ -462,8 +523,36 @@ function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string
     const risk = classifyRisk(filePath, added, removed, hunks);
     const stats = getFileStats(filePath);
     const hunkHeaders = block.split('\n').filter((line) => line.startsWith('@@'));
-    return { filePath, patch: block, added, removed, hunks, risk, sizeBytes: stats.sizeBytes, language: stats.language, hunkHeaders };
+    const hunkSnippets = extractHunkSnippets(block);
+    return { filePath, patch: block, added, removed, hunks, risk, sizeBytes: stats.sizeBytes, language: stats.language, hunkHeaders, hunkSnippets };
   }).filter((entry) => entry.filePath.length > 0);
+}
+
+function extractHunkSnippets(patch: string): string[] {
+  const lines = patch.split('\n');
+  const snippets: string[] = [];
+  let buffer: string[] = [];
+  let inHunk = false;
+  for (const line of lines) {
+    if (line.startsWith('@@')) {
+      if (buffer.length) {
+        snippets.push(buffer.join('\n'));
+      }
+      buffer = [line];
+      inHunk = true;
+      continue;
+    }
+    if (inHunk) {
+      buffer.push(line);
+      if (buffer.length >= 10) {
+        snippets.push(buffer.join('\n'));
+        buffer = [];
+        inHunk = false;
+      }
+    }
+  }
+  if (buffer.length) snippets.push(buffer.join('\n'));
+  return snippets;
 }
 
 function getFileStats(filePath: string): { sizeBytes: number; language: string } {
