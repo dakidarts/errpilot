@@ -1199,6 +1199,8 @@ def plugins_list():
 @prompts_app.command("list")
 def prompts_list(
     tag_only: Optional[str] = typer.Option(None, "--tag-only"),
+    sort: str = typer.Option("name", "--sort"),
+    fmt: str = typer.Option("table", "--format"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     items = list_prompt_template_meta()
@@ -1209,11 +1211,20 @@ def prompts_list(
             for item in items
             if any(needle in str(tag).lower() for tag in (item.get("tags") or []))
         ]
-    if json_out:
+    if sort == "tag-count":
+        items = sorted(items, key=lambda i: (-(len(i.get("tags") or [])), i.get("name") or ""))
+    else:
+        items = sorted(items, key=lambda i: i.get("name") or "")
+    if json_out or fmt.lower() == "json":
         typer.echo(json.dumps(items, indent=2))
         return
     if not items:
         typer.echo("No prompt templates found. Add .md files to ./prompts.")
+        return
+    if fmt.lower() == "plain":
+        for item in items:
+            tag_text = ",".join(item.get("tags") or [])
+            typer.echo(f"{item.get('name')}\t{item.get('title') or ''}\t{tag_text}\t{item.get('summary') or ''}")
         return
     typer.echo("\n🧩 Prompt Templates")
     for item in items:

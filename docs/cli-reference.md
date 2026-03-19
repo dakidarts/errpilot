@@ -373,6 +373,8 @@ errpilot prompts search react --tag frontend
 errpilot prompts search django --title-only
 errpilot prompts search react --tag-only
 errpilot prompts list --tag-only python
+errpilot prompts list --format plain
+errpilot prompts list --sort tag-count
 errpilot prompts tags
 errpilot prompts tags --top 5
 errpilot prompts tags --contains web

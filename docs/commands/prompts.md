@@ -8,6 +8,8 @@ ErrPilot supports framework-specific prompt templates in `/prompts`. Use the `pr
 errpilot prompts list
 errpilot prompts list --json
 errpilot prompts list --tag-only python
+errpilot prompts list --format plain
+errpilot prompts list --sort tag-count
 ```
 
 Shows the prompt name plus metadata such as `title`, `tags`, and a short summary.

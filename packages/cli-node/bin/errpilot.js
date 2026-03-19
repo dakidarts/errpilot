@@ -1308,6 +1308,8 @@ promptsCmd
   .command('list')
   .description('List available prompt templates with metadata')
   .option('--tag-only <tag>', 'Filter templates by tag')
+  .option('--sort <mode>', 'Sort by "name" or "tag-count"', 'name')
+  .option('--format <mode>', 'Output format: table, json, plain', 'table')
   .option('--json', 'Output JSON')
   .action((options) => {
     let items = listPromptTemplateMeta();
@@ -1315,12 +1317,26 @@ promptsCmd
       const needle = String(options.tagOnly).toLowerCase();
       items = items.filter(item => Array.isArray(item.tags) && item.tags.some(tag => String(tag).toLowerCase().includes(needle)));
     }
-    if (options.json) {
+    const sortMode = String(options.sort || 'name').toLowerCase();
+    if (sortMode === 'tag-count') {
+      items = items.sort((a, b) => (b.tags?.length || 0) - (a.tags?.length || 0) || a.name.localeCompare(b.name));
+    } else {
+      items = items.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    const format = String(options.format || 'table').toLowerCase();
+    if (options.json || format === 'json') {
       console.log(JSON.stringify(items, null, 2));
       return;
     }
     if (!items.length) {
       formatWarning('No prompt templates found (create ./prompts/*.md).');
+      return;
+    }
+    if (format === 'plain') {
+      items.forEach((item) => {
+        const tagText = item.tags?.length ? item.tags.join(',') : '';
+        console.log([item.name, item.title || '', tagText, item.summary || ''].join('\t'));
+      });
       return;
     }
     console.log('');
