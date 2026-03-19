@@ -637,7 +637,10 @@ async function rerunSignature(signature: string, mode: 'analyze' | 'fix') {
       steps.push({ label: 'Run provider', ms: Date.now() - start });
       steps.push({ label: 'Render output', ms: Date.now() - start });
       postToOpenViews({ type: 'steps', text: formatSteps(steps) });
-      postToOpenViews(withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
+      postToOpenViews({
+        ...withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
+        ...buildInsightsPayload(result.meta),
+      });
       setStatus('Done');
       recordRun(panel, 'Signature Fix', 'Done');
     } else {
@@ -646,7 +649,10 @@ async function rerunSignature(signature: string, mode: 'analyze' | 'fix') {
       steps.push({ label: 'Run provider', ms: Date.now() - start });
       steps.push({ label: 'Render output', ms: Date.now() - start });
       postToOpenViews({ type: 'steps', text: formatSteps(steps) });
-      postToOpenViews(withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
+      postToOpenViews({
+        ...withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
+        ...buildInsightsPayload(result.meta),
+      });
       setStatus('Done');
       recordRun(panel, 'Signature Analyze', 'Done');
     }
@@ -682,7 +688,10 @@ async function previewSignature(signature: string) {
     if (diff) {
       lastDiff = { text: diff, baseDir: cwd };
       if (formatted) {
-        postToOpenViews(withFixSafety({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff, getFileStats) }, formatted));
+        postToOpenViews({
+          ...withFixSafety({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff, getFileStats) }, formatted),
+          ...buildInsightsPayload({}),
+        });
       }
       await showDiffPreview(diff, cwd, entry.filePath);
     } else {
@@ -758,7 +767,10 @@ async function previewAndApplySignature(signature: string) {
   }
   lastDiff = { text: diff, baseDir: cwd };
   if (formatted) {
-    postToOpenViews(withFixSafety({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff, getFileStats) }, formatted));
+    postToOpenViews({
+      ...withFixSafety({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff, getFileStats) }, formatted),
+      ...buildInsightsPayload({}),
+    });
   }
   await showDiffPreview(diff, cwd, entry.filePath);
   const confirm = await vscode.window.showWarningMessage(`Apply fix for ${signature}?`, 'Apply', 'Cancel');
@@ -806,7 +818,10 @@ async function runFixProject() {
   const result = await analyzeFixDetailed(goal || 'Review the project and propose minimal fixes.', { ...analysisOptions, noSpinner: true, highlight: false });
   const diff = extractDiff(result.raw);
   lastDiff = diff ? { text: diff, baseDir: root } : null;
-  postToOpenViews(withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
+  postToOpenViews({
+    ...withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
+    ...buildInsightsPayload(result.meta),
+  });
   recordRun(panel, 'Fix Project', 'Done');
 }
 
@@ -854,7 +869,10 @@ async function runFixPwd() {
   const result = await analyzeFixDetailed(goal || 'Review the provided code and fix the most likely bugs.', { ...analysisOptions, noSpinner: true, highlight: false });
   const diff = extractDiff(result.raw);
   lastDiff = diff ? { text: diff, baseDir: root } : null;
-  postToOpenViews(withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
+  postToOpenViews({
+    ...withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
+    ...buildInsightsPayload(result.meta),
+  });
   recordRun(panel, 'Fix PWD', 'Done');
 }
 
@@ -882,8 +900,98 @@ async function runBatchSummary() {
   const options = buildEngineOptions();
   logProviderMeta('batch summary', options);
   const result = await analyzeErrorDetailed(summaryPrompt, { ...options, noSpinner: true, highlight: false });
-  postToOpenViews({ type: 'result', text: result.raw, diff: 'No diff found.', diffFiles: [] });
+  postToOpenViews({ type: 'result', text: result.raw, diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload(result.meta) });
   recordRun(panel, 'Batch Summary', 'Done');
+}
+
+function applyDiffWithSnapshots(diff: string, baseDir: string) {
+  const blocks = parsePatchBlocks(diff, getFileStats);
+  const snapshots = new Map<string, string>();
+  let applied = 0;
+  for (const block of blocks) {
+    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
+    if (!fs.existsSync(filePath)) continue;
+    const original = fs.readFileSync(filePath, 'utf8');
+    snapshots.set(filePath, original);
+    const patched = applyUnifiedPatch(original, block.patch);
+    if (patched === false) continue;
+    fs.writeFileSync(filePath, patched, 'utf8');
+    applied += 1;
+  }
+  return { applied, snapshots };
+}
+
+function restoreSnapshots(snapshots: Map<string, string>) {
+  for (const [filePath, content] of snapshots.entries()) {
+    fs.writeFileSync(filePath, content, 'utf8');
+  }
+}
+
+async function runSelfHealFromEditor() {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor) {
+    void vscode.window.showWarningMessage('Open a file with an error context first.');
+    return;
+  }
+  const cwd = getRunCwd(editor.document.uri.fsPath);
+  if (!cwd) {
+    void vscode.window.showWarningMessage('Open a workspace folder first.');
+    return;
+  }
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const attempts = Number(cfg.get<number>('selfHealMaxAttempts', 3) || 3);
+  const validateCommand = cfg.get<string>('selfHealValidateCommand', '');
+  if (!validateCommand) {
+    void vscode.window.showWarningMessage('Set errpilot.selfHealValidateCommand before running self-heal.');
+    return;
+  }
+
+  const selected = editor.selection && !editor.selection.isEmpty
+    ? editor.document.getText(editor.selection)
+    : editor.document.getText();
+  let input = selected.trim();
+  if (!input) {
+    void vscode.window.showWarningMessage('Selection is empty.');
+    return;
+  }
+
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    setStatus(`Self-heal attempt ${attempt}/${attempts}...`);
+    const result = await runErrpilotFix(input, cwd);
+    const diff = extractDiff(result.raw);
+    if (!diff) {
+      void vscode.window.showWarningMessage('Self-heal produced no diff.');
+      break;
+    }
+    lastDiff = { text: diff, baseDir: cwd };
+    postToOpenViews({
+      ...withFixSafety({ type: 'result', text: result.formatted, diff, diffFiles: parsePatchBlocks(diff, getFileStats) }, result.raw),
+      ...buildInsightsPayload(result.meta),
+    });
+    const { applied, snapshots } = applyDiffWithSnapshots(diff, cwd);
+    if (applied === 0) {
+      input = `${selected}\n\nPrevious attempt failed to apply patch cleanly. Produce a narrower patch.`;
+      continue;
+    }
+    const validation = spawnSync(validateCommand, {
+      shell: true,
+      cwd,
+      encoding: 'utf8',
+      stdio: 'inherit',
+    });
+    if (Number(validation.status) === 0) {
+      setStatus('Self-heal passed validation');
+      recordRun(panel, 'Self Heal', 'Done');
+      void vscode.window.showInformationMessage(`Self-heal succeeded on attempt ${attempt}.`);
+      return;
+    }
+    restoreSnapshots(snapshots);
+    input = `${selected}\n\nPrevious patch failed validation command: ${validateCommand}. Produce a safer and smaller patch.`;
+  }
+
+  setStatus('Self-heal failed');
+  void vscode.window.showWarningMessage('Self-heal exhausted attempts without passing validation.');
 }
 
 class ErrPilotPanel {
@@ -979,6 +1087,9 @@ class ErrPilotPanel {
       }
       if (message?.type === 'action:fixPwd') {
         void runFixPwd();
+      }
+      if (message?.type === 'action:selfHeal') {
+        void runSelfHealFromEditor();
       }
       if (message?.type === 'action:batchSummary') {
         void runBatchSummary();
@@ -1077,6 +1188,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'action:fixPwd') {
         void runFixPwd();
       }
+      if (message?.type === 'action:selfHeal') {
+        void runSelfHealFromEditor();
+      }
       if (message?.type === 'action:batchSummary') {
         void runBatchSummary();
       }
@@ -1110,7 +1224,22 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'settings:update') {
         const cfg = vscode.workspace.getConfiguration('errpilot');
-        void cfg.update(message.key, message.value, vscode.ConfigurationTarget.Global);
+        let value = message.value;
+        if (message.key === 'mcpServerConfigs') {
+          try {
+            value = typeof message.value === 'string' && message.value.trim()
+              ? JSON.parse(message.value)
+              : [];
+          } catch {
+            value = [];
+          }
+        }
+        if (message.key === 'skillsCustomPaths') {
+          value = typeof message.value === 'string'
+            ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
+            : [];
+        }
+        void cfg.update(message.key, value, vscode.ConfigurationTarget.Global);
       }
       if (message?.type === 'settings:request') {
         this.postSettings();
@@ -1148,6 +1277,12 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'settings:resetSafetyThresholds') {
         void resetSafetyThresholds();
       }
+      if (message?.type === 'mcp:quickAdd') {
+        void quickAddMcpServer();
+      }
+      if (message?.type === 'mcp:probeAll') {
+        void probeMcpServers();
+      }
       if (message?.type === 'link:open') {
         void vscode.env.openExternal(vscode.Uri.parse(message.url));
       }
@@ -1163,6 +1298,17 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       apiKey: cfg.get('apiKey', ''),
       prompt: cfg.get('prompt', ''),
       baseUrl: cfg.get('baseUrl', ''),
+      mcpEnabled: cfg.get('mcpEnabled', false),
+      mcpServerConfigs: JSON.stringify(cfg.get('mcpServerConfigs', [])),
+      ragEnabled: cfg.get('ragEnabled', false),
+      ragTopK: cfg.get('ragTopK', 4),
+      triageEnabled: cfg.get('triageEnabled', false),
+      selfHealEnabled: cfg.get('selfHealEnabled', false),
+      selfHealMaxAttempts: cfg.get('selfHealMaxAttempts', 3),
+      selfHealValidateCommand: cfg.get('selfHealValidateCommand', ''),
+      confidenceCalibrate: cfg.get('confidenceCalibrate', true),
+      skillsEnabled: cfg.get('skillsEnabled', true),
+      skillsCustomPaths: (cfg.get<string[]>('skillsCustomPaths', []) || []).join(', '),
       cache: cfg.get('cache', true),
       cacheTtlHours: cfg.get('cacheTtlHours', 48),
       signatureCachePersist: cfg.get('signatureCachePersist', true),
@@ -1720,6 +1866,41 @@ async function resetSafetyThresholds() {
   void vscode.window.showInformationMessage('ErrPilot safety thresholds restored.');
 }
 
+async function quickAddMcpServer() {
+  const name = await vscode.window.showInputBox({ prompt: 'MCP server name', value: 'filesystem' });
+  if (!name) return;
+  const command = await vscode.window.showInputBox({ prompt: 'MCP command', value: 'npx' });
+  if (!command) return;
+  const argsRaw = await vscode.window.showInputBox({ prompt: 'Arguments (space separated)', value: '-y @modelcontextprotocol/server-filesystem' });
+  const args = (argsRaw || '').trim().split(/\s+/).filter(Boolean);
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const current = cfg.get<any[]>('mcpServerConfigs', []) || [];
+  const next = current.filter((entry) => String(entry?.name || '') !== name);
+  next.push({ name, command, args, enabled: true });
+  await cfg.update('mcpServerConfigs', next, vscode.ConfigurationTarget.Workspace);
+  await cfg.update('mcpEnabled', true, vscode.ConfigurationTarget.Workspace);
+  settingsProvider?.postSettings();
+  void vscode.window.showInformationMessage(`Added MCP server "${name}" to workspace settings.`);
+}
+
+async function probeMcpServers() {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const servers = (cfg.get<any[]>('mcpServerConfigs', []) || []).filter((entry) => entry?.enabled !== false);
+  if (!servers.length) {
+    void vscode.window.showWarningMessage('No MCP servers configured.');
+    return;
+  }
+  const checks = await Promise.all(servers.map((server) => probeMcpServer(server, { timeoutMs: 3000 })));
+  const ok = checks.filter((check) => check.ok).length;
+  const failed = checks.length - ok;
+  if (failed === 0) {
+    void vscode.window.showInformationMessage(`MCP probe passed: ${ok}/${checks.length} servers reachable.`);
+  } else {
+    const summary = checks.filter((check) => !check.ok).map((check) => `${check.server}: ${check.error}`).slice(0, 3).join(' | ');
+    void vscode.window.showWarningMessage(`MCP probe: ${ok}/${checks.length} ok. ${summary}`);
+  }
+}
+
 function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar' | 'settings' | 'providers' | 'diagnostics'): string {
   const nonce = String(Date.now());
   const scriptUri = webview.asWebviewUri(
@@ -1816,7 +1997,15 @@ async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: n
       if (diff) {
         lastDiff = { text: diff, baseDir: cwd };
         const files = parsePatchBlocks(diff, getFileStats);
-        postToOpenViews({ type: 'result', text: result.formatted, diff, diffFiles: files, fixSafety: safety, fixSafetyScore: safetyScore ?? undefined });
+        postToOpenViews({
+          type: 'result',
+          text: result.formatted,
+          diff,
+          diffFiles: files,
+          fixSafety: safety,
+          fixSafetyScore: safetyScore ?? undefined,
+          ...buildInsightsPayload(result.meta),
+        });
         const hash = diff ? createHash('sha1').update(diff).digest('hex') : '';
         if (hash === liveFixLastHash) return;
         liveFixLastHash = hash;
@@ -1827,7 +2016,15 @@ async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: n
           }
         }
       } else {
-        postToOpenViews({ type: 'result', text: result.formatted, diff: 'No diff found.', diffFiles: [], fixSafety: safety, fixSafetyScore: safetyScore ?? undefined });
+        postToOpenViews({
+          type: 'result',
+          text: result.formatted,
+          diff: 'No diff found.',
+          diffFiles: [],
+          fixSafety: safety,
+          fixSafetyScore: safetyScore ?? undefined,
+          ...buildInsightsPayload(result.meta),
+        });
       }
     } catch (err: any) {
       void vscode.window.showErrorMessage(err?.message || 'Live Fix failed.');
@@ -1892,6 +2089,19 @@ function withFixSafety(payload: Record<string, unknown>, text: string) {
   return { ...payload, fixSafety: safety, fixSafetyScore: safetyScore ?? undefined };
 }
 
+function buildInsightsPayload(meta: any) {
+  const confidence = meta?.analysisConfidence || null;
+  const calibration = confidence?.calibration || null;
+  const triage = meta?.triage || null;
+  const citations = Array.isArray(meta?.ragCitations) ? meta.ragCitations : [];
+  return {
+    confidence,
+    confidenceReason: calibration?.reason || '',
+    triage,
+    citations,
+  };
+}
+
 function extractSignature(text: string): { signature: string; location?: { file?: string; line?: number } } {
   if (!text) return { signature: '' };
   const match = text.match(/Error Detected:\\s*([^\\n]+)/i);
@@ -1922,6 +2132,15 @@ function buildEngineOptions() {
     apiKey: cfg.get<string>('apiKey'),
     prompt: cfg.get<string>('prompt'),
     baseUrl: cfg.get<string>('baseUrl'),
+    mcpEnabled: cfg.get<boolean>('mcpEnabled'),
+    mcpServers: cfg.get<any[]>('mcpServerConfigs'),
+    ragEnabled: cfg.get<boolean>('ragEnabled'),
+    ragTopK: cfg.get<number>('ragTopK'),
+    triage: cfg.get<boolean>('triageEnabled'),
+    multiAgent: cfg.get<boolean>('triageEnabled'),
+    calibrateConfidence: cfg.get<boolean>('confidenceCalibrate'),
+    skills: cfg.get<boolean>('skillsEnabled'),
+    skillsCustomPaths: cfg.get<string[]>('skillsCustomPaths'),
     cache: cfg.get<boolean>('cache'),
     cacheTtlHours: cfg.get<number>('cacheTtlHours'),
     redact: cfg.get<boolean>('redact'),
@@ -2610,6 +2829,12 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.selfHeal', async () => {
+      await runSelfHealFromEditor();
+    })
+  );
+
+  context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.liveFix', async () => {
       const pick = await vscode.window.showOpenDialog({
         canSelectMany: false,
@@ -2705,7 +2930,10 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
+        postAll(panel, {
+          ...withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
+          ...buildInsightsPayload(result.meta),
+        });
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Analyze Selection', 'Done');
       } catch (err: any) {
@@ -2741,7 +2969,10 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
+        postAll(panel, {
+          ...withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
+          ...buildInsightsPayload(result.meta),
+        });
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Analyze File', 'Done');
       } catch (err: any) {
@@ -2780,7 +3011,10 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
+        postAll(panel, {
+          ...withFixSafety({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
+          ...buildInsightsPayload(result.meta),
+        });
         setStatusAll(panel, 'Done');
         recordRun(panel, `Analyze Log (${path.basename(uri.fsPath)})`, 'Done');
       } catch (err: any) {
@@ -2804,7 +3038,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, { type: 'result', text: stdout.trim(), diff: 'No diff found.', diffFiles: [] });
+        postAll(panel, { type: 'result', text: stdout.trim(), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Providers Doctor', 'Done');
       } catch (err: any) {
@@ -2828,7 +3062,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, { type: 'result', text: stdout.trim(), diff: 'No diff found.', diffFiles: [] });
+        postAll(panel, { type: 'result', text: stdout.trim(), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Quickstart', 'Done');
       } catch (err: any) {
@@ -2864,7 +3098,10 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw));
+        postAll(panel, {
+          ...withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
+          ...buildInsightsPayload(result.meta),
+        });
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Fix with ErrPilot', 'Done');
         if (diff) {

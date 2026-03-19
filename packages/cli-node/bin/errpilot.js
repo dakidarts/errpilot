@@ -30,6 +30,10 @@ import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '../sr
 import { buildContextFromPaths } from '../src/context.js';
 import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir, getPromptCacheInfo, clearPromptCacheFile, rebuildPromptCache } from '../src/prompts.js';
 import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../src/rollback.js';
+import { buildRagIndex, queryRagIndex, getRagStats } from '../src/rag.js';
+import { getMcpServers, probeMcpServer } from '../src/mcp.js';
+import { detectSkillSources } from '../src/skills.js';
+import { recordFixOutcome, getConfidenceHistorySummary } from '../src/confidence-calibration.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -622,6 +626,12 @@ program
   .option('--quickstart', 'Run self-diagnostic and sample analysis')
   .option('--context <path...>', 'Extra file(s) or project root for context')
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--mcp', 'Enable MCP tool calling for extra context')
+  .option('--rag', 'Enable local RAG context from indexed docs/code')
+  .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
+  .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
+  .option('--no-skills', 'Disable skills auto-detection context')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)
   .option('--context-max-bytes <bytes>', 'Max file size (bytes) for full context', parseInt)
@@ -649,6 +659,13 @@ program
       const customThemesOnly = getConfig('customThemesOnly') || false;
       if (!options.theme) {
         options.theme = getConfig('theme');
+      }
+      const selfHealEnabled = Boolean(options.selfHeal);
+      if (selfHealEnabled) {
+        options.apply = false;
+        options.applyCheck = false;
+        options.autoApplySafe = false;
+        options.test = null;
       }
 
       if (options.quickstart) {
@@ -812,6 +829,11 @@ const fixCmd = program
   .option('--max-lines-per-block <n>', 'Max lines per error block', parseInt)
   .option('--context-lines <n>', 'Context lines around the error line', parseInt)
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--mcp', 'Enable MCP tool calling for extra context')
+  .option('--rag', 'Enable local RAG context from indexed docs/code')
+  .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
+  .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--no-skills', 'Disable skills auto-detection context')
   .option('--max-files <n>', 'Max files to include for patching', parseInt)
   .option('--max-file-bytes <bytes>', 'Max file size for full context', parseInt)
   .option('--full-file', 'Always include full file content')
@@ -831,6 +853,9 @@ const fixCmd = program
   .option('--watch-interval <ms>', 'Polling interval for watch mode', parseInt, 1000)
   .option('--auto-apply-safe', 'Auto-apply tiny diffs safely')
   .option('--auto-apply-max-lines <n>', 'Max changed lines for safe auto-apply', parseInt, 6)
+  .option('--self-heal', 'Run iterative apply+validate loop with rollback between attempts')
+  .option('--max-attempts <n>', 'Max self-heal attempts', parseInt)
+  .option('--validate <command>', 'Validation command for self-heal (example: npm test)')
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM response without formatting')
   .option('--no-cache', 'Disable response cache')
@@ -1016,6 +1041,14 @@ const fixCmd = program
               stdio: 'inherit',
             });
             const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
+            const success = exitCode === 0;
+            recordFixOutcome({
+              command: 'fix',
+              language: result?.meta?.language || 'unknown',
+              provider: result?.meta?.provider || 'unknown',
+              model: result?.meta?.model || 'unknown',
+              success,
+            });
             if (exitCode !== 0) {
               if (options.applyRollback) {
                 restoreRollbackSnapshot(rollbackSnapshot, { unstage: Boolean(options.applyStage) });
@@ -1029,6 +1062,62 @@ const fixCmd = program
         }
 
         return { result, diffBody };
+      };
+
+      const runSelfHealLoop = async (logText) => {
+        const attempts = Number(options.maxAttempts || getConfig('selfHealMaxAttempts') || 3);
+        const validateCommand = options.validate || getConfig('selfHealValidateCommand');
+        if (!validateCommand) {
+          throw new Error('Self-heal requires a validation command. Use --validate "<cmd>" or set config selfHealValidateCommand.');
+        }
+        if (attempts < 1) {
+          throw new Error('Self-heal max attempts must be >= 1.');
+        }
+
+        let iterativeLog = logText;
+        for (let attempt = 1; attempt <= attempts; attempt += 1) {
+          formatWarning(`Self-heal attempt ${attempt}/${attempts}`);
+          const { result, diffBody } = await runFixOnce(iterativeLog, `self-heal-${attempt}`);
+          if (!diffBody || !diffBody.trim()) {
+            throw new Error('Self-heal failed: no diff produced by model.');
+          }
+
+          const rollbackSnapshot = applyDiffBody(diffBody, { ...options, applyCheck: false, applyStage: false });
+          const testResult = spawnSync(validateCommand, {
+            encoding: 'utf8',
+            shell: true,
+            stdio: 'inherit',
+          });
+          const success = Number(testResult.status) === 0;
+          recordFixOutcome({
+            command: 'self-heal',
+            language: result?.meta?.language || 'unknown',
+            provider: result?.meta?.provider || 'unknown',
+            model: result?.meta?.model || 'unknown',
+            success,
+          });
+
+          if (success) {
+            formatSuccess(`Self-heal succeeded on attempt ${attempt}.`);
+            if (options.applyStage) {
+              const touchedPaths = getTouchedDiffPaths(diffBody);
+              const stageArgs = touchedPaths.length > 0 ? ['add', '--', ...touchedPaths] : ['add', '-A'];
+              const stageResult = spawnSync('git', stageArgs, { encoding: 'utf8' });
+              if (stageResult.status !== 0) {
+                const err = stageResult.stderr || stageResult.stdout || 'git add failed';
+                throw new Error(err.trim());
+              }
+              formatSuccess('Changes staged.');
+            }
+            return;
+          }
+
+          restoreRollbackSnapshot(rollbackSnapshot, { unstage: false });
+          formatWarning('Validation failed; rolled back and retrying with failure context.');
+          iterativeLog = `${logText}\n\nPrevious attempt failed validation command: ${validateCommand}\nRetry with a safer and more targeted patch.`;
+        }
+
+        throw new Error(`Self-heal exhausted ${attempts} attempts without passing validation.`);
       };
 
       if (options.watch) {
@@ -1085,7 +1174,11 @@ const fixCmd = program
         logText = await readFile(logFile, 'utf8');
       }
 
-      await runFixOnce(logText);
+      if (selfHealEnabled) {
+        await runSelfHealLoop(logText);
+      } else {
+        await runFixOnce(logText);
+      }
     } catch (error) {
       formatError(error.message);
       process.exit(1);
@@ -1105,6 +1198,11 @@ fixCmd
   .option('--max-file-bytes <bytes>', 'Max file size for full context', parseInt)
   .option('--context-lines <n>', 'Context lines when snippetting', parseInt)
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--mcp', 'Enable MCP tool calling for extra context')
+  .option('--rag', 'Enable local RAG context from indexed docs/code')
+  .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
+  .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--no-skills', 'Disable skills auto-detection context')
   .option('--full-file', 'Always include full file content')
   .option('--snippet', 'Always include snippets only')
   .option('--out <file>', 'Write output to a file')
@@ -1268,6 +1366,14 @@ fixCmd
             stdio: 'inherit',
           });
           const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
+          const success = exitCode === 0;
+          recordFixOutcome({
+            command: 'fix pwd',
+            language: result?.meta?.language || 'unknown',
+            provider: result?.meta?.provider || 'unknown',
+            model: result?.meta?.model || 'unknown',
+            success,
+          });
           if (exitCode !== 0) {
             if (options.applyRollback) {
               restoreRollbackSnapshot(rollbackSnapshot, { unstage: Boolean(options.applyStage) });
@@ -1294,6 +1400,211 @@ fixCmd
     }
   });
 
+// ─── Heal Command ────────────────────────────────────────
+
+program
+  .command('heal <logFile>')
+  .description('Self-healing fix loop: propose patch, apply, validate, rollback, retry')
+  .option('--validate <command>', 'Validation command to run after each apply')
+  .option('--max-attempts <n>', 'Max self-heal attempts', parseInt)
+  .option('--provider <provider>', 'LLM provider')
+  .option('--model <model>', 'LLM model')
+  .option('--api-key <key>', 'Override API key')
+  .option('--base-url <url>', 'Override API base URL')
+  .option('--mcp', 'Enable MCP tool context')
+  .option('--rag', 'Enable local RAG context')
+  .option('--rag-top-k <n>', 'Number of RAG citations', parseInt)
+  .option('--multi-agent', 'Enable multi-agent triage merge')
+  .option('--no-skills', 'Disable skills context')
+  .option('--apply-stage', 'Stage final successful patch')
+  .action((logFile, options) => {
+    const args = ['fix', logFile, '--self-heal'];
+    if (options.validate) args.push('--validate', String(options.validate));
+    if (Number.isFinite(options.maxAttempts)) args.push('--max-attempts', String(options.maxAttempts));
+    if (options.provider) args.push('--provider', String(options.provider));
+    if (options.model) args.push('--model', String(options.model));
+    if (options.apiKey) args.push('--api-key', String(options.apiKey));
+    if (options.baseUrl) args.push('--base-url', String(options.baseUrl));
+    if (options.mcp) args.push('--mcp');
+    if (options.rag) args.push('--rag');
+    if (Number.isFinite(options.ragTopK)) args.push('--rag-top-k', String(options.ragTopK));
+    if (options.multiAgent) args.push('--multi-agent');
+    if (options.skills === false) args.push('--no-skills');
+    if (options.applyStage) args.push('--apply-stage');
+    const result = spawnSync(process.execPath, [process.argv[1], ...args], { stdio: 'inherit' });
+    process.exitCode = typeof result.status === 'number' ? result.status : 1;
+  });
+
+// ─── MCP Command ─────────────────────────────────────────
+
+const mcpCmd = program
+  .command('mcp')
+  .description('Manage MCP server integration for context/tool calling');
+
+mcpCmd
+  .command('list')
+  .description('List configured MCP servers')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const servers = getMcpServers({});
+    if (options.json) {
+      console.log(JSON.stringify({ count: servers.length, servers }, null, 2));
+      return;
+    }
+    if (!servers.length) {
+      console.log('No MCP servers configured. Set config key mcpServers.');
+      return;
+    }
+    servers.forEach((server) => {
+      console.log(`${server.name} -> ${server.command} ${server.args.join(' ')}`.trim());
+    });
+  });
+
+mcpCmd
+  .command('add <name> <command> [args...]')
+  .description('Add MCP server config entry')
+  .option('--tool <tool>', 'Preferred tool name')
+  .action((name, command, args = [], options) => {
+    const current = Array.isArray(getConfig('mcpServers')) ? getConfig('mcpServers') : [];
+    const next = current.filter((item) => String(item?.name || item?.id) !== name);
+    next.push({
+      id: name,
+      name,
+      command,
+      args: Array.isArray(args) ? args : [],
+      tool: options.tool || '',
+      enabled: true,
+    });
+    setConfig('mcpServers', next);
+    formatSuccess(`Added MCP server "${name}".`);
+  });
+
+mcpCmd
+  .command('remove <name>')
+  .description('Remove MCP server by name')
+  .action((name) => {
+    const current = Array.isArray(getConfig('mcpServers')) ? getConfig('mcpServers') : [];
+    const next = current.filter((item) => String(item?.name || item?.id) !== name);
+    setConfig('mcpServers', next);
+    formatSuccess(`Removed MCP server "${name}".`);
+  });
+
+mcpCmd
+  .command('probe <name>')
+  .description('Probe one MCP server by name')
+  .option('--query <text>', 'Probe query text', 'MCP health check from ErrPilot')
+  .option('--timeout <ms>', 'Probe timeout in ms', parseInt, 3500)
+  .option('--json', 'Output JSON')
+  .action(async (name, options) => {
+    const servers = getMcpServers({});
+    const target = servers.find((server) => server.name === name || server.id === name);
+    if (!target) {
+      throw new Error(`MCP server "${name}" not found.`);
+    }
+    const result = await probeMcpServer(target, { query: options.query, timeoutMs: options.timeout });
+    if (options.json) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+    if (!result.ok) {
+      formatError(`${result.server}: ${result.error}`);
+      process.exitCode = 1;
+      return;
+    }
+    formatSuccess(`${result.server} (${result.tool}) reachable`);
+    if (result.text) console.log(result.text);
+  });
+
+// ─── RAG Command ─────────────────────────────────────────
+
+const ragCmd = program
+  .command('rag')
+  .description('Build and query local lexical RAG index');
+
+ragCmd
+  .command('build')
+  .description('Build local RAG index')
+  .option('--path <path...>', 'Paths to index (defaults to docs + README + runbooks)')
+  .option('--max-files <n>', 'Max files to scan', parseInt, 500)
+  .action((options) => {
+    const includePaths = Array.isArray(options.path) && options.path.length ? options.path : (getConfig('ragPaths') || ['docs', 'README.md', 'runbooks']);
+    const { outPath, index } = buildRagIndex({
+      rootDir: process.cwd(),
+      includePaths,
+      maxFiles: Number(options.maxFiles) || 500,
+    });
+    formatSuccess(`RAG index built at ${outPath} (${index.filesIndexed} files, ${index.chunksIndexed} chunks)`);
+  });
+
+ragCmd
+  .command('query <text...>')
+  .description('Query local RAG index')
+  .option('-k, --top-k <n>', 'Top K results', parseInt)
+  .option('--json', 'Output JSON')
+  .action((textParts, options) => {
+    const query = textParts.join(' ').trim();
+    const topK = Number(options.topK || getConfig('ragTopK') || 4);
+    const result = queryRagIndex(query, { rootDir: process.cwd(), topK });
+    if (options.json) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+    if (!result.hits.length) {
+      console.log('No RAG hits found. Build an index first: errpilot rag build');
+      return;
+    }
+    result.hits.forEach((hit, idx) => {
+      console.log(`#${idx + 1} ${hit.filePath}:${hit.startLine}-${hit.endLine} score=${hit.score}`);
+      console.log(hit.text.split('\n').slice(0, 8).join('\n'));
+      console.log('');
+    });
+  });
+
+ragCmd
+  .command('stats')
+  .description('Show local RAG index stats')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const stats = getRagStats({ rootDir: process.cwd() });
+    if (options.json) {
+      console.log(JSON.stringify(stats, null, 2));
+      return;
+    }
+    if (!stats.indexed) {
+      console.log('RAG index not found. Run errpilot rag build');
+      return;
+    }
+    console.log(`Indexed: ${stats.filesIndexed} files, ${stats.chunksIndexed} chunks`);
+    console.log(`Generated: ${stats.generatedAt}`);
+  });
+
+// ─── Skills Command ──────────────────────────────────────
+
+const skillsCmd = program
+  .command('skills')
+  .description('Discover configured skills across Codex/Claude/VS Code/custom paths');
+
+skillsCmd
+  .command('list')
+  .description('List discovered skill sources')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const sources = detectSkillSources({ workspaceRoot: process.cwd() });
+    const summary = getConfidenceHistorySummary();
+    if (options.json) {
+      console.log(JSON.stringify({ sources, confidenceHistory: summary }, null, 2));
+      return;
+    }
+    sources.forEach((source) => {
+      const state = source.exists ? (source.skillCount > 0 ? `${source.skillCount} skills` : 'empty') : 'missing';
+      console.log(`${source.platform}: ${source.path} (${state})`);
+      if (source.skills.length > 0) {
+        console.log(`  ${source.skills.slice(0, 10).join(', ')}`);
+      }
+    });
+    console.log(`Confidence history: ${summary.total} runs, ${Math.round(summary.successRate * 100)}% success`);
+  });
+
 // ─── Run Command ─────────────────────────────────────────
 
 program
@@ -1305,6 +1616,12 @@ program
   .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--context <path...>', 'Extra file(s) or project root for context')
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--mcp', 'Enable MCP tool calling for extra context')
+  .option('--rag', 'Enable local RAG context from indexed docs/code')
+  .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
+  .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
+  .option('--no-skills', 'Disable skills auto-detection context')
   .option('--security', 'Focus on defensive security hardening')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)

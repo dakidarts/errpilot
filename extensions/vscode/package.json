@@ -22,6 +22,7 @@
     "onCommand:errpilot.providersDoctor",
     "onCommand:errpilot.quickstart",
     "onCommand:errpilot.fixWithErrpilot",
+    "onCommand:errpilot.selfHeal",
     "onCommand:errpilot.liveFix",
     "onCommand:errpilot.stopLiveFix"
   ],
@@ -54,6 +55,61 @@
           "type": "string",
           "default": "",
           "description": "Base URL override for OpenAI-compatible providers."
+        },
+        "errpilot.mcpEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable MCP server tool calling for additional context."
+        },
+        "errpilot.mcpServerConfigs": {
+          "type": "array",
+          "default": [],
+          "description": "Workspace MCP servers. Each entry: { name, command, args, tool, enabled }."
+        },
+        "errpilot.ragEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable local RAG citation context from indexed docs/code."
+        },
+        "errpilot.ragTopK": {
+          "type": "number",
+          "default": 4,
+          "description": "Number of top RAG citations to include."
+        },
+        "errpilot.triageEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable multi-agent triage lanes with consensus merge."
+        },
+        "errpilot.selfHealEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable one-click self-healing workflow from the extension UI."
+        },
+        "errpilot.selfHealMaxAttempts": {
+          "type": "number",
+          "default": 3,
+          "description": "Maximum self-heal attempts before giving up."
+        },
+        "errpilot.selfHealValidateCommand": {
+          "type": "string",
+          "default": "",
+          "description": "Validation command used by self-heal (for example: npm test)."
+        },
+        "errpilot.confidenceCalibrate": {
+          "type": "boolean",
+          "default": true,
+          "description": "Calibrate confidence using historical fix success rates."
+        },
+        "errpilot.skillsEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Auto-detect Codex/Claude/VS Code skills and include signals in context."
+        },
+        "errpilot.skillsCustomPaths": {
+          "type": "array",
+          "default": [],
+          "description": "Additional skill directories to include in discovery."
         },
         "errpilot.cache": {
           "type": "boolean",
@@ -290,6 +346,10 @@
       {
         "command": "errpilot.fixWithErrpilot",
         "title": "ErrPilot: Fix with ErrPilot"
+      },
+      {
+        "command": "errpilot.selfHeal",
+        "title": "ErrPilot: Self Heal"
       }
     ]
   },

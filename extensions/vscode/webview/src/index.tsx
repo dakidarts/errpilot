@@ -18,6 +18,10 @@ type State = {
   terminalLive: string;
   terminalErrorsOnly: boolean;
   diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; hunkPatches: string[]; selected: boolean }>;
+  confidence: { score?: number; level?: string } | null;
+  confidenceReason: string;
+  triage: { lanes?: Record<string, string>; failedLanes?: number; laneCount?: number } | null;
+  citations: Array<{ filePath: string; startLine: number; endLine: number; score: number; excerpt: string }>;
   settings: Record<string, any> | null;
   promptTemplates: Array<{ name: string; title?: string; tags?: string[]; summary?: string }>;
   promptPreview: string;
@@ -61,6 +65,10 @@ const initialState: State = {
   terminalLive: 'No terminal stream yet.',
   terminalErrorsOnly: false,
   diffFiles: [],
+  confidence: null,
+  confidenceReason: '',
+  triage: null,
+  citations: [],
   settings: null,
   promptTemplates: [],
   promptPreview: 'Select a template to preview.',
@@ -116,6 +124,10 @@ const updateSetting = (key: string, value: any) => {
         if (message.type === 'result') {
           next.result = message.text || '';
           next.diff = message.diff || 'No diff found.';
+          next.confidence = message.confidence || null;
+          next.confidenceReason = message.confidenceReason || '';
+          next.triage = message.triage || null;
+          next.citations = Array.isArray(message.citations) ? message.citations : [];
           if (message.fixSafety) next.fixSafety = message.fixSafety;
           if (typeof message.fixSafetyScore === 'number') {
             next.fixSafetyScore = message.fixSafetyScore;
@@ -292,6 +304,7 @@ const updateSetting = (key: string, value: any) => {
         <div className="header-actions">
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixProject' })}>Fix Project</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixPwd' })}>Fix PWD</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:selfHeal' })}>Self Heal</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:liveFix' })}>Live Fix</button>
           <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })}>Batch Summary</button>
           {state.liveFixActive && (
@@ -378,6 +391,27 @@ const updateSetting = (key: string, value: any) => {
                 label: 'Learn more',
                 url: 'https://github.com/dakidarts/errpilot/blob/main/docs/troubleshooting.md',
               })}
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-title">Intelligence</div>
+            <div className="card-desc">MCP tools, multi-agent triage, RAG citations, self-heal, and skills discovery.</div>
+            <div className="settings-grid">
+              {renderToggle('mcpEnabled', 'MCP Enabled', state.settings, updateSetting, 'Use configured MCP servers for context/tool calls.')}
+              {renderInput('mcpServerConfigs', 'MCP Server Configs (JSON)', state.settings, updateSetting, 'text', 'JSON array: [{\"name\":\"filesystem\",\"command\":\"npx\",\"args\":[\"-y\",\"@modelcontextprotocol/server-filesystem\"]}]')}
+              {renderToggle('triageEnabled', 'Multi-Agent Triage', state.settings, updateSetting, 'Run root-cause/fix/risk lanes and merge consensus.')}
+              {renderToggle('ragEnabled', 'RAG Enabled', state.settings, updateSetting, 'Include local code/docs citations in context.')}
+              {renderInput('ragTopK', 'RAG Top K', state.settings, updateSetting, 'number')}
+              {renderToggle('selfHealEnabled', 'Self-Heal Enabled', state.settings, updateSetting, 'Enable one-click Apply + Validate loop.')}
+              {renderInput('selfHealMaxAttempts', 'Self-Heal Attempts', state.settings, updateSetting, 'number')}
+              {renderInput('selfHealValidateCommand', 'Validate Command', state.settings, updateSetting, 'text', 'Validation command (example: npm test).')}
+              {renderToggle('confidenceCalibrate', 'Confidence Calibration', state.settings, updateSetting, 'Adjust confidence from historical fix outcomes.')}
+              {renderToggle('skillsEnabled', 'Skills Detection', state.settings, updateSetting, 'Detect Codex/Claude/VS Code skills and include signals.')}
+              {renderInput('skillsCustomPaths', 'Skills Custom Paths (CSV)', state.settings, updateSetting, 'text', 'Comma-separated absolute paths for custom skills.')}
+            </div>
+            <div className="settings-actions">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'mcp:quickAdd' })}>Add MCP Server</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'mcp:probeAll' })}>Probe MCP Servers</button>
             </div>
           </div>
           <div className="card">
@@ -674,6 +708,20 @@ const updateSetting = (key: string, value: any) => {
         <div className="card interactive" data-pulse="result">
           <div className="card-title">Result {renderNewDot(state.recentUpdates, 'result', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
           <pre className="mono">{state.result}</pre>
+        </div>
+        <div className="card">
+          <div className="card-title">Confidence</div>
+          <pre className="mono">
+            {state.confidence ? `Level: ${state.confidence.level || 'unknown'}\nScore: ${state.confidence.score ?? 'n/a'}\n${state.confidenceReason || ''}` : 'No confidence metadata yet.'}
+          </pre>
+        </div>
+        <div className="card">
+          <div className="card-title">Triage Lanes</div>
+          <pre className="mono">{state.triage?.lanes ? Object.entries(state.triage.lanes).map(([k, v]) => `${k}\n${String(v).slice(0, 500)}`).join('\n\n') : 'No triage lanes yet.'}</pre>
+        </div>
+        <div className="card">
+          <div className="card-title">RAG Citations</div>
+          <pre className="mono">{state.citations.length ? state.citations.map((c) => `${c.filePath}:${c.startLine}-${c.endLine} (score ${c.score})\n${c.excerpt}`).join('\n\n') : 'No citations yet.'}</pre>
         </div>
         <div className="card">
           <div className="card-title">Steps</div>

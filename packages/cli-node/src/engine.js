@@ -16,8 +16,13 @@ import { resolveProviderConfig, getConfig } from './config.js';
 import { buildCacheKey, getCachedResponse, setCachedResponse } from './cache.js';
 import { redactText } from './redact.js';
 import { estimateConfidence, buildSearchSuggestion } from './confidence.js';
+import { calibrateConfidence } from './confidence-calibration.js';
 import { sendTelemetry } from './telemetry.js';
 import { validateAndNormalizeProviderResponse } from './provider-contract.js';
+import { buildMcpContext } from './mcp.js';
+import { buildRagContext } from './rag.js';
+import { runMultiAgentTriage } from './triage.js';
+import { buildSkillsContext } from './skills.js';
 
 function withCacheStats(stats, cached) {
   if (!cached) return stats;
@@ -99,7 +104,26 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     // Step 2: Run language plugin for enhanced context
     const pluginContext = runPlugin(detection.language, redacted);
     const templateContext = loadPromptTemplates(redacted, options.extraContext || '', options);
-    const combinedContext = [pluginContext, templateContext, options.extraContext].filter(Boolean).join('\n\n');
+    const skillsContext = buildSkillsContext({
+      workspaceRoot: process.cwd(),
+      enabled: typeof options.skills === 'boolean' ? options.skills : undefined,
+    });
+    const ragEnabled = options.rag ?? options.ragEnabled ?? getConfig('ragEnabled');
+    const ragContext = ragEnabled
+      ? buildRagContext(redacted, {
+        rootDir: process.cwd(),
+        topK: Number(options.ragTopK ?? getConfig('ragTopK') ?? 4),
+      })
+      : { text: '', citations: [] };
+    const mcpContext = await buildMcpContext(redacted, options);
+    const combinedContext = [
+      pluginContext,
+      templateContext,
+      options.extraContext,
+      skillsContext.text,
+      ragContext.text,
+      mcpContext.text,
+    ].filter(Boolean).join('\n\n');
 
     // Step 3: Build the prompt
     const prompt = buildPrompt(redacted, detection, pluginContext, combinedContext || null);
@@ -123,10 +147,11 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       })
       : null;
 
+    const triageEnabled = options.multiAgent ?? options.triage ?? getConfig('triageEnabled');
     let response = null;
     let cached = false;
 
-    if (cacheKey) {
+    if (!triageEnabled && cacheKey) {
       response = getCachedResponse(cacheKey);
       if (response) {
         cached = true;
@@ -136,25 +161,43 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
 
     // Step 6: Query the LLM if needed
     if (!response) {
-      const start = Date.now();
-      try {
-        response = await queryProvider(providerConfig, prompt);
-        recordProviderMetric({
-          provider: providerConfig.provider,
-          model: providerConfig.model,
-          ok: true,
-          latencyMs: Date.now() - start,
+      if (triageEnabled) {
+        const triage = await runMultiAgentTriage({
+          errorText: redacted,
+          detection,
+          context: combinedContext || null,
+          mode: 'analyze',
+          queryProvider,
+          providerConfig,
         });
-      } catch (err) {
-        recordProviderMetric({
-          provider: providerConfig.provider,
-          model: providerConfig.model,
-          ok: false,
-          latencyMs: Date.now() - start,
-        });
-        throw err;
+        response = {
+          text: triage.consensus,
+          stats: {
+            triage: triage.stats,
+            lanes: triage.lanes,
+          },
+        };
+      } else {
+        const start = Date.now();
+        try {
+          response = await queryProvider(providerConfig, prompt);
+          recordProviderMetric({
+            provider: providerConfig.provider,
+            model: providerConfig.model,
+            ok: true,
+            latencyMs: Date.now() - start,
+          });
+        } catch (err) {
+          recordProviderMetric({
+            provider: providerConfig.provider,
+            model: providerConfig.model,
+            ok: false,
+            latencyMs: Date.now() - start,
+          });
+          throw err;
+        }
+        if (cacheKey) setCachedResponse(cacheKey, response, ttlMs);
       }
-      if (cacheKey) setCachedResponse(cacheKey, response, ttlMs);
     }
 
     if (spinner) spinner.stop();
@@ -167,7 +210,14 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       model: providerConfig.model,
     }, cached);
     const confidence = estimateConfidence(normalized.text);
-    const searchSuggestion = confidence.level === 'low'
+    const calibratedConfidence = (options.calibrateConfidence ?? getConfig('confidenceCalibrate')) === false
+      ? confidence
+      : calibrateConfidence(confidence, {
+        language: detection.language,
+        provider: providerConfig.provider,
+        model: providerConfig.model,
+      });
+    const searchSuggestion = calibratedConfidence.level === 'low'
       ? buildSearchSuggestion(trimmed, detection)
       : null;
 
@@ -179,7 +229,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       customThemes: options.customThemes,
       customThemesOnly: options.customThemesOnly,
       stats,
-      confidence,
+      confidence: calibratedConfidence,
       searchSuggestion,
     });
     const meta = {
@@ -194,8 +244,21 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       promptVersion: PROMPT_VERSION,
       timestamp: new Date().toISOString(),
       stats,
-      analysisConfidence: confidence,
+      analysisConfidence: calibratedConfidence,
       searchSuggestion,
+      ragCitations: ragContext.citations || [],
+      mcp: {
+        calls: mcpContext.calls || [],
+        errors: mcpContext.errors || [],
+      },
+      skills: {
+        enabled: skillsContext.enabled,
+        sources: skillsContext.sources || [],
+      },
+      triage: normalized.stats?.triage ? {
+        ...normalized.stats.triage,
+        lanes: normalized.stats?.lanes || {},
+      } : null,
     };
 
     const sections = parseStructuredResponse(normalized.text);
@@ -204,7 +267,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       language: detection.language,
       provider: providerConfig.provider,
       model: providerConfig.model,
-      confidence: confidence.level,
+      confidence: calibratedConfidence.level,
       cached,
     });
     recordCommandMetric({
@@ -272,7 +335,26 @@ export async function analyzeFixDetailed(errorText, options = {}) {
 
     const pluginContext = runPlugin(detection.language, redacted);
     const templateContext = loadPromptTemplates(redacted, options.extraContext || '', options);
-    const combinedContext = [pluginContext, templateContext, options.extraContext].filter(Boolean).join('\n\n');
+    const skillsContext = buildSkillsContext({
+      workspaceRoot: process.cwd(),
+      enabled: typeof options.skills === 'boolean' ? options.skills : undefined,
+    });
+    const ragEnabled = options.rag ?? options.ragEnabled ?? getConfig('ragEnabled');
+    const ragContext = ragEnabled
+      ? buildRagContext(redacted, {
+        rootDir: process.cwd(),
+        topK: Number(options.ragTopK ?? getConfig('ragTopK') ?? 4),
+      })
+      : { text: '', citations: [] };
+    const mcpContext = await buildMcpContext(redacted, options);
+    const combinedContext = [
+      pluginContext,
+      templateContext,
+      options.extraContext,
+      skillsContext.text,
+      ragContext.text,
+      mcpContext.text,
+    ].filter(Boolean).join('\n\n');
     const prompt = buildFixPrompt(redacted, detection, pluginContext, combinedContext || null);
 
     const providerConfig = resolveProviderConfig(options);
@@ -292,10 +374,11 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       })
       : null;
 
+    const triageEnabled = options.multiAgent ?? options.triage ?? getConfig('triageEnabled');
     let response = null;
     let cached = false;
 
-    if (cacheKey) {
+    if (!triageEnabled && cacheKey) {
       response = getCachedResponse(cacheKey);
       if (response) {
         cached = true;
@@ -304,25 +387,43 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     }
 
     if (!response) {
-      const start = Date.now();
-      try {
-        response = await queryProvider(providerConfig, prompt);
-        recordProviderMetric({
-          provider: providerConfig.provider,
-          model: providerConfig.model,
-          ok: true,
-          latencyMs: Date.now() - start,
+      if (triageEnabled) {
+        const triage = await runMultiAgentTriage({
+          errorText: redacted,
+          detection,
+          context: combinedContext || null,
+          mode: 'fix',
+          queryProvider,
+          providerConfig,
         });
-      } catch (err) {
-        recordProviderMetric({
-          provider: providerConfig.provider,
-          model: providerConfig.model,
-          ok: false,
-          latencyMs: Date.now() - start,
-        });
-        throw err;
+        response = {
+          text: triage.consensus,
+          stats: {
+            triage: triage.stats,
+            lanes: triage.lanes,
+          },
+        };
+      } else {
+        const start = Date.now();
+        try {
+          response = await queryProvider(providerConfig, prompt);
+          recordProviderMetric({
+            provider: providerConfig.provider,
+            model: providerConfig.model,
+            ok: true,
+            latencyMs: Date.now() - start,
+          });
+        } catch (err) {
+          recordProviderMetric({
+            provider: providerConfig.provider,
+            model: providerConfig.model,
+            ok: false,
+            latencyMs: Date.now() - start,
+          });
+          throw err;
+        }
+        if (cacheKey) setCachedResponse(cacheKey, response, ttlMs);
       }
-      if (cacheKey) setCachedResponse(cacheKey, response, ttlMs);
     }
 
     if (spinner) spinner.stop();
@@ -355,6 +456,19 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       promptVersion: FIX_PROMPT_VERSION,
       timestamp: new Date().toISOString(),
       stats,
+      ragCitations: ragContext.citations || [],
+      mcp: {
+        calls: mcpContext.calls || [],
+        errors: mcpContext.errors || [],
+      },
+      skills: {
+        enabled: skillsContext.enabled,
+        sources: skillsContext.sources || [],
+      },
+      triage: normalized.stats?.triage ? {
+        ...normalized.stats.triage,
+        lanes: normalized.stats?.lanes || {},
+      } : null,
     };
 
     void sendTelemetry('fix', {

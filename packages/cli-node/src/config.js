@@ -207,6 +207,58 @@ const CONFIG_SCHEMA = {
       type: 'string',
       default: '',
     },
+    mcpEnabled: {
+      type: 'boolean',
+      default: false,
+    },
+    mcpServers: {
+      type: 'array',
+      default: [],
+    },
+    mcpTimeoutMs: {
+      type: 'number',
+      default: 3500,
+    },
+    mcpMaxContextChars: {
+      type: 'number',
+      default: 5000,
+    },
+    ragEnabled: {
+      type: 'boolean',
+      default: false,
+    },
+    ragTopK: {
+      type: 'number',
+      default: 4,
+    },
+    ragPaths: {
+      type: 'array',
+      default: ['docs', 'README.md', 'runbooks'],
+    },
+    triageEnabled: {
+      type: 'boolean',
+      default: false,
+    },
+    confidenceCalibrate: {
+      type: 'boolean',
+      default: true,
+    },
+    skillsEnabled: {
+      type: 'boolean',
+      default: true,
+    },
+    skillsCustomPaths: {
+      type: 'array',
+      default: [],
+    },
+    selfHealMaxAttempts: {
+      type: 'number',
+      default: 3,
+    },
+    selfHealValidateCommand: {
+      type: 'string',
+      default: '',
+    },
 };
 
 function createFallbackConfigStore() {
