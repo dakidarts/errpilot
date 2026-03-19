@@ -19,6 +19,7 @@ let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
 let lastAutoSummaryAt = 0;
 const terminalErrorPattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError|UnhandledPromiseRejection|EADDRINUSE|ECONNREFUSED)/i;
+let liveTerminalText = '';
 
 function recordRun(panel: ErrPilotPanel, label: string, status: string) {
   const ts = new Date().toLocaleTimeString();
@@ -42,12 +43,17 @@ function scanForErrors(document: vscode.TextDocument) {
   if (document.uri.scheme !== 'file') return;
   const maxLines = Math.min(document.lineCount, 5000);
   const diagnosticsList: vscode.Diagnostic[] = [];
-  const pattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError)/i;
+  const errorPattern = /(Exception|Traceback|panic:|Segmentation fault|NullPointerException|UnhandledPromiseRejection|FATAL|ERROR:)/i;
+  const warningPattern = /(Warning|WARN|Deprecated|DeprecationWarning|UserWarning)/i;
   for (let i = 0; i < maxLines; i += 1) {
     const line = document.lineAt(i);
-    if (pattern.test(line.text)) {
+    if (errorPattern.test(line.text) || warningPattern.test(line.text)) {
       const range = new vscode.Range(i, 0, i, Math.min(line.text.length, 200));
-      const diag = new vscode.Diagnostic(range, 'ErrPilot detected an error-like line. Run ErrPilot to analyze.', vscode.DiagnosticSeverity.Information);
+      const severity = errorPattern.test(line.text)
+        ? vscode.DiagnosticSeverity.Error
+        : vscode.DiagnosticSeverity.Warning;
+      const label = severity === vscode.DiagnosticSeverity.Error ? 'error' : 'warning';
+      const diag = new vscode.Diagnostic(range, `ErrPilot detected a ${label}-like line. Run ErrPilot to analyze.`, severity);
       diagnosticsList.push(diag);
     }
   }
@@ -66,6 +72,8 @@ function appendTerminalData(terminal: vscode.Terminal, data: string) {
   const current = terminalBuffers.get(key) || '';
   const next = (current + data).slice(-maxChars);
   terminalBuffers.set(key, next);
+  liveTerminalText = (liveTerminalText + data).slice(-4000);
+  postToOpenViews({ type: 'terminalLive', text: liveTerminalText });
 
   const autoEnabled = cfg.get<boolean>('terminalAutoSummary', true);
   if (autoEnabled && terminalErrorPattern.test(data)) {
@@ -164,6 +172,7 @@ class ErrPilotPanel {
       if (message?.type === 'ready') {
         this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
         this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
+        this.panel.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
       }
     });
   }
@@ -197,6 +206,7 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'ready') {
         webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
         webviewView.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
+        webviewView.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
       }
     });
   }
@@ -386,7 +396,7 @@ async function applyPatchToWorkspace(diff: string, files?: string[]) {
   }
 }
 
-function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string }> {
+function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string }> {
   const trimmed = diff.trim();
   if (!trimmed) return [];
   const chunks = trimmed.split(/^diff --git /m).filter(Boolean);
@@ -398,8 +408,25 @@ function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string
     const removed = block.split('\n').filter((line) => line.startsWith('-') && !line.startsWith('---')).length;
     const hunks = block.split('\n').filter((line) => line.startsWith('@@')).length;
     const risk = classifyRisk(filePath, added, removed, hunks);
-    return { filePath, patch: block, added, removed, hunks, risk };
+    const stats = getFileStats(filePath);
+    return { filePath, patch: block, added, removed, hunks, risk, sizeBytes: stats.sizeBytes, language: stats.language };
   }).filter((entry) => entry.filePath.length > 0);
+}
+
+function getFileStats(filePath: string): { sizeBytes: number; language: string } {
+  const root = lastDiff?.baseDir || getRunCwd();
+  const abs = root ? (path.isAbsolute(filePath) ? filePath : path.join(root, filePath)) : filePath;
+  let sizeBytes = 0;
+  try {
+    if (abs && fs.existsSync(abs)) {
+      sizeBytes = fs.statSync(abs).size;
+    }
+  } catch {
+    sizeBytes = 0;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const language = ext.replace('.', '') || 'unknown';
+  return { sizeBytes, language };
 }
 
 function classifyRisk(filePath: string, added: number, removed: number, hunks: number): string {
@@ -539,7 +566,8 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         const result = await runErrpilot(text, getRunCwd(filePath));
         const diff = extractDiff(result.raw);
-        lastDiff = diff ? { text: diff, baseDir: getRunCwd(filePath) } : null;
+        const baseDir = getRunCwd(filePath);
+        lastDiff = diff ? { text: diff, baseDir } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
@@ -572,6 +600,8 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         const result = await runErrpilot(text, getRunCwd(filePath));
         const diff = extractDiff(result.raw);
+        const baseDir = getRunCwd(filePath);
+        lastDiff = diff ? { text: diff, baseDir } : null;
         lastDiff = diff ? { text: diff, baseDir: getRunCwd(filePath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
@@ -608,6 +638,8 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         const result = await runErrpilot(text, getRunCwd(uri.fsPath));
         const diff = extractDiff(result.raw);
+        const baseDir = getRunCwd(uri.fsPath);
+        lastDiff = diff ? { text: diff, baseDir } : null;
         lastDiff = diff ? { text: diff, baseDir: getRunCwd(uri.fsPath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
@@ -690,7 +722,8 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         const result = await runErrpilotFix(text, getRunCwd(filePath));
         const diff = extractDiff(result.raw);
-        lastDiff = diff ? { text: diff, baseDir: getRunCwd(filePath) } : null;
+        const baseDir = getRunCwd(filePath);
+        lastDiff = diff ? { text: diff, baseDir } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });

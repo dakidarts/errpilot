@@ -78,6 +78,14 @@ body {
   line-height: 1.45;
 }
 
+.terminal-live {
+  max-height: 160px;
+  overflow: auto;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 8px;
+  border-radius: 8px;
+}
+
 .actions {
   display: flex;
   gap: 8px;

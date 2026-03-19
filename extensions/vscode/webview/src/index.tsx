@@ -12,7 +12,8 @@ type State = {
   result: string;
   diff: string;
   terminal: string;
-  diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; selected: boolean }>;
+  terminalLive: string;
+  diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; selected: boolean }>;
 };
 
 const initialState: State = {
@@ -22,6 +23,7 @@ const initialState: State = {
   result: 'Run “ErrPilot: Analyze Selection” to get started.',
   diff: 'No diff yet.',
   terminal: 'No terminal summary yet.',
+  terminalLive: 'No terminal stream yet.',
   diffFiles: [],
 };
 
@@ -47,6 +49,8 @@ function App() {
               removed: item.removed ?? 0,
               hunks: item.hunks ?? 0,
               risk: item.risk ?? 'low',
+              sizeBytes: item.sizeBytes ?? 0,
+              language: item.language ?? 'unknown',
               selected: true,
             }));
           }
@@ -54,6 +58,7 @@ function App() {
         if (message.type === 'steps') next.steps = message.text || 'Idle';
         if (message.type === 'recent') next.recent = message.text || 'No runs yet.';
         if (message.type === 'terminal') next.terminal = message.text || 'No terminal summary yet.';
+        if (message.type === 'terminalLive') next.terminalLive = message.text || 'No terminal stream yet.';
         return next;
       });
     };
@@ -110,6 +115,10 @@ function App() {
           </div>
         </div>
         <div className="card">
+          <div className="card-title">Terminal Live Feed</div>
+          <pre className="mono terminal-live">{state.terminalLive}</pre>
+        </div>
+        <div className="card">
           <div className="card-title">Diff</div>
           <pre className="mono">{state.diff}</pre>
           <div className="actions">
@@ -136,7 +145,7 @@ function App() {
                     <span>{file.filePath}</span>
                   </label>
                   <div className={`risk risk-${file.risk}`}>{file.risk.toUpperCase()}</div>
-                  <div className="stats">{`+${file.added} / -${file.removed} · ${file.hunks} hunks`}</div>
+                  <div className="stats">{`+${file.added} / -${file.removed} · ${file.hunks} hunks · ${(file.sizeBytes / 1024).toFixed(1)}kb · ${file.language}`}</div>
                   <div className="review-actions">
                     <button className="secondary" onClick={() => vscode.postMessage({ type: 'previewDiff', filePath: file.filePath, patch: file.patch })}>Preview</button>
                   </div>
