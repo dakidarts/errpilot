@@ -597,6 +597,20 @@ body {
   margin-bottom: 6px;
 }
 
+.provider-output-filter {
+  margin: 6px 0;
+}
+
+.provider-output-pill {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--vscode-panel-border);
+  color: var(--vscode-descriptionForeground);
+}
+
 .provider-badge {
   font-size: 10px;
   text-transform: uppercase;

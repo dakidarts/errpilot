@@ -30,7 +30,8 @@ type State = {
   providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
   providerAuto: Array<{ id: string; ok: boolean; host: string }>;
   providerDoctor: { provider: string; baseUrl?: string; message: string; ok?: boolean } | null;
-  providerModels: { provider: string; count: number; text: string } | null;
+  providerModels: { provider: string; count: number; text: string; list: string[]; cached: boolean } | null;
+  providerModelsFilter: string;
   diagnostics: string;
   workspaceTrusted: boolean;
   trustPendingApply: boolean;
@@ -66,6 +67,7 @@ const initialState: State = {
   providerAuto: [],
   providerDoctor: null,
   providerModels: null,
+  providerModelsFilter: '',
   diagnostics: 'Diagnostics will appear here.',
   workspaceTrusted: true,
   trustPendingApply: false,
@@ -164,10 +166,13 @@ const updateSetting = (key: string, value: any) => {
           };
         }
         if (message.type === 'providers:models') {
+          const list = Array.isArray(message.models) ? message.models : [];
           next.providerModels = {
             provider: message.provider || '',
             count: Number(message.count || 0),
-            text: (message.models || []).join('\\n') || message.message || '',
+            text: list.join('\\n') || message.message || '',
+            list,
+            cached: Boolean(message.cached),
           };
         }
         if (message.type === 'prompts:data') {
@@ -439,11 +444,33 @@ const updateSetting = (key: string, value: any) => {
             )}
             {state.providerModels && (
               <div className="provider-output">
-                <div className="provider-output-title">Models · {state.providerModels.provider} ({state.providerModels.count})</div>
+                <div className="provider-output-title">
+                  Models · {state.providerModels.provider} ({state.providerModels.count})
+                  {state.providerModels.cached && <span className="provider-output-pill">cached</span>}
+                </div>
+                {state.providerModels.list.length > 0 && (
+                  <div className="provider-output-filter">
+                    <input
+                      className="input"
+                      placeholder="Filter models..."
+                      value={state.providerModelsFilter}
+                      onChange={(e) => setState((prev) => ({ ...prev, providerModelsFilter: e.target.value }))}
+                    />
+                  </div>
+                )}
+                {state.providerModels.list.length > 0 && (
+                  <div className="provider-output-meta">
+                    Showing {state.providerModels.list.filter((m) => m.toLowerCase().includes(state.providerModelsFilter.toLowerCase())).length} of {state.providerModels.list.length}
+                  </div>
+                )}
                 {state.providerModels.count === 0 && (
                   <div className="provider-output-meta">No models returned. Check API key or base URL.</div>
                 )}
-                <pre className="mono">{state.providerModels.text}</pre>
+                <pre className="mono">
+                  {(state.providerModels.list.length
+                    ? state.providerModels.list.filter((m) => m.toLowerCase().includes(state.providerModelsFilter.toLowerCase())).join('\n')
+                    : state.providerModels.text) || state.providerModels.text}
+                </pre>
               </div>
             )}
           </div>

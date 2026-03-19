@@ -1161,6 +1161,7 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
 
 class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
+  private modelCache = new Map<string, { ts: number; models: string[]; message: string }>();
   constructor(private readonly context: vscode.ExtensionContext) {}
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
@@ -1255,6 +1256,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     const lmstudio = await isLmStudioAvailable(lmstudioHost);
     const vllm = await probe('http://localhost:8000/v1/models');
     const localai = await probe('http://localhost:8080/v1/models');
+    logDebug(`auto-detect results: ollama=${ollama} lmstudio=${lmstudio} vllm=${vllm} localai=${localai}`);
     void this.view.webview.postMessage({
       type: 'providers:auto',
       items: [
@@ -1269,6 +1271,21 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
   async postModels(providerId?: string) {
     if (!this.view) return;
     const cfg = resolveProviderConfig({ ...(buildEngineOptions()), provider: providerId || buildEngineOptions().provider });
+    const cacheKey = `${cfg.provider}|${cfg.baseUrl || ''}|${cfg.host || ''}`;
+    const cacheTtlMs = 2 * 60 * 1000;
+    const cached = this.modelCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < cacheTtlMs) {
+      logDebug(`models cache hit: provider=${cfg.provider} count=${cached.models.length}`);
+      void this.view.webview.postMessage({
+        type: 'providers:models',
+        provider: cfg.provider,
+        models: cached.models,
+        message: cached.message,
+        count: cached.models.length,
+        cached: true,
+      });
+      return cached.models;
+    }
     let models: string[] = [];
     let message = '';
     try {
@@ -1288,7 +1305,9 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     } catch (err: any) {
       message = err?.message || 'Model list failed';
     }
-    void this.view.webview.postMessage({ type: 'providers:models', provider: cfg.provider, models, message, count: models.length });
+    this.modelCache.set(cacheKey, { ts: Date.now(), models, message });
+    logDebug(`models fetched: provider=${cfg.provider} count=${models.length}`);
+    void this.view.webview.postMessage({ type: 'providers:models', provider: cfg.provider, models, message, count: models.length, cached: false });
     return models;
   }
 }
