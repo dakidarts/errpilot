@@ -31,7 +31,7 @@
         "errpilot.provider": {
           "type": "string",
           "default": "",
-          "description": "Provider override for ErrPilot (e.g. ollama, openai, anthropic)."
+          "description": "Provider override for ErrPilot (e.g. ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)."
         },
         "errpilot.model": {
           "type": "string",

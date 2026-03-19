@@ -247,7 +247,7 @@ const updateSetting = (key: string, value: any) => {
             <div className="card-title">Provider</div>
             <div className="card-desc">Choose your LLM provider and defaults used by the extension.</div>
             <div className="settings-grid">
-              {renderInput('provider', 'Provider', state.settings, updateSetting, 'text', 'Set the provider id (e.g., ollama, openai, anthropic).')}
+              {renderInput('provider', 'Provider', state.settings, updateSetting, 'text', 'Set the provider id (e.g., ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible).')}
               {renderInput('model', 'Model', state.settings, updateSetting, 'text', 'Default model for the selected provider.')}
               {renderInput('apiKey', 'API Key', state.settings, updateSetting, 'password', 'API key override for the selected provider.')}
               {renderInput('prompt', 'Prompt Template', state.settings, updateSetting, 'text', 'Force a prompt template name from /prompts.')}

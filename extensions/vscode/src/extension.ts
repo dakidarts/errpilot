@@ -1220,9 +1220,15 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
         ok = await isLmStudioAvailable(cfg.host);
         message = ok ? 'LM Studio reachable' : 'LM Studio not reachable';
       } else {
-        await queryProvider(cfg, { system: 'You are a terse assistant.', user: 'ping' });
-        ok = true;
-        message = 'Provider responded';
+        if (!cfg.apiKey) {
+          ok = false;
+          message = 'API key missing';
+          logDebug(`doctor probe skipped: provider=${cfg.provider} reason=missing_api_key`);
+        } else {
+          await queryProvider(cfg, { system: 'You are a terse assistant.', user: 'ping' });
+          ok = true;
+          message = `Provider responded${cfg.baseUrl ? ` (${cfg.baseUrl})` : ''}`;
+        }
       }
     } catch (err: any) {
       ok = false;
@@ -1237,13 +1243,25 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     if (!this.view) return;
     const ollamaHost = getConfig('ollamaHost') || 'http://localhost:11434';
     const lmstudioHost = getConfig('lmstudioHost') || 'http://localhost:1234';
+    const probe = async (url: string) => {
+      try {
+        const res = await fetch(url);
+        return res.ok;
+      } catch {
+        return false;
+      }
+    };
     const ollama = await isOllamaAvailable(ollamaHost);
     const lmstudio = await isLmStudioAvailable(lmstudioHost);
+    const vllm = await probe('http://localhost:8000/v1/models');
+    const localai = await probe('http://localhost:8080/v1/models');
     void this.view.webview.postMessage({
       type: 'providers:auto',
       items: [
         { id: 'ollama', ok: ollama, host: ollamaHost },
         { id: 'lmstudio', ok: lmstudio, host: lmstudioHost },
+        { id: 'vllm', ok: vllm, host: 'http://localhost:8000' },
+        { id: 'localai', ok: localai, host: 'http://localhost:8080' },
       ],
     });
   }
