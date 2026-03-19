@@ -522,6 +522,8 @@ errpilot prompts tags --sort name
 errpilot prompts tags --format plain
 errpilot prompts tags --reverse
 errpilot prompts tags --format plain --no-header
+errpilot prompts tags --jsonl
+errpilot prompts tags --group-by first-letter
 ```
 
 ---

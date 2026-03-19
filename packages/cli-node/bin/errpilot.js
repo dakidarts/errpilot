@@ -1417,6 +1417,8 @@ promptsCmd
   .option('--reverse', 'Reverse the sort order')
   .option('--format <mode>', 'Output format: table, json, plain', 'table')
   .option('--no-header', 'Omit header for plain output')
+  .option('--jsonl', 'Output JSON Lines for streaming pipelines')
+  .option('--group-by <mode>', 'Group tags (first-letter)')
   .option('--json', 'Output JSON')
   .action((options) => {
     const items = listPromptTemplateMeta();
@@ -1450,6 +1452,12 @@ promptsCmd
       list = list.slice(0, options.top);
     }
     const format = String(options.format || 'table').toLowerCase();
+    if (options.jsonl) {
+      list.forEach((entry) => {
+        console.log(JSON.stringify(entry));
+      });
+      return;
+    }
     if (options.json || format === 'json') {
       console.log(JSON.stringify(list, null, 2));
       return;
@@ -1468,11 +1476,28 @@ promptsCmd
       });
       return;
     }
-    console.log(chalk.bold.white('  🏷  Prompt Tags'));
-    console.log(chalk.dim('  ─'.repeat(22)));
-    list.forEach(({ tag, count }) => {
-      console.log(`  ${chalk.green('●')} ${chalk.bold(tag)} ${chalk.dim(`(${count})`)}`);
-    });
+    if (String(options.groupBy || '').toLowerCase() === 'first-letter') {
+      console.log(chalk.bold.white('  🏷  Prompt Tags'));
+      console.log(chalk.dim('  ─'.repeat(22)));
+      const groups = {};
+      list.forEach(({ tag, count }) => {
+        const key = String(tag).charAt(0).toUpperCase() || '#';
+        if (!groups[key]) groups[key] = [];
+        groups[key].push({ tag, count });
+      });
+      Object.keys(groups).sort().forEach((key) => {
+        console.log(chalk.dim(`  ${key}`));
+        groups[key].forEach(({ tag, count }) => {
+          console.log(`    ${chalk.green('●')} ${chalk.bold(tag)} ${chalk.dim(`(${count})`)}`);
+        });
+      });
+    } else {
+      console.log(chalk.bold.white('  🏷  Prompt Tags'));
+      console.log(chalk.dim('  ─'.repeat(22)));
+      list.forEach(({ tag, count }) => {
+        console.log(`  ${chalk.green('●')} ${chalk.bold(tag)} ${chalk.dim(`(${count})`)}`);
+      });
+    }
     console.log('');
   });
 

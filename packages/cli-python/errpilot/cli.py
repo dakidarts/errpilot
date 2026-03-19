@@ -1299,6 +1299,8 @@ def prompts_tags(
     reverse: bool = typer.Option(False, "--reverse"),
     fmt: str = typer.Option("table", "--format"),
     no_header: bool = typer.Option(False, "--no-header"),
+    jsonl: bool = typer.Option(False, "--jsonl"),
+    group_by: Optional[str] = typer.Option(None, "--group-by"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     counts: dict[str, int] = {}
@@ -1319,6 +1321,10 @@ def prompts_tags(
         entries = list(reversed(entries))
     if top is not None and top > 0:
         entries = entries[:top]
+    if jsonl:
+        for tag, count in entries:
+            typer.echo(json.dumps({"tag": tag, "count": count}))
+        return
     if json_out or fmt.lower() == "json":
         typer.echo(json.dumps([{"tag": tag, "count": count} for tag, count in entries], indent=2))
         return
@@ -1330,6 +1336,17 @@ def prompts_tags(
             typer.echo("tag\tcount")
         for tag, count in entries:
             typer.echo(f"{tag}\t{count}")
+        return
+    if group_by == "first-letter":
+        typer.echo("\n🏷  Prompt Tags")
+        groups: dict[str, list[tuple[str, int]]] = {}
+        for tag, count in entries:
+            key = tag[:1].upper() if tag else "#"
+            groups.setdefault(key, []).append((tag, count))
+        for key in sorted(groups.keys()):
+            typer.echo(f"{key}")
+            for tag, count in groups[key]:
+                typer.echo(f"  - {tag} ({count})")
         return
     typer.echo("\n🏷  Prompt Tags")
     for tag, count in entries:
