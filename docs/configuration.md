@@ -165,6 +165,13 @@ errpilot config set anthropicKey sk-ant-xxxxxxxxxxxx
 errpilot config set anthropicModel claude-sonnet-4-20250514
 ```
 
+**Meta Llama API (official):**
+```bash
+errpilot config set provider meta-llama
+errpilot config set llamaKey xxxxxxxxxxxx
+errpilot config set llamaModel llama-4-scout-17b-16e-instruct
+```
+
 **Google (Gemini):**
 ```bash
 errpilot config set provider google

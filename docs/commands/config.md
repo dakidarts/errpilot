@@ -178,6 +178,11 @@ errpilot config set provider openai
 errpilot config set openaiKey sk-your-key-here
 errpilot config set openaiModel gpt-4.1-mini
 
+# Configure for Meta Llama API (official)
+errpilot config set provider meta-llama
+errpilot config set llamaKey xxxxxxxxxxxx
+errpilot config set llamaModel llama-4-scout-17b-16e-instruct
+
 # Configure for Ollama
 errpilot config set provider ollama
 errpilot config set ollamaHost http://localhost:11434
