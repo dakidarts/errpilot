@@ -514,6 +514,8 @@ errpilot prompts search django --title-only
 # Match tags only + list tags
 errpilot prompts search react --tag-only
 errpilot prompts tags
+errpilot prompts tags --top 5
+errpilot prompts tags --contains web
 ```
 
 ---

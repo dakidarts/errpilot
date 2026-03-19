@@ -373,6 +373,8 @@ errpilot prompts search react --tag frontend
 errpilot prompts search django --title-only
 errpilot prompts search react --tag-only
 errpilot prompts tags
+errpilot prompts tags --top 5
+errpilot prompts tags --contains web
 ```
 
 See [Prompt Templates Command](commands/prompts.md) for details.

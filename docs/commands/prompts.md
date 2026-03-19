@@ -38,6 +38,8 @@ Use `--tag` to filter by tag, `--title-only` to search only template titles, and
 ```bash
 errpilot prompts tags
 errpilot prompts tags --json
+errpilot prompts tags --top 5
+errpilot prompts tags --contains web
 ```
 
 Prints all tags with counts.

@@ -1291,12 +1291,21 @@ def prompts_search(
 
 
 @prompts_app.command("tags")
-def prompts_tags(json_out: bool = typer.Option(False, "--json")):
+def prompts_tags(
+    top: Optional[int] = typer.Option(None, "--top"),
+    contains: Optional[str] = typer.Option(None, "--contains"),
+    json_out: bool = typer.Option(False, "--json"),
+):
     counts: dict[str, int] = {}
     for item in list_prompt_template_meta():
         for tag in item.get("tags") or []:
             counts[tag] = counts.get(tag, 0) + 1
     entries = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
+    if contains:
+        needle = contains.lower()
+        entries = [entry for entry in entries if needle in entry[0].lower()]
+    if top is not None and top > 0:
+        entries = entries[:top]
     if json_out:
         typer.echo(json.dumps([{"tag": tag, "count": count} for tag, count in entries], indent=2))
         return

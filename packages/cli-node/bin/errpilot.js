@@ -1410,6 +1410,8 @@ promptsCmd
 promptsCmd
   .command('tags')
   .description('List prompt tags and counts')
+  .option('--top <n>', 'Limit to the top N tags', parseInt)
+  .option('--contains <query>', 'Filter tags by substring')
   .option('--json', 'Output JSON')
   .action((options) => {
     const items = listPromptTemplateMeta();
@@ -1421,9 +1423,16 @@ promptsCmd
         counts[key] = (counts[key] || 0) + 1;
       });
     }
-    const list = Object.entries(counts)
+    let list = Object.entries(counts)
       .map(([tag, count]) => ({ tag, count }))
       .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+    if (options.contains) {
+      const needle = String(options.contains).toLowerCase();
+      list = list.filter(entry => String(entry.tag).toLowerCase().includes(needle));
+    }
+    if (options.top && Number.isFinite(options.top)) {
+      list = list.slice(0, options.top);
+    }
     if (options.json) {
       console.log(JSON.stringify(list, null, 2));
       return;
