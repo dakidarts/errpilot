@@ -2149,6 +2149,13 @@ export function activate(context: vscode.ExtensionContext) {
       }
     })
   );
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (!event.affectsConfiguration('errpilot')) return;
+      settingsProvider?.postSettings();
+      providersProvider?.postProviders();
+    })
+  );
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openPanel', () => {
