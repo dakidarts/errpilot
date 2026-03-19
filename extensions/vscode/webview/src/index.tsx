@@ -19,6 +19,9 @@ type State = {
   signatures: string;
   signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string }>;
   signatureGroupBy: 'none' | 'language' | 'file';
+  providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
+  providerDoctor: string;
+  providerModels: string;
 };
 
 const initialState: State = {
@@ -35,6 +38,9 @@ const initialState: State = {
   signatures: 'No signatures yet.',
   signatureItems: [],
   signatureGroupBy: 'language',
+  providers: [],
+  providerDoctor: '',
+  providerModels: '',
 };
 
 function App() {
@@ -94,6 +100,9 @@ function App() {
             next.signatures = message.text || 'No signatures yet.';
           }
         }
+        if (message.type === 'providers:data') next.providers = message.items || [];
+        if (message.type === 'providers:doctor') next.providerDoctor = message.message || '';
+        if (message.type === 'providers:models') next.providerModels = (message.models || []).join('\\n') || message.message || '';
         return next;
       });
     };
@@ -101,6 +110,9 @@ function App() {
     vscode.postMessage({ type: 'ready' });
     if ((window as any).__ERRPILOT_VIEW__ === 'settings') {
       vscode.postMessage({ type: 'settings:request' });
+    }
+    if ((window as any).__ERRPILOT_VIEW__ === 'providers') {
+      vscode.postMessage({ type: 'providers:request' });
     }
     return () => window.removeEventListener('message', handler);
   }, []);
@@ -208,6 +220,40 @@ function App() {
               {renderInput('terminalAutoCooldownMs', 'Auto Cooldown (ms)', state.settings, updateSetting, 'number')}
               {renderToggle('terminalAutoNotify', 'Auto Notify', state.settings, updateSetting)}
             </div>
+          </div>
+        </section>
+      )}
+
+      {viewMode === 'providers' && (
+        <section className="settings">
+          <div className="card">
+            <div className="card-title">Providers</div>
+            <div className="card-desc">Full list, missing keys, models, and health checks.</div>
+            <div className="provider-list">
+              {state.providers.map((p) => (
+                <div key={p.id} className={`provider-item ${p.active ? 'active' : ''}`}>
+                  <div className="provider-main">
+                    <strong>{p.label}</strong> <span className="muted">({p.id})</span>
+                  </div>
+                  <div className="provider-meta">
+                    {p.apiKeyEnv ? `Env: ${p.apiKeyEnv}` : 'No API key required'} · {p.apiKeySet ? 'Key set' : 'Key missing'}
+                  </div>
+                  <div className="provider-actions">
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:doctor', provider: p.id })}>Doctor</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:models', provider: p.id })}>Models</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="settings-actions">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:auto' })}>Auto-detect</button>
+            </div>
+            {state.providerDoctor && (
+              <pre className="mono">{state.providerDoctor}</pre>
+            )}
+            {state.providerModels && (
+              <pre className="mono">{state.providerModels}</pre>
+            )}
           </div>
         </section>
       )}

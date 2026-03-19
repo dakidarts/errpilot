@@ -12,6 +12,7 @@
     "onStartupFinished",
     "onView:errpilot.sidebar",
     "onView:errpilot.settings",
+    "onView:errpilot.providers",
     "onCommand:errpilot.openPanel",
     "onCommand:errpilot.analyzeSelection",
     "onCommand:errpilot.analyzeFile",
@@ -140,6 +141,11 @@
           "id": "errpilot.settings",
           "name": "Settings",
           "type": "webview"
+        },
+        {
+          "id": "errpilot.providers",
+          "name": "Providers",
+          "type": "webview"
         }
       ]
     },
@@ -175,6 +181,22 @@
       {
         "command": "errpilot.openSettings",
         "title": "ErrPilot: Settings"
+      },
+      {
+        "command": "errpilot.openProviders",
+        "title": "ErrPilot: Providers Panel"
+      },
+      {
+        "command": "errpilot.fixProject",
+        "title": "ErrPilot: Fix Project"
+      },
+      {
+        "command": "errpilot.fixPwd",
+        "title": "ErrPilot: Fix PWD"
+      },
+      {
+        "command": "errpilot.batchSummary",
+        "title": "ErrPilot: Batch Log Summary"
       },
       {
         "command": "errpilot.fixWithErrpilot",

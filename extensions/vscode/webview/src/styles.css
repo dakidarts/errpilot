@@ -244,6 +244,40 @@ body {
   color: var(--vscode-descriptionForeground);
 }
 
+.provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.provider-item {
+  padding: 10px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.provider-item.active {
+  border-color: var(--vscode-button-background);
+}
+
+.provider-meta {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  margin-top: 4px;
+}
+
+.provider-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.muted {
+  color: var(--vscode-descriptionForeground);
+}
+
 .actions {
   display: flex;
   gap: 8px;

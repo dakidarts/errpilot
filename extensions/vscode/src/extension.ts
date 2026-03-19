@@ -3,10 +3,14 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { analyzeErrorDetailed } from '../../packages/cli-node/src/engine.js';
 import { analyzeFixDetailed } from '../../packages/cli-node/src/engine.js';
-import { resolveProviderConfig } from '../../packages/cli-node/src/config.js';
+import { resolveProviderConfig, getConfig } from '../../packages/cli-node/src/config.js';
 import { queryProvider } from '../../packages/cli-node/src/providers/index.js';
 import { isOllamaAvailable } from '../../packages/cli-node/src/providers/ollama.js';
-import { isLmStudioAvailable } from '../../packages/cli-node/src/providers/lmstudio.js';
+import { isLmStudioAvailable, listLmStudioModels } from '../../packages/cli-node/src/providers/lmstudio.js';
+import { listProviderPresets } from '../../packages/cli-node/src/providers/presets.js';
+import { buildPwdContext } from '../../packages/cli-node/src/fix.js';
+import { detectLanguage } from '../../packages/cli-node/src/detector.js';
+import { extractErrorBlocks } from '../../packages/cli-node/src/batch.js';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 
 let statusItem: vscode.StatusBarItem | undefined;
@@ -16,6 +20,7 @@ let lastDiff: { text: string; baseDir?: string } | null = null;
 const diagnostics = vscode.languages.createDiagnosticCollection('errpilot');
 let sidebarProvider: ErrPilotSidebarProvider | null = null;
 let settingsProvider: ErrPilotSettingsProvider | null = null;
+let providersProvider: ErrPilotProvidersProvider | null = null;
 let extensionContext: vscode.ExtensionContext | null = null;
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
@@ -216,6 +221,106 @@ async function previewSignature(signature: string) {
   }
 }
 
+async function runFixProject() {
+  const root = getWorkspaceRoot();
+  if (!root) {
+    void vscode.window.showErrorMessage('Open a workspace folder first.');
+    return;
+  }
+  const goal = await vscode.window.showInputBox({
+    prompt: 'Describe the goal for project fix',
+    value: 'Review the project and propose minimal fixes.',
+  });
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  postToOpenViews({ type: 'status', text: 'Collecting project context...' });
+  const context = await buildPwdContext({ baseDir: root, files: [], dirs: [], discover: true, options: { maxFiles: 20 } });
+  const detection = detectLanguage(context.detectionText || '');
+  const analysisOptions = {
+    ...buildEngineOptions(),
+    extraContext: context.contextText,
+    languageHint: detection.language !== 'unknown' ? detection : undefined,
+  };
+  postToOpenViews({ type: 'status', text: 'Generating project fix...' });
+  const result = await analyzeFixDetailed(goal || 'Review the project and propose minimal fixes.', { ...analysisOptions, noSpinner: true, highlight: false });
+  const diff = extractDiff(result.raw);
+  lastDiff = diff ? { text: diff, baseDir: root } : null;
+  postToOpenViews({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+  recordRun(panel, 'Fix Project', 'Done');
+}
+
+async function runFixPwd() {
+  const root = getWorkspaceRoot() || getRunCwd();
+  if (!root) {
+    void vscode.window.showErrorMessage('Open a file or folder first.');
+    return;
+  }
+  const files = await vscode.window.showOpenDialog({
+    canSelectMany: true,
+    openLabel: 'Select Files',
+    canSelectFiles: true,
+    canSelectFolders: false,
+  });
+  const dirs = await vscode.window.showOpenDialog({
+    canSelectMany: true,
+    openLabel: 'Select Folders',
+    canSelectFiles: false,
+    canSelectFolders: true,
+  });
+  const discover = await vscode.window.showQuickPick(['yes', 'no'], { placeHolder: 'Auto-discover files?' });
+  const goal = await vscode.window.showInputBox({
+    prompt: 'Describe the goal for fix',
+    value: 'Review the provided code and fix the most likely bugs.',
+  });
+
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  postToOpenViews({ type: 'status', text: 'Collecting context...' });
+  const context = await buildPwdContext({
+    baseDir: root,
+    files: (files || []).map((f) => f.fsPath),
+    dirs: (dirs || []).map((d) => d.fsPath),
+    discover: discover === 'yes',
+    options: { maxFiles: 20 },
+  });
+  const detection = detectLanguage(context.detectionText || '');
+  const analysisOptions = {
+    ...buildEngineOptions(),
+    extraContext: context.contextText,
+    languageHint: detection.language !== 'unknown' ? detection : undefined,
+  };
+  postToOpenViews({ type: 'status', text: 'Generating fix...' });
+  const result = await analyzeFixDetailed(goal || 'Review the provided code and fix the most likely bugs.', { ...analysisOptions, noSpinner: true, highlight: false });
+  const diff = extractDiff(result.raw);
+  lastDiff = diff ? { text: diff, baseDir: root } : null;
+  postToOpenViews({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+  recordRun(panel, 'Fix PWD', 'Done');
+}
+
+async function runBatchSummary() {
+  const picks = await vscode.window.showOpenDialog({
+    canSelectMany: true,
+    openLabel: 'Select Log Files',
+    canSelectFiles: true,
+    canSelectFolders: false,
+    filters: { Logs: ['log', 'txt'], All: ['*'] },
+  });
+  if (!picks || picks.length === 0) return;
+  const blocks: string[] = [];
+  for (const pick of picks) {
+    const text = fs.readFileSync(pick.fsPath, 'utf8');
+    blocks.push(...extractErrorBlocks(text, { maxBlocks: 10, maxLinesPerBlock: 80 }));
+  }
+  if (blocks.length === 0) {
+    void vscode.window.showWarningMessage('No error blocks found.');
+    return;
+  }
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  postToOpenViews({ type: 'status', text: 'Summarizing logs...' });
+  const summaryPrompt = `Summarize these error logs. Group by root cause, list counts and top fixes:\\n\\n${blocks.map((b, i) => `#${i + 1}\\n${b}`).join('\\n\\n')}`;
+  const result = await analyzeErrorDetailed(summaryPrompt, { ...buildEngineOptions(), noSpinner: true, highlight: false });
+  postToOpenViews({ type: 'result', text: result.raw, diff: 'No diff found.', diffFiles: [] });
+  recordRun(panel, 'Batch Summary', 'Done');
+}
+
 class ErrPilotPanel {
   private static currentPanel: ErrPilotPanel | undefined;
   private readonly panel: vscode.WebviewPanel;
@@ -403,6 +508,115 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
     };
     const profiles = (extensionContext?.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
     void this.view.webview.postMessage({ type: 'settings:data', data: settings, profiles });
+  }
+}
+
+class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
+  private view?: vscode.WebviewView;
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  resolveWebviewView(webviewView: vscode.WebviewView) {
+    this.view = webviewView;
+    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'providers');
+    webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'providers:request') {
+        void this.postProviders();
+      }
+      if (message?.type === 'providers:doctor') {
+        void this.postDoctor(message.provider);
+      }
+      if (message?.type === 'providers:auto') {
+        void this.postAutoDetect();
+      }
+      if (message?.type === 'providers:models') {
+        void this.postModels(message.provider);
+      }
+    });
+  }
+
+  async postProviders() {
+    if (!this.view) return;
+    const active = resolveProviderConfig(buildEngineOptions());
+    const presets = listProviderPresets();
+    const items = presets.map((preset) => {
+      const apiKey = preset.apiKeyConfig ? getConfig(preset.apiKeyConfig) : '';
+      const envKey = preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : '';
+      return {
+        id: preset.id,
+        label: preset.label,
+        type: preset.type,
+        baseUrl: preset.baseUrl || '',
+        apiKeyEnv: preset.apiKeyEnv || '',
+        apiKeySet: Boolean(envKey || apiKey),
+        active: preset.id === active.provider,
+      };
+    });
+    void this.view.webview.postMessage({ type: 'providers:data', items });
+  }
+
+  async postDoctor(providerId?: string) {
+    if (!this.view) return;
+    const cfg = resolveProviderConfig({ ...(buildEngineOptions()), provider: providerId || buildEngineOptions().provider });
+    let ok = false;
+    let message = '';
+    try {
+      if (cfg.provider === 'ollama') {
+        ok = await isOllamaAvailable(cfg.host);
+        message = ok ? 'Ollama reachable' : 'Ollama not reachable';
+      } else if (cfg.provider === 'lmstudio') {
+        ok = await isLmStudioAvailable(cfg.host);
+        message = ok ? 'LM Studio reachable' : 'LM Studio not reachable';
+      } else {
+        await queryProvider(cfg, { system: 'You are a terse assistant.', user: 'ping' });
+        ok = true;
+        message = 'Provider responded';
+      }
+    } catch (err: any) {
+      ok = false;
+      message = err?.message || 'Probe failed';
+    }
+    void this.view.webview.postMessage({ type: 'providers:doctor', provider: cfg.provider, ok, message });
+  }
+
+  async postAutoDetect() {
+    if (!this.view) return;
+    const ollamaHost = getConfig('ollamaHost') || 'http://localhost:11434';
+    const lmstudioHost = getConfig('lmstudioHost') || 'http://localhost:1234';
+    const ollama = await isOllamaAvailable(ollamaHost);
+    const lmstudio = await isLmStudioAvailable(lmstudioHost);
+    void this.view.webview.postMessage({
+      type: 'providers:auto',
+      items: [
+        { id: 'ollama', ok: ollama, host: ollamaHost },
+        { id: 'lmstudio', ok: lmstudio, host: lmstudioHost },
+      ],
+    });
+  }
+
+  async postModels(providerId?: string) {
+    if (!this.view) return;
+    const cfg = resolveProviderConfig({ ...(buildEngineOptions()), provider: providerId || buildEngineOptions().provider });
+    let models: string[] = [];
+    let message = '';
+    try {
+      if (cfg.provider === 'lmstudio') {
+        models = await listLmStudioModels(cfg.host);
+      } else if (cfg.provider === 'ollama') {
+        const res = await fetch(`${cfg.host}/api/tags`);
+        const data = await res.json();
+        models = Array.isArray(data.models) ? data.models.map((m: any) => m.name).filter(Boolean) : [];
+      } else {
+        const url = `${(cfg.baseUrl || '').replace(/\\/+$/g, '')}/models`;
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${cfg.apiKey}` } });
+        if (!res.ok) throw new Error(`Model list failed (${res.status})`);
+        const data = await res.json();
+        models = Array.isArray(data.data) ? data.data.map((m: any) => m.id).filter(Boolean) : [];
+      }
+    } catch (err: any) {
+      message = err?.message || 'Model list failed';
+    }
+    void this.view.webview.postMessage({ type: 'providers:models', provider: cfg.provider, models, message });
   }
 }
 
@@ -879,6 +1093,10 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('errpilot.settings', settingsProvider)
   );
+  providersProvider = new ErrPilotProvidersProvider(context);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider('errpilot.providers', providersProvider)
+  );
 
   vscode.workspace.textDocuments.forEach(scanForErrors);
   context.subscriptions.push(
@@ -903,9 +1121,34 @@ export function activate(context: vscode.ExtensionContext) {
       settingsProvider?.postSettings();
     })
   );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.openProviders', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      providersProvider?.postProviders();
+    })
+  );
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.summarizeTerminal', async () => {
       await summarizeTerminal();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.batchSummary', async () => {
+      await runBatchSummary();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.fixProject', async () => {
+      await runFixProject();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.fixPwd', async () => {
+      await runFixPwd();
     })
   );
 
