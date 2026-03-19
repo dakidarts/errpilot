@@ -192,6 +192,17 @@ Each record includes a provider id plus remediation hints, along with `baseUrl` 
 
 For `--jsonl`, the same structure is emitted one JSON object per line.
 
+**JSONL Example (single line):**
+
+```json
+{"provider":"openai","hints":["API key missing","export OPENAI_API_KEY=YOUR_KEY","errpilot config set openaiKey YOUR_KEY"],"base_url":"https://api.openai.com/v1","host":"https://api.openai.com/v1"}
+```
+
+**Field Notes:**
+- `provider` and `hints` are always present.
+- `base_url` / `host` are included for debugging and may be empty for local providers.
+- Timing fields (e.g., `probe_latency_ms`) are included only when `--latency` is set.
+
 ---
 
 ## Supported Providers
