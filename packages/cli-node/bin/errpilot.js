@@ -849,6 +849,10 @@ const fixCmd = program
   .action(async (logFileArg, options) => {
     try {
       if (options.dryRun) return;
+      if (options.tui && (!process.stdin.isTTY || !process.stdout.isTTY)) {
+        formatWarning('TUI review requires a TTY. Falling back to standard output.');
+        options.tui = false;
+      }
       if (options.color === false) {
         chalk.level = 0;
       }
@@ -859,6 +863,10 @@ const fixCmd = program
       }
       if (shouldRenderBanner(options)) {
         renderBanner({ theme: options.theme, customThemes, customThemesOnly });
+      }
+      if (options.tui && (options.json || options.raw)) {
+        formatWarning('TUI review is disabled with --json/--raw output.');
+        options.tui = false;
       }
 
       const countChangedLines = (diffBody) => diffBody.split('\n').filter(line => {
@@ -2934,9 +2942,9 @@ program
         if (summary.total === 0) {
           formatSuccess('No error blocks detected.');
         } else if (summary.failing === 0) {
-          formatSuccess(`No ${threshold}+ errors detected (${summary.total} scanned).`);
+          formatSuccess(`No ${threshold}+ errors detected (${summary.total} scanned). Threshold: ${threshold}.`);
         } else {
-          formatWarning(`${summary.failing} ${threshold}+ errors detected (${summary.total} scanned).`);
+          formatWarning(`${summary.failing} ${threshold}+ errors detected (${summary.total} scanned). Threshold: ${threshold}.`);
         }
       }
 

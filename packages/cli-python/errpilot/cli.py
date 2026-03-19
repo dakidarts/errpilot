@@ -289,6 +289,12 @@ def analyze(
     if watch and tui:
         typer.echo("TUI review is disabled in --watch mode.")
         tui = False
+    if tui and (json_out or raw):
+        typer.echo("TUI review is disabled with --json/--raw output.")
+        tui = False
+    if tui and (not sys.stdin.isatty() or not sys.stdout.isatty()):
+        typer.echo("TUI review requires a TTY. Falling back to standard output.")
+        tui = False
 
     extra_context = None
     if context:
@@ -1141,6 +1147,7 @@ def providers_list(
     missing: bool = typer.Option(False, "--missing"),
     details: bool = typer.Option(False, "--details"),
     hint_only: bool = typer.Option(False, "--hint-only"),
+    perf: bool = typer.Option(False, "--perf"),
 ):
     presets = list_providers()
     metrics = get_provider_metrics() if perf else {}
@@ -2250,9 +2257,9 @@ def check(
         if summary["total"] == 0:
             render_output("No error blocks detected.", get_config("theme"), custom_themes={}, custom_only=False)
         elif summary["failing"] == 0:
-            render_output(f"No {severity}+ errors detected ({summary['total']} scanned).", get_config("theme"), custom_themes={}, custom_only=False)
+            render_output(f"No {severity}+ errors detected ({summary['total']} scanned). Threshold: {severity}.", get_config("theme"), custom_themes={}, custom_only=False)
         else:
-            render_error(f"{summary['failing']} {severity}+ errors detected ({summary['total']} scanned).", get_config("theme"))
+            render_error(f"{summary['failing']} {severity}+ errors detected ({summary['total']} scanned). Threshold: {severity}.", get_config("theme"))
     if failing:
         raise typer.Exit(1)
 

@@ -21,7 +21,9 @@ def _load() -> Dict[str, Any]:
 
 def _save(data: Dict[str, Any]) -> None:
     METRICS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    METRICS_FILE.write_text(json.dumps(data, indent=2))
+    tmp_path = METRICS_FILE.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(data, indent=2))
+    tmp_path.replace(METRICS_FILE)
 
 
 def _update_entry(entry: Dict[str, Any] | None, ok: bool, latency_ms: float) -> Dict[str, Any]:
