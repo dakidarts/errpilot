@@ -26,6 +26,7 @@ let diagnosticsProvider: ErrPilotDiagnosticsProvider | null = null;
 let promptsProvider: ErrPilotPromptsProvider | null = null;
 let extensionContext: vscode.ExtensionContext | null = null;
 let outputChannel: vscode.OutputChannel | null = null;
+let lastAutoDetectSnapshot: { ts: number; items: Array<{ id: string; ok: boolean; host: string }> } | null = null;
 let pendingApplyDiff: { diff: string; files?: string[]; hunkPatch?: string } | null = null;
 let lastApplyStatusText = '';
 let applyStatusTimer: NodeJS.Timeout | null = null;
@@ -1301,6 +1302,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
       { id: 'localai', ok: localai, host: 'http://localhost:8080' },
     ];
     this.lastAutoDetect = { ts: Date.now(), items };
+    lastAutoDetectSnapshot = this.lastAutoDetect;
     void this.view.webview.postMessage({
       type: 'providers:auto',
       items,
@@ -2019,11 +2021,22 @@ async function applyPromptTemplate(name: string) {
 
 async function buildDiagnosticsReport(force = false): Promise<string> {
   const cfg = resolveProviderConfig(buildEngineOptions());
+  const settings = vscode.workspace.getConfiguration('errpilot');
   const lines: string[] = [];
   lines.push(`Extension: ${extensionContext?.extension?.packageJSON?.version || 'unknown'}`);
   lines.push(`VS Code: ${vscode.version}`);
   lines.push(`Node: ${process.version}`);
   lines.push(`Workspace: ${getWorkspaceRoot() || 'No folder opened'}`);
+  lines.push(`Workspace trust: ${vscode.workspace.isTrusted ? 'trusted' : 'untrusted'}`);
+  lines.push('');
+  lines.push('Settings:');
+  lines.push(`- Theme: ${settings.get<string>('theme') || 'neon'}`);
+  lines.push(`- Cache: ${settings.get<boolean>('cache', true) ? 'on' : 'off'}`);
+  lines.push(`- Redact: ${settings.get<boolean>('redact', true) ? 'on' : 'off'}`);
+  lines.push(`- Highlight: ${settings.get<boolean>('highlight', true) ? 'on' : 'off'}`);
+  lines.push(`- Security mode: ${settings.get<boolean>('security', false) ? 'on' : 'off'}`);
+  lines.push(`- Debug: ${settings.get<boolean>('debug', false) ? 'on' : 'off'}`);
+  lines.push(`- Prompt template: ${settings.get<string>('prompt', '') || 'none'}`);
   lines.push('');
   lines.push(`Active provider: ${cfg.provider}`);
   if (cfg.model) lines.push(`Model: ${cfg.model}`);
@@ -2038,6 +2051,16 @@ async function buildDiagnosticsReport(force = false): Promise<string> {
   const lmstudio = await isLmStudioAvailable(lmstudioHost);
   lines.push(`- Ollama (${ollamaHost}): ${ollama ? 'reachable' : 'not reachable'}`);
   lines.push(`- LM Studio (${lmstudioHost}): ${lmstudio ? 'reachable' : 'not reachable'}`);
+  lines.push('');
+  lines.push('Auto-detect (last run):');
+  if (lastAutoDetectSnapshot) {
+    lines.push(`- Time: ${new Date(lastAutoDetectSnapshot.ts).toLocaleString()}`);
+    lastAutoDetectSnapshot.items.forEach((item) => {
+      lines.push(`- ${item.id} (${item.host}): ${item.ok ? 'reachable' : 'not reachable'}`);
+    });
+  } else {
+    lines.push('- not run yet');
+  }
   lines.push('');
   lines.push('Provider health:');
   if (force || cfg.provider) {
