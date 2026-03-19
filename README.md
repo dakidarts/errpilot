@@ -178,6 +178,7 @@ errpilot providers doctor --timeout 8000
 errpilot providers doctor --probe
 errpilot providers doctor --latency
 errpilot providers doctor --hint-only # includes baseUrl/host in JSON/JSONL
+errpilot providers doctor --doctor-all
 errpilot providers doctor --all-models
 errpilot providers doctor --all-models 170
 errpilot providers doctor --hint-only --json

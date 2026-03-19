@@ -134,6 +134,7 @@ errpilot providers doctor
 | `--probe` | Send test request to validate auth |
 | `--latency` | Show latency timing in output |
 | `--hint-only` | Print only actionable hints (CI-friendly, includes `baseUrl`/`host` in JSON/JSONL) |
+| `--doctor-all` | Check all providers (alias) |
 | `--all-models [limit]` | List available models |
 | `--fix` | Print suggested config commands |
 | `--json` | Output JSON |
