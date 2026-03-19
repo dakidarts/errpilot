@@ -81,7 +81,7 @@ errpilot fix error.log
 - 🧭 **Quickstart** — Self-diagnostic + sample analysis with `--quickstart`
 - 🌍 **Multi-provider** — Ollama, OpenAI, Anthropic, Google, Mistral, DeepSeek, and more
 - 🧩 **Plugin system** — Extend language intelligence easily
-- 🧬 **Prompt registry** — Community templates in `/prompts`
+- 🧬 **Prompt registry** — Community templates in `/prompts` (auto-indexed to `.errpilot-prompt-index.json`)
 - 🧼 **Secret redaction** — Scrubs tokens before sending to LLMs
 - 🧠 **Smart cache** — Faster repeat error analysis
 - 🛰️ **Opt-in telemetry** — Anonymous error stats to guide plugin development

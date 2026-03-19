@@ -26,7 +26,7 @@ import { buildFixContext, buildPwdContext } from '../src/fix.js';
 import { detectLanguage } from '../src/detector.js';
 import { listProviderPresets } from '../src/providers/presets.js';
 import { buildContextFromPaths } from '../src/context.js';
-import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir } from '../src/prompts.js';
+import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir, getPromptCacheInfo, clearPromptCacheFile, rebuildPromptCache } from '../src/prompts.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -299,23 +299,25 @@ async function fetchWithTimeout(url, { method = 'GET', headers, body, timeoutMs 
 }
 
 async function checkOllama({ host, model, timeoutMs }) {
+  const start = Date.now();
   try {
     const response = await fetchWithTimeout(`${host.replace(/\/+$/g, '')}/api/tags`, { timeoutMs });
     if (!response.ok) {
-      return { ok: false, message: `HTTP ${response.status}` };
+      return { ok: false, message: `HTTP ${response.status}`, latencyMs: Date.now() - start };
     }
     const data = await response.json();
     const models = Array.isArray(data.models) ? data.models.map(m => m.name) : [];
     const hasModel = model ? models.includes(model) : null;
-    return { ok: true, hasModel, models };
+    return { ok: true, hasModel, models, latencyMs: Date.now() - start };
   } catch (err) {
-    return { ok: false, message: err.message };
+    return { ok: false, message: err.message, latencyMs: Date.now() - start };
   }
 }
 
 async function checkOpenAICompat({ baseUrl, apiKey, model, timeoutMs }) {
   if (!baseUrl) return { ok: false, message: 'baseUrl not set' };
   if (!apiKey) return { ok: false, message: 'API key missing' };
+  const start = Date.now();
   try {
     const url = `${baseUrl.replace(/\/+$/g, '')}/models`;
     const response = await fetchWithTimeout(url, {
@@ -323,37 +325,39 @@ async function checkOpenAICompat({ baseUrl, apiKey, model, timeoutMs }) {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
     if (!response.ok) {
-      return { ok: false, message: `HTTP ${response.status}` };
+      return { ok: false, message: `HTTP ${response.status}`, latencyMs: Date.now() - start };
     }
     const data = await response.json();
     const list = Array.isArray(data.data) ? data.data.map(m => m.id) : [];
     const hasModel = model ? list.includes(model) : null;
-    return { ok: true, hasModel, models: list };
+    return { ok: true, hasModel, models: list, latencyMs: Date.now() - start };
   } catch (err) {
-    return { ok: false, message: err.message };
+    return { ok: false, message: err.message, latencyMs: Date.now() - start };
   }
 }
 
 async function checkGoogle({ baseUrl, apiKey, model, timeoutMs }) {
   if (!baseUrl) return { ok: false, message: 'baseUrl not set' };
   if (!apiKey) return { ok: false, message: 'API key missing' };
+  const start = Date.now();
   try {
     const url = `${baseUrl.replace(/\/+$/g, '')}/v1beta/models?key=${encodeURIComponent(apiKey)}`;
     const response = await fetchWithTimeout(url, { timeoutMs });
     if (!response.ok) {
-      return { ok: false, message: `HTTP ${response.status}` };
+      return { ok: false, message: `HTTP ${response.status}`, latencyMs: Date.now() - start };
     }
     const data = await response.json();
     const list = Array.isArray(data.models) ? data.models.map(m => m.name?.split('/').pop()).filter(Boolean) : [];
     const hasModel = model ? list.includes(model) : null;
-    return { ok: true, hasModel, models: list };
+    return { ok: true, hasModel, models: list, latencyMs: Date.now() - start };
   } catch (err) {
-    return { ok: false, message: err.message };
+    return { ok: false, message: err.message, latencyMs: Date.now() - start };
   }
 }
 
 async function probeOpenAICompat({ baseUrl, apiKey, model, timeoutMs }) {
   if (!baseUrl || !apiKey || !model) return { ok: false, message: 'missing baseUrl/apiKey/model' };
+  const start = Date.now();
   try {
     const url = `${baseUrl.replace(/\/+$/g, '')}/chat/completions`;
     const response = await fetchWithTimeout(url, {
@@ -374,16 +378,17 @@ async function probeOpenAICompat({ baseUrl, apiKey, model, timeoutMs }) {
       }),
     });
     if (!response.ok) {
-      return { ok: false, message: `HTTP ${response.status}` };
+      return { ok: false, message: `HTTP ${response.status}`, latencyMs: Date.now() - start };
     }
-    return { ok: true };
+    return { ok: true, latencyMs: Date.now() - start };
   } catch (err) {
-    return { ok: false, message: err.message };
+    return { ok: false, message: err.message, latencyMs: Date.now() - start };
   }
 }
 
 async function probeAnthropic({ baseUrl, apiKey, model, timeoutMs }) {
   if (!baseUrl || !apiKey || !model) return { ok: false, message: 'missing baseUrl/apiKey/model' };
+  const start = Date.now();
   try {
     const url = `${baseUrl.replace(/\/+$/g, '')}/v1/messages`;
     const response = await fetchWithTimeout(url, {
@@ -403,16 +408,17 @@ async function probeAnthropic({ baseUrl, apiKey, model, timeoutMs }) {
       }),
     });
     if (!response.ok) {
-      return { ok: false, message: `HTTP ${response.status}` };
+      return { ok: false, message: `HTTP ${response.status}`, latencyMs: Date.now() - start };
     }
-    return { ok: true };
+    return { ok: true, latencyMs: Date.now() - start };
   } catch (err) {
-    return { ok: false, message: err.message };
+    return { ok: false, message: err.message, latencyMs: Date.now() - start };
   }
 }
 
 async function probeGoogle({ baseUrl, apiKey, model, timeoutMs }) {
   if (!baseUrl || !apiKey || !model) return { ok: false, message: 'missing baseUrl/apiKey/model' };
+  const start = Date.now();
   try {
     const url = `${baseUrl.replace(/\/+$/g, '')}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const response = await fetchWithTimeout(url, {
@@ -426,16 +432,17 @@ async function probeGoogle({ baseUrl, apiKey, model, timeoutMs }) {
       }),
     });
     if (!response.ok) {
-      return { ok: false, message: `HTTP ${response.status}` };
+      return { ok: false, message: `HTTP ${response.status}`, latencyMs: Date.now() - start };
     }
-    return { ok: true };
+    return { ok: true, latencyMs: Date.now() - start };
   } catch (err) {
-    return { ok: false, message: err.message };
+    return { ok: false, message: err.message, latencyMs: Date.now() - start };
   }
 }
 
 async function probeLmStudio({ host, model, timeoutMs }) {
   if (!host || !model) return { ok: false, message: 'missing host/model' };
+  const start = Date.now();
   try {
     const url = `${host.replace(/\/+$/g, '')}/api/v1/chat`;
     const response = await fetchWithTimeout(url, {
@@ -454,11 +461,11 @@ async function probeLmStudio({ host, model, timeoutMs }) {
       }),
     });
     if (!response.ok) {
-      return { ok: false, message: `HTTP ${response.status}` };
+      return { ok: false, message: `HTTP ${response.status}`, latencyMs: Date.now() - start };
     }
-    return { ok: true };
+    return { ok: true, latencyMs: Date.now() - start };
   } catch (err) {
-    return { ok: false, message: err.message };
+    return { ok: false, message: err.message, latencyMs: Date.now() - start };
   }
 }
 
@@ -1726,6 +1733,49 @@ promptsCmd
     console.log('');
   });
 
+const promptsCacheCmd = promptsCmd
+  .command('cache')
+  .description('Manage the prompt index cache');
+
+promptsCacheCmd
+  .command('inspect')
+  .description('Show prompt cache metadata')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const info = getPromptCacheInfo();
+    const ageSeconds = info.generatedAt ? Math.max(0, Math.floor((Date.now() - info.generatedAt) / 1000)) : null;
+    const payload = { ...info, ageSeconds };
+    if (options.json) {
+      console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+    console.log('');
+    console.log(chalk.bold.white('  🧊 Prompt Cache'));
+    console.log(chalk.dim('  ─'.repeat(22)));
+    console.log(`  Dir: ${payload.dir}`);
+    console.log(`  File: ${payload.path}`);
+    console.log(`  Exists: ${payload.exists ? 'yes' : 'no'}`);
+    console.log(`  Items: ${payload.items}`);
+    console.log(`  Age: ${ageSeconds === null ? 'n/a' : `${ageSeconds}s`}`);
+    console.log('');
+  });
+
+promptsCacheCmd
+  .command('rebuild')
+  .description('Rebuild the prompt index cache')
+  .action(() => {
+    const items = rebuildPromptCache();
+    formatSuccess(`Prompt cache rebuilt (${items.length} templates).`);
+  });
+
+promptsCacheCmd
+  .command('clear')
+  .description('Delete the prompt index cache file')
+  .action(() => {
+    const info = clearPromptCacheFile();
+    formatSuccess(`Prompt cache cleared (${info.path}).`);
+  });
+
 // ─── Providers Command ───────────────────────────────────
 
 const providersCmd = program
@@ -1892,24 +1942,25 @@ providersCmd
       }));
     }
     for (const p of list) {
-      let result = { id: p.id, ok: false, model: p.model || '', hasModel: null, message: '' };
+      let result = { id: p.id, ok: false, model: p.model || '', hasModel: null, message: '', latencyMs: null, probeLatencyMs: null };
       if (p.type === 'ollama') {
         const host = allConfig.ollamaHost || 'http://localhost:11434';
         const check = await checkOllama({ host, model: p.model, timeoutMs });
-        result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
+        result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '', latencyMs: check.latencyMs ?? null };
         if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = host;
       } else if (p.type === 'lmstudio') {
         const host = options.baseUrl || allConfig.lmstudioHost || 'http://localhost:1234';
         try {
+          const start = Date.now();
           const response = await fetchWithTimeout(`${host}/api/v1/models`, { timeoutMs });
           if (!response.ok) {
-            result = { ...result, ok: false, hasModel: null, message: `HTTP ${response.status}` };
+            result = { ...result, ok: false, hasModel: null, message: `HTTP ${response.status}`, latencyMs: Date.now() - start };
           } else {
             const data = await response.json();
             const list = Array.isArray(data.data) ? data.data.map(m => m.id).filter(Boolean) : [];
             const hasModel = p.model ? list.includes(p.model) : null;
-            result = { ...result, ok: true, hasModel };
+            result = { ...result, ok: true, hasModel, latencyMs: Date.now() - start };
             if (options.allModels) result.models = list;
           }
         } catch (err) {
@@ -1919,26 +1970,29 @@ providersCmd
         if (options.probe) {
           const probe = await probeLmStudio({ host, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
+          result.probeLatencyMs = probe.latencyMs ?? null;
           if (!probe.ok) result.probeMessage = probe.message || 'probe failed';
         }
       } else if (p.type === 'google') {
         const check = await checkGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
-        result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
+        result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '', latencyMs: check.latencyMs ?? null };
         if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = p.baseUrl;
         if (options.probe) {
           const probe = await probeGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
+          result.probeLatencyMs = probe.latencyMs ?? null;
           if (!probe.ok) result.probeMessage = probe.message || 'probe failed';
         }
       } else if (p.type === 'openai_compat') {
         const check = await checkOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
-        result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '' };
+        result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '', latencyMs: check.latencyMs ?? null };
         if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = p.baseUrl;
         if (options.probe) {
           const probe = await probeOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
+          result.probeLatencyMs = probe.latencyMs ?? null;
           if (!probe.ok) result.probeMessage = probe.message || 'probe failed';
         }
       } else if (p.type === 'anthropic') {
@@ -1948,6 +2002,7 @@ providersCmd
         if (options.probe) {
           const probe = await probeAnthropic({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
+          result.probeLatencyMs = probe.latencyMs ?? null;
           if (!probe.ok) result.probeMessage = probe.message || 'probe failed';
         }
       } else {
@@ -1988,8 +2043,14 @@ providersCmd
       console.log(`  ${chalk.cyan(r.id)} — ${status}, ${modelStatus}${suffix}`);
       if (r.baseUrl) console.log(`    baseUrl: ${r.baseUrl}`);
       if (r.model) console.log(`    model: ${r.model}`);
+      if (Number.isFinite(r.latencyMs)) console.log(`    latency: ${r.latencyMs}ms`);
+      if (Number.isFinite(r.probeLatencyMs)) console.log(`    probe latency: ${r.probeLatencyMs}ms`);
       if (r.message) console.log(`    info: ${r.message}`);
       if (r.probeMessage) console.log(`    probe: ${r.probeMessage}`);
+      if (r.hasModel === false && r.model) {
+        console.log(`    hint: model "${r.model}" not found`);
+        console.log('    hint: run "errpilot providers doctor --all-models" to list available models');
+      }
       if (options.fix) {
         const preset = presets.find(p => p.id === r.id);
         const cfgKey = preset?.apiKeyConfig;

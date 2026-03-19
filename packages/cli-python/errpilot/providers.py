@@ -168,41 +168,71 @@ def list_models_lmstudio(host: str, timeout: int = 10) -> list[str]:
     return [m.get("id") for m in data.get("data", []) if m.get("id")]
 
 
-def probe_openai_compat(base_url: str, api_key: str, model: str, timeout: int = 10) -> bool:
+def probe_openai_compat_detail(base_url: str, api_key: str, model: str, timeout: int = 10) -> dict:
+    import time
+    start = time.time()
     try:
         query_openai_compat(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
-        return True
-    except Exception:
-        return False
+        return {"ok": True, "latency_ms": int((time.time() - start) * 1000)}
+    except Exception as exc:
+        return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(exc)}
+
+
+def probe_openai_compat(base_url: str, api_key: str, model: str, timeout: int = 10) -> bool:
+    return bool(probe_openai_compat_detail(base_url, api_key, model, timeout=timeout).get("ok"))
+
+
+def probe_anthropic_detail(base_url: str, api_key: str, model: str, timeout: int = 10) -> dict:
+    import time
+    start = time.time()
+    try:
+        query_anthropic(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
+        return {"ok": True, "latency_ms": int((time.time() - start) * 1000)}
+    except Exception as exc:
+        return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(exc)}
 
 
 def probe_anthropic(base_url: str, api_key: str, model: str, timeout: int = 10) -> bool:
+    return bool(probe_anthropic_detail(base_url, api_key, model, timeout=timeout).get("ok"))
+
+
+def probe_google_detail(base_url: str, api_key: str, model: str, timeout: int = 10) -> dict:
+    import time
+    start = time.time()
     try:
-        query_anthropic(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
-        return True
-    except Exception:
-        return False
+        query_google(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
+        return {"ok": True, "latency_ms": int((time.time() - start) * 1000)}
+    except Exception as exc:
+        return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(exc)}
 
 
 def probe_google(base_url: str, api_key: str, model: str, timeout: int = 10) -> bool:
+    return bool(probe_google_detail(base_url, api_key, model, timeout=timeout).get("ok"))
+
+
+def probe_ollama_detail(host: str, model: str, timeout: int = 10) -> dict:
+    import time
+    start = time.time()
     try:
-        query_google(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
-        return True
-    except Exception:
-        return False
+        query_ollama(host, model, "You are a health check.", "Reply with OK.", timeout=timeout)
+        return {"ok": True, "latency_ms": int((time.time() - start) * 1000)}
+    except Exception as exc:
+        return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(exc)}
 
 
 def probe_ollama(host: str, model: str, timeout: int = 10) -> bool:
+    return bool(probe_ollama_detail(host, model, timeout=timeout).get("ok"))
+
+
+def probe_lmstudio_detail(host: str, model: str, timeout: int = 10) -> dict:
+    import time
+    start = time.time()
     try:
-        query_ollama(host, model, "You are a health check.", "Reply with OK.", timeout=timeout)
-        return True
-    except Exception:
-        return False
+        query_lmstudio(host, model, "You are a health check.", "Reply with OK.", timeout=timeout)
+        return {"ok": True, "latency_ms": int((time.time() - start) * 1000)}
+    except Exception as exc:
+        return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(exc)}
 
 
 def probe_lmstudio(host: str, model: str, timeout: int = 10) -> bool:
-    try:
-        query_lmstudio(host, model, "You are a health check.", "Reply with OK.", timeout=timeout)
-        return True
-    except Exception:
-        return False
+    return bool(probe_lmstudio_detail(host, model, timeout=timeout).get("ok"))

@@ -1,6 +1,7 @@
 # Prompt Templates Command
 
 ErrPilot supports framework-specific prompt templates in `/prompts`. Use the `prompts` command to list, inspect, or search them.
+Prompt templates are indexed into a local cache file (`.errpilot-prompt-index.json`) for fast lookups.
 
 ## List Templates
 
@@ -69,6 +70,17 @@ errpilot prompts tags --format csv
 ```
 
 Prints all tags with counts.
+
+## Prompt Cache
+
+```bash
+errpilot prompts cache inspect
+errpilot prompts cache inspect --json
+errpilot prompts cache rebuild
+errpilot prompts cache clear
+```
+
+Use `inspect` to see cache metadata, `rebuild` to refresh the index, and `clear` to delete the cache file.
 
 ## Template Format (Frontmatter)
 

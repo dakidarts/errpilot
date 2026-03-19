@@ -205,6 +205,55 @@ def _load_prompt_index() -> list[tuple[str, str]]:
     return items
 
 
+def _get_prompt_cache_path() -> str:
+    from pathlib import Path
+    root = Path(get_prompts_dir())
+    return str(root / ".errpilot-prompt-index.json")
+
+
+def get_prompt_cache_info() -> dict:
+    import json
+    from pathlib import Path
+    cache_path = Path(_get_prompt_cache_path())
+    if not cache_path.exists():
+        return {"dir": str(cache_path.parent), "path": str(cache_path), "exists": False, "items": 0, "generatedAt": None}
+    try:
+        parsed = json.loads(cache_path.read_text())
+        return {
+            "dir": str(cache_path.parent),
+            "path": str(cache_path),
+            "exists": True,
+            "items": len(parsed.get("items") or []),
+            "generatedAt": parsed.get("generatedAt"),
+        }
+    except Exception:
+        return {"dir": str(cache_path.parent), "path": str(cache_path), "exists": True, "items": 0, "generatedAt": None}
+
+
+def clear_prompt_cache_file() -> dict:
+    import os
+    path = _get_prompt_cache_path()
+    global _PROMPT_CACHE
+    global _PROMPT_META_CACHE
+    _PROMPT_CACHE = None
+    _PROMPT_META_CACHE = None
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except Exception:
+        pass
+    return {"path": path}
+
+
+def rebuild_prompt_cache() -> list[dict]:
+    global _PROMPT_CACHE
+    global _PROMPT_META_CACHE
+    _PROMPT_CACHE = None
+    _PROMPT_META_CACHE = None
+    _load_prompt_index()
+    return list_prompt_template_meta()
+
+
 def _parse_frontmatter(content: str) -> tuple[dict, str]:
     trimmed = content.lstrip()
     if not trimmed.startswith("---"):

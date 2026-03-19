@@ -539,6 +539,9 @@ errpilot prompts tags --group-by first-letter
 errpilot prompts tags --group-by count-bucket
 errpilot prompts tags --format markdown
 errpilot prompts tags --format csv
+errpilot prompts cache inspect
+errpilot prompts cache rebuild
+errpilot prompts cache clear
 ```
 
 ---

@@ -29,6 +29,11 @@ from .providers import (
     list_models_openai_compat,
     list_models_ollama,
     list_models_lmstudio,
+    probe_openai_compat_detail,
+    probe_anthropic_detail,
+    probe_google_detail,
+    probe_ollama_detail,
+    probe_lmstudio_detail,
     probe_openai_compat,
     probe_anthropic,
     probe_google,
@@ -37,7 +42,7 @@ from .providers import (
 )
 from .batch import extract_error_blocks
 from .plugins import list_plugins
-from .prompt import list_prompt_template_meta, get_prompt_template, get_prompts_dir
+from .prompt import list_prompt_template_meta, get_prompt_template, get_prompts_dir, get_prompt_cache_info, clear_prompt_cache_file, rebuild_prompt_cache
 
 app = typer.Typer(add_completion=False, help="AI-powered CLI to explain errors and suggest fixes.")
 config_app = typer.Typer(add_completion=False)
@@ -47,6 +52,7 @@ themes_app = typer.Typer(add_completion=False)
 plugins_app = typer.Typer(add_completion=False)
 fix_app = typer.Typer(add_completion=False, invoke_without_command=True)
 prompts_app = typer.Typer(add_completion=False)
+prompts_cache_app = typer.Typer(add_completion=False)
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
@@ -55,6 +61,7 @@ app.add_typer(themes_app, name="themes")
 app.add_typer(plugins_app, name="plugins")
 app.add_typer(fix_app, name="fix")
 app.add_typer(prompts_app, name="prompts")
+prompts_app.add_typer(prompts_cache_app, name="cache")
 
 
 def read_stdin() -> str:
@@ -1074,24 +1081,45 @@ def providers_doctor(
             if not cfg.get("model") or (cfg["type"] not in ("ollama", "lmstudio") and not cfg.get("api_key")):
                 item["probe"] = False
             elif cfg["type"] == "ollama":
-                item["probe"] = probe_ollama(cfg["host"], cfg["model"], timeout=timeout / 1000)
+                detail = probe_ollama_detail(cfg["host"], cfg["model"], timeout=timeout / 1000)
+                item["probe"] = detail.get("ok")
+                item["probe_latency_ms"] = detail.get("latency_ms")
+                item["probe_error"] = detail.get("error")
             elif cfg["type"] == "lmstudio":
-                item["probe"] = probe_lmstudio(cfg["host"], cfg["model"], timeout=timeout / 1000)
+                detail = probe_lmstudio_detail(cfg["host"], cfg["model"], timeout=timeout / 1000)
+                item["probe"] = detail.get("ok")
+                item["probe_latency_ms"] = detail.get("latency_ms")
+                item["probe_error"] = detail.get("error")
             elif cfg["type"] == "anthropic":
-                item["probe"] = probe_anthropic(cfg["base_url"], cfg["api_key"], cfg["model"], timeout=timeout / 1000)
+                detail = probe_anthropic_detail(cfg["base_url"], cfg["api_key"], cfg["model"], timeout=timeout / 1000)
+                item["probe"] = detail.get("ok")
+                item["probe_latency_ms"] = detail.get("latency_ms")
+                item["probe_error"] = detail.get("error")
             elif cfg["type"] == "google":
-                item["probe"] = probe_google(cfg["base_url"], cfg["api_key"], cfg["model"], timeout=timeout / 1000)
+                detail = probe_google_detail(cfg["base_url"], cfg["api_key"], cfg["model"], timeout=timeout / 1000)
+                item["probe"] = detail.get("ok")
+                item["probe_latency_ms"] = detail.get("latency_ms")
+                item["probe_error"] = detail.get("error")
             else:
-                item["probe"] = probe_openai_compat(cfg["base_url"], cfg["api_key"], cfg["model"], timeout=timeout / 1000)
+                detail = probe_openai_compat_detail(cfg["base_url"], cfg["api_key"], cfg["model"], timeout=timeout / 1000)
+                item["probe"] = detail.get("ok")
+                item["probe_latency_ms"] = detail.get("latency_ms")
+                item["probe_error"] = detail.get("error")
         if all_models:
             models = []
             try:
                 if cfg["type"] == "ollama":
+                    start = time.time()
                     models = list_models_ollama(cfg["host"], timeout=timeout / 1000)
+                    item["models_latency_ms"] = int((time.time() - start) * 1000)
                 elif cfg["type"] == "lmstudio":
+                    start = time.time()
                     models = list_models_lmstudio(cfg["host"], timeout=timeout / 1000)
+                    item["models_latency_ms"] = int((time.time() - start) * 1000)
                 else:
+                    start = time.time()
                     models = list_models_openai_compat(cfg["base_url"], cfg["api_key"], timeout=timeout / 1000)
+                    item["models_latency_ms"] = int((time.time() - start) * 1000)
             except Exception:
                 models = []
             item["models"] = models
@@ -1140,6 +1168,10 @@ def providers_doctor(
             typer.echo(f"API key set: {'yes' if item['api_key_set'] else 'no'}")
         if probe:
             typer.echo(f"Probe: {'ok' if item.get('probe') else 'failed'}")
+            if item.get("probe_latency_ms") is not None:
+                typer.echo(f"Probe latency: {item['probe_latency_ms']}ms")
+            if item.get("probe_error"):
+                typer.echo(f"Probe error: {item['probe_error']}")
         if all_models:
             models = item.get("models") or []
             if models:
@@ -1150,6 +1182,9 @@ def providers_doctor(
                     typer.echo(f"  … and {len(models) - all_models} more")
                 if item.get("missing_model"):
                     typer.echo(f"\n⚠️  Configured model not found: {item['model']}")
+                    typer.echo("Hint: run `errpilot providers doctor --all-models` to list available models.")
+                if item.get("models_latency_ms") is not None:
+                    typer.echo(f"\nModels latency: {item['models_latency_ms']}ms")
             else:
                 typer.echo("\nModels: unavailable")
         if fix and item.get("suggestions"):
@@ -1583,6 +1618,37 @@ def prompts_tags(
     typer.echo("\n🏷  Prompt Tags")
     for tag, count in entries:
         typer.echo(f"- {tag} ({count})")
+
+
+@prompts_cache_app.command("inspect")
+def prompts_cache_inspect(json_out: bool = typer.Option(False, "--json")):
+    info = get_prompt_cache_info()
+    age_seconds = None
+    if info.get("generatedAt"):
+        age_seconds = max(0, int(time.time() - (info["generatedAt"] / 1000)))
+    payload = {**info, "ageSeconds": age_seconds}
+    if json_out:
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    typer.echo("\n🧊 Prompt Cache")
+    typer.echo(f"Dir: {payload.get('dir')}")
+    typer.echo(f"File: {payload.get('path')}")
+    typer.echo(f"Exists: {'yes' if payload.get('exists') else 'no'}")
+    typer.echo(f"Items: {payload.get('items')}")
+    typer.echo(f"Age: {age_seconds if age_seconds is not None else 'n/a'}s")
+    typer.echo("")
+
+
+@prompts_cache_app.command("rebuild")
+def prompts_cache_rebuild():
+    items = rebuild_prompt_cache()
+    typer.echo(f"Prompt cache rebuilt ({len(items)} templates).")
+
+
+@prompts_cache_app.command("clear")
+def prompts_cache_clear():
+    info = clear_prompt_cache_file()
+    typer.echo(f"Prompt cache cleared ({info.get('path')}).")
 
 
 @config_app.command("get")

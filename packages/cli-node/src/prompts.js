@@ -15,6 +15,79 @@ function getPromptCachePath(dir) {
   return path.join(dir, '.errpilot-prompt-index.json');
 }
 
+export function getPromptCacheInfo() {
+  const dir = getPromptsDir();
+  const cachePath = getPromptCachePath(dir);
+  if (!fs.existsSync(cachePath)) {
+    return { dir, path: cachePath, exists: false, items: 0, generatedAt: null };
+  }
+  try {
+    const raw = fs.readFileSync(cachePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      dir,
+      path: cachePath,
+      exists: true,
+      items: Array.isArray(parsed?.items) ? parsed.items.length : 0,
+      generatedAt: typeof parsed?.generatedAt === 'number' ? parsed.generatedAt : null,
+    };
+  } catch {
+    return { dir, path: cachePath, exists: true, items: 0, generatedAt: null };
+  }
+}
+
+export function clearPromptCacheFile() {
+  const dir = getPromptsDir();
+  const cachePath = getPromptCachePath(dir);
+  promptCache = null;
+  if (fs.existsSync(cachePath)) {
+    try {
+      fs.unlinkSync(cachePath);
+    } catch {
+      // ignore
+    }
+  }
+  return { path: cachePath };
+}
+
+export function rebuildPromptCache() {
+  promptCache = null;
+  const dir = getPromptsDir();
+  if (!fs.existsSync(dir)) return [];
+  const files = fs.readdirSync(dir)
+    .filter(f => f.endsWith('.md'))
+    .map((file) => {
+      const full = path.join(dir, file);
+      const stat = fs.statSync(full);
+      return {
+        file,
+        name: path.basename(file, '.md').toLowerCase(),
+        full,
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+      };
+    })
+    .filter(f => f.name);
+  const index = [];
+  for (const file of files) {
+    const name = file.name;
+    try {
+      const content = fs.readFileSync(file.full, 'utf8');
+      const parsed = parseFrontmatter(content);
+      index.push({ name, content, meta: parsed.meta, summary: summarizeBody(parsed.body) });
+    } catch {
+      // ignore
+    }
+  }
+  promptCache = index;
+  writePromptCache(
+    dir,
+    files.map(f => ({ name: f.name, mtimeMs: f.mtimeMs, size: f.size })),
+    index
+  );
+  return index;
+}
+
 function readPromptCache(dir, files) {
   const cachePath = getPromptCachePath(dir);
   if (!fs.existsSync(cachePath)) return null;
