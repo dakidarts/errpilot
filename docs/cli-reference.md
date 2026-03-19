@@ -230,6 +230,14 @@ errpilot providers --jsonl
 errpilot providers --hint-only --jsonl --missing
 ```
 
+**JSONL Example (providers list):**
+
+```jsonl
+{"type":"provider","id":"ollama","label":"Ollama","active":true,"typeId":"ollama","baseUrl":"http://localhost:11434"}
+{"type":"provider","id":"openai","label":"OpenAI","active":false,"typeId":"openai_compat","baseUrl":"https://api.openai.com/v1"}
+{"type":"provider","id":"xai","label":"xAI (Grok)","active":false,"typeId":"openai_compat","baseUrl":"https://api.x.ai/v1"}
+```
+
 **Options:**
 
 | Option | Description |
@@ -263,6 +271,14 @@ errpilot providers doctor --latency --json --hint-only
 errpilot providers doctor --hint-only --jsonl
 errpilot providers doctor --hint-only --jsonl --auto
 errpilot providers doctor --json
+```
+
+**JSONL Example (providers doctor):**
+
+```jsonl
+{"type":"result","id":"ollama","ok":true,"model":"qwen3.5:4b","baseUrl":"http://localhost:11434"}
+{"type":"result","id":"openai","ok":true,"model":"gpt-4.1-mini","baseUrl":"https://api.openai.com/v1"}
+{"type":"result","id":"xai","ok":true,"model":"grok-4-1-fast-reasoning","baseUrl":"https://api.x.ai/v1"}
 ```
 
 **Options:**

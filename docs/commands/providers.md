@@ -89,6 +89,28 @@ errpilot providers --json
   google (Google) — idle, key missing
 ```
 
+**JSON Example (providers list):**
+
+```json
+{
+  "providers": [
+    {
+      "id": "ollama",
+      "label": "Ollama",
+      "active": true,
+      "type": "ollama",
+      "baseUrl": "http://localhost:11434"
+    },
+    {
+      "id": "openai",
+      "label": "OpenAI",
+      "active": false,
+      "type": "openai_compat",
+      "baseUrl": "https://api.openai.com/v1"
+    }
+  ]
+}
+```
 ---
 
 ### `errpilot providers doctor`
@@ -175,6 +197,36 @@ errpilot providers doctor --latency --json --hint-only
   anthropic — fail, model: unknown
     info: API key missing
 ```
+
+**JSON Example (providers doctor):**
+
+```json
+{
+  "results": [
+    {
+      "id": "ollama",
+      "ok": true,
+      "model": "qwen3.5:4b",
+      "baseUrl": "http://localhost:11434"
+    },
+    {
+      "id": "openai",
+      "ok": true,
+      "model": "gpt-4.1-mini",
+      "baseUrl": "https://api.openai.com/v1"
+    },
+    {
+      "id": "xai",
+      "ok": true,
+      "model": "grok-4-1-fast-reasoning",
+      "baseUrl": "https://api.x.ai/v1"
+    }
+  ]
+}
+```
+
+**Model List Paging:**
+- Use `--all-models <limit>` to paginate/limit the list (e.g., `--all-models 50` or `--all-models 200`).
 
 **Hint Payload (JSON/JSONL) Example:**
 
