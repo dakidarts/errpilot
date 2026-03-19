@@ -65,6 +65,14 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   console.log('');
 }
 
+function warmPromptIndex() {
+  try {
+    listPromptTemplateMeta();
+  } catch {
+    // ignore
+  }
+}
+
 function startWaveAnimation(text, { theme, customThemes, customThemesOnly } = {}) {
   if (!text) return () => {};
   const palette = getThemePalette(theme, customThemes, customThemesOnly);
@@ -1354,14 +1362,22 @@ promptsCmd
 promptsCmd
   .command('search <query>')
   .description('Search prompt templates by name, title, tags, or summary')
+  .option('--tag <tag>', 'Filter by tag')
+  .option('--title-only', 'Search only prompt titles')
   .option('--json', 'Output JSON')
   .action((query, options) => {
     const needle = String(query || '').toLowerCase();
+    const tagNeedle = options.tag ? String(options.tag).toLowerCase() : '';
     const items = listPromptTemplateMeta().filter((item) => {
       const name = String(item.name || '').toLowerCase();
       const title = String(item.title || '').toLowerCase();
       const summary = String(item.summary || '').toLowerCase();
       const tags = Array.isArray(item.tags) ? item.tags.map(t => String(t).toLowerCase()) : [];
+      const tagMatch = tagNeedle ? tags.some(t => t.includes(tagNeedle)) : true;
+      if (!tagMatch) return false;
+      if (options.titleOnly) {
+        return title.includes(needle);
+      }
       return name.includes(needle) || title.includes(needle) || summary.includes(needle) || tags.some(t => t.includes(needle));
     });
     if (options.json) {
@@ -2089,4 +2105,5 @@ program.on('command:*', (operands) => {
 
 // ─── Parse & Run ─────────────────────────────────────────
 
+warmPromptIndex();
 program.parse();

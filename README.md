@@ -163,6 +163,8 @@ errpilot --provider openai-compatible --base-url http://localhost:8000/v1 --mode
 errpilot prompts list
 errpilot prompts show django
 errpilot prompts search react
+errpilot prompts search react --tag frontend
+errpilot prompts search django --title-only
 ```
 
 ## 📚 Docs

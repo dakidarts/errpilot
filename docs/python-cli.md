@@ -506,6 +506,10 @@ errpilot prompts show django
 
 # Search by name/title/tags/summary
 errpilot prompts search react
+
+# Filter by tag or title-only
+errpilot prompts search react --tag frontend
+errpilot prompts search django --title-only
 ```
 
 ---

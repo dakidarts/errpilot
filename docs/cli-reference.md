@@ -369,6 +369,8 @@ List, search, and inspect prompt templates.
 errpilot prompts list
 errpilot prompts show django
 errpilot prompts search react
+errpilot prompts search react --tag frontend
+errpilot prompts search django --title-only
 ```
 
 See [Prompt Templates Command](commands/prompts.md) for details.

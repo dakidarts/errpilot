@@ -25,9 +25,12 @@ Outputs the metadata and full content for the template.
 ```bash
 errpilot prompts search react
 errpilot prompts search "stack trace" --json
+errpilot prompts search react --tag frontend
+errpilot prompts search django --title-only
 ```
 
 Searches by name, title, tags, or summary.
+Use `--tag` to filter by tag and `--title-only` to search only template titles.
 
 ## Template Format (Frontmatter)
 

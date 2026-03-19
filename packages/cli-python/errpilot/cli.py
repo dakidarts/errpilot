@@ -1240,14 +1240,27 @@ def prompts_show(name: str, json_out: bool = typer.Option(False, "--json")):
 
 
 @prompts_app.command("search")
-def prompts_search(query: str, json_out: bool = typer.Option(False, "--json")):
+def prompts_search(
+    query: str,
+    tag: Optional[str] = typer.Option(None, "--tag"),
+    title_only: bool = typer.Option(False, "--title-only"),
+    json_out: bool = typer.Option(False, "--json"),
+):
     needle = query.lower().strip()
+    tag_needle = tag.lower().strip() if tag else ""
     items = []
     for item in list_prompt_template_meta():
         name = str(item.get("name") or "").lower()
         title = str(item.get("title") or "").lower()
         summary = str(item.get("summary") or "").lower()
         tags = [str(t).lower() for t in (item.get("tags") or [])]
+        tag_match = True if not tag_needle else any(tag_needle in t for t in tags)
+        if not tag_match:
+            continue
+        if title_only:
+            if needle in title:
+                items.append(item)
+            continue
         if (
             needle in name
             or needle in title
@@ -1413,6 +1426,10 @@ def batch(
 
 @app.callback(invoke_without_command=True)
 def main(ctx: typer.Context, quickstart_flag: bool = typer.Option(False, "--quickstart")):
+    try:
+        list_prompt_template_meta()
+    except Exception:
+        pass
     if quickstart_flag:
         quickstart()
         return
