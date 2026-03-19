@@ -1385,6 +1385,9 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:copyCsv') {
         void copyDiagnosticsCsv();
       }
+      if (message?.type === 'diagnostics:copyJsonl') {
+        void copyDiagnosticsJsonl();
+      }
     });
   }
 
@@ -2127,6 +2130,17 @@ async function copyDiagnosticsCsv() {
   }
 }
 
+async function copyDiagnosticsJsonl() {
+  try {
+    const report = await buildDiagnosticsReport(true);
+    const jsonl = diagnosticsToJsonl(report);
+    await vscode.env.clipboard.writeText(jsonl);
+    void vscode.window.showInformationMessage('Diagnostics JSONL copied to clipboard.');
+  } catch (err: any) {
+    void vscode.window.showErrorMessage(`Copy JSONL failed: ${err?.message || 'unknown error'}`);
+  }
+}
+
 function diagnosticsToJson(report: string) {
   const lines = report.split('\n');
   const obj: Record<string, any> = { raw: report };
@@ -2149,6 +2163,13 @@ function diagnosticsToCsv(report: string) {
   const data = diagnosticsToJson(report);
   const rows = Object.keys(data).map((key) => `${key},${String(data[key]).replace(/\\n/g, ' ')}`);
   return `key,value\n${rows.join('\n')}`;
+}
+
+function diagnosticsToJsonl(report: string) {
+  const data = diagnosticsToJson(report);
+  return Object.keys(data)
+    .map((key) => JSON.stringify({ key, value: data[key] }))
+    .join('\n');
 }
 
 async function runQuickstartSample(cwd?: string): Promise<string> {

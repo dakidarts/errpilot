@@ -501,8 +501,14 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" title="Copy the human-readable diagnostics report" onClick={() => vscode.postMessage({ type: 'diagnostics:copy' })}>Copy</button>
               <button className="secondary" title="Copy structured JSON for scripts and bug reports" onClick={() => vscode.postMessage({ type: 'diagnostics:copyJson' })}>Copy JSON</button>
               <button className="secondary" title="Copy CSV for spreadsheets and quick filters" onClick={() => vscode.postMessage({ type: 'diagnostics:copyCsv' })}>Copy CSV</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:export', format: 'json' })}>Export JSON</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:export', format: 'csv' })}>Export CSV</button>
+              <button className="secondary" title="Copy JSONL for streaming pipelines" onClick={() => vscode.postMessage({ type: 'diagnostics:copyJsonl' })}>Copy JSONL</button>
+              <div className="select-wrap">
+                <select className="input" onChange={(e) => e.currentTarget.value && vscode.postMessage({ type: 'diagnostics:export', format: e.currentTarget.value })} defaultValue="">
+                  <option value="" disabled>Export…</option>
+                  <option value="json">Export JSON</option>
+                  <option value="csv">Export CSV</option>
+                </select>
+              </div>
             </div>
           </div>
         </section>
