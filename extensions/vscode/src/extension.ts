@@ -1160,12 +1160,14 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
   }
   let applied = 0;
   let failed = 0;
+  const snapshots = new Map<string, string>();
   for (const block of blocks) {
     if (files && files.length && !files.includes(block.filePath)) continue;
     if (hunkPatch && block.patch !== hunkPatch) continue;
     const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(runCwd, block.filePath);
     if (!fs.existsSync(filePath)) continue;
     const original = fs.readFileSync(filePath, 'utf8');
+    snapshots.set(filePath, original);
     const patched = applyUnifiedPatch(original, hunkPatch || block.patch);
     if (patched === false) continue;
     fs.writeFileSync(filePath, patched, 'utf8');
@@ -1179,12 +1181,10 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
   } else if (failed > 0) {
     const restore = await vscode.window.showWarningMessage('Hunk apply failed. Roll back changes?', 'Rollback', 'Keep');
     if (restore === 'Rollback') {
-      for (const block of blocks) {
-        if (files && files.length && !files.includes(block.filePath)) continue;
-        const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(runCwd, block.filePath);
-        if (!fs.existsSync(filePath)) continue;
-        // no-op here because applyUnifiedPatch returned false; no writes done
+      for (const [filePath, original] of snapshots.entries()) {
+        fs.writeFileSync(filePath, original, 'utf8');
       }
+      void vscode.window.showInformationMessage('Rollback complete.');
     }
   } else {
     void vscode.window.showErrorMessage('Failed to apply patch.');
