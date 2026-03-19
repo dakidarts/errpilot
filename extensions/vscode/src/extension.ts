@@ -28,6 +28,7 @@ let extensionContext: vscode.ExtensionContext | null = null;
 let outputChannel: vscode.OutputChannel | null = null;
 let pendingApplyDiff: { diff: string; files?: string[]; hunkPatch?: string } | null = null;
 let lastApplyStatusText = '';
+let applyStatusTimer: NodeJS.Timeout | null = null;
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
@@ -121,6 +122,98 @@ function getApplyStatusText() {
     'Welding code paths...',
     'Defusing exceptions...',
     'Compiling calm...',
+
+    // 🔥 New additions
+    'Negotiating with the compiler...',
+    'Aligning types with destiny...',
+    'Tracing the stack backwards...',
+    'Rewriting questionable life choices...',
+    'Calibrating the fix engine...',
+    'Reducing entropy in your code...',
+    'Converting chaos to clarity...',
+    'Resolving existential nulls...',
+    'Massaging the stack trace...',
+    'Coaxing the runtime into cooperation...',
+    'Stabilizing unstable states...',
+    'Applying controlled mutations...',
+    'Reconstructing intent...',
+    'Translating panic into logic...',
+    'Deobfuscating the obvious...',
+    'Mapping cause to effect...',
+    'Isolating the culprit...',
+    'Replaying the failure...',
+    'Narrowing the blast radius...',
+    'Rebinding broken references...',
+    'Aligning brackets with reality...',
+    'Rebalancing the call stack...',
+    'Softening sharp edges...',
+    'Turning errors into insights...',
+    'Guiding the fix to safe landing...',
+    'Peeking behind the stack trace...',
+    'Normalizing unexpected behavior...',
+    'Smoothing out edge cases...',
+    'Reassembling the code puzzle...',
+    'Debugging the timeline...',
+    'Resolving undefined intentions...',
+    'Cooling down hot paths...',
+    'Reconnecting lost signals...',
+    'Polishing the rough stack...',
+    'Extracting signal from noise...',
+    'Rewriting the unhappy path...',
+    'Untying recursive knots...',
+    'Reconciling conflicting states...',
+    'Refining the failure narrative...',
+    'Tuning the fix parameters...',
+    'Simulating better outcomes...',
+    'Reconstructing the error scene...',
+    'Following the breadcrumbs...',
+    'Restoring logical order...',
+    'Balancing parentheses and karma...',
+    'Making sense of nonsense...',
+    'Turning stack traces into stories...',
+    'Tracing the stack...',
+    'Negotiating with the compiler...',
+    'Teaching the AI to debug...',
+    'Inspecting the call stack...',
+    'Aligning code constellations...',
+    'Consulting the stack trace...',
+    'Rewriting fate (one patch at a time)...',
+    'Massaging the codebase...',
+    'Realigning semicolons...',
+    'Chasing runaway variables...',
+
+    'Untying recursive knots...',
+    'Hunting null pointers...',
+    'Calibrating the bug radar...',
+    'Mapping the error galaxy...',
+    'Stabilizing the code matrix...',
+    'Reconciling the diff...',
+    'Debugging the multiverse...',
+    'Reassembling broken logic...',
+    'Tracing the exception trail...',
+    'Polishing the patch...',
+
+    'Convincing the code to cooperate...',
+    'Negotiating with legacy code...',
+    'Consulting ancient stack traces...',
+    'Summoning deterministic behavior...',
+    'Decoding compiler hieroglyphs...',
+    'Taming rogue functions...',
+    'Aligning curly braces...',
+    'Pacifying runtime spirits...',
+    'Debugging the timeline...',
+    'Reweaving the control flow...',
+
+    'Stitching up the codebase...',
+    'Reading the tea leaves of logs...',
+    'Calming the exception storm...',
+    'Untangling spaghetti code...',
+    'Applying duct tape (carefully)...',
+    'Fixing it live...',
+    'Turning bugs into features...',
+    'Staring intensely at the stack trace...',
+    'Bribing the compiler...',
+    'Convincing the bug to leave...',
   ];
   const pick = choices[Math.floor(Math.random() * choices.length)] || 'Applying patch...';
   if (pick === lastApplyStatusText && choices.length > 1) {
@@ -128,6 +221,24 @@ function getApplyStatusText() {
   }
   lastApplyStatusText = pick;
   return pick;
+}
+
+function startApplyStatusTicker() {
+  if (applyStatusTimer) return;
+  applyStatusTimer = setInterval(() => {
+    if (!trustStatusItem || !pendingApplyDiff || !vscode.workspace.isTrusted) {
+      stopApplyStatusTicker();
+      return;
+    }
+    trustStatusItem.text = `$(sync~spin) ${getApplyStatusText()}`;
+    trustStatusItem.show();
+  }, 1000);
+}
+
+function stopApplyStatusTicker() {
+  if (!applyStatusTimer) return;
+  clearInterval(applyStatusTimer);
+  applyStatusTimer = null;
 }
 
 function updateTrustStatus(trusted: boolean) {
@@ -138,8 +249,10 @@ function updateTrustStatus(trusted: boolean) {
       trustStatusItem.command = 'errpilot.openPanel';
       trustStatusItem.tooltip = 'ErrPilot is applying a pending patch.';
       trustStatusItem.show();
+      startApplyStatusTicker();
     } else {
       trustStatusItem.hide();
+      stopApplyStatusTicker();
     }
     return;
   }
@@ -153,6 +266,7 @@ function updateTrustStatus(trusted: boolean) {
     trustStatusItem.tooltip = 'ErrPilot requires workspace trust to apply patches.';
   }
   trustStatusItem.show();
+  stopApplyStatusTicker();
 }
 
 function scanForErrors(document: vscode.TextDocument) {
@@ -2181,4 +2295,9 @@ export function deactivate() {
     statusItem.dispose();
     statusItem = undefined;
   }
+  if (trustStatusItem) {
+    trustStatusItem.dispose();
+    trustStatusItem = undefined;
+  }
+  stopApplyStatusTicker();
 }
