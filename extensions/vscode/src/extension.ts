@@ -24,6 +24,7 @@ let providersProvider: ErrPilotProvidersProvider | null = null;
 let diagnosticsProvider: ErrPilotDiagnosticsProvider | null = null;
 let promptsProvider: ErrPilotPromptsProvider | null = null;
 let extensionContext: vscode.ExtensionContext | null = null;
+let outputChannel: vscode.OutputChannel | null = null;
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
@@ -86,6 +87,23 @@ function postAll(panel: ErrPilotPanel, payload: unknown) {
 function postToOpenViews(payload: unknown) {
   ErrPilotPanel.getCurrent()?.postMessage(payload);
   sidebarProvider?.postMessage(payload);
+}
+
+function logDebug(message: string) {
+  if (!outputChannel) return;
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  if (!cfg.get<boolean>('debug', false)) return;
+  outputChannel.appendLine(`[debug] ${message}`);
+}
+
+function logInfo(message: string) {
+  if (!outputChannel) return;
+  outputChannel.appendLine(message);
+}
+
+function logProviderMeta(context: string, options: ReturnType<typeof buildEngineOptions>) {
+  const cfg = resolveProviderConfig(options);
+  logDebug(`${context}: provider=${cfg.provider} model=${cfg.model || 'n/a'} baseUrl=${cfg.baseUrl || 'n/a'} host=${cfg.host || 'n/a'}`);
 }
 
 function scanForErrors(document: vscode.TextDocument) {
@@ -157,6 +175,7 @@ async function summarizeTerminal(auto = false) {
     const runCwd = getRunCwd();
     if (runCwd) process.chdir(runCwd);
     const options = buildEngineOptions();
+    logProviderMeta('terminal summary', options);
     const result = await analyzeErrorDetailed(buffer, { ...options, noSpinner: true, highlight: false, extraContext: 'Summarize the terminal output, highlight key errors, and suggest fixes.' });
     if (runCwd) process.chdir(prevCwd);
     lastTerminalSummary = result.raw || result.formatted || '';
@@ -345,6 +364,7 @@ async function runFixProject() {
     extraContext: context.contextText,
     languageHint: detection.language !== 'unknown' ? detection : undefined,
   };
+  logProviderMeta('fix project', analysisOptions);
   postToOpenViews({ type: 'status', text: 'Generating project fix...' });
   const result = await analyzeFixDetailed(goal || 'Review the project and propose minimal fixes.', { ...analysisOptions, noSpinner: true, highlight: false });
   const diff = extractDiff(result.raw);
@@ -392,6 +412,7 @@ async function runFixPwd() {
     extraContext: context.contextText,
     languageHint: detection.language !== 'unknown' ? detection : undefined,
   };
+  logProviderMeta('fix pwd', analysisOptions);
   postToOpenViews({ type: 'status', text: 'Generating fix...' });
   const result = await analyzeFixDetailed(goal || 'Review the provided code and fix the most likely bugs.', { ...analysisOptions, noSpinner: true, highlight: false });
   const diff = extractDiff(result.raw);
@@ -421,7 +442,9 @@ async function runBatchSummary() {
   const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
   postToOpenViews({ type: 'status', text: 'Summarizing logs...' });
   const summaryPrompt = `Summarize these error logs. Group by root cause, list counts and top fixes:\\n\\n${blocks.map((b, i) => `#${i + 1}\\n${b}`).join('\\n\\n')}`;
-  const result = await analyzeErrorDetailed(summaryPrompt, { ...buildEngineOptions(), noSpinner: true, highlight: false });
+  const options = buildEngineOptions();
+  logProviderMeta('batch summary', options);
+  const result = await analyzeErrorDetailed(summaryPrompt, { ...options, noSpinner: true, highlight: false });
   postToOpenViews({ type: 'result', text: result.raw, diff: 'No diff found.', diffFiles: [] });
   recordRun(panel, 'Batch Summary', 'Done');
 }
@@ -553,6 +576,12 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'prompts:open') {
         void vscode.commands.executeCommand('errpilot.openPrompts');
+      }
+      if (message?.type === 'prompts:openFolder') {
+        void openPromptsFolder();
+      }
+      if (message?.type === 'prompts:create') {
+        void createPromptTemplate();
       }
       if (message?.type === 'applyDiff') {
         const target = message.diff || lastDiff?.text || '';
@@ -734,6 +763,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
   async postDoctor(providerId?: string) {
     if (!this.view) return;
     const cfg = resolveProviderConfig({ ...(buildEngineOptions()), provider: providerId || buildEngineOptions().provider });
+    logDebug(`doctor probe start: provider=${cfg.provider} model=${cfg.model || 'n/a'} baseUrl=${cfg.baseUrl || 'n/a'} host=${cfg.host || 'n/a'}`);
     let ok = false;
     let message = '';
     try {
@@ -752,6 +782,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
       ok = false;
       message = err?.message || 'Probe failed';
     }
+    logDebug(`doctor probe result: provider=${cfg.provider} ok=${ok} message=${message}`);
     void this.view.webview.postMessage({ type: 'providers:doctor', provider: cfg.provider, ok, message });
     return ok;
   }
@@ -841,6 +872,12 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'prompts:apply') {
         void applyPromptTemplate(message.name || '');
+      }
+      if (message?.type === 'prompts:openFolder') {
+        void openPromptsFolder();
+      }
+      if (message?.type === 'prompts:create') {
+        void createPromptTemplate();
       }
     });
   }
@@ -1110,6 +1147,7 @@ async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; 
     process.chdir(cwd);
   }
   const options = buildEngineOptions();
+  logProviderMeta('analyze request', options);
   const result = await analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false });
   if (cwd) {
     process.chdir(prevCwd);
@@ -1127,6 +1165,7 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
     process.chdir(cwd);
   }
   const options = buildEngineOptions();
+  logProviderMeta('fix request', options);
   const result = await analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false });
   if (cwd) {
     process.chdir(prevCwd);
@@ -1189,6 +1228,7 @@ function buildEngineOptions() {
 
 async function runProviderDoctor(): Promise<string> {
   const cfg = resolveProviderConfig(buildEngineOptions());
+  logDebug(`provider doctor report: ${cfg.provider} model=${cfg.model || 'n/a'} baseUrl=${cfg.baseUrl || 'n/a'} host=${cfg.host || 'n/a'}`);
   const lines: string[] = [];
   lines.push(`Provider: ${cfg.provider}`);
   if (cfg.baseUrl) lines.push(`Base URL: ${cfg.baseUrl}`);
@@ -1229,6 +1269,49 @@ function getPromptsDir(): string | null {
   if (workspacePrompts && fs.existsSync(workspacePrompts)) return workspacePrompts;
   if (extensionPrompts && fs.existsSync(extensionPrompts)) return extensionPrompts;
   return null;
+}
+
+async function openPromptsFolder() {
+  const dir = getPromptsDir();
+  if (!dir) {
+    void vscode.window.showErrorMessage('No prompts folder found. Open a workspace to create /prompts.');
+    return;
+  }
+  const uri = vscode.Uri.file(dir);
+  await vscode.commands.executeCommand('revealFileInOS', uri);
+}
+
+async function createPromptTemplate() {
+  const root = getWorkspaceRoot();
+  if (!root) {
+    void vscode.window.showErrorMessage('Open a workspace to create a prompt template.');
+    return;
+  }
+  const dir = path.join(root, 'prompts');
+  fs.mkdirSync(dir, { recursive: true });
+  let base = 'new-template';
+  let name = `${base}.md`;
+  let counter = 1;
+  while (fs.existsSync(path.join(dir, name))) {
+    name = `${base}-${counter}.md`;
+    counter += 1;
+  }
+  const template = [
+    '---',
+    'title: New Prompt Template',
+    'tags:',
+    '  - tag',
+    '---',
+    '',
+    'Describe the framework-specific guidance here.',
+    '',
+  ].join('\n');
+  const filePath = path.join(dir, name);
+  fs.writeFileSync(filePath, template, 'utf8');
+  const doc = await vscode.workspace.openTextDocument(filePath);
+  await vscode.window.showTextDocument(doc);
+  void vscode.window.showInformationMessage(`Created prompt template: ${name}`);
+  promptsProvider?.postPrompts();
 }
 
 function loadPromptPreview(name: string): string {
@@ -1385,6 +1468,16 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     void vscode.window.showErrorMessage('Open a file or folder first.');
     return;
   }
+  if (!vscode.workspace.isTrusted) {
+    const choice = await vscode.window.showWarningMessage(
+      'ErrPilot cannot apply patches in an untrusted workspace.',
+      'Manage Trust'
+    );
+    if (choice === 'Manage Trust') {
+      await vscode.commands.executeCommand('workbench.trust.manage');
+    }
+    return;
+  }
   if (!diff || diff.trim().length === 0) {
     void vscode.window.showWarningMessage('No diff to apply.');
     return;
@@ -1413,6 +1506,7 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     failed += 1;
   }
   if (applied > 0) {
+    logInfo(`Applied patch to ${applied} file(s).`);
     void vscode.window.showInformationMessage(`ErrPilot applied patch to ${applied} file(s).`);
   } else if (failed > 0) {
     const restore = await vscode.window.showWarningMessage('Hunk apply failed. Roll back changes?', 'Rollback', 'Keep');
@@ -1420,9 +1514,11 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
       for (const [filePath, original] of snapshots.entries()) {
         fs.writeFileSync(filePath, original, 'utf8');
       }
+      logInfo('Rollback complete.');
       void vscode.window.showInformationMessage('Rollback complete.');
     }
   } else {
+    logInfo('Patch apply failed.');
     void vscode.window.showErrorMessage('Failed to apply patch.');
   }
 }
@@ -1559,6 +1655,8 @@ function extractFirstHunkLine(patch: string): number | null {
 
 export function activate(context: vscode.ExtensionContext) {
   extensionContext = context;
+  outputChannel = vscode.window.createOutputChannel('ErrPilot');
+  context.subscriptions.push(outputChannel);
   context.subscriptions.push(diagnostics);
   const workspacePrompts = getWorkspaceRoot()
     ? path.join(getWorkspaceRoot() as string, 'prompts')

@@ -328,6 +328,10 @@ function App() {
           <div className="card">
             <div className="card-title">Prompt Templates</div>
             <div className="card-desc">Search, preview, and force-apply templates.</div>
+            <div className="settings-actions">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'prompts:openFolder' })}>Open Prompts Folder</button>
+              <button onClick={() => vscode.postMessage({ type: 'prompts:create' })}>Create Template</button>
+            </div>
             <div className="prompt-search">
               <input
                 type="text"
