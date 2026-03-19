@@ -204,6 +204,8 @@ For `--jsonl`, the same structure is emitted one JSON object per line.
 {"type":"auto","id":"ollama","url":"http://localhost:11434/api/tags","ok":true,"status":200}
 ```
 
+Note: `type: "auto"` entries are emitted only when `--auto` is enabled.
+
 **Field Notes:**
 - `provider` and `hints` are always present.
 - `base_url` / `host` are included for debugging and may be empty for local providers.
