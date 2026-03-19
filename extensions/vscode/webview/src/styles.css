@@ -143,6 +143,26 @@ body {
   margin-bottom: 10px;
 }
 
+.prompt-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.prompt-picker select {
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.prompt-active {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
 .mono {
   white-space: pre-wrap;
   word-wrap: break-word;

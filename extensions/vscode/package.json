@@ -13,6 +13,7 @@
     "onView:errpilot.sidebar",
     "onView:errpilot.settings",
     "onView:errpilot.providers",
+    "onView:errpilot.diagnostics",
     "onCommand:errpilot.openPanel",
     "onCommand:errpilot.analyzeSelection",
     "onCommand:errpilot.analyzeFile",
@@ -40,6 +41,11 @@
           "type": "string",
           "default": "",
           "description": "API key override for the selected provider."
+        },
+        "errpilot.prompt": {
+          "type": "string",
+          "default": "",
+          "description": "Prompt template name to force-apply (from prompts/)."
         },
         "errpilot.baseUrl": {
           "type": "string",
@@ -146,6 +152,11 @@
           "id": "errpilot.providers",
           "name": "Providers",
           "type": "webview"
+        },
+        {
+          "id": "errpilot.diagnostics",
+          "name": "Diagnostics",
+          "type": "webview"
         }
       ]
     },
@@ -185,6 +196,10 @@
       {
         "command": "errpilot.openProviders",
         "title": "ErrPilot: Providers Panel"
+      },
+      {
+        "command": "errpilot.openDiagnostics",
+        "title": "ErrPilot: Diagnostics"
       },
       {
         "command": "errpilot.fixProject",

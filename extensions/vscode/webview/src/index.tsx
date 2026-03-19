@@ -16,6 +16,10 @@ type State = {
   terminalErrorsOnly: boolean;
   diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; hunkPatches: string[]; selected: boolean }>;
   settings: Record<string, any> | null;
+  promptTemplates: Array<{ name: string }>;
+  promptPreview: string;
+  promptActive: string;
+  promptSelected: string;
   signatures: string;
   signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number; line?: number; cacheAgeMs?: number }>;
   signatureGroupBy: 'none' | 'language' | 'file';
@@ -23,6 +27,7 @@ type State = {
   providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
   providerDoctor: string;
   providerModels: string;
+  diagnostics: string;
 };
 
 const initialState: State = {
@@ -36,6 +41,10 @@ const initialState: State = {
   terminalErrorsOnly: false,
   diffFiles: [],
   settings: null,
+  promptTemplates: [],
+  promptPreview: 'Select a template to preview.',
+  promptActive: '',
+  promptSelected: '',
   signatures: 'No signatures yet.',
   signatureItems: [],
   signatureGroupBy: 'language',
@@ -43,6 +52,7 @@ const initialState: State = {
   providers: [],
   providerDoctor: '',
   providerModels: '',
+  diagnostics: 'Diagnostics will appear here.',
 };
 
 function App() {
@@ -106,6 +116,20 @@ function App() {
         if (message.type === 'providers:data') next.providers = message.items || [];
         if (message.type === 'providers:doctor') next.providerDoctor = message.message || '';
         if (message.type === 'providers:models') next.providerModels = (message.models || []).join('\\n') || message.message || '';
+        if (message.type === 'prompts:data') {
+          next.promptTemplates = message.items || [];
+          next.promptActive = message.active || '';
+          if (!next.promptSelected) next.promptSelected = message.active || '';
+        }
+        if (message.type === 'prompts:preview') {
+          next.promptPreview = message.preview || '';
+          next.promptSelected = message.name || next.promptSelected;
+        }
+        if (message.type === 'prompts:active') {
+          next.promptActive = message.active || '';
+          next.promptSelected = message.active || next.promptSelected;
+        }
+        if (message.type === 'diagnostics:data') next.diagnostics = message.report || '';
         return next;
       });
     };
@@ -116,6 +140,12 @@ function App() {
     }
     if ((window as any).__ERRPILOT_VIEW__ === 'providers') {
       vscode.postMessage({ type: 'providers:request' });
+    }
+    if ((window as any).__ERRPILOT_VIEW__ === 'diagnostics') {
+      vscode.postMessage({ type: 'diagnostics:request' });
+    }
+    if ((window as any).__ERRPILOT_VIEW__ === 'sidebar' || (window as any).__ERRPILOT_VIEW__ === 'panel') {
+      vscode.postMessage({ type: 'prompts:request' });
     }
     return () => window.removeEventListener('message', handler);
   }, []);
@@ -163,6 +193,7 @@ function App() {
               {renderInput('provider', 'Provider', state.settings, updateSetting)}
               {renderInput('model', 'Model', state.settings, updateSetting)}
               {renderInput('apiKey', 'API Key', state.settings, updateSetting, 'password')}
+              {renderInput('prompt', 'Prompt Template', state.settings, updateSetting)}
               {renderInput('baseUrl', 'Base URL', state.settings, updateSetting)}
             </div>
             <div className="settings-actions">
@@ -269,8 +300,47 @@ function App() {
         </section>
       )}
 
-      {viewMode !== 'settings' && (
+      {viewMode === 'diagnostics' && (
+        <section className="settings">
+          <div className="card">
+            <div className="card-title">Diagnostics</div>
+            <div className="card-desc">Health checks, versions, provider status.</div>
+            <pre className="mono">{state.diagnostics}</pre>
+            <div className="settings-actions">
+              <button onClick={() => vscode.postMessage({ type: 'diagnostics:run' })}>Run Health Checks</button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {(viewMode === 'panel' || viewMode === 'sidebar') && (
       <section className="grid">
+        <div className="card">
+          <div className="card-title">Prompt Templates</div>
+          <div className="card-desc">Pick a template to force-apply and preview its content.</div>
+          <div className="prompt-picker">
+            <select
+              value={state.promptSelected}
+              onChange={(event) => {
+                const name = event.target.value;
+                if (!name) return;
+                setState((prev) => ({ ...prev, promptSelected: name }));
+                vscode.postMessage({ type: 'prompts:preview', name });
+              }}
+            >
+              <option value="">Select template</option>
+              {state.promptTemplates.map((tpl) => (
+                <option key={tpl.name} value={tpl.name}>{tpl.name}</option>
+              ))}
+            </select>
+            <div className="prompt-active">Active: {state.promptActive || 'none'}</div>
+          </div>
+          <pre className="mono">{state.promptPreview}</pre>
+          <div className="actions">
+            <button onClick={() => vscode.postMessage({ type: 'prompts:apply', name: state.promptSelected })}>Force Apply</button>
+            <button className="secondary" onClick={() => vscode.postMessage({ type: 'prompts:apply', name: '' })}>Clear</button>
+          </div>
+        </div>
         <div className="card">
           <div className="card-title">Result</div>
           <pre className="mono">{state.result}</pre>

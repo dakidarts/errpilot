@@ -8,6 +8,7 @@ import { queryProvider } from '../../packages/cli-node/src/providers/index.js';
 import { isOllamaAvailable } from '../../packages/cli-node/src/providers/ollama.js';
 import { isLmStudioAvailable, listLmStudioModels } from '../../packages/cli-node/src/providers/lmstudio.js';
 import { listProviderPresets } from '../../packages/cli-node/src/providers/presets.js';
+import { listPromptTemplates } from '../../packages/cli-node/src/prompts.js';
 import { buildPwdContext } from '../../packages/cli-node/src/fix.js';
 import { detectLanguage } from '../../packages/cli-node/src/detector.js';
 import { extractErrorBlocks } from '../../packages/cli-node/src/batch.js';
@@ -21,6 +22,7 @@ const diagnostics = vscode.languages.createDiagnosticCollection('errpilot');
 let sidebarProvider: ErrPilotSidebarProvider | null = null;
 let settingsProvider: ErrPilotSettingsProvider | null = null;
 let providersProvider: ErrPilotProvidersProvider | null = null;
+let diagnosticsProvider: ErrPilotDiagnosticsProvider | null = null;
 let extensionContext: vscode.ExtensionContext | null = null;
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
@@ -459,6 +461,16 @@ class ErrPilotPanel {
       ErrPilotPanel.currentPanel = undefined;
     });
     this.panel.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'prompts:request') {
+        postPromptTemplates(this.panel.webview);
+      }
+      if (message?.type === 'prompts:preview') {
+        const preview = loadPromptPreview(message.name || '');
+        void this.panel.webview.postMessage({ type: 'prompts:preview', name: message.name, preview });
+      }
+      if (message?.type === 'prompts:apply') {
+        void applyPromptTemplate(message.name || '');
+      }
       if (message?.type === 'applyDiff') {
         const target = message.diff || lastDiff?.text || '';
         void applyPatchToWorkspace(target, message.files, message.hunkPatch);
@@ -510,6 +522,7 @@ class ErrPilotPanel {
         this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
         this.panel.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
         this.panel.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+        postPromptTemplates(this.panel.webview);
       }
     });
   }
@@ -528,6 +541,16 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = { enableScripts: true };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'sidebar');
     webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'prompts:request') {
+        postPromptTemplates(webviewView.webview);
+      }
+      if (message?.type === 'prompts:preview') {
+        const preview = loadPromptPreview(message.name || '');
+        void webviewView.webview.postMessage({ type: 'prompts:preview', name: message.name, preview });
+      }
+      if (message?.type === 'prompts:apply') {
+        void applyPromptTemplate(message.name || '');
+      }
       if (message?.type === 'applyDiff') {
         const target = message.diff || lastDiff?.text || '';
         void applyPatchToWorkspace(target, message.files, message.hunkPatch);
@@ -575,6 +598,7 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
         webviewView.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
         webviewView.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
         webviewView.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+        postPromptTemplates(webviewView.webview);
       }
     });
   }
@@ -635,6 +659,7 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       provider: cfg.get('provider', ''),
       model: cfg.get('model', ''),
       apiKey: cfg.get('apiKey', ''),
+      prompt: cfg.get('prompt', ''),
       baseUrl: cfg.get('baseUrl', ''),
       cache: cfg.get('cache', true),
       cacheTtlHours: cfg.get('cacheTtlHours', 48),
@@ -770,6 +795,31 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
   }
 }
 
+class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
+  private view?: vscode.WebviewView;
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  resolveWebviewView(webviewView: vscode.WebviewView) {
+    this.view = webviewView;
+    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'diagnostics');
+    webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'diagnostics:request') {
+        void this.postDiagnostics();
+      }
+      if (message?.type === 'diagnostics:run') {
+        void this.postDiagnostics(true);
+      }
+    });
+  }
+
+  async postDiagnostics(force = false) {
+    if (!this.view) return;
+    const report = await buildDiagnosticsReport(force);
+    void this.view.webview.postMessage({ type: 'diagnostics:data', report });
+  }
+}
+
 async function switchProvider(providerId: string) {
   const cfg = vscode.workspace.getConfiguration('errpilot');
   const prevProvider = cfg.get<string>('provider');
@@ -812,6 +862,7 @@ const SETTINGS_KEYS = [
   'provider',
   'model',
   'apiKey',
+  'prompt',
   'baseUrl',
   'cache',
   'cacheTtlHours',
@@ -869,6 +920,7 @@ async function applyPreset(preset: 'local' | 'cloud' | 'ci') {
     local: {
       provider: 'ollama',
       model: '',
+      prompt: '',
       baseUrl: '',
       cache: true,
       redact: true,
@@ -880,6 +932,7 @@ async function applyPreset(preset: 'local' | 'cloud' | 'ci') {
     cloud: {
       provider: 'openai',
       model: 'gpt-4o-mini',
+      prompt: '',
       cache: true,
       redact: true,
       security: false,
@@ -890,6 +943,7 @@ async function applyPreset(preset: 'local' | 'cloud' | 'ci') {
     ci: {
       provider: 'openai',
       model: 'gpt-4o-mini',
+      prompt: '',
       cache: false,
       redact: true,
       compact: true,
@@ -978,7 +1032,7 @@ async function importWorkspaceProfiles() {
   void vscode.window.showInformationMessage('ErrPilot profiles imported.');
 }
 
-function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar'): string {
+function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar' | 'settings' | 'providers' | 'diagnostics'): string {
   const nonce = String(Date.now());
   const scriptUri = webview.asWebviewUri(
     vscode.Uri.joinPath(context.extensionUri, 'media', 'webview.js')
@@ -1088,6 +1142,7 @@ function buildEngineOptions() {
     provider: cfg.get<string>('provider'),
     model: cfg.get<string>('model'),
     apiKey: cfg.get<string>('apiKey'),
+    prompt: cfg.get<string>('prompt'),
     baseUrl: cfg.get<string>('baseUrl'),
     cache: cfg.get<boolean>('cache'),
     cacheTtlHours: cfg.get<number>('cacheTtlHours'),
@@ -1130,6 +1185,86 @@ async function runProviderDoctor(): Promise<string> {
     lines.push('Probe: ok');
   } catch (err: any) {
     lines.push(`Probe: failed (${err?.message || 'error'})`);
+  }
+  return lines.join('\n');
+}
+
+function getPromptsDir(): string | null {
+  if (process.env.ERRPILOT_PROMPTS_DIR) return process.env.ERRPILOT_PROMPTS_DIR;
+  const workspacePrompts = getWorkspaceRoot()
+    ? path.join(getWorkspaceRoot() as string, 'prompts')
+    : null;
+  const extensionPrompts = extensionContext ? path.join(extensionContext.extensionPath, 'prompts') : null;
+  if (workspacePrompts && fs.existsSync(workspacePrompts)) return workspacePrompts;
+  if (extensionPrompts && fs.existsSync(extensionPrompts)) return extensionPrompts;
+  return null;
+}
+
+function loadPromptPreview(name: string): string {
+  const dir = getPromptsDir();
+  if (!dir) return 'No prompts directory found.';
+  const file = path.join(dir, `${name}.md`);
+  if (!fs.existsSync(file)) return 'Prompt not found.';
+  try {
+    const content = fs.readFileSync(file, 'utf8');
+    const lines = content.split('\n').slice(0, 40).join('\n');
+    return lines.trim() || 'Prompt is empty.';
+  } catch {
+    return 'Unable to read prompt.';
+  }
+}
+
+function listPromptTemplateEntries(): Array<{ name: string }> {
+  const names = listPromptTemplates();
+  return names.map((name) => ({ name }));
+}
+
+function postPromptTemplates(webview: vscode.Webview) {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const active = cfg.get<string>('prompt', '');
+  const items = listPromptTemplateEntries();
+  void webview.postMessage({ type: 'prompts:data', items, active });
+}
+
+async function applyPromptTemplate(name: string) {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  await cfg.update('prompt', name || '', vscode.ConfigurationTarget.Global);
+  const active = cfg.get<string>('prompt', '');
+  postToOpenViews({ type: 'prompts:active', active });
+  settingsProvider?.postSettings();
+  if (active) {
+    void vscode.window.showInformationMessage(`ErrPilot prompt template set to ${active}`);
+  } else {
+    void vscode.window.showInformationMessage('ErrPilot prompt template cleared.');
+  }
+}
+
+async function buildDiagnosticsReport(force = false): Promise<string> {
+  const cfg = resolveProviderConfig(buildEngineOptions());
+  const lines: string[] = [];
+  lines.push(`Extension: ${extensionContext?.extension?.packageJSON?.version || 'unknown'}`);
+  lines.push(`VS Code: ${vscode.version}`);
+  lines.push(`Node: ${process.version}`);
+  lines.push(`Workspace: ${getWorkspaceRoot() || 'No folder opened'}`);
+  lines.push('');
+  lines.push(`Active provider: ${cfg.provider}`);
+  if (cfg.model) lines.push(`Model: ${cfg.model}`);
+  if (cfg.baseUrl) lines.push(`Base URL: ${cfg.baseUrl}`);
+  if (cfg.host) lines.push(`Host: ${cfg.host}`);
+  lines.push(`API key: ${cfg.apiKey ? 'set' : 'missing'}`);
+  lines.push('');
+  lines.push('Local providers:');
+  const ollamaHost = getConfig('ollamaHost') || 'http://localhost:11434';
+  const lmstudioHost = getConfig('lmstudioHost') || 'http://localhost:1234';
+  const ollama = await isOllamaAvailable(ollamaHost);
+  const lmstudio = await isLmStudioAvailable(lmstudioHost);
+  lines.push(`- Ollama (${ollamaHost}): ${ollama ? 'reachable' : 'not reachable'}`);
+  lines.push(`- LM Studio (${lmstudioHost}): ${lmstudio ? 'reachable' : 'not reachable'}`);
+  lines.push('');
+  lines.push('Provider health:');
+  if (force || cfg.provider) {
+    const doctor = await runProviderDoctor();
+    lines.push(doctor);
   }
   return lines.join('\n');
 }
@@ -1354,6 +1489,10 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('errpilot.providers', providersProvider)
   );
+  diagnosticsProvider = new ErrPilotDiagnosticsProvider(context);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider('errpilot.diagnostics', diagnosticsProvider)
+  );
 
   vscode.workspace.textDocuments.forEach(scanForErrors);
   context.subscriptions.push(
@@ -1383,6 +1522,12 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.openProviders', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       providersProvider?.postProviders();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.openDiagnostics', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      diagnosticsProvider?.postDiagnostics();
     })
   );
   context.subscriptions.push(
