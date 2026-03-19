@@ -132,6 +132,11 @@
           "type": "boolean",
           "default": true,
           "description": "Enable animated status bar messages."
+        },
+        "errpilot.updateDotFadeMs": {
+          "type": "number",
+          "default": 4000,
+          "description": "Duration for update dot fade-out (ms)."
         }
       }
     },

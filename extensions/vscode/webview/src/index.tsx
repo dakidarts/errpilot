@@ -34,6 +34,7 @@ type State = {
   workspaceTrusted: boolean;
   trustPendingApply: boolean;
   recentUpdates: Record<string, number>;
+  updateDotFadeMs: number;
 };
 
 const initialState: State = {
@@ -65,6 +66,7 @@ const initialState: State = {
   workspaceTrusted: true,
   trustPendingApply: false,
   recentUpdates: {},
+  updateDotFadeMs: 4000,
 };
 
 function App() {
@@ -134,6 +136,7 @@ function App() {
           const incoming = message.data || null;
           const profiles = message.profiles || [];
           next.settings = incoming ? { ...incoming, profiles, profileName: incoming.profileName || '' } : null;
+          next.updateDotFadeMs = Number(incoming?.updateDotFadeMs ?? 4000);
         }
         if (message.type === 'signatures') {
           if (Array.isArray(message.items)) {
@@ -315,6 +318,17 @@ function App() {
                 !Boolean(state.settings?.statusAnimationEnabled),
                 'Controls how fast the status bar animation cycles.'
               )}
+              {renderSlider(
+                'updateDotFadeMs',
+                'Update Dot Fade',
+                state.settings,
+                updateSetting,
+                2000,
+                8000,
+                500,
+                false,
+                'Controls how long the “new” dot stays visible.'
+              )}
             </div>
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetAnimation' })}>Restore Animation Defaults</button>
@@ -474,7 +488,7 @@ function App() {
           </div>
         </div>
         <div className="card interactive" data-pulse="result">
-          <div className="card-title">Result {renderNewDot(state.recentUpdates, 'result')}</div>
+          <div className="card-title">Result {renderNewDot(state.recentUpdates, 'result', state.updateDotFadeMs)}</div>
           <pre className="mono">{state.result}</pre>
         </div>
         <div className="card">
@@ -486,7 +500,7 @@ function App() {
           <pre className="mono">{state.recent}</pre>
         </div>
         <div className="card interactive" data-pulse="signatures">
-          <div className="card-title">Error Signatures {renderNewDot(state.recentUpdates, 'signatures')}</div>
+          <div className="card-title">Error Signatures {renderNewDot(state.recentUpdates, 'signatures', state.updateDotFadeMs)}</div>
           <div className="toggle-row">
             <label>
               <input type="radio" name="sig-group" checked={state.signatureGroupBy === 'language'} onChange={() => setState((prev) => ({ ...prev, signatureGroupBy: 'language' }))} />
@@ -518,7 +532,7 @@ function App() {
           {renderSignatureChart(state.signatureItems, state.trendWindow)}
         </div>
         <div className="card interactive" data-pulse="terminal">
-          <div className="card-title">Terminal Summary {renderNewDot(state.recentUpdates, 'terminal')}</div>
+          <div className="card-title">Terminal Summary {renderNewDot(state.recentUpdates, 'terminal', state.updateDotFadeMs)}</div>
           <pre className="mono">{state.terminal}</pre>
           <div className="actions">
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'summarizeTerminal' })}>Summarize</button>
@@ -539,7 +553,7 @@ function App() {
           <pre className="mono terminal-live">{filterTerminal(state.terminalLive, state.terminalErrorsOnly)}</pre>
         </div>
         <div className="card interactive" data-pulse="diff">
-          <div className="card-title">Diff {renderNewDot(state.recentUpdates, 'diff')}</div>
+          <div className="card-title">Diff {renderNewDot(state.recentUpdates, 'diff', state.updateDotFadeMs)}</div>
           <pre className="mono">{state.diff}</pre>
           <div className="actions">
             <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff })}>Apply</button>
@@ -547,7 +561,7 @@ function App() {
           </div>
         </div>
         <div className="card interactive" data-pulse="fix">
-          <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix')}</div>
+          <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix', state.updateDotFadeMs)}</div>
           {!state.workspaceTrusted && (
             <div className="trust-banner inline">
               <div>
@@ -843,12 +857,13 @@ function renderCacheStatus(cacheAgeMs?: number) {
   return `Cache: ${freshness} · ${minutes}m`;
 }
 
-function renderNewDot(recent: Record<string, number>, key: string) {
+function renderNewDot(recent: Record<string, number>, key: string, fadeMs: number) {
   const last = recent[key];
   if (!last) return null;
   const age = Date.now() - last;
-  if (age > 4000) return null;
-  const fade = Math.max(0, 1 - age / 4000);
+  const duration = Math.max(1000, fadeMs || 4000);
+  if (age > duration) return null;
+  const fade = Math.max(0, 1 - age / duration);
   return <span className="new-dot" style={{ opacity: fade }} />;
 }
 
