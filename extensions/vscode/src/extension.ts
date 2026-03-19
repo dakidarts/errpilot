@@ -987,6 +987,9 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'settings:resetAnimation') {
         void resetAnimationSettings();
       }
+      if (message?.type === 'settings:resetDotColors') {
+        void resetDotColors();
+      }
       if (message?.type === 'link:open') {
         void vscode.env.openExternal(vscode.Uri.parse(message.url));
       }
@@ -1434,6 +1437,13 @@ async function resetAnimationSettings() {
   await cfg.update('statusAnimationMs', 1000, vscode.ConfigurationTarget.Global);
   settingsProvider?.postSettings();
   void vscode.window.showInformationMessage('ErrPilot animation settings restored.');
+}
+
+async function resetDotColors() {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  await cfg.update('updateDotColors', { error: '#ef4444', warning: '#f59e0b', info: '' }, vscode.ConfigurationTarget.Global);
+  settingsProvider?.postSettings();
+  void vscode.window.showInformationMessage('ErrPilot dot colors restored.');
 }
 
 function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar' | 'settings' | 'providers' | 'diagnostics'): string {

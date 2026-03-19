@@ -346,6 +346,7 @@ const updateSetting = (key: string, value: any) => {
                 <span className="legend-item"><span className="new-dot dot-warning" /> Warning</span>
                 <span className="legend-item"><span className="new-dot dot-info" /> Info</span>
               </div>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetDotColors' })}>Reset Dot Colors</button>
             </div>
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetAnimation' })}>Restore Animation Defaults</button>
