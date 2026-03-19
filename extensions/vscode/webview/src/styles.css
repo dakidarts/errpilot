@@ -805,6 +805,32 @@ body {
   color: var(--vscode-descriptionForeground);
 }
 
+.safety-sliders {
+  grid-column: 1 / 4;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.safety-slider {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--vscode-foreground);
+}
+
+.safety-slider input[type='range'] {
+  width: 100%;
+}
+
+.safety-slider span {
+  font-weight: 700;
+  color: var(--vscode-descriptionForeground);
+}
+
 .safety-score.high .safety-bar-fill {
   background: #22c55e;
 }

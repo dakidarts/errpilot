@@ -396,7 +396,7 @@ const updateSetting = (key: string, value: any) => {
                 <span className="legend-item"><span className="new-dot dot-info" /> Info</span>
               </div>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetDotColors' })}>Reset Dot Colors</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetSafetyThresholds' })}>Reset Safety Thresholds</button>
+              <button className="secondary" title="Restore default safety thresholds (High 75, Medium 50)." onClick={() => vscode.postMessage({ type: 'settings:resetSafetyThresholds' })}>Reset Safety Thresholds</button>
             </div>
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetAnimation' })}>Restore Animation Defaults</button>
@@ -715,6 +715,32 @@ const updateSetting = (key: string, value: any) => {
             </div>
             <div className="safety-value">{safetyScore === null ? '—' : `${safetyScore}%`}</div>
             <div className="safety-meta">{safetyLabel} · High ≥ {safeHigh} · Medium ≥ {safeMedium}</div>
+            <div className="safety-sliders">
+              <label className="safety-slider" title="Set the threshold for High safety.">
+                High
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={safeHigh}
+                  onChange={(event) => updateSetting('fixSafetyHighThreshold', Number(event.target.value))}
+                />
+                <span>{safeHigh}</span>
+              </label>
+              <label className="safety-slider" title="Set the threshold for Medium safety.">
+                Medium
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={safeMedium}
+                  onChange={(event) => updateSetting('fixSafetyMediumThreshold', Number(event.target.value))}
+                />
+                <span>{safeMedium}</span>
+              </label>
+            </div>
           </div>
           {!state.workspaceTrusted && (
             <div className="trust-banner inline">
