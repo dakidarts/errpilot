@@ -600,6 +600,12 @@ errpilot fix error.log --apply --test npm test
 
 # With rollback on test failure
 errpilot fix error.log --apply --test npm test --apply-rollback
+
+# Live Fix (watch a log and refresh diff automatically)
+errpilot fix error.log --watch
+
+# Live Fix with safe auto-apply for tiny changes
+errpilot fix error.log --watch --auto-apply-safe --auto-apply-max-lines 8
 ```
 
 ### Batch Processing

@@ -15,6 +15,8 @@ This is the VS Code extension for ErrPilot. It provides in-editor analysis and f
    - ErrPilot: Providers Doctor
    - ErrPilot: Quickstart
    - ErrPilot: Fix with ErrPilot
+   - ErrPilot: Live Fix (Watch Log)
+   - ErrPilot: Stop Live Fix
 
 ## Notes
 

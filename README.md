@@ -369,6 +369,10 @@ errpilot fix error.log --apply --apply-stage
 errpilot fix error.log --apply --apply-backup
 errpilot fix error.log --apply --apply-backup fix.patch
 errpilot fix error.log --apply --test npm test --apply-rollback
+errpilot fix error.log --watch                     # Live Fix: re-run when log changes
+errpilot fix error.log --watch --watch-interval 2  # Poll interval (seconds)
+errpilot fix error.log --watch --auto-apply-safe   # Auto-apply tiny diffs
+errpilot fix error.log --watch --auto-apply-max-lines 8
 errpilot fix pwd --file src/index.js --goal "Fix runtime crash"
 errpilot fix pwd --dir src --discover --security
 ```

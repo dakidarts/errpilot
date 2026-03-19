@@ -148,6 +148,12 @@ errpilot fix error.log --out fix-suggestion.md
 
 # Select specific error block (for logs with multiple errors)
 errpilot fix error.log --block 1 --max-blocks 20
+
+# Live Fix (watch + auto refresh)
+errpilot fix error.log --watch
+
+# Live Fix with safe auto-apply for tiny diffs
+errpilot fix error.log --watch --auto-apply-safe --auto-apply-max-lines 8
 ```
 
 **Options:**
@@ -174,6 +180,10 @@ errpilot fix error.log --block 1 --max-blocks 20
 | `--apply-backup <path>` | Backup diff to path |
 | `--apply-rollback` | Rollback on test failure |
 | `--test <command>` | Run test command after apply |
+| `--watch` | Live Fix: re-run when log changes |
+| `--watch-interval <seconds>` | Poll interval for watch mode |
+| `--auto-apply-safe` | Auto-apply tiny diffs in watch mode |
+| `--auto-apply-max-lines <n>` | Max changed lines for safe auto-apply |
 | `--provider, -p` | Provider to use |
 | `--model, -m` | Model to use |
 | `--api-key` | API key |

@@ -12,6 +12,7 @@ type State = {
   result: string;
   diff: string;
   fixSafety: string;
+  fixSafetyScore: number | null;
   terminal: string;
   terminalLive: string;
   terminalErrorsOnly: boolean;
@@ -50,6 +51,7 @@ const initialState: State = {
   result: 'Run “ErrPilot: Analyze Selection” to get started.',
   diff: 'No diff yet.',
   fixSafety: 'No safety notes yet.',
+  fixSafetyScore: null,
   terminal: 'No terminal summary yet.',
   terminalLive: 'No terminal stream yet.',
   terminalErrorsOnly: false,
@@ -107,6 +109,11 @@ const updateSetting = (key: string, value: any) => {
           next.result = message.text || '';
           next.diff = message.diff || 'No diff found.';
           if (message.fixSafety) next.fixSafety = message.fixSafety;
+          if (typeof message.fixSafetyScore === 'number') {
+            next.fixSafetyScore = message.fixSafetyScore;
+          } else if (message.fixSafety !== undefined) {
+            next.fixSafetyScore = null;
+          }
           if (Array.isArray(message.diffFiles)) {
             next.diffFiles = message.diffFiles.map((item: any) => ({
               filePath: item.filePath,
@@ -242,6 +249,9 @@ const updateSetting = (key: string, value: any) => {
   const statusText = useMemo(() => `${state.status}${pulse}`, [state.status, pulse]);
 
   const hasFiles = state.diffFiles.length > 0;
+  const safetyScore = typeof state.fixSafetyScore === 'number' ? Math.round(state.fixSafetyScore * 100) : null;
+  const safetyClass = safetyScore === null ? 'unknown' : safetyScore >= 75 ? 'high' : safetyScore >= 50 ? 'medium' : 'low';
+  const safetyLabel = safetyScore === null ? 'No signal' : safetyScore >= 75 ? 'High' : safetyScore >= 50 ? 'Medium' : 'Low';
 
   return (
     <div className={`app ${viewMode}`}>
@@ -256,6 +266,7 @@ const updateSetting = (key: string, value: any) => {
         <div className="header-actions">
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixProject' })}>Fix Project</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixPwd' })}>Fix PWD</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:liveFix' })}>Live Fix</button>
           <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })}>Batch Summary</button>
         </div>
       )}
@@ -687,6 +698,14 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card interactive" data-pulse="fix">
           <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
+          <div className={`safety-score ${safetyClass}`}>
+            <div className="safety-label">Safety score</div>
+            <div className="safety-bar">
+              <div className="safety-bar-fill" style={{ width: `${safetyScore ?? 0}%` }} />
+            </div>
+            <div className="safety-value">{safetyScore === null ? '—' : `${safetyScore}%`}</div>
+            <div className="safety-meta">{safetyLabel}</div>
+          </div>
           {!state.workspaceTrusted && (
             <div className="trust-banner inline">
               <div>

@@ -10,6 +10,8 @@
 - [Basic Usage](#basic-usage)
 - [Fix Workflow](#fix-workflow)
 - [Advanced Options](#advanced-options)
+- [Live Fix Mode](#live-fix-mode)
+- [Safety Notes](#safety-notes)
 - [Best Practices](#best-practices)
 - [Examples](#examples)
 - [Troubleshooting](#troubleshooting)
@@ -52,6 +54,19 @@ errpilot fix error.log --apply
 
 ```bash
 errpilot fix error.log --apply --test npm test
+```
+
+### Live Fix (Watch Mode)
+
+```bash
+# Re-run fix whenever the log changes
+errpilot fix error.log --watch
+
+# Custom polling interval in seconds
+errpilot fix error.log --watch --watch-interval 2
+
+# Safe auto-apply for tiny diffs
+errpilot fix error.log --watch --auto-apply-safe --auto-apply-max-lines 8
 ```
 
 ### Project Mode (No Log)
@@ -176,6 +191,18 @@ errpilot fix error.log --apply --apply-stage
 # Rollback on test failure
 errpilot fix error.log --apply --test npm test --apply-rollback
 ```
+
+---
+
+## Live Fix Mode
+
+Live Fix keeps a log file under watch and refreshes the diff on change. Pair it with safe auto-apply to ship tiny, low-risk changes immediately.
+
+---
+
+## Safety Notes
+
+Fix output includes a short **“Why this fix is safe”** section to help you validate the patch quickly before applying.
 
 ---
 

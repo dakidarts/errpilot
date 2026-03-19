@@ -134,6 +134,15 @@ errpilot fix project --goal "Review and patch the project"
 | `--apply-rollback` | Revert if tests fail |
 | `--test <command...>` | Run tests after patching |
 
+### Live Fix Options
+
+| Option | Description |
+|--------|-------------|
+| `--watch` | Live Fix: re-run when log changes |
+| `--watch-interval <seconds>` | Poll interval for watch mode |
+| `--auto-apply-safe` | Auto-apply tiny diffs in watch mode |
+| `--auto-apply-max-lines <n>` | Max changed lines for safe auto-apply |
+
 ### Provider Options
 
 | Option | Description |
@@ -353,6 +362,31 @@ errpilot fix error.log
 # Then apply if it looks good
 errpilot fix error.log --apply
 ```
+
+### Live Fix Mode (Watch + Auto Refresh)
+
+Live Fix re-runs `fix` when the log changes and refreshes the diff:
+
+```bash
+# Watch a log and re-run on change
+errpilot fix error.log --watch
+
+# Watch with a custom polling interval (seconds)
+errpilot fix error.log --watch --watch-interval 2
+```
+
+For tiny diffs, you can optionally auto-apply:
+
+```bash
+errpilot fix error.log --watch --auto-apply-safe
+errpilot fix error.log --watch --auto-apply-safe --auto-apply-max-lines 8
+```
+
+### Fix Safety Explanation
+
+ErrPilot adds a short safety note block so you can quickly validate the patch rationale before applying.
+
+---
 
 ### Backup Strategy
 
