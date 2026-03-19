@@ -168,12 +168,26 @@ errpilot config set xaiKey xai-xxxxxxxxxxxx
 errpilot config set xaiModel grok-2-latest
 ```
 
-**Recommended Models:**
+**Recommended Models (Current):**
 
-| Model | Quality | Speed | Cost |
-|-------|---------|-------|------|
-| `grok-2-latest` | Best | Fast | Medium |
-| `grok-2-mini` | Good | Fastest | Low |
+| Model | Notes |
+|-------|-------|
+| `grok-4.20-beta-0309-reasoning` | Latest flagship reasoning model, 2M context |
+| `grok-4.20-beta-0309-non-reasoning` | Latency‑focused variant, 2M context |
+| `grok-4-1-fast-reasoning` | Cost‑efficient reasoning, 2M context |
+| `grok-4-1-fast-non-reasoning` | Cost‑efficient non‑reasoning, 2M context |
+| `grok-4-fast-reasoning` | Cost‑efficient reasoning, 2M context |
+| `grok-4-fast-non-reasoning` | Cost‑efficient non‑reasoning, 2M context |
+| `grok-code-fast-1` | Code‑optimized, 256K context |
+| `grok-4` | Highest quality, 256K context |
+
+**Legacy Models (Still Supported):**
+
+| Model | Notes |
+|-------|-------|
+| `grok-3` | Flagship Grok 3 |
+| `grok-3-mini` | Smaller Grok 3 |
+| `grok-2-1212` | Grok 2 (text) |
 
 **Environment Variable:**
 
