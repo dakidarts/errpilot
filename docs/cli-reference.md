@@ -43,7 +43,7 @@ errpilot --provider openai --model gpt-4.1-mini "error"
 
 | Option | Description |
 |--------|-------------|
-| `-p, --provider <provider>` | LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, openai-compatible) |
+| `-p, --provider <provider>` | LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible) |
 | `-m, --model <model>` | LLM model name |
 | `--api-key <key>` | Override API key for the selected provider |
 | `--base-url <url>` | Override API base URL for the selected provider |

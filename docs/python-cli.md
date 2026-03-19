@@ -84,7 +84,7 @@ errpilot --ci "error"
 
 | Option | Description |
 |--------|-------------|
-| `-p, --provider <name>` | Provider to use (ollama, openai, anthropic, google, lmstudio, etc.) |
+| `-p, --provider <name>` | Provider to use (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible) |
 | `-m, --model <name>` | Model name (overrides config default) |
 | `--api-key <key>` | API key (or use environment variable) |
 | `--base-url <url>` | Custom base URL for API-compatible providers |
