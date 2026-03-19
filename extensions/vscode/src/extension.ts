@@ -311,9 +311,14 @@ function isActiveStatus(text: string) {
 
 function startWorkStatusTicker() {
   if (!statusItem || workStatusTimer) return;
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  if (!cfg.get<boolean>('statusAnimationEnabled', true)) {
+    statusItem.text = `ErrPilot: ${currentWorkStatus}`;
+    statusItem.tooltip = currentWorkStatus;
+    return;
+  }
   statusItem.text = `ErrPilot: ${getWorkStatusText(currentWorkStatus, currentWorkMode)}`;
   statusItem.tooltip = currentWorkStatus;
-  const cfg = vscode.workspace.getConfiguration('errpilot');
   const interval = Math.max(300, Number(cfg.get('statusAnimationMs', 1000)) || 1000);
   workStatusTimer = setInterval(() => {
     if (!statusItem) return;
@@ -1006,6 +1011,7 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       terminalAutoCooldownMs: cfg.get('terminalAutoCooldownMs', 15000),
       terminalAutoNotify: cfg.get('terminalAutoNotify', true),
       statusAnimationMs: cfg.get('statusAnimationMs', 1000),
+      statusAnimationEnabled: cfg.get('statusAnimationEnabled', true),
     };
     const profiles = (extensionContext?.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
     void this.view.webview.postMessage({ type: 'settings:data', data: settings, profiles });
@@ -1255,6 +1261,7 @@ const SETTINGS_KEYS = [
   'terminalAutoCooldownMs',
   'terminalAutoNotify',
   'statusAnimationMs',
+  'statusAnimationEnabled',
 ];
 
 async function exportSettings() {

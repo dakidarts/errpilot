@@ -127,6 +127,11 @@
           "type": "number",
           "default": 1000,
           "description": "Status bar animation interval (ms)."
+        },
+        "errpilot.statusAnimationEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable animated status bar messages."
         }
       }
     },

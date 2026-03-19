@@ -278,7 +278,8 @@ function App() {
               {renderInput('theme', 'Theme', state.settings, updateSetting)}
               {renderToggle('compact', 'Compact', state.settings, updateSetting)}
               {renderToggle('highlight', 'Highlight', state.settings, updateSetting)}
-              {renderInput('statusAnimationMs', 'Status Anim (ms)', state.settings, updateSetting, 'number')}
+              {renderToggle('statusAnimationEnabled', 'Status Anim', state.settings, updateSetting)}
+              {renderSlider('statusAnimationMs', 'Status Speed', state.settings, updateSetting, 600, 2000, 100)}
             </div>
           </div>
           <div className="card">
@@ -625,6 +626,31 @@ function renderToggle(key: string, label: string, settings: Record<string, any> 
         type="checkbox"
         checked={value}
         onChange={(event) => update(key, event.target.checked)}
+      />
+    </label>
+  );
+}
+
+function renderSlider(
+  key: string,
+  label: string,
+  settings: Record<string, any> | null,
+  update: (key: string, value: any) => void,
+  min: number,
+  max: number,
+  step: number
+) {
+  const value = settings ? Number(settings[key] ?? min) : min;
+  return (
+    <label className="setting">
+      <span>{label} ({value}ms)</span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(event) => update(key, Number(event.target.value))}
       />
     </label>
   );

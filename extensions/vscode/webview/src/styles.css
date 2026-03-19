@@ -145,6 +145,10 @@ body {
   accent-color: var(--vscode-button-background);
 }
 
+.setting input[type="range"] {
+  accent-color: var(--vscode-button-background);
+}
+
 .card {
   border: 1px solid var(--vscode-panel-border);
   border-radius: 12px;
