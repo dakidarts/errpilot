@@ -31,6 +31,7 @@ type State = {
   providerDoctor: string;
   providerModels: string;
   diagnostics: string;
+  workspaceTrusted: boolean;
 };
 
 const initialState: State = {
@@ -59,6 +60,7 @@ const initialState: State = {
   providerDoctor: '',
   providerModels: '',
   diagnostics: 'Diagnostics will appear here.',
+  workspaceTrusted: true,
 };
 
 function App() {
@@ -140,6 +142,7 @@ function App() {
           next.promptSelected = message.active || next.promptSelected;
         }
         if (message.type === 'diagnostics:data') next.diagnostics = message.report || '';
+        if (message.type === 'workspace:trust') next.workspaceTrusted = Boolean(message.trusted);
         return next;
       });
     };
@@ -154,6 +157,7 @@ function App() {
     if ((window as any).__ERRPILOT_VIEW__ === 'diagnostics') {
       vscode.postMessage({ type: 'diagnostics:request' });
     }
+    vscode.postMessage({ type: 'workspace:request' });
     if ((window as any).__ERRPILOT_VIEW__ === 'sidebar' || (window as any).__ERRPILOT_VIEW__ === 'panel' || (window as any).__ERRPILOT_VIEW__ === 'prompts') {
       vscode.postMessage({ type: 'prompts:request' });
     }
@@ -191,6 +195,16 @@ function App() {
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixProject' })}>Fix Project</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixPwd' })}>Fix PWD</button>
           <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })}>Batch Summary</button>
+        </div>
+      )}
+
+      {!state.workspaceTrusted && (viewMode === 'panel' || viewMode === 'sidebar') && (
+        <div className="trust-banner">
+          <div>
+            <strong>Workspace Untrusted</strong>
+            <div className="muted">ErrPilot won’t apply patches until you trust this workspace.</div>
+          </div>
+          <button onClick={() => vscode.postMessage({ type: 'workspace:trust' })}>Manage Trust</button>
         </div>
       )}
 
@@ -331,6 +345,7 @@ function App() {
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'prompts:openFolder' })}>Open Prompts Folder</button>
               <button onClick={() => vscode.postMessage({ type: 'prompts:create' })}>Create Template</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'prompts:createFromSelection' })}>Create From Selection</button>
             </div>
             <div className="prompt-search">
               <input

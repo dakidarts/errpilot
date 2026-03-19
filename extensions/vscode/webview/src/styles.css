@@ -101,6 +101,24 @@ body {
   font-size: 12px;
 }
 
+.trust-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--vscode-panel-border);
+  background: rgba(255, 179, 0, 0.12);
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+
+.trust-banner .muted {
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+}
+
 .setting {
   display: flex;
   flex-direction: column;

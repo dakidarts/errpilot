@@ -583,6 +583,15 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'prompts:create') {
         void createPromptTemplate();
       }
+      if (message?.type === 'prompts:createFromSelection') {
+        void createPromptTemplateFromSelection();
+      }
+      if (message?.type === 'workspace:request') {
+        void webviewView.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted });
+      }
+      if (message?.type === 'workspace:trust') {
+        void vscode.commands.executeCommand('workbench.trust.manage');
+      }
       if (message?.type === 'applyDiff') {
         const target = message.diff || lastDiff?.text || '';
         void applyPatchToWorkspace(target, message.files, message.hunkPatch);
@@ -878,6 +887,15 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'prompts:create') {
         void createPromptTemplate();
+      }
+      if (message?.type === 'prompts:createFromSelection') {
+        void createPromptTemplateFromSelection();
+      }
+      if (message?.type === 'workspace:request') {
+        void webviewView.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted });
+      }
+      if (message?.type === 'workspace:trust') {
+        void vscode.commands.executeCommand('workbench.trust.manage');
       }
     });
   }
@@ -1314,6 +1332,45 @@ async function createPromptTemplate() {
   promptsProvider?.postPrompts();
 }
 
+async function createPromptTemplateFromSelection() {
+  const root = getWorkspaceRoot();
+  if (!root) {
+    void vscode.window.showErrorMessage('Open a workspace to create a prompt template.');
+    return;
+  }
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || editor.selection.isEmpty) {
+    void vscode.window.showWarningMessage('Select some text to seed the prompt template.');
+    return;
+  }
+  const selected = editor.document.getText(editor.selection).trim();
+  const dir = path.join(root, 'prompts');
+  fs.mkdirSync(dir, { recursive: true });
+  let base = 'from-selection';
+  let name = `${base}.md`;
+  let counter = 1;
+  while (fs.existsSync(path.join(dir, name))) {
+    name = `${base}-${counter}.md`;
+    counter += 1;
+  }
+  const template = [
+    '---',
+    'title: Prompt From Selection',
+    'tags:',
+    '  - tag',
+    '---',
+    '',
+    selected,
+    '',
+  ].join('\n');
+  const filePath = path.join(dir, name);
+  fs.writeFileSync(filePath, template, 'utf8');
+  const doc = await vscode.workspace.openTextDocument(filePath);
+  await vscode.window.showTextDocument(doc);
+  void vscode.window.showInformationMessage(`Created prompt template: ${name}`);
+  promptsProvider?.postPrompts();
+}
+
 function loadPromptPreview(name: string): string {
   const dir = getPromptsDir();
   if (!dir) return 'No prompts directory found.';
@@ -1705,6 +1762,12 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.window.onDidWriteTerminalData((event) => {
       appendTerminalData(event.terminal, event.data);
+    })
+  );
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeWorkspaceTrust((trusted) => {
+      postToOpenViews({ type: 'workspace:trust', trusted });
+      promptsProvider?.postPrompts();
     })
   );
 
