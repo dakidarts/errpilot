@@ -1337,6 +1337,60 @@ def prompts_tags(
         for tag, count in entries:
             typer.echo(f"{tag}\t{count}")
         return
+    if fmt.lower() == "markdown":
+        def render_md(rows: list[tuple[str, int]]) -> None:
+            typer.echo("| Tag | Count |")
+            typer.echo("| --- | ---: |")
+            for tag, count in rows:
+                typer.echo(f"| {tag} | {count} |")
+
+        if group_by == "count-bucket":
+            buckets = {"1": [], "2-3": [], "4-9": [], "10+": []}
+            for tag, count in entries:
+                if count <= 1:
+                    buckets["1"].append((tag, count))
+                elif count <= 3:
+                    buckets["2-3"].append((tag, count))
+                elif count <= 9:
+                    buckets["4-9"].append((tag, count))
+                else:
+                    buckets["10+"].append((tag, count))
+            for key in ["1", "2-3", "4-9", "10+"]:
+                if not buckets[key]:
+                    continue
+                typer.echo(f"\n### {key}")
+                render_md(buckets[key])
+            return
+        if group_by == "first-letter":
+            groups: dict[str, list[tuple[str, int]]] = {}
+            for tag, count in entries:
+                key = tag[:1].upper() if tag else "#"
+                groups.setdefault(key, []).append((tag, count))
+            for key in sorted(groups.keys()):
+                typer.echo(f"\n### {key}")
+                render_md(groups[key])
+            return
+        render_md(entries)
+        return
+    if group_by == "count-bucket":
+        typer.echo("\n🏷  Prompt Tags")
+        buckets = {"1": [], "2-3": [], "4-9": [], "10+": []}
+        for tag, count in entries:
+            if count <= 1:
+                buckets["1"].append((tag, count))
+            elif count <= 3:
+                buckets["2-3"].append((tag, count))
+            elif count <= 9:
+                buckets["4-9"].append((tag, count))
+            else:
+                buckets["10+"].append((tag, count))
+        for key in ["1", "2-3", "4-9", "10+"]:
+            if not buckets[key]:
+                continue
+            typer.echo(f"{key}")
+            for tag, count in buckets[key]:
+                typer.echo(f"  - {tag} ({count})")
+        return
     if group_by == "first-letter":
         typer.echo("\n🏷  Prompt Tags")
         groups: dict[str, list[tuple[str, int]]] = {}

@@ -1415,10 +1415,10 @@ promptsCmd
   .option('--min-count <n>', 'Filter tags with count >= N', parseInt)
   .option('--sort <mode>', 'Sort by "name" or "count"', 'count')
   .option('--reverse', 'Reverse the sort order')
-  .option('--format <mode>', 'Output format: table, json, plain', 'table')
+  .option('--format <mode>', 'Output format: table, json, plain, markdown', 'table')
   .option('--no-header', 'Omit header for plain output')
   .option('--jsonl', 'Output JSON Lines for streaming pipelines')
-  .option('--group-by <mode>', 'Group tags (first-letter)')
+  .option('--group-by <mode>', 'Group tags (first-letter, count-bucket)')
   .option('--json', 'Output JSON')
   .action((options) => {
     const items = listPromptTemplateMeta();
@@ -1467,25 +1467,92 @@ promptsCmd
       return;
     }
     console.log('');
-    if (format === 'plain') {
-      if (!options.noHeader) {
-        console.log('tag\tcount');
-      }
+    const groupMode = String(options.groupBy || '').toLowerCase();
+    const groupByFirstLetter = groupMode === 'first-letter';
+    const groupByBucket = groupMode === 'count-bucket';
+    const buildBuckets = () => {
+      const buckets = {
+        '1': [],
+        '2-3': [],
+        '4-9': [],
+        '10+': [],
+      };
       list.forEach(({ tag, count }) => {
-        console.log(`${tag}\t${count}`);
+        if (count <= 1) buckets['1'].push({ tag, count });
+        else if (count <= 3) buckets['2-3'].push({ tag, count });
+        else if (count <= 9) buckets['4-9'].push({ tag, count });
+        else buckets['10+'].push({ tag, count });
       });
-      return;
-    }
-    if (String(options.groupBy || '').toLowerCase() === 'first-letter') {
-      console.log(chalk.bold.white('  🏷  Prompt Tags'));
-      console.log(chalk.dim('  ─'.repeat(22)));
+      return buckets;
+    };
+    const buildFirstLetterGroups = () => {
       const groups = {};
       list.forEach(({ tag, count }) => {
         const key = String(tag).charAt(0).toUpperCase() || '#';
         if (!groups[key]) groups[key] = [];
         groups[key].push({ tag, count });
       });
-      Object.keys(groups).sort().forEach((key) => {
+      return groups;
+    };
+    if (format === 'plain') {
+      if (!options.noHeader) {
+        console.log('tag\tcount');
+      }
+      if (groupByBucket) {
+        const buckets = buildBuckets();
+        Object.keys(buckets).forEach((key) => {
+          if (!buckets[key].length) return;
+          if (!options.noHeader) console.log(`# ${key}`);
+          buckets[key].forEach(({ tag, count }) => console.log(`${tag}\t${count}`));
+        });
+      } else if (groupByFirstLetter) {
+        const groups = buildFirstLetterGroups();
+        Object.keys(groups).sort().forEach((key) => {
+          if (!groups[key].length) return;
+          if (!options.noHeader) console.log(`# ${key}`);
+          groups[key].forEach(({ tag, count }) => console.log(`${tag}\t${count}`));
+        });
+      } else {
+        list.forEach(({ tag, count }) => {
+          console.log(`${tag}\t${count}`);
+        });
+      }
+      return;
+    }
+    if (format === 'markdown') {
+      const renderMarkdown = (items) => {
+        console.log('| Tag | Count |');
+        console.log('| --- | ---: |');
+        items.forEach(({ tag, count }) => {
+          console.log(`| ${tag} | ${count} |`);
+        });
+      };
+      if (groupByBucket) {
+        const buckets = buildBuckets();
+        Object.keys(buckets).forEach((key) => {
+          if (!buckets[key].length) return;
+          console.log(`\n### ${key}`);
+          renderMarkdown(buckets[key]);
+        });
+      } else if (groupByFirstLetter) {
+        const groups = buildFirstLetterGroups();
+        Object.keys(groups).sort().forEach((key) => {
+          if (!groups[key].length) return;
+          console.log(`\n### ${key}`);
+          renderMarkdown(groups[key]);
+        });
+      } else {
+        renderMarkdown(list);
+      }
+      return;
+    }
+    if (groupByFirstLetter || groupByBucket) {
+      console.log(chalk.bold.white('  🏷  Prompt Tags'));
+      console.log(chalk.dim('  ─'.repeat(22)));
+      const groups = groupByBucket ? buildBuckets() : buildFirstLetterGroups();
+      const keys = groupByBucket ? ['1', '2-3', '4-9', '10+'] : Object.keys(groups).sort();
+      keys.forEach((key) => {
+        if (!groups[key] || groups[key].length === 0) return;
         console.log(chalk.dim(`  ${key}`));
         groups[key].forEach(({ tag, count }) => {
           console.log(`    ${chalk.green('●')} ${chalk.bold(tag)} ${chalk.dim(`(${count})`)}`);
