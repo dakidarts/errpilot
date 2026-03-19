@@ -1130,6 +1130,9 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'settings:resetDotColors') {
         void resetDotColors();
       }
+      if (message?.type === 'settings:resetSafetyThresholds') {
+        void resetSafetyThresholds();
+      }
       if (message?.type === 'link:open') {
         void vscode.env.openExternal(vscode.Uri.parse(message.url));
       }
@@ -1690,6 +1693,14 @@ async function resetDotColors() {
   await cfg.update('updateDotColors', { error: '#ef4444', warning: '#f59e0b', info: '' }, vscode.ConfigurationTarget.Global);
   settingsProvider?.postSettings();
   void vscode.window.showInformationMessage('ErrPilot dot colors restored.');
+}
+
+async function resetSafetyThresholds() {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  await cfg.update('fixSafetyHighThreshold', 75, vscode.ConfigurationTarget.Global);
+  await cfg.update('fixSafetyMediumThreshold', 50, vscode.ConfigurationTarget.Global);
+  settingsProvider?.postSettings();
+  void vscode.window.showInformationMessage('ErrPilot safety thresholds restored.');
 }
 
 function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar' | 'settings' | 'providers' | 'diagnostics'): string {

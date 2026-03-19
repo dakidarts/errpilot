@@ -396,6 +396,7 @@ const updateSetting = (key: string, value: any) => {
                 <span className="legend-item"><span className="new-dot dot-info" /> Info</span>
               </div>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetDotColors' })}>Reset Dot Colors</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetSafetyThresholds' })}>Reset Safety Thresholds</button>
             </div>
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetAnimation' })}>Restore Animation Defaults</button>
@@ -713,7 +714,7 @@ const updateSetting = (key: string, value: any) => {
               <div className="safety-bar-fill" style={{ width: `${safetyScore ?? 0}%` }} />
             </div>
             <div className="safety-value">{safetyScore === null ? '—' : `${safetyScore}%`}</div>
-            <div className="safety-meta">{safetyLabel}</div>
+            <div className="safety-meta">{safetyLabel} · High ≥ {safeHigh} · Medium ≥ {safeMedium}</div>
           </div>
           {!state.workspaceTrusted && (
             <div className="trust-banner inline">
