@@ -476,7 +476,7 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
           <div className="sig-item" key={`${item.signature}-${idx}`}>
             <div className="sig-main">{item.signature}</div>
             <div className="sig-meta">{item.label} · x{item.count} · {item.lastSeen}</div>
-            <div className="sig-meta">{item.cacheAgeMs !== undefined ? (item.cacheAgeMs < 10 * 60 * 1000 ? 'Cache: fresh' : 'Cache: stale') : 'Cache: none'}</div>
+            <div className="sig-meta">{renderCacheStatus(item.cacheAgeMs)}</div>
             <div className="sig-actions">
               <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
               <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
@@ -486,6 +486,7 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
                 <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:openFile', filePath: item.filePath, line: item.line })}>Open File</button>
               )}
               <button onClick={() => vscodeApi.postMessage({ type: 'signature:apply', signature: item.signature })}>Apply Fix</button>
+              <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:clearCache', signature: item.signature })}>Clear Cache</button>
             </div>
           </div>
         ))}
@@ -508,7 +509,7 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
             <div className="sig-item" key={`${item.signature}-${idx}`}>
               <div className="sig-main">{item.signature}</div>
               <div className="sig-meta">{item.label} · x{item.count} · {item.lastSeen}</div>
-              <div className="sig-meta">{item.cacheAgeMs !== undefined ? (item.cacheAgeMs < 10 * 60 * 1000 ? 'Cache: fresh' : 'Cache: stale') : 'Cache: none'}</div>
+              <div className="sig-meta">{renderCacheStatus(item.cacheAgeMs)}</div>
               <div className="sig-actions">
                 <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
                 <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
@@ -518,6 +519,7 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
                   <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:openFile', filePath: item.filePath, line: item.line })}>Open File</button>
                 )}
                 <button onClick={() => vscodeApi.postMessage({ type: 'signature:apply', signature: item.signature })}>Apply Fix</button>
+                <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:clearCache', signature: item.signature })}>Clear Cache</button>
               </div>
             </div>
           ))}
@@ -552,4 +554,11 @@ function renderSignatureChart(items: Array<{ signature: string; count: number; l
       ))}
     </div>
   );
+}
+
+function renderCacheStatus(cacheAgeMs?: number) {
+  if (cacheAgeMs === undefined) return 'Cache: none';
+  const minutes = Math.round(cacheAgeMs / 60000);
+  const freshness = cacheAgeMs < 10 * 60 * 1000 ? 'fresh' : 'stale';
+  return `Cache: ${freshness} · ${minutes}m`;
 }

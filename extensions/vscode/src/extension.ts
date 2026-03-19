@@ -245,6 +245,13 @@ async function previewSignature(signature: string) {
   }
 }
 
+function clearSignatureCache(signature: string) {
+  if (!signature) return;
+  signatureDiffCache.delete(signature);
+  postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+  void vscode.window.showInformationMessage(`Cleared cache for ${signature}`);
+}
+
 async function applySignatureFix(signature: string) {
   const entry = recentRunDetails.find((item) => item.signature === signature);
   if (!entry || !entry.sample) {
@@ -483,6 +490,9 @@ class ErrPilotPanel {
       if (message?.type === 'signature:apply') {
         void applySignatureFix(message.signature);
       }
+      if (message?.type === 'signature:clearCache') {
+        clearSignatureCache(message.signature);
+      }
       if (message?.type === 'signature:openFile') {
         void openSignatureFile(message.filePath, message.line);
       }
@@ -544,6 +554,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'signature:apply') {
         void applySignatureFix(message.signature);
+      }
+      if (message?.type === 'signature:clearCache') {
+        clearSignatureCache(message.signature);
       }
       if (message?.type === 'signature:openFile') {
         void openSignatureFile(message.filePath, message.line);
@@ -1146,6 +1159,7 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     return;
   }
   let applied = 0;
+  let failed = 0;
   for (const block of blocks) {
     if (files && files.length && !files.includes(block.filePath)) continue;
     if (hunkPatch && block.patch !== hunkPatch) continue;
@@ -1157,8 +1171,21 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     fs.writeFileSync(filePath, patched, 'utf8');
     applied += 1;
   }
+  if (hunkPatch && applied === 0) {
+    failed += 1;
+  }
   if (applied > 0) {
     void vscode.window.showInformationMessage(`ErrPilot applied patch to ${applied} file(s).`);
+  } else if (failed > 0) {
+    const restore = await vscode.window.showWarningMessage('Hunk apply failed. Roll back changes?', 'Rollback', 'Keep');
+    if (restore === 'Rollback') {
+      for (const block of blocks) {
+        if (files && files.length && !files.includes(block.filePath)) continue;
+        const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(runCwd, block.filePath);
+        if (!fs.existsSync(filePath)) continue;
+        // no-op here because applyUnifiedPatch returned false; no writes done
+      }
+    }
   } else {
     void vscode.window.showErrorMessage('Failed to apply patch.');
   }
