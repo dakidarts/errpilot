@@ -29,7 +29,7 @@ type State = {
   trendWindow: 'last10' | 'lastHour';
   providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
   providerAuto: Array<{ id: string; ok: boolean; host: string }>;
-  providerDoctor: { provider: string; baseUrl?: string; message: string } | null;
+  providerDoctor: { provider: string; baseUrl?: string; message: string; ok?: boolean } | null;
   providerModels: { provider: string; count: number; text: string } | null;
   diagnostics: string;
   workspaceTrusted: boolean;
@@ -159,6 +159,7 @@ const updateSetting = (key: string, value: any) => {
           next.providerDoctor = {
             provider: message.provider || '',
             baseUrl: message.baseUrl || '',
+            ok: typeof message.ok === 'boolean' ? message.ok : undefined,
             message: message.message || '',
           };
         }
@@ -422,7 +423,14 @@ const updateSetting = (key: string, value: any) => {
             )}
             {state.providerDoctor && (
               <div className="provider-output">
-                <div className="provider-output-title">Doctor · {state.providerDoctor.provider}</div>
+                <div className="provider-output-title">
+                  Doctor · {state.providerDoctor.provider}
+                  {typeof state.providerDoctor.ok === 'boolean' && (
+                    <span className={`provider-badge ${state.providerDoctor.ok ? 'ok' : 'fail'}`}>
+                      {state.providerDoctor.ok ? 'ok' : 'fail'}
+                    </span>
+                  )}
+                </div>
                 {state.providerDoctor.baseUrl && (
                   <div className="provider-output-meta">Base URL: {state.providerDoctor.baseUrl}</div>
                 )}
@@ -432,6 +440,9 @@ const updateSetting = (key: string, value: any) => {
             {state.providerModels && (
               <div className="provider-output">
                 <div className="provider-output-title">Models · {state.providerModels.provider} ({state.providerModels.count})</div>
+                {state.providerModels.count === 0 && (
+                  <div className="provider-output-meta">No models returned. Check API key or base URL.</div>
+                )}
                 <pre className="mono">{state.providerModels.text}</pre>
               </div>
             )}
