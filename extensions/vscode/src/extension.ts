@@ -1162,6 +1162,7 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
 class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private modelCache = new Map<string, { ts: number; models: string[]; message: string }>();
+  private lastAutoDetect: { ts: number; items: Array<{ id: string; ok: boolean; host: string }> } | null = null;
   constructor(private readonly context: vscode.ExtensionContext) {}
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
@@ -1171,6 +1172,13 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'providers:request') {
         void this.postProviders();
+        if (this.lastAutoDetect) {
+          void this.view?.webview.postMessage({
+            type: 'providers:auto',
+            items: this.lastAutoDetect.items,
+            ts: this.lastAutoDetect.ts,
+          });
+        }
       }
       if (message?.type === 'providers:doctor') {
         void this.postDoctor(message.provider);
@@ -1257,14 +1265,17 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     const vllm = await probe('http://localhost:8000/v1/models');
     const localai = await probe('http://localhost:8080/v1/models');
     logDebug(`auto-detect results: ollama=${ollama} lmstudio=${lmstudio} vllm=${vllm} localai=${localai}`);
+    const items = [
+      { id: 'ollama', ok: ollama, host: ollamaHost },
+      { id: 'lmstudio', ok: lmstudio, host: lmstudioHost },
+      { id: 'vllm', ok: vllm, host: 'http://localhost:8000' },
+      { id: 'localai', ok: localai, host: 'http://localhost:8080' },
+    ];
+    this.lastAutoDetect = { ts: Date.now(), items };
     void this.view.webview.postMessage({
       type: 'providers:auto',
-      items: [
-        { id: 'ollama', ok: ollama, host: ollamaHost },
-        { id: 'lmstudio', ok: lmstudio, host: lmstudioHost },
-        { id: 'vllm', ok: vllm, host: 'http://localhost:8000' },
-        { id: 'localai', ok: localai, host: 'http://localhost:8080' },
-      ],
+      items,
+      ts: this.lastAutoDetect.ts,
     });
   }
 

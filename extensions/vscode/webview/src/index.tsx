@@ -29,6 +29,7 @@ type State = {
   trendWindow: 'last10' | 'lastHour';
   providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
   providerAuto: Array<{ id: string; ok: boolean; host: string }>;
+  providerAutoTs: number | null;
   providerDoctor: { provider: string; baseUrl?: string; message: string; ok?: boolean } | null;
   providerModels: { provider: string; count: number; text: string; list: string[]; cached: boolean } | null;
   providerModelsFilter: string;
@@ -65,6 +66,7 @@ const initialState: State = {
   trendWindow: 'last10',
   providers: [],
   providerAuto: [],
+  providerAutoTs: null,
   providerDoctor: null,
   providerModels: null,
   providerModelsFilter: '',
@@ -156,7 +158,10 @@ const updateSetting = (key: string, value: any) => {
           }
         }
         if (message.type === 'providers:data') next.providers = message.items || [];
-        if (message.type === 'providers:auto') next.providerAuto = message.items || [];
+        if (message.type === 'providers:auto') {
+          next.providerAuto = message.items || [];
+          next.providerAutoTs = typeof message.ts === 'number' ? message.ts : next.providerAutoTs;
+        }
         if (message.type === 'providers:doctor') {
           next.providerDoctor = {
             provider: message.provider || '',
@@ -417,6 +422,9 @@ const updateSetting = (key: string, value: any) => {
             </div>
             {state.providerAuto.length > 0 && (
               <div className="provider-auto-list">
+                {state.providerAutoTs && (
+                  <div className="provider-output-meta">Last scan: {new Date(state.providerAutoTs).toLocaleTimeString()}</div>
+                )}
                 {state.providerAuto.map((item) => (
                   <div key={`${item.id}-${item.host}`} className="provider-auto-item">
                     <strong>{item.id}</strong>

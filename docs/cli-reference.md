@@ -238,6 +238,17 @@ errpilot providers --hint-only --jsonl --missing
 {"type":"provider","id":"xai","label":"xAI (Grok)","active":false,"typeId":"openai_compat","baseUrl":"https://api.x.ai/v1"}
 ```
 
+**Example Output:**
+
+```
+  🔌 Providers
+  ────────────────────
+  ollama (Ollama) — active, key set
+  openai (OpenAI) — idle, key set
+  xai (xAI (Grok)) — idle, key set
+  anthropic (Anthropic) — idle, key missing
+```
+
 **Options:**
 
 | Option | Description |
@@ -279,6 +290,22 @@ errpilot providers doctor --json
 {"type":"result","id":"ollama","ok":true,"model":"qwen3.5:4b","baseUrl":"http://localhost:11434"}
 {"type":"result","id":"openai","ok":true,"model":"gpt-4.1-mini","baseUrl":"https://api.openai.com/v1"}
 {"type":"result","id":"xai","ok":true,"model":"grok-4-1-fast-reasoning","baseUrl":"https://api.x.ai/v1"}
+```
+
+**Example Output:**
+
+```
+  🩺 Provider Doctor
+  ───────────────────────
+  ollama — ok, model: found
+    baseUrl: http://localhost:11434
+    model: qwen3.5:4b
+  openai — ok, model: found, probe: ok
+    baseUrl: https://api.openai.com/v1
+    model: gpt-4.1-mini
+  xai — ok, model: found, probe: ok
+    baseUrl: https://api.x.ai/v1
+    model: grok-4-1-fast-reasoning
 ```
 
 **Options:**
