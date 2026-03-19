@@ -1095,6 +1095,7 @@ def providers_doctor(
     latency: bool = typer.Option(False, "--latency"),
     hint_only: bool = typer.Option(False, "--hint-only"),
     jsonl: bool = typer.Option(False, "--jsonl"),
+    doctor_all: bool = typer.Option(False, "--doctor-all"),
     all_models: Optional[int] = typer.Option(None, "--all-models"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
     fix: bool = typer.Option(False, "--fix"),
@@ -1111,6 +1112,8 @@ def providers_doctor(
             raise typer.Exit(1)
     if active:
         list_items = [p for p in list_items if p.id == active_provider]
+    if doctor_all:
+        list_items = [p for p in presets if not p.deprecated]
 
     results = []
     auto_results = []

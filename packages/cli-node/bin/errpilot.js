@@ -1971,6 +1971,7 @@ providersCmd
   .option('--latency', 'Show latency timing in output')
   .option('--hint-only', 'Print only actionable hints (CI-friendly)')
   .option('--jsonl', 'Output JSON Lines (one per provider)')
+  .option('--doctor-all', 'Alias for checking all providers')
   .option('--all-models [limit]', 'Print available model list when supported (optional limit)', parseInt)
   .option('--fix', 'Print suggested config commands')
   .option('--json', 'Output JSON')

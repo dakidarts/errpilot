@@ -176,6 +176,9 @@ errpilot providers doctor --hint-only --jsonl
 # JSONL hints with auto-detect stream
 errpilot providers doctor --hint-only --jsonl --auto
 
+# Check all providers
+errpilot providers doctor --doctor-all
+
 # JSON with timing + hints
 errpilot providers doctor --latency --json --hint-only
 ```

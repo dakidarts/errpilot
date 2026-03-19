@@ -274,6 +274,7 @@ errpilot providers doctor --timeout 8000
 errpilot providers doctor --probe
 errpilot providers doctor --latency
 errpilot providers doctor --hint-only
+errpilot providers doctor --doctor-all
 errpilot providers doctor --all-models
 errpilot providers doctor --all-models 100
 errpilot providers doctor --hint-only --json
@@ -319,6 +320,7 @@ errpilot providers doctor --json
 | `--probe` | Send a tiny completion to validate auth + model |
 | `--latency` | Show latency timing in output |
 | `--hint-only` | Print only actionable hints (CI-friendly, includes `baseUrl`/`host` in JSON/JSONL) |
+| `--doctor-all` | Check all providers (alias) |
 | `--all-models [limit]` | Print available model list |
 | `--json` | Output JSON |
 | `--jsonl` | Output JSON Lines |

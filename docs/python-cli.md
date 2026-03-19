@@ -448,6 +448,9 @@ errpilot providers doctor --latency
 # Only show actionable hints (CI-friendly, includes baseUrl/host in JSON/JSONL)
 errpilot providers doctor --hint-only
 
+# Check all providers
+errpilot providers doctor --doctor-all
+
 # List available models for provider
 errpilot providers doctor --all-models 50
 
