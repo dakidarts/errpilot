@@ -479,9 +479,9 @@ errpilot batch build.log --ci --max-errors 5
 
 ## Related Documentation
 
-- [CLI Reference](cli-reference.md) — All command-line options
-- [Batch Command](commands/batch.md) — Batch processing
-- [Configuration Guide](configuration.md) — Provider setup
+- [CLI Reference](../cli-reference.md) — All command-line options
+- [Batch Command](../commands/batch.md) — Batch processing
+- [Configuration Guide](../configuration.md) — Provider setup
 
 ---
 

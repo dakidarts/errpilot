@@ -663,7 +663,7 @@ Some settings can be overridden via environment variables:
 
 - [Features Guide](features.md) — Explore all features
 - [Commands Reference](commands.md) — All available commands
-- [Provider Setup](../../docs/guides/provider-setup.md) — Configure AI providers
+- [Provider Setup](../../../docs/guides/provider-setup.md) — Configure AI providers
 
 ---
 

@@ -487,7 +487,7 @@ Commands are available when:
 
 - [Configuration Guide](configuration.md) — All available settings
 - [Features Guide](features.md) — Detailed feature documentation
-- [Provider Setup](../../docs/guides/provider-setup.md) — Configure AI providers
+- [Provider Setup](../../../docs/guides/provider-setup.md) — Configure AI providers
 
 ---
 

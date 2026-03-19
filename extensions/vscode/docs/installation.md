@@ -200,7 +200,7 @@ The extension includes a built-in tutorial:
    }
    ```
 
-See [Provider Setup Guide](../../docs/guides/provider-setup.md) for all providers.
+See [Provider Setup Guide](../../../docs/guides/provider-setup.md) for all providers.
 
 ---
 
@@ -286,7 +286,7 @@ To apply patches, VS Code requires workspace trust:
 - [Configuration Guide](configuration.md) — Complete settings reference
 - [Features Guide](features.md) — Explore all features
 - [Commands Reference](commands.md) — All available commands
-- [Provider Setup](../../docs/guides/provider-setup.md) — Detailed provider configuration
+- [Provider Setup](../../../docs/guides/provider-setup.md) — Detailed provider configuration
 
 ---
 

@@ -134,7 +134,7 @@ The extension supports all ErrPilot providers:
 | **xAI (Grok)** | Cloud | API key required |
 | **OpenAI-Compatible** | Cloud/Self-hosted | API key + base URL |
 
-See [Provider Setup](../../docs/guides/provider-setup.md) for detailed configuration.
+See [Provider Setup](../../../docs/guides/provider-setup.md) for detailed configuration.
 
 ---
 
@@ -194,9 +194,9 @@ See [Configuration Guide](configuration.md) for all available settings.
 
 ## 🔗 Related Documentation
 
-- [CLI Documentation](../../docs/index.md) — Command-line interface docs
-- [Provider Setup](../../docs/guides/provider-setup.md) — Detailed provider configuration
-- [Getting Started](../../docs/getting-started.md) — General ErrPilot guide
+- [CLI Documentation](../../../docs/index.md) — Command-line interface docs
+- [Provider Setup](../../../docs/guides/provider-setup.md) — Detailed provider configuration
+- [Getting Started](../../../docs/getting-started.md) — General ErrPilot guide
 
 ---
 

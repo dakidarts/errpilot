@@ -452,6 +452,6 @@ To contribute a plugin to the ErrPilot project:
 
 ## See Also
 
-- [Python CLI Reference](python-cli.md)
-- [Configuration Guide](configuration.md)
-- [Getting Started](getting-started.md)
+- [Python CLI Reference](../python-cli.md)
+- [Configuration Guide](../configuration.md)
+- [Getting Started](../getting-started.md)

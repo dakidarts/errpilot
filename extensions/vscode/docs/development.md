@@ -580,12 +580,12 @@ npm run build
 
 - [Commands Reference](commands.md) — All available commands
 - [Features Guide](features.md) — Extension features
-- [Contributing Guide](../../CONTRIBUTING.md) — General contribution guidelines
+- [Contributing Guide](../../../CONTRIBUTING.md) — General contribution guidelines
 
 ---
 
 <div align="center">
 
-**Ready to contribute?** [Submit a PR](../../CONTRIBUTING.md) 🚀
+**Ready to contribute?** [Submit a PR](../../../CONTRIBUTING.md) 🚀
 
 </div>
