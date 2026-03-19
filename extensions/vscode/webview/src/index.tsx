@@ -12,7 +12,7 @@ type State = {
   result: string;
   diff: string;
   terminal: string;
-  diffFiles: Array<{ filePath: string; patch: string; selected: boolean }>;
+  diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; selected: boolean }>;
 };
 
 const initialState: State = {
@@ -43,6 +43,10 @@ function App() {
             next.diffFiles = message.diffFiles.map((item: any) => ({
               filePath: item.filePath,
               patch: item.patch,
+              added: item.added ?? 0,
+              removed: item.removed ?? 0,
+              hunks: item.hunks ?? 0,
+              risk: item.risk ?? 'low',
               selected: true,
             }));
           }
@@ -131,6 +135,8 @@ function App() {
                     />
                     <span>{file.filePath}</span>
                   </label>
+                  <div className={`risk risk-${file.risk}`}>{file.risk.toUpperCase()}</div>
+                  <div className="stats">{`+${file.added} / -${file.removed} · ${file.hunks} hunks`}</div>
                   <div className="review-actions">
                     <button className="secondary" onClick={() => vscode.postMessage({ type: 'previewDiff', filePath: file.filePath, patch: file.patch })}>Preview</button>
                   </div>

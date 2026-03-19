@@ -16,6 +16,9 @@ const diagnostics = vscode.languages.createDiagnosticCollection('errpilot');
 let sidebarProvider: ErrPilotSidebarProvider | null = null;
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
+let terminalAutoTimer: NodeJS.Timeout | null = null;
+let lastAutoSummaryAt = 0;
+const terminalErrorPattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError|UnhandledPromiseRejection|EADDRINUSE|ECONNREFUSED)/i;
 
 function recordRun(panel: ErrPilotPanel, label: string, status: string) {
   const ts = new Date().toLocaleTimeString();
@@ -63,6 +66,18 @@ function appendTerminalData(terminal: vscode.Terminal, data: string) {
   const current = terminalBuffers.get(key) || '';
   const next = (current + data).slice(-maxChars);
   terminalBuffers.set(key, next);
+
+  const autoEnabled = cfg.get<boolean>('terminalAutoSummary', true);
+  if (autoEnabled && terminalErrorPattern.test(data)) {
+    const cooldown = cfg.get<number>('terminalAutoCooldownMs', 15000);
+    const now = Date.now();
+    if (now - lastAutoSummaryAt < cooldown) return;
+    if (terminalAutoTimer) clearTimeout(terminalAutoTimer);
+    terminalAutoTimer = setTimeout(async () => {
+      lastAutoSummaryAt = Date.now();
+      await summarizeTerminal();
+    }, 1200);
+  }
 }
 
 async function summarizeTerminal() {
@@ -371,7 +386,7 @@ async function applyPatchToWorkspace(diff: string, files?: string[]) {
   }
 }
 
-function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string }> {
+function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string }> {
   const trimmed = diff.trim();
   if (!trimmed) return [];
   const chunks = trimmed.split(/^diff --git /m).filter(Boolean);
@@ -379,8 +394,21 @@ function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string
   return blocks.map((block) => {
     const match = block.match(/^\+\+\+\s+b\/(.+)$/m) || block.match(/^\+\+\+\s+(.+)$/m);
     const filePath = match ? match[1].trim() : '';
-    return { filePath, patch: block };
+    const added = block.split('\n').filter((line) => line.startsWith('+') && !line.startsWith('+++')).length;
+    const removed = block.split('\n').filter((line) => line.startsWith('-') && !line.startsWith('---')).length;
+    const hunks = block.split('\n').filter((line) => line.startsWith('@@')).length;
+    const risk = classifyRisk(filePath, added, removed, hunks);
+    return { filePath, patch: block, added, removed, hunks, risk };
   }).filter((entry) => entry.filePath.length > 0);
+}
+
+function classifyRisk(filePath: string, added: number, removed: number, hunks: number): string {
+  const lower = filePath.toLowerCase();
+  const risky = ['auth', 'security', 'crypto', 'payment', 'billing', 'config', '.env', 'secrets', 'token'];
+  if (risky.some((key) => lower.includes(key))) return 'high';
+  const total = added + removed;
+  if (total > 80 || hunks >= 4) return 'medium';
+  return 'low';
 }
 
 async function showDiffPreview(diff: string, baseDir?: string, preferFile?: string) {
@@ -515,7 +543,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '').map(b => ({ filePath: b.filePath, patch: b.patch })) });
+        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
         postAll(panel, { type: 'status', text: 'Done' });
         recordRun(panel, 'Analyze Selection', 'Done');
       } catch (err: any) {
@@ -548,7 +576,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '').map(b => ({ filePath: b.filePath, patch: b.patch })) });
+        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
         postAll(panel, { type: 'status', text: 'Done' });
         recordRun(panel, 'Analyze File', 'Done');
       } catch (err: any) {
@@ -584,7 +612,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '').map(b => ({ filePath: b.filePath, patch: b.patch })) });
+        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
         postAll(panel, { type: 'status', text: 'Done' });
         recordRun(panel, `Analyze Log (${path.basename(uri.fsPath)})`, 'Done');
       } catch (err: any) {
@@ -666,7 +694,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, { type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '').map(b => ({ filePath: b.filePath, patch: b.patch })) });
+        postAll(panel, { type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
         postAll(panel, { type: 'status', text: 'Done' });
         recordRun(panel, 'Fix with ErrPilot', 'Done');
         if (diff) {

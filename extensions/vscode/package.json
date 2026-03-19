@@ -98,6 +98,16 @@
           "type": "number",
           "default": 12000,
           "description": "Maximum characters to retain from terminal output."
+        },
+        "errpilot.terminalAutoSummary": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically summarize terminal output when error patterns are detected."
+        },
+        "errpilot.terminalAutoCooldownMs": {
+          "type": "number",
+          "default": 15000,
+          "description": "Cooldown between auto terminal summaries (ms)."
         }
       }
     },
