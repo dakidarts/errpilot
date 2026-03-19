@@ -448,6 +448,9 @@ errpilot providers doctor --hint-only --json
 # JSON with timing (only when requested)
 errpilot providers doctor --latency --json
 
+# Combined JSON hints + timing
+errpilot providers doctor --latency --json --hint-only
+
 # JSON output
 errpilot providers list --json
 ```
@@ -554,6 +557,7 @@ errpilot prompts tags --format csv
 errpilot prompts cache inspect
 errpilot prompts cache inspect --format table
 errpilot prompts cache inspect --format plain
+errpilot prompts cache inspect --format jsonl
 errpilot prompts cache rebuild
 errpilot prompts cache clear
 ```

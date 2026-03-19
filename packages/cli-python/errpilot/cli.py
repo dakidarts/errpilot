@@ -950,6 +950,7 @@ def providers_list(
     env: bool = typer.Option(False, "--env"),
     missing: bool = typer.Option(False, "--missing"),
     details: bool = typer.Option(False, "--details"),
+    hint_only: bool = typer.Option(False, "--hint-only"),
 ):
     presets = list_providers()
     all_cfg = get_all_config()
@@ -990,8 +991,36 @@ def providers_list(
     if missing:
         items = [p for p in items if not p["hasKey"]]
 
+    if json_out and hint_only:
+        hints = []
+        for p in items:
+            if p.get("hasKey"):
+                continue
+            lines = []
+            if p.get("apiKeyEnv"):
+                lines.append(f"export {p['apiKeyEnv']}=YOUR_KEY")
+            if p.get("apiKeyConfig"):
+                lines.append(f"errpilot config set {p['apiKeyConfig']} YOUR_KEY")
+            if lines:
+                hints.append({"id": p["id"], "hints": lines})
+        typer.echo(json.dumps({"hints": hints}, indent=2))
+        return
+
     if json_out:
         typer.echo(json.dumps(items, indent=2))
+        return
+
+    if hint_only:
+        for p in items:
+            if p.get("hasKey"):
+                continue
+            lines = []
+            if p.get("apiKeyEnv"):
+                lines.append(f"export {p['apiKeyEnv']}=YOUR_KEY")
+            if p.get("apiKeyConfig"):
+                lines.append(f"errpilot config set {p['apiKeyConfig']} YOUR_KEY")
+            if lines:
+                typer.echo(f"{p['id']}: " + " | ".join(lines))
         return
 
     if env:
@@ -1164,7 +1193,17 @@ def providers_doctor(
                 hints.extend(item.get("suggestions") or [])
             if hints:
                 hints_payload.append({"provider": item.get("provider"), "hints": hints})
-        typer.echo(json.dumps({"hints": hints_payload, "auto": auto_results}, indent=2))
+        if latency:
+            auto_payload = [
+                {
+                    **entry,
+                    "latency_ms": entry.get("latency_ms"),
+                }
+                for entry in auto_results
+            ]
+        else:
+            auto_payload = auto_results
+        typer.echo(json.dumps({"hints": hints_payload, "auto": auto_payload}, indent=2))
         return
 
     if json_out:
@@ -1175,7 +1214,17 @@ def providers_doctor(
                 out.pop("probe_latency_ms", None)
                 out.pop("models_latency_ms", None)
             filtered.append(out)
-        typer.echo(json.dumps({"results": filtered, "auto": auto_results}, indent=2))
+        if latency:
+            auto_payload = [
+                {
+                    **entry,
+                    "latency_ms": entry.get("latency_ms"),
+                }
+                for entry in auto_results
+            ]
+        else:
+            auto_payload = auto_results
+        typer.echo(json.dumps({"results": filtered, "auto": auto_payload}, indent=2))
         return
 
     if hint_only:
@@ -1681,6 +1730,9 @@ def prompts_cache_inspect(
     payload = {**info, "ageSeconds": age_seconds}
     if json_out or fmt.lower() == "json":
         typer.echo(json.dumps(payload, indent=2))
+        return
+    if fmt.lower() == "jsonl":
+        typer.echo(json.dumps(payload))
         return
     if fmt.lower() == "plain":
         for key, value in [

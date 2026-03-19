@@ -1741,7 +1741,7 @@ promptsCacheCmd
   .command('inspect')
   .description('Show prompt cache metadata')
   .option('--json', 'Output JSON')
-  .option('--format <mode>', 'Output format: table, plain, json', 'table')
+  .option('--format <mode>', 'Output format: table, plain, json, jsonl', 'table')
   .action((options) => {
     const info = getPromptCacheInfo();
     const ageSeconds = info.generatedAt ? Math.max(0, Math.floor((Date.now() - info.generatedAt) / 1000)) : null;
@@ -1749,6 +1749,10 @@ promptsCacheCmd
     const format = String(options.format || 'table').toLowerCase();
     if (options.json || format === 'json') {
       console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+    if (format === 'jsonl') {
+      console.log(JSON.stringify(payload));
       return;
     }
     const rows = [
@@ -1798,6 +1802,7 @@ providersCmd
   .option('--provider <id>', 'Show details for a provider id')
   .option('--active', 'Show only the active provider')
   .option('--json', 'Output JSON')
+  .option('--hint-only', 'Output only missing-key hints (CI-friendly)')
   .option('--env', 'Print export lines for provider API keys')
   .option('--missing', 'Show only providers missing API keys')
   .option('--details', 'Include all fields')
@@ -1849,8 +1854,36 @@ providersCmd
       list = list.filter(p => !p.hasKey);
     }
 
+    if (options.json && options.hintOnly) {
+      const hints = list
+        .filter(p => !p.hasKey)
+        .map((p) => {
+          const lines = [];
+          if (p.apiKeyEnv) lines.push(`export ${p.apiKeyEnv}=YOUR_KEY`);
+          if (p.apiKeyConfig) lines.push(`errpilot config set ${p.apiKeyConfig} YOUR_KEY`);
+          return { id: p.id, hints: lines };
+        })
+        .filter(entry => entry.hints.length);
+      console.log(JSON.stringify({ hints }, null, 2));
+      return;
+    }
+
     if (options.json) {
       console.log(JSON.stringify(list, null, 2));
+      return;
+    }
+
+    if (options.hintOnly) {
+      list
+        .filter(p => !p.hasKey)
+        .forEach((p) => {
+          const lines = [];
+          if (p.apiKeyEnv) lines.push(`export ${p.apiKeyEnv}=YOUR_KEY`);
+          if (p.apiKeyConfig) lines.push(`errpilot config set ${p.apiKeyConfig} YOUR_KEY`);
+          if (lines.length) {
+            console.log(`${p.id}: ${lines.join(' | ')}`);
+          }
+        });
       return;
     }
 
@@ -2063,7 +2096,13 @@ providersCmd
         }
         return { id: r.id, hints: list };
       }).filter(entry => entry.hints.length);
-      console.log(JSON.stringify({ hints, auto: autoResults }, null, 2));
+      const autoPayload = options.latency
+        ? autoResults.map(r => ({
+          ...r,
+          latencyMs: Number.isFinite(r.latencyMs) ? r.latencyMs : undefined,
+        }))
+        : autoResults;
+      console.log(JSON.stringify({ hints, auto: autoPayload }, null, 2));
       return;
     }
 
@@ -2076,7 +2115,13 @@ providersCmd
         }
         return out;
       });
-      console.log(JSON.stringify({ results: jsonResults, auto: autoResults }, null, 2));
+      const autoPayload = options.latency
+        ? autoResults.map(r => ({
+          ...r,
+          latencyMs: Number.isFinite(r.latencyMs) ? r.latencyMs : undefined,
+        }))
+        : autoResults;
+      console.log(JSON.stringify({ results: jsonResults, auto: autoPayload }, null, 2));
       return;
     }
 
