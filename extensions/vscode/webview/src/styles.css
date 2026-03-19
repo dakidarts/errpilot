@@ -172,10 +172,15 @@ body {
   display: none;
   font-size: 11px;
   color: var(--vscode-descriptionForeground);
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 160ms ease, transform 160ms ease;
 }
 
 .setting:hover .inline-help {
   display: block;
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .setting.disabled {

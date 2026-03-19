@@ -263,12 +263,12 @@ function App() {
             <div className="card-title">Behavior</div>
             <div className="card-desc">Control caching, redaction, and security guidance.</div>
             <div className="settings-grid">
-              {renderToggle('cache', 'Cache', state.settings, updateSetting)}
+              {renderToggle('cache', 'Cache', state.settings, updateSetting, 'Reuse recent responses to speed up repeated analyses.')}
               {renderInput('cacheTtlHours', 'Cache TTL (hrs)', state.settings, updateSetting, 'number')}
-              {renderToggle('redact', 'Redact', state.settings, updateSetting)}
-              {renderToggle('redactEmails', 'Redact Emails', state.settings, updateSetting)}
-              {renderToggle('security', 'Security Mode', state.settings, updateSetting)}
-              {renderToggle('debug', 'Debug', state.settings, updateSetting)}
+              {renderToggle('redact', 'Redact', state.settings, updateSetting, 'Mask secrets before sending to providers.')}
+              {renderToggle('redactEmails', 'Redact Emails', state.settings, updateSetting, 'Also mask email addresses in prompts.')}
+              {renderToggle('security', 'Security Mode', state.settings, updateSetting, 'Adds defensive security guidance to outputs.')}
+              {renderToggle('debug', 'Debug', state.settings, updateSetting, 'Logs provider metadata to the ErrPilot output channel.')}
             </div>
           </div>
           <div className="card">
@@ -276,9 +276,9 @@ function App() {
             <div className="card-desc">Tune formatting, theme, and compact mode.</div>
             <div className="settings-grid">
               {renderInput('theme', 'Theme', state.settings, updateSetting)}
-              {renderToggle('compact', 'Compact', state.settings, updateSetting)}
-              {renderToggle('highlight', 'Highlight', state.settings, updateSetting)}
-              {renderToggle('statusAnimationEnabled', 'Status Anim', state.settings, updateSetting)}
+              {renderToggle('compact', 'Compact', state.settings, updateSetting, 'Use a shorter, minimal output format.')}
+              {renderToggle('highlight', 'Highlight', state.settings, updateSetting, 'Enable syntax highlighting in responses.')}
+              {renderToggle('statusAnimationEnabled', 'Status Anim', state.settings, updateSetting, 'Animate the status bar text while working.')}
               {renderSlider(
                 'statusAnimationMs',
                 'Status Speed',
@@ -299,11 +299,11 @@ function App() {
             <div className="card-title">Terminal</div>
             <div className="card-desc">Capture terminal output and auto-summarize on errors.</div>
             <div className="settings-grid">
-              {renderToggle('terminalCapture', 'Capture', state.settings, updateSetting)}
+              {renderToggle('terminalCapture', 'Capture', state.settings, updateSetting, 'Keep recent terminal output for summaries.')}
               {renderInput('terminalCaptureMaxChars', 'Max Chars', state.settings, updateSetting, 'number')}
-              {renderToggle('terminalAutoSummary', 'Auto Summary', state.settings, updateSetting)}
+              {renderToggle('terminalAutoSummary', 'Auto Summary', state.settings, updateSetting, 'Auto-run summaries when errors are detected.')}
               {renderInput('terminalAutoCooldownMs', 'Auto Cooldown (ms)', state.settings, updateSetting, 'number')}
-              {renderToggle('terminalAutoNotify', 'Auto Notify', state.settings, updateSetting)}
+              {renderToggle('terminalAutoNotify', 'Auto Notify', state.settings, updateSetting, 'Show a notification when auto summaries finish.')}
             </div>
           </div>
         </section>
@@ -620,7 +620,9 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
   const value = settings ? settings[key] ?? '' : '';
   return (
     <label className="setting">
-      <span>{label}</span>
+      <span className="setting-label">
+        {label}
+      </span>
       <input
         type={type}
         value={value}
@@ -630,11 +632,19 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
   );
 }
 
-function renderToggle(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void) {
+function renderToggle(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void, help?: string) {
   const value = settings ? Boolean(settings[key]) : false;
   return (
     <label className="setting">
-      <span>{label}</span>
+      <span className="setting-label">
+        {label}
+        {help && (
+          <span className="hint" title={help}>?</span>
+        )}
+      </span>
+      {help && (
+        <span className="inline-help">{help}</span>
+      )}
       <input
         type="checkbox"
         checked={value}
