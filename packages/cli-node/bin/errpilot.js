@@ -1889,7 +1889,12 @@ providersCmd
           const lines = [];
           if (p.apiKeyEnv) lines.push(`export ${p.apiKeyEnv}=YOUR_KEY`);
           if (p.apiKeyConfig) lines.push(`errpilot config set ${p.apiKeyConfig} YOUR_KEY`);
-          return { id: p.id, hints: lines };
+          return {
+            id: p.id,
+            hints: lines,
+            baseUrl: p.baseUrl || '',
+            host: p.baseUrl || '',
+          };
         })
         .filter(entry => entry.hints.length);
       console.log(JSON.stringify({ hints }, null, 2));

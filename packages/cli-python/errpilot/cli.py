@@ -1019,7 +1019,12 @@ def providers_list(
             if p.get("apiKeyConfig"):
                 lines.append(f"errpilot config set {p['apiKeyConfig']} YOUR_KEY")
             if lines:
-                hints.append({"id": p["id"], "hints": lines})
+                hints.append({
+                    "id": p["id"],
+                    "hints": lines,
+                    "baseUrl": p.get("baseUrl") or "",
+                    "host": p.get("baseUrl") or "",
+                })
         typer.echo(json.dumps({"hints": hints}, indent=2))
         return
 

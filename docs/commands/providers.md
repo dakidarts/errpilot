@@ -151,6 +151,9 @@ errpilot providers doctor --hint-only --json
 # JSONL hints
 errpilot providers doctor --hint-only --jsonl
 
+# JSONL hints with auto-detect stream
+errpilot providers doctor --hint-only --jsonl --auto
+
 # JSON with timing + hints
 errpilot providers doctor --latency --json --hint-only
 ```
