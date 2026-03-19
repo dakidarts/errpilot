@@ -379,6 +379,8 @@ errpilot prompts tags --json --top 10
 errpilot prompts tags --min-count 3
 errpilot prompts tags --sort name
 errpilot prompts tags --format plain
+errpilot prompts tags --reverse
+errpilot prompts tags --format plain --no-header
 ```
 
 See [Prompt Templates Command](commands/prompts.md) for details.

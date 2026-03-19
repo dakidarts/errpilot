@@ -1414,7 +1414,9 @@ promptsCmd
   .option('--contains <query>', 'Filter tags by substring')
   .option('--min-count <n>', 'Filter tags with count >= N', parseInt)
   .option('--sort <mode>', 'Sort by "name" or "count"', 'count')
+  .option('--reverse', 'Reverse the sort order')
   .option('--format <mode>', 'Output format: table, json, plain', 'table')
+  .option('--no-header', 'Omit header for plain output')
   .option('--json', 'Output JSON')
   .action((options) => {
     const items = listPromptTemplateMeta();
@@ -1441,6 +1443,9 @@ promptsCmd
     } else {
       list = list.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
     }
+    if (options.reverse) {
+      list = list.reverse();
+    }
     if (options.top && Number.isFinite(options.top)) {
       list = list.slice(0, options.top);
     }
@@ -1455,6 +1460,9 @@ promptsCmd
     }
     console.log('');
     if (format === 'plain') {
+      if (!options.noHeader) {
+        console.log('tag\tcount');
+      }
       list.forEach(({ tag, count }) => {
         console.log(`${tag}\t${count}`);
       });

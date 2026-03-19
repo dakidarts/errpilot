@@ -1296,7 +1296,9 @@ def prompts_tags(
     contains: Optional[str] = typer.Option(None, "--contains"),
     min_count: Optional[int] = typer.Option(None, "--min-count"),
     sort: str = typer.Option("count", "--sort"),
+    reverse: bool = typer.Option(False, "--reverse"),
     fmt: str = typer.Option("table", "--format"),
+    no_header: bool = typer.Option(False, "--no-header"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     counts: dict[str, int] = {}
@@ -1313,6 +1315,8 @@ def prompts_tags(
         entries = sorted(entries, key=lambda x: x[0])
     else:
         entries = sorted(entries, key=lambda x: (-x[1], x[0]))
+    if reverse:
+        entries = list(reversed(entries))
     if top is not None and top > 0:
         entries = entries[:top]
     if json_out or fmt.lower() == "json":
@@ -1322,6 +1326,8 @@ def prompts_tags(
         typer.echo("No prompt tags found.")
         return
     if fmt.lower() == "plain":
+        if not no_header:
+            typer.echo("tag\tcount")
         for tag, count in entries:
             typer.echo(f"{tag}\t{count}")
         return
