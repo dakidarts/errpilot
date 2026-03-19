@@ -499,6 +499,7 @@ const updateSetting = (key: string, value: any) => {
             <div className="settings-actions">
               <button onClick={() => vscode.postMessage({ type: 'diagnostics:run' })}>Run Health Checks</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:copy' })}>Copy</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:copyJson' })}>Copy JSON</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:export', format: 'json' })}>Export JSON</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:export', format: 'csv' })}>Export CSV</button>
             </div>

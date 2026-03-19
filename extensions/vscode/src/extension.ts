@@ -1379,6 +1379,9 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:export') {
         void exportDiagnostics(message.format);
       }
+      if (message?.type === 'diagnostics:copyJson') {
+        void copyDiagnosticsJson();
+      }
     });
   }
 
@@ -2082,17 +2085,32 @@ async function buildDiagnosticsReport(force = false): Promise<string> {
 }
 
 async function exportDiagnostics(format: string) {
-  const report = await buildDiagnosticsReport(true);
-  const now = new Date();
-  const defaultUri = vscode.Uri.file(`errpilot-diagnostics-${now.getTime()}.${format === 'csv' ? 'csv' : 'json'}`);
-  const uri = await vscode.window.showSaveDialog({
-    defaultUri,
-    filters: format === 'csv' ? { 'CSV': ['csv'] } : { 'JSON': ['json'] },
-  });
-  if (!uri) return;
-  const payload = format === 'csv' ? diagnosticsToCsv(report) : JSON.stringify(diagnosticsToJson(report), null, 2);
-  await vscode.workspace.fs.writeFile(uri, Buffer.from(payload, 'utf8'));
-  void vscode.window.showInformationMessage(`Diagnostics exported to ${uri.fsPath}`);
+  try {
+    const report = await buildDiagnosticsReport(true);
+    const now = new Date();
+    const defaultUri = vscode.Uri.file(`errpilot-diagnostics-${now.getTime()}.${format === 'csv' ? 'csv' : 'json'}`);
+    const uri = await vscode.window.showSaveDialog({
+      defaultUri,
+      filters: format === 'csv' ? { 'CSV': ['csv'] } : { 'JSON': ['json'] },
+    });
+    if (!uri) return;
+    const payload = format === 'csv' ? diagnosticsToCsv(report) : JSON.stringify(diagnosticsToJson(report), null, 2);
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(payload, 'utf8'));
+    void vscode.window.showInformationMessage(`Diagnostics exported to ${uri.fsPath}`);
+  } catch (err: any) {
+    void vscode.window.showErrorMessage(`Diagnostics export failed: ${err?.message || 'unknown error'}`);
+  }
+}
+
+async function copyDiagnosticsJson() {
+  try {
+    const report = await buildDiagnosticsReport(true);
+    const json = JSON.stringify(diagnosticsToJson(report), null, 2);
+    await vscode.env.clipboard.writeText(json);
+    void vscode.window.showInformationMessage('Diagnostics JSON copied to clipboard.');
+  } catch (err: any) {
+    void vscode.window.showErrorMessage(`Copy JSON failed: ${err?.message || 'unknown error'}`);
+  }
 }
 
 function diagnosticsToJson(report: string) {
