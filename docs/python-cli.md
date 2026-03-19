@@ -134,6 +134,9 @@ errpilot fix error.log --apply
 # Check if fix applies cleanly
 errpilot fix error.log --apply-check
 
+# Interactive Fix Review (TUI)
+errpilot fix error.log --tui
+
 # Apply and stage changes
 errpilot fix error.log --apply --apply-stage
 
@@ -448,6 +451,7 @@ errpilot providers list --env
 
 # Detailed provider info
 errpilot providers list --details
+errpilot providers list --perf
 
 # Doctor: probe provider connectivity
 errpilot providers doctor --probe

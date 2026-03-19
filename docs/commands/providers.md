@@ -45,6 +45,7 @@ errpilot providers
 | `--missing` | Show only providers missing API keys |
 | `--hint-only` | Output missing-key hints only (includes `baseUrl` and `host` in JSON/JSONL) |
 | `--details` | Include all fields |
+| `--perf` | Include provider performance metrics |
 
 **Examples:**
 
@@ -75,6 +76,12 @@ errpilot providers --env
 
 # JSON output
 errpilot providers --json
+
+# Include performance metrics
+errpilot providers --perf
+
+# Include performance metrics
+errpilot providers --perf
 ```
 
 **Example Output:**

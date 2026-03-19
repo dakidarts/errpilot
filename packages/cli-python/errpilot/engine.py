@@ -11,6 +11,7 @@ from .detector import detect_language
 from .formatter import parse_structured_response
 from .prompt import build_prompt, build_fix_prompt, PROMPT_VERSION, FIX_PROMPT_VERSION, load_prompt_templates
 from .plugins import run_plugin
+from .metrics import record_provider_metric
 from .providers import (
     get_preset,
     query_openai_compat,
@@ -224,7 +225,13 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             cached = True
 
     if not response:
-        response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
+        start = time.time()
+        try:
+            response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
+            record_provider_metric(cfg["provider"], cfg["model"], True, (time.time() - start) * 1000)
+        except Exception:
+            record_provider_metric(cfg["provider"], cfg["model"], False, (time.time() - start) * 1000)
+            raise
         if cache_key:
             set_cached_response(cache_key, response, ttl_seconds)
 
@@ -310,7 +317,13 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
             cached = True
 
     if not response:
-        response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
+        start = time.time()
+        try:
+            response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
+            record_provider_metric(cfg["provider"], cfg["model"], True, (time.time() - start) * 1000)
+        except Exception:
+            record_provider_metric(cfg["provider"], cfg["model"], False, (time.time() - start) * 1000)
+            raise
         if cache_key:
             set_cached_response(cache_key, response, ttl_seconds)
 

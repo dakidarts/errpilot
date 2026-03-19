@@ -571,6 +571,25 @@ body {
   margin-top: 4px;
 }
 
+.provider-perf {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.provider-perf-line {
+  color: var(--vscode-foreground);
+}
+
+.provider-sparkline {
+  font-family: var(--vscode-editor-font-family, ui-monospace);
+  letter-spacing: 1px;
+  color: var(--vscode-charts-blue, #3b82f6);
+}
+
 .provider-actions {
   display: flex;
   gap: 8px;

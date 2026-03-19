@@ -10,6 +10,7 @@ import { buildPrompt, buildFixPrompt, PROMPT_VERSION, FIX_PROMPT_VERSION } from 
 import { loadPromptTemplates } from './prompts.js';
 import { runPlugin } from './plugins/index.js';
 import { queryProvider } from './providers/index.js';
+import { recordProviderMetric } from './metrics.js';
 import { formatResponse, formatFixResponse, parseStructuredResponse } from './formatter.js';
 import { resolveProviderConfig, getConfig } from './config.js';
 import { buildCacheKey, getCachedResponse, setCachedResponse } from './cache.js';
@@ -144,7 +145,24 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
 
     // Step 6: Query the LLM if needed
     if (!response) {
-      response = await queryProvider(providerConfig, prompt);
+      const start = Date.now();
+      try {
+        response = await queryProvider(providerConfig, prompt);
+        recordProviderMetric({
+          provider: providerConfig.provider,
+          model: providerConfig.model,
+          ok: true,
+          latencyMs: Date.now() - start,
+        });
+      } catch (err) {
+        recordProviderMetric({
+          provider: providerConfig.provider,
+          model: providerConfig.model,
+          ok: false,
+          latencyMs: Date.now() - start,
+        });
+        throw err;
+      }
       if (cacheKey) setCachedResponse(cacheKey, response, ttlMs);
     }
 
@@ -287,7 +305,24 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     }
 
     if (!response) {
-      response = await queryProvider(providerConfig, prompt);
+      const start = Date.now();
+      try {
+        response = await queryProvider(providerConfig, prompt);
+        recordProviderMetric({
+          provider: providerConfig.provider,
+          model: providerConfig.model,
+          ok: true,
+          latencyMs: Date.now() - start,
+        });
+      } catch (err) {
+        recordProviderMetric({
+          provider: providerConfig.provider,
+          model: providerConfig.model,
+          ok: false,
+          latencyMs: Date.now() - start,
+        });
+        throw err;
+      }
       if (cacheKey) setCachedResponse(cacheKey, response, ttlMs);
     }
 

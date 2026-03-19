@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import { buildFixContext, buildPwdContext } from '../src/fix.js';
 import { detectLanguage } from '../src/detector.js';
 import { listProviderPresets } from '../src/providers/presets.js';
+import { getProviderMetrics } from '../src/metrics.js';
 import { buildContextFromPaths } from '../src/context.js';
 import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir, getPromptCacheInfo, clearPromptCacheFile, rebuildPromptCache } from '../src/prompts.js';
 
@@ -223,6 +224,140 @@ function extractDiff(raw) {
 
 function extractPatchedFiles(raw) {
   return extractSection(raw, '📁 Patched Files:', ['🧾 Diff:', '🧪 Tests:', '⚠️ Notes:']);
+}
+
+function classifySeverity(text = '') {
+  const critical = /(segmentation fault|core dumped|panic:|fatal|assertion failed|out of memory|stack overflow|heap corruption|use-?after-?free|data race|deadlock|security breach|CVE-\\d{4}-\\d+|SQL injection|remote code execution)/i;
+  const error = /(error|exception|failed|traceback|typeerror|referenceerror|syntaxerror|nullpointer|segfault|panic|fatal)/i;
+  if (critical.test(text)) return 'critical';
+  if (error.test(text)) return 'error';
+  return 'warning';
+}
+
+function parseUnifiedDiff(diffBody) {
+  const lines = diffBody.split('\n');
+  const files = [];
+  let current = null;
+  let currentHunk = null;
+
+  const startFile = (line) => {
+    if (current) files.push(current);
+    current = { header: [line], hunks: [], path: '' };
+    currentHunk = null;
+  };
+
+  for (const line of lines) {
+    if (line.startsWith('diff --git')) {
+      startFile(line);
+      continue;
+    }
+    if (!current && (line.startsWith('--- ') || line.startsWith('+++ '))) {
+      startFile('diff --git');
+    }
+    if (!current) continue;
+
+    if (line.startsWith('@@')) {
+      currentHunk = { header: line, lines: [line] };
+      current.hunks.push(currentHunk);
+      continue;
+    }
+    if (currentHunk) {
+      currentHunk.lines.push(line);
+    } else {
+      current.header.push(line);
+      if (line.startsWith('+++ ')) {
+        current.path = line.replace('+++ b/', '').replace('+++ ', '').trim();
+      }
+    }
+  }
+  if (current) files.push(current);
+  return files;
+}
+
+function buildSelectedDiff(files, selected) {
+  const output = [];
+  files.forEach((file, fileIdx) => {
+    const selectedHunks = file.hunks.filter((_, idx) => selected[`${fileIdx}:${idx}`]);
+    if (!selectedHunks.length) return;
+    output.push(...file.header);
+    selectedHunks.forEach(hunk => output.push(...hunk.lines));
+  });
+  return output.join('\n').trim();
+}
+
+async function runFixReviewTui(files) {
+  const hunks = [];
+  files.forEach((file, fileIdx) => {
+    file.hunks.forEach((hunk, hIdx) => {
+      const label = `${file.path || 'unknown'} ${hunk.header}`;
+      hunks.push({ id: `${fileIdx}:${hIdx}`, label });
+    });
+  });
+  if (!hunks.length) return { apply: false, selected: {} };
+  const selected = {};
+  hunks.forEach(h => { selected[h.id] = true; });
+
+  const render = (index) => {
+    const rows = process.stdout.rows || 24;
+    const visible = Math.max(5, rows - 6);
+    const start = Math.max(0, Math.min(index - Math.floor(visible / 2), hunks.length - visible));
+    const end = Math.min(hunks.length, start + visible);
+    const lines = [];
+    lines.push('ErrPilot Fix Review (TUI)');
+    lines.push('↑/↓ move · space toggle · a toggle all · enter apply · q quit');
+    lines.push('—'.repeat(48));
+    for (let i = start; i < end; i++) {
+      const h = hunks[i];
+      const mark = selected[h.id] ? '[x]' : '[ ]';
+      const cursor = i === index ? '>' : ' ';
+      lines.push(`${cursor} ${mark} ${h.label}`);
+    }
+    process.stdout.write('\x1b[2J\x1b[0;0H');
+    process.stdout.write(lines.join('\n'));
+  };
+
+  return new Promise((resolve) => {
+    let index = 0;
+    const onData = (data) => {
+      const key = data.toString('utf8');
+      if (key === '\u0003' || key === 'q') {
+        cleanup();
+        resolve({ apply: false, selected });
+        return;
+      }
+      if (key === '\r') {
+        cleanup();
+        resolve({ apply: true, selected });
+        return;
+      }
+      if (key === ' ') {
+        const id = hunks[index]?.id;
+        if (id) selected[id] = !selected[id];
+      }
+      if (key === 'a') {
+        const allSelected = Object.values(selected).every(Boolean);
+        hunks.forEach(h => { selected[h.id] = !allSelected; });
+      }
+      if (key === '\u001b[A') {
+        index = Math.max(0, index - 1);
+      } else if (key === '\u001b[B') {
+        index = Math.min(hunks.length - 1, index + 1);
+      }
+      render(index);
+    };
+
+    const cleanup = () => {
+      process.stdin.setRawMode(false);
+      process.stdin.pause();
+      process.stdin.off('data', onData);
+      process.stdout.write('\x1b[2J\x1b[0;0H');
+    };
+
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdin.on('data', onData);
+    render(index);
+  });
 }
 
 function createStepper(steps) {
@@ -574,6 +709,10 @@ program
       if (shouldRenderBanner(options)) {
         renderBanner({ theme: options.theme, customThemes, customThemesOnly });
       }
+      if (options.watch && options.tui) {
+        formatWarning('TUI review is disabled in watch mode.');
+        options.tui = false;
+      }
 
       if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
         options.compact = true;
@@ -686,6 +825,7 @@ const fixCmd = program
   .option('--apply-stage', 'Auto-stage changes after applying the diff')
   .option('--apply-backup [file]', 'Save diff to a file before applying')
   .option('--apply-rollback', 'Revert applied changes if tests fail')
+  .option('--tui', 'Interactive full-screen fix review (select hunks, apply)')
   .option('--test <command...>', 'Run tests after patch generation')
   .option('--watch', 'Watch log file and re-run fix on changes')
   .option('--watch-interval <ms>', 'Polling interval for watch mode', parseInt, 1000)
@@ -812,23 +952,44 @@ const fixCmd = program
           console.log(output);
         }
 
-        if ((options.apply || options.applyCheck) && diffBody) {
+        let handledByTui = false;
+        let applied = false;
+        if (options.tui && diffBody) {
+          const files = parseUnifiedDiff(diffBody);
+          const { apply, selected } = await runFixReviewTui(files);
+          handledByTui = true;
+          if (apply) {
+            const selectedDiff = buildSelectedDiff(files, selected);
+            if (!selectedDiff) {
+              formatWarning('No hunks selected.');
+            } else {
+              applyDiffBody(selectedDiff, options);
+              applied = true;
+            }
+          } else {
+            formatWarning('Fix review canceled.');
+          }
+        }
+
+        if (!handledByTui && (options.apply || options.applyCheck) && diffBody) {
           if (!diffBody.trim()) {
             throw new Error('Diff section is empty.');
           }
           applyDiffBody(diffBody, options);
-        } else if (options.autoApplySafe && diffBody) {
+          if (!options.applyCheck) applied = true;
+        } else if (!handledByTui && options.autoApplySafe && diffBody) {
           const changedLines = countChangedLines(diffBody);
           if (changedLines <= options.autoApplyMaxLines) {
             formatWarning(`Auto-apply safe: applying tiny diff (${changedLines} changed line${changedLines === 1 ? '' : 's'}).`);
             applyDiffBody(diffBody, { ...options, applyCheck: false });
+            applied = true;
           } else {
             formatWarning(`Auto-apply safe skipped: ${changedLines} changed lines exceeds limit (${options.autoApplyMaxLines}).`);
           }
         }
 
         if (options.test) {
-          if (!options.apply && !options.autoApplySafe) {
+          if (!applied) {
             formatWarning('Skipping tests: --test requires --apply or --auto-apply-safe.');
           } else {
             const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
@@ -1888,6 +2049,7 @@ providersCmd
   .option('--active', 'Show only the active provider')
   .option('--json', 'Output JSON')
   .option('--jsonl', 'Output JSON Lines')
+  .option('--perf', 'Include provider performance metrics')
   .option('--hint-only', 'Output only missing-key hints (CI-friendly)')
   .option('--env', 'Print export lines for provider API keys')
   .option('--missing', 'Show only providers missing API keys')
@@ -1897,6 +2059,7 @@ providersCmd
     const allConfig = getAllConfig();
     const activeProvider = allConfig.provider || 'ollama';
 
+    const perf = options.perf ? getProviderMetrics() : {};
     let list = presets.map(preset => {
       const envKey = preset.apiKeyEnv || '';
       const configKey = preset.apiKeyConfig || '';
@@ -1906,6 +2069,7 @@ providersCmd
       const hasKey = (preset.type === 'ollama' || preset.type === 'lmstudio')
         ? true
         : Boolean(envValue || cfgValue);
+      const perfEntry = perf[preset.id];
       return {
         id: preset.id,
         label: preset.label || preset.id,
@@ -1917,6 +2081,7 @@ providersCmd
         hasKey,
         active: preset.id === activeProvider,
         deprecated: Boolean(preset.deprecated),
+        perf: perfEntry || null,
       };
     });
 
@@ -2023,6 +2188,13 @@ providersCmd
       const status = p.active ? chalk.green('active') : chalk.dim('idle');
       const keyStatus = p.hasKey ? chalk.green('key set') : chalk.yellow('key missing');
       console.log(`  ${chalk.cyan(p.id)} ${chalk.dim(`(${p.label})`)} — ${status}, ${keyStatus}`);
+      if (options.perf && p.perf) {
+        const avg = Number.isFinite(p.perf.avgLatencyMs) ? `${Math.round(p.perf.avgLatencyMs)}ms` : 'n/a';
+        const last = Number.isFinite(p.perf.lastLatencyMs) ? `${Math.round(p.perf.lastLatencyMs)}ms` : 'n/a';
+        const rate = Number.isFinite(p.perf.successRate) ? `${p.perf.successRate}% ok` : 'n/a';
+        const model = p.perf.lastModel ? ` · model ${p.perf.lastModel}` : '';
+        console.log(`    perf: avg ${avg} · last ${last} · ${rate}${model}`);
+      }
       if (options.details) {
         if (p.baseUrl) console.log(`    baseUrl: ${p.baseUrl}`);
         if (p.apiKeyEnv) console.log(`    env: ${p.apiKeyEnv}`);
@@ -2705,6 +2877,75 @@ themesCmd
   });
 
 // ─── Batch Command ──────────────────────────────────────
+
+program
+  .command('check <inputs...>')
+  .description('CI guardrails: fail if critical errors remain')
+  .option('--severity <level>', 'critical|error|warning', 'critical')
+  .option('--max-errors <n>', 'Max errors to scan', parseInt, 50)
+  .option('--json', 'Output JSON summary')
+  .option('--ci', 'Emit GitHub Actions annotations')
+  .action(async (inputs, options) => {
+    try {
+      const texts = [];
+      for (const input of inputs) {
+        if (input === '-') {
+          texts.push(await readStdin());
+        } else {
+          const data = await readFile(input, 'utf8');
+          texts.push(data);
+        }
+      }
+
+      const blocks = texts.flatMap(t => extractErrorBlocks(t, { maxBlocks: options.maxErrors }));
+      const levelOrder = { warning: 0, error: 1, critical: 2 };
+      const threshold = options.severity || 'critical';
+      const thresholdRank = levelOrder[threshold] ?? 2;
+      const findings = blocks.map((block) => {
+        const severity = classifySeverity(block);
+        return {
+          severity,
+          block,
+          location: extractLocation(block),
+        };
+      });
+      const failing = findings.filter(f => (levelOrder[f.severity] ?? 0) >= thresholdRank);
+
+      const summary = {
+        total: findings.length,
+        bySeverity: findings.reduce((acc, item) => {
+          acc[item.severity] = (acc[item.severity] || 0) + 1;
+          return acc;
+        }, {}),
+        threshold,
+        failing: failing.length,
+      };
+
+      if (options.json) {
+        console.log(JSON.stringify({ summary, failing }, null, 2));
+      } else if (options.ci || process.env.GITHUB_ACTIONS === 'true') {
+        failing.forEach((item) => {
+          const message = `${item.severity.toUpperCase()}: ${item.block.split('\\n')[0].slice(0, 200)}`;
+          console.log(buildAnnotation({ level: 'error', message, ...item.location }));
+        });
+        const notice = `ErrPilot check: ${summary.failing}/${summary.total} at or above ${threshold}.`;
+        console.log(buildAnnotation({ level: summary.failing ? 'error' : 'notice', message: notice }));
+      } else {
+        if (summary.total === 0) {
+          formatSuccess('No error blocks detected.');
+        } else if (summary.failing === 0) {
+          formatSuccess(`No ${threshold}+ errors detected (${summary.total} scanned).`);
+        } else {
+          formatWarning(`${summary.failing} ${threshold}+ errors detected (${summary.total} scanned).`);
+        }
+      }
+
+      if (failing.length > 0) process.exitCode = 1;
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
 
 program
   .command('batch <inputs...>')

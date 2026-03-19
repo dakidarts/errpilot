@@ -24,6 +24,7 @@ from .detector import detect_language
 from .fix import build_fix_context
 from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner, get_available_themes, THEMES, format_debug
 from .ci import extract_location, build_annotation
+from .metrics import get_provider_metrics
 from . import __version__
 from .providers import (
     list_providers,
@@ -96,6 +97,17 @@ def apply_color_setting(no_color: bool) -> None:
         os.environ["ERRPILOT_NO_COLOR"] = "1"
     else:
         os.environ.pop("ERRPILOT_NO_COLOR", None)
+
+
+def classify_severity(text: str) -> str:
+    import re
+    critical = re.compile(r"(segmentation fault|core dumped|panic:|fatal|assertion failed|out of memory|stack overflow|heap corruption|use-?after-?free|data race|deadlock|security breach|CVE-\\d{4}-\\d+|SQL injection|remote code execution)", re.I)
+    error = re.compile(r"(error|exception|failed|traceback|typeerror|referenceerror|syntaxerror|nullpointer|segfault|panic|fatal)", re.I)
+    if critical.search(text):
+        return "critical"
+    if error.search(text):
+        return "error"
+    return "warning"
 
 
 def get_theme_config():
@@ -274,6 +286,9 @@ def analyze(
     custom_themes, custom_only = get_theme_config()
     if should_render_banner(json_out, raw, compact):
         render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
+    if watch and tui:
+        typer.echo("TUI review is disabled in --watch mode.")
+        tui = False
 
     extra_context = None
     if context:
@@ -354,6 +369,7 @@ def fix(
     apply_stage: bool = typer.Option(False, "--apply-stage"),
     apply_backup: Optional[Path] = typer.Option(None, "--apply-backup"),
     apply_rollback: bool = typer.Option(False, "--apply-rollback"),
+    tui: bool = typer.Option(False, "--tui"),
     test: Optional[str] = typer.Option(None, "--test"),
     watch: bool = typer.Option(False, "--watch"),
     watch_interval: float = typer.Option(1.0, "--watch-interval"),
@@ -433,6 +449,101 @@ def fix(
         if apply_stage:
             subprocess.run(["git", "add", "-A"], check=False)
 
+    def parse_unified_diff(diff_body: str):
+        lines = diff_body.splitlines()
+        files = []
+        current = None
+        current_hunk = None
+
+        def start_file(line: str):
+            nonlocal current, current_hunk
+            if current:
+                files.append(current)
+            current = {"header": [line], "hunks": [], "path": ""}
+            current_hunk = None
+
+        for line in lines:
+            if line.startswith("diff --git"):
+                start_file(line)
+                continue
+            if not current and (line.startswith("--- ") or line.startswith("+++ ")):
+                start_file("diff --git")
+            if not current:
+                continue
+            if line.startswith("@@"):
+                current_hunk = {"header": line, "lines": [line]}
+                current["hunks"].append(current_hunk)
+                continue
+            if current_hunk:
+                current_hunk["lines"].append(line)
+            else:
+                current["header"].append(line)
+                if line.startswith("+++ "):
+                    current["path"] = line.replace("+++ b/", "").replace("+++ ", "").strip()
+        if current:
+            files.append(current)
+        return files
+
+    def build_selected_diff(files, selected):
+        output = []
+        for file_idx, file in enumerate(files):
+            selected_hunks = [h for idx, h in enumerate(file["hunks"]) if selected.get(f"{file_idx}:{idx}")]
+            if not selected_hunks:
+                continue
+            output.extend(file["header"])
+            for hunk in selected_hunks:
+                output.extend(hunk["lines"])
+        return "\n".join(output).strip()
+
+    def run_fix_tui(files):
+        import curses
+        hunks = []
+        for f_idx, file in enumerate(files):
+            for h_idx, hunk in enumerate(file["hunks"]):
+                label = f"{file.get('path') or 'unknown'} {hunk['header']}"
+                hunks.append({"id": f"{f_idx}:{h_idx}", "label": label})
+        if not hunks:
+            return False, {}
+        selected = {h["id"]: True for h in hunks}
+
+        def draw(stdscr):
+            curses.curs_set(0)
+            index = 0
+            while True:
+                stdscr.erase()
+                rows, cols = stdscr.getmaxyx()
+                visible = max(5, rows - 6)
+                start = max(0, min(index - visible // 2, len(hunks) - visible))
+                end = min(len(hunks), start + visible)
+                stdscr.addnstr(0, 0, "ErrPilot Fix Review (TUI)", cols - 1)
+                stdscr.addnstr(1, 0, "↑/↓ move · space toggle · a toggle all · enter apply · q quit", cols - 1)
+                stdscr.addnstr(2, 0, "—" * min(cols - 1, 48), cols - 1)
+                line = 3
+                for i in range(start, end):
+                    mark = "[x]" if selected[hunks[i]["id"]] else "[ ]"
+                    cursor = ">" if i == index else " "
+                    stdscr.addnstr(line, 0, f"{cursor} {mark} {hunks[i]['label']}", cols - 1)
+                    line += 1
+                stdscr.refresh()
+                ch = stdscr.getch()
+                if ch in (ord('q'), 27):
+                    return False
+                if ch in (10, 13):
+                    return True
+                if ch == ord(' '):
+                    selected[hunks[index]["id"]] = not selected[hunks[index]["id"]]
+                if ch == ord('a'):
+                    all_selected = all(selected.values())
+                    for h in hunks:
+                        selected[h["id"]] = not all_selected
+                if ch == curses.KEY_UP:
+                    index = max(0, index - 1)
+                if ch == curses.KEY_DOWN:
+                    index = min(len(hunks) - 1, index + 1)
+
+        apply_selected = curses.wrapper(draw)
+        return apply_selected, selected
+
     def run_fix_once(text: str, tag: str = "fix"):
         context_payload = build_fix_context(
             text,
@@ -504,18 +615,37 @@ def fix(
         if diff_section:
             diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
 
-        if (apply or apply_check) and diff_body:
+        applied = False
+        handled_by_tui = False
+        if tui and diff_body:
+            files = parse_unified_diff(diff_body)
+            apply_selected, selected = run_fix_tui(files)
+            handled_by_tui = True
+            if apply_selected:
+                selected_diff = build_selected_diff(files, selected)
+                if selected_diff:
+                    apply_diff(selected_diff, check_only=False)
+                    applied = True
+                else:
+                    typer.echo("No hunks selected.")
+            else:
+                typer.echo("Fix review canceled.")
+
+        if not handled_by_tui and (apply or apply_check) and diff_body:
             apply_diff(diff_body, check_only=apply_check and not apply)
-        elif auto_apply_safe and diff_body:
+            if not apply_check:
+                applied = True
+        elif not handled_by_tui and auto_apply_safe and diff_body:
             changed = count_changed_lines(diff_body)
             if changed <= auto_apply_max_lines:
                 typer.echo(f"Auto-apply safe: applying tiny diff ({changed} changed line{'s' if changed != 1 else ''}).")
                 apply_diff(diff_body, check_only=False)
+                applied = True
             else:
                 typer.echo(f"Auto-apply safe skipped: {changed} changed lines exceeds limit ({auto_apply_max_lines}).")
 
         if test:
-            if not apply and not auto_apply_safe:
+            if not applied:
                 typer.echo("Skipping tests: --test requires --apply or --auto-apply-safe.")
             else:
                 res = subprocess.run(test, shell=True)
@@ -1006,12 +1136,14 @@ def providers_list(
     active: bool = typer.Option(False, "--active"),
     json_out: bool = typer.Option(False, "--json"),
     jsonl: bool = typer.Option(False, "--jsonl"),
+    perf: bool = typer.Option(False, "--perf"),
     env: bool = typer.Option(False, "--env"),
     missing: bool = typer.Option(False, "--missing"),
     details: bool = typer.Option(False, "--details"),
     hint_only: bool = typer.Option(False, "--hint-only"),
 ):
     presets = list_providers()
+    metrics = get_provider_metrics() if perf else {}
     all_cfg = get_all_config()
     active_provider = all_cfg.get("provider") or "ollama"
     items = []
@@ -1033,6 +1165,7 @@ def providers_list(
             "hasKey": has_key,
             "active": preset.id == active_provider,
             "deprecated": bool(preset.deprecated),
+            "perf": metrics.get(preset.id) if perf else None,
         })
 
     if not provider:
@@ -1129,6 +1262,14 @@ def providers_list(
         status = f"[{palette['success']}]active[/]" if p["active"] else f"[{palette['muted']}]idle[/]"
         key_status = f"[{palette['success']}]key set[/]" if p["hasKey"] else f"[{palette['accent']}]key missing[/]"
         console.print(f"  [{palette['primary']}]{p['id']}[/] [{palette['muted']}]({p['label']})[/] — {status}, {key_status}")
+        if perf and p.get("perf"):
+            perf_entry = p["perf"]
+            avg = int(perf_entry.get("avgLatencyMs", 0))
+            last = int(perf_entry.get("lastLatencyMs", 0))
+            rate = perf_entry.get("successRate", 0)
+            model = perf_entry.get("lastModel") or ""
+            model_label = f" · {model}" if model else ""
+            console.print(f"    perf: avg {avg}ms · last {last}ms · {rate}% ok{model_label}")
         if details:
             if p["baseUrl"]:
                 console.print(f"    baseUrl: {p['baseUrl']}")
@@ -2062,6 +2203,58 @@ def batch(
                     if debug:
                         formatted += "\n\n🧪 Debug\n" + format_debug(entry["result"]["meta"])
                     render_output(formatted, theme_name, compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
+
+
+@app.command()
+def check(
+    inputs: list[Path],
+    severity: str = typer.Option("critical", "--severity"),
+    max_errors: int = typer.Option(50, "--max-errors"),
+    json_out: bool = typer.Option(False, "--json"),
+    ci: bool = typer.Option(False, "--ci"),
+):
+    texts = []
+    for inp in inputs:
+        texts.append(inp.read_text())
+    blocks = []
+    for text in texts:
+        blocks.extend(extract_error_blocks(text, max_blocks=max_errors))
+        if len(blocks) >= max_errors:
+            break
+    level_order = {"warning": 0, "error": 1, "critical": 2}
+    threshold_rank = level_order.get(severity, 2)
+    findings = []
+    for block in blocks:
+        sev = classify_severity(block)
+        findings.append({"severity": sev, "block": block, "location": extract_location(block)})
+    failing = [f for f in findings if level_order.get(f["severity"], 0) >= threshold_rank]
+    summary = {
+        "total": len(findings),
+        "bySeverity": {
+            "warning": sum(1 for f in findings if f["severity"] == "warning"),
+            "error": sum(1 for f in findings if f["severity"] == "error"),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+        },
+        "threshold": severity,
+        "failing": len(failing),
+    }
+    if json_out:
+        typer.echo(json.dumps({"summary": summary, "failing": failing}, indent=2))
+    elif ci or os.getenv("GITHUB_ACTIONS") == "true":
+        for item in failing:
+            message = f"{item['severity'].upper()}: {item['block'].splitlines()[0][:200]}"
+            typer.echo(build_annotation(level="error", message=message, **item["location"]))
+        notice_level = "error" if failing else "notice"
+        typer.echo(build_annotation(level=notice_level, message=f"ErrPilot check: {summary['failing']}/{summary['total']} at or above {severity}."))
+    else:
+        if summary["total"] == 0:
+            render_output("No error blocks detected.", get_config("theme"), custom_themes={}, custom_only=False)
+        elif summary["failing"] == 0:
+            render_output(f"No {severity}+ errors detected ({summary['total']} scanned).", get_config("theme"), custom_themes={}, custom_only=False)
+        else:
+            render_error(f"{summary['failing']} {severity}+ errors detected ({summary['total']} scanned).", get_config("theme"))
+    if failing:
+        raise typer.Exit(1)
 
 
 @app.callback(invoke_without_command=True)

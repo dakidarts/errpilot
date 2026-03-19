@@ -192,6 +192,12 @@ errpilot fix error.log --apply --apply-stage
 errpilot fix error.log --apply --test npm test --apply-rollback
 ```
 
+### Interactive Fix Review (TUI)
+
+```bash
+errpilot fix error.log --tui
+```
+
 ---
 
 ## Live Fix Mode

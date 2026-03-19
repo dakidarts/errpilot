@@ -139,6 +139,7 @@ errpilot providers --active
 errpilot providers --provider openai --details
 errpilot providers --env
 errpilot providers --missing
+errpilot providers --perf
 errpilot providers --hint-only --missing # includes baseUrl/host in JSON/JSONL
 errpilot providers --json
 errpilot providers --jsonl
@@ -365,6 +366,7 @@ errpilot fix error.log --code-only         # Only patched code section
 errpilot fix error.log --out fix.txt       # Write output to file
 errpilot fix --stdin                       # Read log from stdin
 errpilot fix error.log --apply-check       # Validate diff applies cleanly
+errpilot fix error.log --tui               # Interactive Fix Review (select hunks)
 errpilot fix error.log --apply --apply-stage
 errpilot fix error.log --apply --apply-backup
 errpilot fix error.log --apply --apply-backup fix.patch
@@ -410,6 +412,7 @@ errpilot config set theme terminal-green
 
 ```bash
 errpilot diagnose        # Environment & provider check
+errpilot check build.log # CI guardrails: fail on critical errors
 errpilot cache clear     # Clear response cache
 ```
 

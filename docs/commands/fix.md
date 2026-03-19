@@ -133,6 +133,7 @@ errpilot fix project --goal "Review and patch the project"
 | `--apply-backup [file]` | Save diff before applying |
 | `--apply-rollback` | Revert if tests fail |
 | `--test <command...>` | Run tests after patching |
+| `--tui` | Interactive Fix Review (select hunks and apply) |
 
 ### Live Fix Options
 

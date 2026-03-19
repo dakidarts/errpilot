@@ -29,7 +29,7 @@ type State = {
   signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number; line?: number; cacheAgeMs?: number }>;
   signatureGroupBy: 'none' | 'language' | 'file';
   trendWindow: 'last10' | 'lastHour';
-  providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
+  providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean; perf?: { total: number; success: number; failure: number; avgLatencyMs: number; lastLatencyMs: number; successRate: number; lastModel?: string; latencies?: number[] } | null }>;
   providerAuto: Array<{ id: string; ok: boolean; host: string }>;
   providerAutoTs: number | null;
   providerDoctor: { provider: string; baseUrl?: string; message: string; ok?: boolean } | null;
@@ -430,6 +430,14 @@ const updateSetting = (key: string, value: any) => {
                   <div className="provider-meta">
                     {p.apiKeyEnv ? `Env: ${p.apiKeyEnv}` : 'No API key required'} · {p.apiKeySet ? 'Key set' : 'Key missing'}
                   </div>
+                  {p.perf && (
+                    <div className="provider-perf">
+                      <div className="provider-perf-line">
+                        {`Perf: avg ${Math.round(p.perf.avgLatencyMs || 0)}ms · ${p.perf.successRate ?? 0}% ok · last ${Math.round(p.perf.lastLatencyMs || 0)}ms${p.perf.lastModel ? ` · ${p.perf.lastModel}` : ''}`}
+                      </div>
+                      <div className="provider-sparkline">{renderSparkline(p.perf.latencies || [])}</div>
+                    </div>
+                  )}
                   <div className="provider-actions">
                     <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:doctor', provider: p.id })}>Doctor</button>
                     <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:models', provider: p.id })}>Models</button>
@@ -947,6 +955,21 @@ function renderSlider(
       />
     </label>
   );
+}
+
+function renderSparkline(values: number[]) {
+  if (!values || values.length === 0) return '—';
+  const recent = values.slice(-12);
+  const min = Math.min(...recent);
+  const max = Math.max(...recent);
+  const range = max - min || 1;
+  const blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+  return recent
+    .map((value) => {
+      const idx = Math.min(blocks.length - 1, Math.floor(((value - min) / range) * (blocks.length - 1)));
+      return blocks[idx];
+    })
+    .join('');
 }
 
 function filterTerminal(text: string, errorsOnly: boolean) {

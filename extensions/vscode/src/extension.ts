@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { analyzeErrorDetailed } from '../../packages/cli-node/src/engine.js';
 import { analyzeFixDetailed } from '../../packages/cli-node/src/engine.js';
 import { resolveProviderConfig, getConfig } from '../../packages/cli-node/src/config.js';
+import { getProviderMetrics } from '../../packages/cli-node/src/metrics.js';
 import { queryProvider } from '../../packages/cli-node/src/providers/index.js';
 import { isOllamaAvailable } from '../../packages/cli-node/src/providers/ollama.js';
 import { isLmStudioAvailable, listLmStudioModels } from '../../packages/cli-node/src/providers/lmstudio.js';
@@ -216,6 +217,9 @@ function postAll(panel: ErrPilotPanel, payload: unknown) {
 function postToOpenViews(payload: unknown) {
   ErrPilotPanel.getCurrent()?.postMessage(payload);
   sidebarProvider?.postMessage(payload);
+  if (payload && typeof payload === 'object' && (payload as any).type === 'result') {
+    providersProvider?.postProviders();
+  }
 }
 
 function setStatus(text: string) {
@@ -1249,6 +1253,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     if (!this.view) return;
     const active = resolveProviderConfig(buildEngineOptions());
     const presets = listProviderPresets();
+    const metrics = getProviderMetrics();
     const items = presets.map((preset) => {
       const apiKey = preset.apiKeyConfig ? getConfig(preset.apiKeyConfig) : '';
       const envKey = preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : '';
@@ -1260,6 +1265,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
         apiKeyEnv: preset.apiKeyEnv || '',
         apiKeySet: Boolean(envKey || apiKey),
         active: preset.id === active.provider,
+        perf: metrics[preset.id] || null,
       };
     });
     void this.view.webview.postMessage({ type: 'providers:data', items });

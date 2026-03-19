@@ -162,6 +162,7 @@ errpilot fix error.log --apply --test npm test
 | `--apply-backup [file]` | Save diff to a file before applying |
 | `--apply-rollback` | Revert applied changes if tests fail |
 | `--test <command...>` | Run tests after patch generation |
+| `--tui` | Interactive Fix Review (select hunks, apply) |
 
 **Project Mode (`fix pwd`)**:
 
@@ -182,6 +183,18 @@ Additional options:
 | `--security` | Focus on defensive security hardening |
 
 See [Fix Command](commands/fix.md) for details.
+
+---
+
+### `errpilot check <logs...>`
+
+CI guardrails: fail when critical errors remain.
+
+```bash
+errpilot check build.log --severity critical --ci
+```
+
+See [Check Command](commands/check.md) for details.
 
 ---
 
@@ -225,6 +238,7 @@ errpilot providers
 errpilot providers --details
 errpilot providers --active
 errpilot providers --json
+errpilot providers --perf
 errpilot providers --hint-only --missing
 errpilot providers --jsonl
 errpilot providers --hint-only --jsonl --missing
@@ -261,6 +275,7 @@ errpilot providers --hint-only --jsonl --missing
 | `--env` | Print export lines for provider API keys |
 | `--missing` | Show only providers missing API keys |
 | `--details` | Include all fields |
+| `--perf` | Include provider performance metrics |
 
 #### `errpilot providers doctor`
 
@@ -601,6 +616,9 @@ errpilot fix error.log --apply --test npm test
 # With rollback on test failure
 errpilot fix error.log --apply --test npm test --apply-rollback
 
+# Interactive Fix Review (TUI)
+errpilot fix error.log --tui
+
 # Live Fix (watch a log and refresh diff automatically)
 errpilot fix error.log --watch
 
@@ -616,6 +634,13 @@ errpilot batch build.log test.log
 
 # Summary only
 errpilot batch build.log --summary-only
+```
+
+### CI Guardrails
+
+```bash
+# Fail CI if critical errors remain
+errpilot check build.log --severity critical --ci
 ```
 
 ---
