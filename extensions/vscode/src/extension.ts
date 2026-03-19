@@ -216,7 +216,7 @@ async function previewSignature(signature: string) {
     if (diff) {
       lastDiff = { text: diff, baseDir: cwd };
       postToOpenViews({ type: 'result', text: result.formatted, diff, diffFiles: parsePatchBlocks(diff) });
-      await showDiffPreview(diff, cwd);
+      await showDiffPreview(diff, cwd, entry.filePath);
     } else {
       void vscode.window.showWarningMessage('No diff found for this signature.');
     }
@@ -242,6 +242,26 @@ async function applySignatureFix(signature: string) {
     return;
   }
   lastDiff = { text: diff, baseDir: cwd };
+  await applyPatchToWorkspace(diff);
+}
+
+async function previewAndApplySignature(signature: string) {
+  const entry = recentRunDetails.find((item) => item.signature === signature);
+  if (!entry || !entry.sample) {
+    void vscode.window.showWarningMessage('No stored sample for this signature.');
+    return;
+  }
+  const cwd = entry.filePath ? getRunCwd(entry.filePath) : getRunCwd();
+  const result = await runErrpilotFix(entry.sample, cwd);
+  const diff = extractDiff(result.raw);
+  if (!diff) {
+    void vscode.window.showWarningMessage('No diff found for this signature.');
+    return;
+  }
+  lastDiff = { text: diff, baseDir: cwd };
+  await showDiffPreview(diff, cwd, entry.filePath);
+  const confirm = await vscode.window.showWarningMessage(`Apply fix for ${signature}?`, 'Apply', 'Cancel');
+  if (confirm !== 'Apply') return;
   await applyPatchToWorkspace(diff);
 }
 
@@ -421,6 +441,9 @@ class ErrPilotPanel {
       if (message?.type === 'signature:preview') {
         void previewSignature(message.signature);
       }
+      if (message?.type === 'signature:applyPreview') {
+        void previewAndApplySignature(message.signature);
+      }
       if (message?.type === 'signature:apply') {
         void applySignatureFix(message.signature);
       }
@@ -479,6 +502,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'signature:preview') {
         void previewSignature(message.signature);
+      }
+      if (message?.type === 'signature:applyPreview') {
+        void previewAndApplySignature(message.signature);
       }
       if (message?.type === 'signature:apply') {
         void applySignatureFix(message.signature);
@@ -702,6 +728,11 @@ async function switchProvider(providerId: string) {
     if (defaultModel) {
       await cfg.update('model', defaultModel, vscode.ConfigurationTarget.Global);
     }
+  }
+  try {
+    await providersProvider?.postDoctor(providerId);
+  } catch {
+    // ignore
   }
   providersProvider?.postProviders();
   settingsProvider?.postSettings();
@@ -1161,6 +1192,20 @@ async function showDiffPreview(diff: string, baseDir?: string, preferFile?: stri
   const originalDoc = await vscode.workspace.openTextDocument(originalPath);
   const patchedDoc = await vscode.workspace.openTextDocument({ content: patched, language: originalDoc.languageId });
   await vscode.commands.executeCommand('vscode.diff', originalDoc.uri, patchedDoc.uri, 'ErrPilot: Proposed Fix');
+  const line = extractFirstHunkLine(first.patch);
+  if (line) {
+    const editor = await vscode.window.showTextDocument(patchedDoc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
+    const pos = new vscode.Position(Math.max(0, line - 1), 0);
+    editor.selection = new vscode.Selection(pos, pos);
+    editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+  }
+}
+
+function extractFirstHunkLine(patch: string): number | null {
+  const match = patch.match(/\\+\\+\\+\\s+b\\/[^\\n]+\\n@@\\s*-\\d+(?:,\\d+)?\\s+\\+(\\d+)/);
+  if (match) return Number(match[1]);
+  const alt = patch.match(/@@\\s*-\\d+(?:,\\d+)?\\s+\\+(\\d+)/);
+  return alt ? Number(alt[1]) : null;
 }
 
 export function activate(context: vscode.ExtensionContext) {

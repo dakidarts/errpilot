@@ -460,6 +460,7 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
               <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
               <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
               <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:preview', signature: item.signature })}>Preview Diff</button>
+              <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:applyPreview', signature: item.signature })}>Apply (Preview)</button>
               {item.filePath && (
                 <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:openFile', filePath: item.filePath, line: item.line })}>Open File</button>
               )}
@@ -490,6 +491,7 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
                 <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
                 <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
                 <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:preview', signature: item.signature })}>Preview Diff</button>
+                <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:applyPreview', signature: item.signature })}>Apply (Preview)</button>
                 {item.filePath && (
                   <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:openFile', filePath: item.filePath, line: item.line })}>Open File</button>
                 )}
