@@ -33,6 +33,7 @@ type State = {
   diagnostics: string;
   workspaceTrusted: boolean;
   trustPendingApply: boolean;
+  lastUpdated: string;
 };
 
 const initialState: State = {
@@ -63,6 +64,7 @@ const initialState: State = {
   diagnostics: 'Diagnostics will appear here.',
   workspaceTrusted: true,
   trustPendingApply: false,
+  lastUpdated: '',
 };
 
 function App() {
@@ -107,15 +109,23 @@ function App() {
             }));
           }
         }
-        if (message.type === 'result') {
+        const pulse = (key: string) => {
           setTimeout(() => {
-            document.querySelectorAll('.card[data-pulse]').forEach((el) => {
-              el.classList.remove('pulse');
-              void (el as HTMLElement).offsetWidth;
-              el.classList.add('pulse');
-            });
+            const el = document.querySelector(`.card[data-pulse="${key}"]`);
+            if (!el) return;
+            el.classList.remove('pulse');
+            void (el as HTMLElement).offsetWidth;
+            el.classList.add('pulse');
+            setState((prev) => ({ ...prev, lastUpdated: key }));
           }, 50);
+        };
+        if (message.type === 'result') {
+          pulse('result');
+          if (message.diff) pulse('diff');
+          if (Array.isArray(message.diffFiles) && message.diffFiles.length) pulse('fix');
         }
+        if (message.type === 'terminal') pulse('terminal');
+        if (message.type === 'signatures') pulse('signatures');
         if (message.type === 'steps') next.steps = message.text || 'Idle';
         if (message.type === 'recent') next.recent = message.text || 'No runs yet.';
         if (message.type === 'terminal') next.terminal = message.text || 'No terminal summary yet.';
@@ -464,7 +474,7 @@ function App() {
           </div>
         </div>
         <div className="card interactive" data-pulse="result">
-          <div className="card-title">Result</div>
+          <div className="card-title">Result {state.lastUpdated === 'result' && <span className="new-dot" />}</div>
           <pre className="mono">{state.result}</pre>
         </div>
         <div className="card">
@@ -476,7 +486,7 @@ function App() {
           <pre className="mono">{state.recent}</pre>
         </div>
         <div className="card interactive" data-pulse="signatures">
-          <div className="card-title">Error Signatures</div>
+          <div className="card-title">Error Signatures {state.lastUpdated === 'signatures' && <span className="new-dot" />}</div>
           <div className="toggle-row">
             <label>
               <input type="radio" name="sig-group" checked={state.signatureGroupBy === 'language'} onChange={() => setState((prev) => ({ ...prev, signatureGroupBy: 'language' }))} />
@@ -508,7 +518,7 @@ function App() {
           {renderSignatureChart(state.signatureItems, state.trendWindow)}
         </div>
         <div className="card interactive" data-pulse="terminal">
-          <div className="card-title">Terminal Summary</div>
+          <div className="card-title">Terminal Summary {state.lastUpdated === 'terminal' && <span className="new-dot" />}</div>
           <pre className="mono">{state.terminal}</pre>
           <div className="actions">
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'summarizeTerminal' })}>Summarize</button>
@@ -529,7 +539,7 @@ function App() {
           <pre className="mono terminal-live">{filterTerminal(state.terminalLive, state.terminalErrorsOnly)}</pre>
         </div>
         <div className="card interactive" data-pulse="diff">
-          <div className="card-title">Diff</div>
+          <div className="card-title">Diff {state.lastUpdated === 'diff' && <span className="new-dot" />}</div>
           <pre className="mono">{state.diff}</pre>
           <div className="actions">
             <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff })}>Apply</button>
@@ -537,7 +547,7 @@ function App() {
           </div>
         </div>
         <div className="card interactive" data-pulse="fix">
-          <div className="card-title">Fix Review</div>
+          <div className="card-title">Fix Review {state.lastUpdated === 'fix' && <span className="new-dot" />}</div>
           {!state.workspaceTrusted && (
             <div className="trust-banner inline">
               <div>

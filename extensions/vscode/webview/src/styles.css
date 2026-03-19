@@ -277,6 +277,16 @@ body {
   margin-bottom: 8px;
 }
 
+.new-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  margin-left: 6px;
+  background: var(--vscode-button-background);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--vscode-button-background) 45%, transparent);
+}
+
 .card-desc {
   font-size: 11px;
   color: var(--vscode-descriptionForeground);
