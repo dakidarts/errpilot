@@ -1864,6 +1864,10 @@ providersCmd
       list = list.filter(p => !p.hasKey);
     }
 
+    if (options.hintOnly) {
+      list = list.filter(p => !p.hasKey);
+    }
+
     if (options.jsonl && options.hintOnly) {
       list
         .filter(p => !p.hasKey)
@@ -2029,6 +2033,7 @@ providersCmd
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '', latencyMs: check.latencyMs ?? null };
         if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = host;
+        result.host = host;
       } else if (p.type === 'lmstudio') {
         const host = options.baseUrl || allConfig.lmstudioHost || 'http://localhost:1234';
         try {
@@ -2047,6 +2052,7 @@ providersCmd
           result = { ...result, ok: false, hasModel: null, message: err.message };
         }
         result.baseUrl = host;
+        result.host = host;
         if (options.probe) {
           const probe = await probeLmStudio({ host, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
@@ -2058,6 +2064,7 @@ providersCmd
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '', latencyMs: check.latencyMs ?? null };
         if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = p.baseUrl;
+        result.host = p.baseUrl || '';
         if (options.probe) {
           const probe = await probeGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
@@ -2069,6 +2076,7 @@ providersCmd
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '', latencyMs: check.latencyMs ?? null };
         if (options.allModels && check.models) result.models = check.models;
         result.baseUrl = p.baseUrl;
+        result.host = p.baseUrl || '';
         if (options.probe) {
           const probe = await probeOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
@@ -2079,6 +2087,7 @@ providersCmd
         const ok = Boolean(p.apiKey);
         result = { ...result, ok, hasModel: null, message: ok ? 'auth key set (connectivity check not supported)' : 'API key missing' };
         result.baseUrl = p.baseUrl;
+        result.host = p.baseUrl || '';
         if (options.probe) {
           const probe = await probeAnthropic({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
@@ -2129,6 +2138,8 @@ providersCmd
         }
         if (list.length) {
           const payload = { id: r.id, hints: list };
+          if (r.baseUrl) payload.baseUrl = r.baseUrl;
+          if (r.host) payload.host = r.host;
           if (options.latency) {
             payload.latencyMs = r.latencyMs ?? null;
             payload.probeLatencyMs = r.probeLatencyMs ?? null;

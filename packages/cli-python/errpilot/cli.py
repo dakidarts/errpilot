@@ -992,6 +992,9 @@ def providers_list(
     if missing:
         items = [p for p in items if not p["hasKey"]]
 
+    if hint_only:
+        items = [p for p in items if not p["hasKey"]]
+
     if jsonl and hint_only:
         for p in items:
             if p.get("hasKey"):
@@ -1218,7 +1221,12 @@ def providers_doctor(
             if fix and item.get("suggestions"):
                 hints.extend(item.get("suggestions") or [])
             if hints:
-                payload = {"provider": item.get("provider"), "hints": hints}
+                payload = {
+                    "provider": item.get("provider"),
+                    "hints": hints,
+                    "base_url": item.get("base_url"),
+                    "host": item.get("host"),
+                }
                 if latency:
                     payload["probe_latency_ms"] = item.get("probe_latency_ms")
                     payload["models_latency_ms"] = item.get("models_latency_ms")
