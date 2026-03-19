@@ -2,6 +2,7 @@ from __future__ import annotations
 
 PROMPT_VERSION = "3"
 FIX_PROMPT_VERSION = "1"
+PROMPT_CACHE_VERSION = 1
 
 _PROMPT_CACHE: list[tuple[str, str]] | None = None
 _PROMPT_META_CACHE: list[dict] | None = None
@@ -97,25 +98,110 @@ def build_fix_prompt(error_text: str, detection: dict, plugin_context: str | Non
 
 def _load_prompt_index() -> list[tuple[str, str]]:
     global _PROMPT_CACHE
+    global _PROMPT_META_CACHE
     if _PROMPT_CACHE is not None:
         return _PROMPT_CACHE
     import os
+    import json
     from pathlib import Path
     base = os.getenv("ERRPILOT_PROMPTS_DIR")
     root = Path(base) if base else (Path(__file__).resolve().parents[3] / "prompts")
     if not root.exists():
         _PROMPT_CACHE = []
         return _PROMPT_CACHE
-    items: list[tuple[str, str]] = []
+    cache_path = root / ".errpilot-prompt-index.json"
+    files: list[dict] = []
     for path in root.glob("*.md"):
         name = path.stem.lower()
         if not name:
             continue
         try:
-            items.append((name, path.read_text()))
+            stat = path.stat()
+            files.append({"name": name, "mtimeMs": stat.st_mtime * 1000, "size": stat.st_size})
+        except Exception:
+            continue
+
+    def _write_cache(entries: list[dict], meta: list[dict]) -> None:
+        payload = {
+            "version": PROMPT_CACHE_VERSION,
+            "generatedAt": int(__import__("time").time() * 1000),
+            "files": files,
+            "items": entries,
+        }
+        try:
+            cache_path.write_text(json.dumps(payload, indent=2))
+        except Exception:
+            pass
+
+    if cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text())
+            if cached.get("version") == PROMPT_CACHE_VERSION and isinstance(cached.get("files"), list) and isinstance(cached.get("items"), list):
+                cached_files = {f.get("name"): f for f in cached.get("files") or []}
+                if len(cached_files) == len(files):
+                    valid = True
+                    for file in files:
+                        current = cached_files.get(file.get("name"))
+                        if not current:
+                            valid = False
+                            break
+                        if float(current.get("mtimeMs", -1)) != float(file.get("mtimeMs", -2)):
+                            valid = False
+                            break
+                        if int(current.get("size", -1)) != int(file.get("size", -2)):
+                            valid = False
+                            break
+                    if valid:
+                        items = []
+                        meta_items = []
+                        for entry in cached.get("items") or []:
+                            name = entry.get("name")
+                            content = entry.get("content")
+                            if not name or content is None:
+                                continue
+                            items.append((str(name).lower(), content))
+                            meta_items.append({
+                                "name": str(name).lower(),
+                                "title": (entry.get("meta") or {}).get("title", ""),
+                                "tags": (entry.get("meta") or {}).get("tags", []) or [],
+                                "summary": entry.get("summary", ""),
+                            })
+                        _PROMPT_CACHE = items
+                        _PROMPT_META_CACHE = meta_items
+                        return items
+        except Exception:
+            pass
+
+    items: list[tuple[str, str]] = []
+    meta_items: list[dict] = []
+    for path in root.glob("*.md"):
+        name = path.stem.lower()
+        if not name:
+            continue
+        try:
+            content = path.read_text()
+            meta, body = _parse_frontmatter(content)
+            tags = meta.get("tags") if isinstance(meta.get("tags"), list) else []
+            summary = _summarize_body(body)
+            items.append((name, content))
+            meta_items.append({"name": name, "title": meta.get("title", ""), "tags": tags or [], "summary": summary})
         except Exception:
             continue
     _PROMPT_CACHE = items
+    _PROMPT_META_CACHE = meta_items
+    meta_by_name = {m.get("name"): m for m in meta_items}
+    entries: list[dict] = []
+    for name, content in items:
+        meta = meta_by_name.get(name) or {}
+        entries.append(
+            {
+                "name": name,
+                "content": content,
+                "meta": {"title": meta.get("title", ""), "tags": meta.get("tags", []) or []},
+                "summary": meta.get("summary", ""),
+            }
+        )
+    _write_cache(entries, meta_items)
     return items
 
 
@@ -162,6 +248,14 @@ def _summarize_body(body: str) -> str:
         if text:
             return text[:140]
     return ""
+
+
+def get_prompts_dir() -> str:
+    import os
+    from pathlib import Path
+    base = os.getenv("ERRPILOT_PROMPTS_DIR")
+    root = Path(base) if base else (Path(__file__).resolve().parents[3] / "prompts")
+    return str(root)
 
 
 def list_prompt_template_meta() -> list[dict]:

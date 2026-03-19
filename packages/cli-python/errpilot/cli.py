@@ -37,7 +37,7 @@ from .providers import (
 )
 from .batch import extract_error_blocks
 from .plugins import list_plugins
-from .prompt import list_prompt_template_meta, get_prompt_template
+from .prompt import list_prompt_template_meta, get_prompt_template, get_prompts_dir
 
 app = typer.Typer(add_completion=False, help="AI-powered CLI to explain errors and suggest fixes.")
 config_app = typer.Typer(add_completion=False)
@@ -836,22 +836,58 @@ def run(
 def diagnose(json_out: bool = typer.Option(False, "--json")):
     cfg = get_all_config()
     resolved = resolve_provider_config(None, None, None, None)
+    prompt_count = 0
+    try:
+        prompt_count = len(list_prompt_template_meta())
+    except Exception:
+        prompt_count = 0
+    prompt_dir = get_prompts_dir()
+    provider_ready = False
+    provider_type = resolved.get("type")
+    base_url = resolved.get("base_url") or ""
+    host = resolved.get("host") or ""
+    if provider_type == "ollama":
+        try:
+            provider_ready = probe_ollama(resolved["host"], resolved["model"])  # type: ignore[arg-type]
+        except Exception:
+            provider_ready = False
+    elif provider_type == "lmstudio":
+        try:
+            provider_ready = probe_lmstudio(resolved["host"], resolved["model"])  # type: ignore[arg-type]
+        except Exception:
+            provider_ready = False
+    else:
+        provider_ready = bool(resolved.get("api_key"))
     payload = {
         "python": sys.version.split()[0],
         "provider": resolved["provider"],
         "model": resolved["model"],
+        "providerType": provider_type,
+        "providerReady": provider_ready,
+        "baseUrl": base_url,
+        "host": host,
         "cache": bool(cfg.get("cache")),
+        "cacheTtlHours": cfg.get("cache_ttl_hours"),
         "redaction": bool(cfg.get("redact")),
         "platform": sys.platform,
+        "promptCount": prompt_count,
+        "promptDir": prompt_dir,
     }
     if json_out:
         typer.echo(json.dumps(payload, indent=2))
         return
     typer.echo("\n🩺 ErrPilot Diagnostics")
     typer.echo(f"Node: python {sys.version.split()[0]}")
-    typer.echo(f"Provider: {resolved['provider']}")
+    typer.echo(f"Provider: {resolved['provider']} ({provider_type})")
     typer.echo(f"Model: {resolved['model']}")
+    typer.echo(f"Provider ready: {'yes' if provider_ready else 'no'}")
+    if base_url:
+        typer.echo(f"Base URL: {base_url}")
+    if host:
+        typer.echo(f"Host: {host}")
     typer.echo(f"Cache: {'enabled' if cfg.get('cache') else 'disabled'}")
+    typer.echo(f"Prompts: {prompt_count} templates")
+    typer.echo(f"Prompts dir: {prompt_dir}")
     typer.echo("")
 
 
@@ -1031,6 +1067,7 @@ def providers_doctor(
             "model": cfg["model"],
             "type": cfg["type"],
             "base_url": cfg.get("base_url"),
+            "host": cfg.get("host"),
             "api_key_set": bool(cfg.get("api_key")) if cfg["type"] not in ("ollama", "lmstudio") else True,
         }
         if probe:
@@ -1093,6 +1130,10 @@ def providers_doctor(
     for item in results:
         typer.echo(f"Provider: {item['provider']}")
         typer.echo(f"Model: {item['model']}")
+        if item.get("base_url"):
+            typer.echo(f"Base URL: {item['base_url']}")
+        if item.get("host"):
+            typer.echo(f"Host: {item['host']}")
         if item["type"] in ("ollama", "lmstudio"):
             typer.echo("Local provider configured.")
         else:

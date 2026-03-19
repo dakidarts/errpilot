@@ -26,7 +26,7 @@ import { buildFixContext, buildPwdContext } from '../src/fix.js';
 import { detectLanguage } from '../src/detector.js';
 import { listProviderPresets } from '../src/providers/presets.js';
 import { buildContextFromPaths } from '../src/context.js';
-import { listPromptTemplateMeta, getPromptTemplate } from '../src/prompts.js';
+import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir } from '../src/prompts.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -107,6 +107,13 @@ async function runDiagnostics({ json = false } = {}) {
   const resolved = resolveProviderConfig({});
   const provider = resolved.provider || 'ollama';
   const model = resolved.model || '';
+  const promptDir = getPromptsDir();
+  let promptCount = 0;
+  try {
+    promptCount = listPromptTemplateMeta().length;
+  } catch {
+    promptCount = 0;
+  }
   let providerReady = false;
 
   if (!json) {
@@ -115,10 +122,12 @@ async function runDiagnostics({ json = false } = {}) {
     console.log(chalk.dim('  ─'.repeat(28)));
     console.log(`  Node: ${process.version}`);
     console.log(`  Platform: ${process.platform} ${process.arch}`);
-    console.log(`  Provider: ${provider}`);
+    console.log(`  Provider: ${provider} (${resolved.type})`);
     console.log(`  Model: ${model || chalk.dim('(not set)')}`);
     console.log(`  Redaction: ${all.redact ? 'enabled' : 'disabled'}`);
     console.log(`  Cache: ${all.cache ? `enabled (${all.cacheTtlHours}h)` : 'disabled'}`);
+    console.log(`  Prompts: ${promptCount} templates`);
+    console.log(`  Prompts dir: ${promptDir}`);
   }
 
   if (resolved.type === 'ollama') {
@@ -158,11 +167,16 @@ async function runDiagnostics({ json = false } = {}) {
     console.log(JSON.stringify({
       provider,
       model,
+      providerType: resolved.type,
+      baseUrl: resolved.baseUrl || '',
+      host: resolved.host || '',
       providerReady,
       platform: `${process.platform} ${process.arch}`,
       node: process.version,
       cache: Boolean(all.cache),
       redaction: Boolean(all.redact),
+      promptCount,
+      promptDir,
     }, null, 2));
   } else {
     console.log('');

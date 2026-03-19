@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-function getPromptsDir() {
+export function getPromptsDir() {
   if (process.env.ERRPILOT_PROMPTS_DIR) {
     return process.env.ERRPILOT_PROMPTS_DIR;
   }
@@ -9,6 +9,48 @@ function getPromptsDir() {
 }
 
 let promptCache = null;
+const PROMPT_CACHE_VERSION = 1;
+
+function getPromptCachePath(dir) {
+  return path.join(dir, '.errpilot-prompt-index.json');
+}
+
+function readPromptCache(dir, files) {
+  const cachePath = getPromptCachePath(dir);
+  if (!fs.existsSync(cachePath)) return null;
+  try {
+    const raw = fs.readFileSync(cachePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.version !== PROMPT_CACHE_VERSION) return null;
+    if (!Array.isArray(parsed.files) || !Array.isArray(parsed.items)) return null;
+    const fileMap = new Map(files.map(f => [f.name, f]));
+    if (parsed.files.length !== files.length) return null;
+    for (const file of parsed.files) {
+      const current = fileMap.get(file.name);
+      if (!current) return null;
+      if (Number(file.mtimeMs) !== Number(current.mtimeMs)) return null;
+      if (Number(file.size) !== Number(current.size)) return null;
+    }
+    return parsed.items;
+  } catch {
+    return null;
+  }
+}
+
+function writePromptCache(dir, files, items) {
+  const cachePath = getPromptCachePath(dir);
+  const payload = {
+    version: PROMPT_CACHE_VERSION,
+    generatedAt: Date.now(),
+    files,
+    items,
+  };
+  try {
+    fs.writeFileSync(cachePath, JSON.stringify(payload, null, 2), 'utf8');
+  } catch {
+    // ignore
+  }
+}
 
 function parseFrontmatter(content = '') {
   const trimmed = String(content).trimStart();
@@ -62,13 +104,30 @@ function loadPromptIndex() {
   if (promptCache) return promptCache;
   const dir = getPromptsDir();
   if (!fs.existsSync(dir)) return [];
-  const files = fs.readdirSync(dir).filter(f => f.endsWith('.md'));
+  const files = fs.readdirSync(dir)
+    .filter(f => f.endsWith('.md'))
+    .map((file) => {
+      const full = path.join(dir, file);
+      const stat = fs.statSync(full);
+      return {
+        file,
+        name: path.basename(file, '.md').toLowerCase(),
+        full,
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+      };
+    })
+    .filter(f => f.name);
+  const cached = readPromptCache(dir, files.map(f => ({ name: f.name, mtimeMs: f.mtimeMs, size: f.size })));
+  if (cached) {
+    promptCache = cached;
+    return cached;
+  }
   const index = [];
   for (const file of files) {
-    const name = path.basename(file, '.md').toLowerCase();
-    if (!name) continue;
+    const name = file.name;
     try {
-      const content = fs.readFileSync(path.join(dir, file), 'utf8');
+      const content = fs.readFileSync(file.full, 'utf8');
       const parsed = parseFrontmatter(content);
       index.push({ name, content, meta: parsed.meta, summary: summarizeBody(parsed.body) });
     } catch {
@@ -76,6 +135,11 @@ function loadPromptIndex() {
     }
   }
   promptCache = index;
+  writePromptCache(
+    dir,
+    files.map(f => ({ name: f.name, mtimeMs: f.mtimeMs, size: f.size })),
+    index
+  );
   return index;
 }
 
