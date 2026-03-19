@@ -311,7 +311,7 @@ errpilot providers doctor --json
 **Example Output:**
 
 ```
-  🩺 Provider Doctor
+  🩺 Providers Doctor
   ───────────────────────
   ollama — ok, model: found
     baseUrl: http://localhost:11434
