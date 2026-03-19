@@ -17,7 +17,7 @@ type State = {
   diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; hunkPatches: string[]; selected: boolean }>;
   settings: Record<string, any> | null;
   signatures: string;
-  signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number; line?: number }>;
+  signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number; line?: number; cacheAgeMs?: number }>;
   signatureGroupBy: 'none' | 'language' | 'file';
   trendWindow: 'last10' | 'lastHour';
   providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
@@ -391,13 +391,19 @@ function App() {
                       {file.hunkPatches && file.hunkPatches.length > 0 && (
                         <div className="hunk-actions">
                           {file.hunkPatches.map((patch, pIdx) => (
-                            <button
-                              key={`${file.filePath}-hunk-${pIdx}`}
-                              className="secondary"
-                              onClick={() => vscode.postMessage({ type: 'applyDiff', diff: file.patch, hunkPatch: patch })}
-                            >
-                              Apply Hunk {pIdx + 1}
-                            </button>
+                            <div key={`${file.filePath}-hunk-${pIdx}`} className="hunk-action">
+                              <button
+                                className="secondary"
+                                onClick={() => vscode.postMessage({ type: 'previewDiff', filePath: file.filePath, patch: file.patch, hunkPatch: patch })}
+                              >
+                                Preview Hunk {pIdx + 1}
+                              </button>
+                              <button
+                                onClick={() => vscode.postMessage({ type: 'applyDiff', diff: file.patch, hunkPatch: patch })}
+                              >
+                                Apply Hunk {pIdx + 1}
+                              </button>
+                            </div>
                           ))}
                         </div>
                       )}
@@ -470,6 +476,7 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
           <div className="sig-item" key={`${item.signature}-${idx}`}>
             <div className="sig-main">{item.signature}</div>
             <div className="sig-meta">{item.label} · x{item.count} · {item.lastSeen}</div>
+            <div className="sig-meta">{item.cacheAgeMs !== undefined ? (item.cacheAgeMs < 10 * 60 * 1000 ? 'Cache: fresh' : 'Cache: stale') : 'Cache: none'}</div>
             <div className="sig-actions">
               <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
               <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
@@ -501,6 +508,7 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
             <div className="sig-item" key={`${item.signature}-${idx}`}>
               <div className="sig-main">{item.signature}</div>
               <div className="sig-meta">{item.label} · x{item.count} · {item.lastSeen}</div>
+              <div className="sig-meta">{item.cacheAgeMs !== undefined ? (item.cacheAgeMs < 10 * 60 * 1000 ? 'Cache: fresh' : 'Cache: stale') : 'Cache: none'}</div>
               <div className="sig-actions">
                 <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
                 <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>

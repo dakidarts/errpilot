@@ -65,7 +65,15 @@ function recordSignature(signature: string, label: string, options: { language?:
     });
     if (recentRunDetails.length > 10) recentRunDetails.pop();
   }
-  postToOpenViews({ type: 'signatures', items: recentRunDetails });
+  postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+}
+
+function enrichSignatureCache(items: typeof recentRunDetails) {
+  return items.map((item) => {
+    const cached = signatureDiffCache.get(item.signature);
+    const cacheAgeMs = cached ? Date.now() - cached.createdAt : undefined;
+    return { ...item, cacheAgeMs };
+  });
 }
 
 function postAll(panel: ErrPilotPanel, payload: unknown) {
@@ -454,7 +462,7 @@ class ErrPilotPanel {
       }
       if (message?.type === 'previewDiff') {
         if (message.filePath && message.patch) {
-          void showDiffPreview(message.patch, lastDiff?.baseDir, message.filePath);
+          void showDiffPreview(message.patch, lastDiff?.baseDir, message.filePath, message.hunkPatch);
         }
       }
       if (message?.type === 'summarizeTerminal') {
@@ -491,7 +499,7 @@ class ErrPilotPanel {
         this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
         this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
         this.panel.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
-        this.panel.webview.postMessage({ type: 'signatures', items: recentRunDetails });
+        this.panel.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
       }
     });
   }
@@ -516,7 +524,7 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'previewDiff') {
         if (message.filePath && message.patch) {
-          void showDiffPreview(message.patch, lastDiff?.baseDir, message.filePath);
+          void showDiffPreview(message.patch, lastDiff?.baseDir, message.filePath, message.hunkPatch);
         }
       }
       if (message?.type === 'summarizeTerminal') {
@@ -553,7 +561,7 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
         webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
         webviewView.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
         webviewView.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
-        webviewView.webview.postMessage({ type: 'signatures', items: recentRunDetails });
+        webviewView.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
       }
     });
   }
@@ -745,6 +753,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
       message = err?.message || 'Model list failed';
     }
     void this.view.webview.postMessage({ type: 'providers:models', provider: cfg.provider, models, message });
+    return models;
   }
 }
 
@@ -755,7 +764,17 @@ async function switchProvider(providerId: string) {
   await cfg.update('provider', providerId, vscode.ConfigurationTarget.Global);
   const preset = listProviderPresets().find((p) => p.id === providerId);
   if (preset?.modelConfig) {
-    const defaultModel = getConfig(preset.modelConfig) || '';
+    let defaultModel = getConfig(preset.modelConfig) || '';
+    if (!defaultModel) {
+      try {
+        const models = await (providersProvider?.postModels(providerId) as any);
+        if (Array.isArray(models) && models.length > 0) {
+          defaultModel = models[0];
+        }
+      } catch {
+        // ignore
+      }
+    }
     if (defaultModel) {
       await cfg.update('model', defaultModel, vscode.ConfigurationTarget.Global);
     }
@@ -1244,21 +1263,22 @@ function classifyRisk(filePath: string, added: number, removed: number, hunks: n
   return 'low';
 }
 
-async function showDiffPreview(diff: string, baseDir?: string, preferFile?: string) {
+async function showDiffPreview(diff: string, baseDir?: string, preferFile?: string, hunkPatch?: string) {
   const blocks = parsePatchBlocks(diff);
   if (!blocks.length) return;
   const first = preferFile ? blocks.find((b) => b.filePath === preferFile) || blocks[0] : blocks[0];
+  const patchToApply = hunkPatch || first.patch;
   const root = baseDir || getRunCwd();
   if (!root) return;
   const originalPath = path.isAbsolute(first.filePath) ? first.filePath : path.join(root, first.filePath);
   if (!fs.existsSync(originalPath)) return;
   const original = fs.readFileSync(originalPath, 'utf8');
-  const patched = applyUnifiedPatch(original, first.patch);
+  const patched = applyUnifiedPatch(original, patchToApply);
   if (patched === false) return;
   const originalDoc = await vscode.workspace.openTextDocument(originalPath);
   const patchedDoc = await vscode.workspace.openTextDocument({ content: patched, language: originalDoc.languageId });
   await vscode.commands.executeCommand('vscode.diff', originalDoc.uri, patchedDoc.uri, 'ErrPilot: Proposed Fix');
-  const line = extractFirstHunkLine(first.patch);
+  const line = extractFirstHunkLine(patchToApply);
   if (line) {
     const editor = await vscode.window.showTextDocument(patchedDoc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
     const pos = new vscode.Position(Math.max(0, line - 1), 0);

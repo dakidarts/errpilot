@@ -353,6 +353,11 @@ body {
   gap: 6px;
 }
 
+.hunk-action {
+  display: flex;
+  gap: 6px;
+}
+
 .stats {
   font-size: 11px;
   color: var(--vscode-descriptionForeground);
