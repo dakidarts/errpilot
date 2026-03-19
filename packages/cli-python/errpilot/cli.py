@@ -46,7 +46,11 @@ from .batch import extract_error_blocks
 from .plugins import list_plugins
 from .prompt import list_prompt_template_meta, get_prompt_template, get_prompts_dir, get_prompt_cache_info, clear_prompt_cache_file, rebuild_prompt_cache
 
-app = typer.Typer(add_completion=False, help="AI-powered CLI to explain errors and suggest fixes.")
+app = typer.Typer(
+    add_completion=False,
+    help="AI-powered CLI to explain errors and suggest fixes.",
+    epilog="Example: errpilot check build.log --severity critical",
+)
 config_app = typer.Typer(add_completion=False)
 providers_app = typer.Typer(add_completion=False)
 cache_app = typer.Typer(add_completion=False)
