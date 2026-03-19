@@ -153,6 +153,8 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  justify-content: space-between;
 }
 
 .setting-title {
@@ -205,6 +207,7 @@ body {
 
 .link-chip:hover {
   border-color: var(--vscode-textLink-foreground);
+  box-shadow: 0 0 6px rgba(0, 150, 255, 0.25);
 }
 
 .chip-icon {
