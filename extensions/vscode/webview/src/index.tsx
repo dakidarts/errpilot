@@ -33,7 +33,7 @@ type State = {
   diagnostics: string;
   workspaceTrusted: boolean;
   trustPendingApply: boolean;
-  lastUpdated: string;
+  recentUpdates: Record<string, number>;
 };
 
 const initialState: State = {
@@ -64,7 +64,7 @@ const initialState: State = {
   diagnostics: 'Diagnostics will appear here.',
   workspaceTrusted: true,
   trustPendingApply: false,
-  lastUpdated: '',
+  recentUpdates: {},
 };
 
 function App() {
@@ -116,7 +116,7 @@ function App() {
             el.classList.remove('pulse');
             void (el as HTMLElement).offsetWidth;
             el.classList.add('pulse');
-            setState((prev) => ({ ...prev, lastUpdated: key }));
+            setState((prev) => ({ ...prev, recentUpdates: { ...prev.recentUpdates, [key]: Date.now() } }));
           }, 50);
         };
         if (message.type === 'result') {
@@ -474,7 +474,7 @@ function App() {
           </div>
         </div>
         <div className="card interactive" data-pulse="result">
-          <div className="card-title">Result {state.lastUpdated === 'result' && <span className="new-dot" />}</div>
+          <div className="card-title">Result {renderNewDot(state.recentUpdates, 'result')}</div>
           <pre className="mono">{state.result}</pre>
         </div>
         <div className="card">
@@ -486,7 +486,7 @@ function App() {
           <pre className="mono">{state.recent}</pre>
         </div>
         <div className="card interactive" data-pulse="signatures">
-          <div className="card-title">Error Signatures {state.lastUpdated === 'signatures' && <span className="new-dot" />}</div>
+          <div className="card-title">Error Signatures {renderNewDot(state.recentUpdates, 'signatures')}</div>
           <div className="toggle-row">
             <label>
               <input type="radio" name="sig-group" checked={state.signatureGroupBy === 'language'} onChange={() => setState((prev) => ({ ...prev, signatureGroupBy: 'language' }))} />
@@ -518,7 +518,7 @@ function App() {
           {renderSignatureChart(state.signatureItems, state.trendWindow)}
         </div>
         <div className="card interactive" data-pulse="terminal">
-          <div className="card-title">Terminal Summary {state.lastUpdated === 'terminal' && <span className="new-dot" />}</div>
+          <div className="card-title">Terminal Summary {renderNewDot(state.recentUpdates, 'terminal')}</div>
           <pre className="mono">{state.terminal}</pre>
           <div className="actions">
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'summarizeTerminal' })}>Summarize</button>
@@ -539,7 +539,7 @@ function App() {
           <pre className="mono terminal-live">{filterTerminal(state.terminalLive, state.terminalErrorsOnly)}</pre>
         </div>
         <div className="card interactive" data-pulse="diff">
-          <div className="card-title">Diff {state.lastUpdated === 'diff' && <span className="new-dot" />}</div>
+          <div className="card-title">Diff {renderNewDot(state.recentUpdates, 'diff')}</div>
           <pre className="mono">{state.diff}</pre>
           <div className="actions">
             <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff })}>Apply</button>
@@ -547,7 +547,7 @@ function App() {
           </div>
         </div>
         <div className="card interactive" data-pulse="fix">
-          <div className="card-title">Fix Review {state.lastUpdated === 'fix' && <span className="new-dot" />}</div>
+          <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix')}</div>
           {!state.workspaceTrusted && (
             <div className="trust-banner inline">
               <div>
@@ -841,6 +841,15 @@ function renderCacheStatus(cacheAgeMs?: number) {
   const minutes = Math.round(cacheAgeMs / 60000);
   const freshness = cacheAgeMs < 10 * 60 * 1000 ? 'fresh' : 'stale';
   return `Cache: ${freshness} · ${minutes}m`;
+}
+
+function renderNewDot(recent: Record<string, number>, key: string) {
+  const last = recent[key];
+  if (!last) return null;
+  const age = Date.now() - last;
+  if (age > 4000) return null;
+  const fade = Math.max(0, 1 - age / 4000);
+  return <span className="new-dot" style={{ opacity: fade }} />;
 }
 
 function collectTags(items: Array<{ tags?: string[] }>) {
