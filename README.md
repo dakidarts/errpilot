@@ -138,6 +138,7 @@ errpilot providers --active
 errpilot providers --provider openai --details
 errpilot providers --env
 errpilot providers --missing
+errpilot providers --hint-only --missing
 errpilot providers --json
 ```
 
@@ -156,6 +157,7 @@ errpilot providers doctor --all-models 170
 errpilot providers doctor --hint-only --json
 errpilot providers doctor --latency --json
 errpilot providers doctor --latency --json --hint-only
+errpilot providers doctor --hint-only --jsonl
 errpilot providers doctor --json
 ```
 
@@ -204,6 +206,7 @@ errpilot prompts cache inspect
 errpilot prompts cache inspect --format table
 errpilot prompts cache inspect --format plain
 errpilot prompts cache inspect --format jsonl
+errpilot prompts cache inspect --format jsonl --no-header
 errpilot prompts cache rebuild
 errpilot prompts cache clear
 ```

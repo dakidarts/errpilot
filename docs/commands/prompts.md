@@ -79,6 +79,7 @@ errpilot prompts cache inspect --json
 errpilot prompts cache inspect --format table
 errpilot prompts cache inspect --format plain
 errpilot prompts cache inspect --format jsonl
+errpilot prompts cache inspect --format jsonl --no-header
 errpilot prompts cache rebuild
 errpilot prompts cache clear
 ```

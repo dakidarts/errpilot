@@ -225,6 +225,7 @@ errpilot providers
 errpilot providers --details
 errpilot providers --active
 errpilot providers --json
+errpilot providers --hint-only --missing
 ```
 
 **Options:**
@@ -234,6 +235,7 @@ errpilot providers --json
 | `--provider <id>` | Show details for a provider id |
 | `--active` | Show only the active provider |
 | `--json` | Output JSON |
+| `--hint-only` | Output missing-key hints only |
 | `--env` | Print export lines for provider API keys |
 | `--missing` | Show only providers missing API keys |
 | `--details` | Include all fields |
@@ -255,6 +257,7 @@ errpilot providers doctor --all-models 100
 errpilot providers doctor --hint-only --json
 errpilot providers doctor --latency --json
 errpilot providers doctor --latency --json --hint-only
+errpilot providers doctor --hint-only --jsonl
 errpilot providers doctor --json
 ```
 
@@ -267,8 +270,11 @@ errpilot providers doctor --json
 | `--model <name>` | Override model for checks |
 | `--timeout <ms>` | Request timeout in ms |
 | `--probe` | Send a tiny completion to validate auth + model |
+| `--latency` | Show latency timing in output |
+| `--hint-only` | Print only actionable hints (CI-friendly) |
 | `--all-models [limit]` | Print available model list |
 | `--json` | Output JSON |
+| `--jsonl` | Output JSON Lines |
 
 See [Providers Command](commands/providers.md) for details.
 
@@ -407,6 +413,7 @@ errpilot prompts cache inspect
 errpilot prompts cache inspect --format table
 errpilot prompts cache inspect --format plain
 errpilot prompts cache inspect --format jsonl
+errpilot prompts cache inspect --format jsonl --no-header
 errpilot prompts cache rebuild
 errpilot prompts cache clear
 ```

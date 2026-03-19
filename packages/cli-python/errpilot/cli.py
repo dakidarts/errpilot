@@ -1062,6 +1062,7 @@ def providers_doctor(
     probe: bool = typer.Option(False, "--probe"),
     latency: bool = typer.Option(False, "--latency"),
     hint_only: bool = typer.Option(False, "--hint-only"),
+    jsonl: bool = typer.Option(False, "--jsonl"),
     all_models: Optional[int] = typer.Option(None, "--all-models"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
     fix: bool = typer.Option(False, "--fix"),
@@ -1090,12 +1091,19 @@ def providers_doctor(
                 ("vllm", "http://localhost:8000/v1/models"),
                 ("localai", "http://localhost:8080/v1/models"),
             ]
-            for name, url in candidates:
-                try:
-                    res = requests.get(url, timeout=timeout / 1000)
-                    auto_results.append({"id": name, "url": url, "ok": res.ok, "status": res.status_code})
-                except Exception as exc:
-                    auto_results.append({"id": name, "url": url, "ok": False, "status": None, "error": str(exc)})
+    for name, url in candidates:
+        try:
+            start = time.time()
+            res = requests.get(url, timeout=timeout / 1000)
+            auto_results.append({
+                "id": name,
+                "url": url,
+                "ok": res.ok,
+                "status": res.status_code,
+                "latency_ms": int((time.time() - start) * 1000),
+            })
+        except Exception as exc:
+            auto_results.append({"id": name, "url": url, "ok": False, "status": None, "error": str(exc)})
         except Exception:
             auto_results = []
     for preset in list_items:
@@ -1175,6 +1183,50 @@ def providers_doctor(
                 item["suggestions"] = suggestions
         results.append(item)
 
+    if jsonl and hint_only:
+        for item in results:
+            hints = []
+            if item.get("missing_model") and item.get("model"):
+                hints.append(f'model "{item.get("model")}" not found')
+                hints.append("run: errpilot providers doctor --all-models")
+            if item.get("probe") is False:
+                hint = "probe failed"
+                if item.get("probe_error"):
+                    hint += f": {item.get('probe_error')}"
+                hints.append(hint)
+            if not item.get("api_key_set") and item.get("type") not in ("ollama", "lmstudio"):
+                hints.append("API key missing")
+            if fix and item.get("suggestions"):
+                hints.extend(item.get("suggestions") or [])
+            if hints:
+                payload = {"provider": item.get("provider"), "hints": hints}
+                if latency:
+                    payload["probe_latency_ms"] = item.get("probe_latency_ms")
+                    payload["models_latency_ms"] = item.get("models_latency_ms")
+                typer.echo(json.dumps(payload))
+        if auto and auto_results:
+            for entry in auto_results:
+                payload = {"type": "auto", **entry}
+                if not latency:
+                    payload.pop("latency_ms", None)
+                typer.echo(json.dumps(payload))
+        return
+
+    if jsonl:
+        for item in results:
+            payload = dict(item)
+            if not latency:
+                payload.pop("probe_latency_ms", None)
+                payload.pop("models_latency_ms", None)
+            typer.echo(json.dumps(payload))
+        if auto and auto_results:
+            for entry in auto_results:
+                payload = {"type": "auto", **entry}
+                if not latency:
+                    payload.pop("latency_ms", None)
+                typer.echo(json.dumps(payload))
+        return
+
     if json_out and hint_only:
         hints_payload = []
         for item in results:
@@ -1202,7 +1254,7 @@ def providers_doctor(
                 for entry in auto_results
             ]
         else:
-            auto_payload = auto_results
+            auto_payload = [{k: v for k, v in entry.items() if k != "latency_ms"} for entry in auto_results]
         typer.echo(json.dumps({"hints": hints_payload, "auto": auto_payload}, indent=2))
         return
 
@@ -1223,7 +1275,7 @@ def providers_doctor(
                 for entry in auto_results
             ]
         else:
-            auto_payload = auto_results
+            auto_payload = [{k: v for k, v in entry.items() if k != "latency_ms"} for entry in auto_results]
         typer.echo(json.dumps({"results": filtered, "auto": auto_payload}, indent=2))
         return
 
@@ -1722,6 +1774,7 @@ def prompts_tags(
 def prompts_cache_inspect(
     json_out: bool = typer.Option(False, "--json"),
     fmt: str = typer.Option("table", "--format"),
+    no_header: bool = typer.Option(False, "--no-header"),
 ):
     info = get_prompt_cache_info()
     age_seconds = None
@@ -1735,6 +1788,8 @@ def prompts_cache_inspect(
         typer.echo(json.dumps(payload))
         return
     if fmt.lower() == "plain":
+        if not no_header:
+            typer.echo("key\tvalue")
         for key, value in [
             ("dir", payload.get("dir")),
             ("file", payload.get("path")),

@@ -1742,6 +1742,7 @@ promptsCacheCmd
   .description('Show prompt cache metadata')
   .option('--json', 'Output JSON')
   .option('--format <mode>', 'Output format: table, plain, json, jsonl', 'table')
+  .option('--no-header', 'Omit header for table/plain output')
   .action((options) => {
     const info = getPromptCacheInfo();
     const ageSeconds = info.generatedAt ? Math.max(0, Math.floor((Date.now() - info.generatedAt) / 1000)) : null;
@@ -1763,17 +1764,25 @@ promptsCacheCmd
       ['age', ageSeconds === null ? 'n/a' : `${ageSeconds}s`],
     ];
     if (format === 'plain') {
+      if (!options.noHeader) {
+        console.log('key\tvalue');
+      }
       rows.forEach(([k, v]) => console.log(`${k}\t${v}`));
       return;
     }
-    console.log('');
-    console.log(chalk.bold.white('  🧊 Prompt Cache'));
-    console.log(chalk.dim('  ─'.repeat(22)));
+    if (!options.noHeader) {
+      console.log('');
+      console.log(chalk.bold.white('  🧊 Prompt Cache'));
+      console.log(chalk.dim('  ─'.repeat(22)));
+    }
     const maxKey = Math.max(...rows.map(r => r[0].length), 6);
     rows.forEach(([k, v]) => {
-      console.log(`  ${k.padEnd(maxKey)}  ${v}`);
+      const prefix = options.noHeader ? '' : '  ';
+      console.log(`${prefix}${k.padEnd(maxKey)}  ${v}`);
     });
-    console.log('');
+    if (!options.noHeader) {
+      console.log('');
+    }
   });
 
 promptsCacheCmd
@@ -1925,6 +1934,7 @@ providersCmd
   .option('--probe', 'Send a tiny completion to validate auth + model')
   .option('--latency', 'Show latency timing in output')
   .option('--hint-only', 'Print only actionable hints (CI-friendly)')
+  .option('--jsonl', 'Output JSON Lines (one per provider)')
   .option('--all-models [limit]', 'Print available model list when supported (optional limit)', parseInt)
   .option('--fix', 'Print suggested config commands')
   .option('--json', 'Output JSON')
@@ -1981,8 +1991,9 @@ providersCmd
       ];
       autoResults = await Promise.all(candidates.map(async (c) => {
         try {
+          const start = Date.now();
           const res = await fetchWithTimeout(c.url, { timeoutMs });
-          return { id: c.id, url: c.url, ok: res.ok, status: res.status };
+          return { id: c.id, url: c.url, ok: res.ok, status: res.status, latencyMs: Date.now() - start };
         } catch (err) {
           return { id: c.id, url: c.url, ok: false, status: null, error: err.message };
         }
@@ -2058,6 +2069,80 @@ providersCmd
       results.push(result);
     }
 
+    if (options.jsonl && options.hintOnly) {
+      results.forEach((r) => {
+        const list = [];
+        if (r.hasModel === false && r.model) {
+          list.push(`model "${r.model}" not found`);
+          list.push('run: errpilot providers doctor --all-models');
+        }
+        if (r.probeOk === false) {
+          list.push(`probe failed${r.probeMessage ? `: ${r.probeMessage}` : ''}`);
+        }
+        if (!r.ok && r.message) {
+          list.push(r.message);
+        }
+        if (options.fix) {
+          const preset = presets.find(p => p.id === r.id);
+          const cfgKey = preset?.apiKeyConfig;
+          const envKey = preset?.apiKeyEnv;
+          const modelKey = preset?.modelConfig;
+          if (preset && preset.type !== 'ollama' && preset.type !== 'lmstudio') {
+            if (!r.ok && r.message && !r.message.includes('model')) {
+              if (envKey) list.push(`export ${envKey}=YOUR_KEY`);
+              if (cfgKey) list.push(`errpilot config set ${cfgKey} YOUR_KEY`);
+            }
+          }
+          if (!r.model && modelKey) {
+            list.push(`errpilot config set ${modelKey} <model>`);
+          }
+          if (preset?.type === 'ollama' && r.ok === false) {
+            list.push('ollama serve');
+            list.push('errpilot config set ollamaHost http://localhost:11434');
+          }
+          if (preset?.type === 'lmstudio' && r.ok === false) {
+            list.push('Start LM Studio server on http://localhost:1234');
+            list.push('errpilot config set lmstudioHost http://localhost:1234');
+          }
+        }
+        if (list.length) {
+          const payload = { id: r.id, hints: list };
+          if (options.latency) {
+            payload.latencyMs = r.latencyMs ?? null;
+            payload.probeLatencyMs = r.probeLatencyMs ?? null;
+          }
+          console.log(JSON.stringify(payload));
+        }
+      });
+      if (options.auto && autoResults.length) {
+        autoResults.forEach((r) => {
+          const payload = { id: r.id, url: r.url, ok: r.ok, status: r.status };
+          if (options.latency) payload.latencyMs = r.latencyMs ?? null;
+          console.log(JSON.stringify({ type: 'auto', ...payload }));
+        });
+      }
+      return;
+    }
+
+    if (options.jsonl) {
+      results.forEach((r) => {
+        const out = { ...r };
+        if (!options.latency) {
+          delete out.latencyMs;
+          delete out.probeLatencyMs;
+        }
+        console.log(JSON.stringify(out));
+      });
+      if (options.auto && autoResults.length) {
+        autoResults.forEach((r) => {
+          const payload = { id: r.id, url: r.url, ok: r.ok, status: r.status };
+          if (options.latency) payload.latencyMs = r.latencyMs ?? null;
+          console.log(JSON.stringify({ type: 'auto', ...payload }));
+        });
+      }
+      return;
+    }
+
     if (options.json && options.hintOnly) {
       const hints = results.map((r) => {
         const list = [];
@@ -2101,7 +2186,7 @@ providersCmd
           ...r,
           latencyMs: Number.isFinite(r.latencyMs) ? r.latencyMs : undefined,
         }))
-        : autoResults;
+        : autoResults.map(r => ({ id: r.id, url: r.url, ok: r.ok, status: r.status }));
       console.log(JSON.stringify({ hints, auto: autoPayload }, null, 2));
       return;
     }
@@ -2120,7 +2205,7 @@ providersCmd
           ...r,
           latencyMs: Number.isFinite(r.latencyMs) ? r.latencyMs : undefined,
         }))
-        : autoResults;
+        : autoResults.map(r => ({ id: r.id, url: r.url, ok: r.ok, status: r.status }));
       console.log(JSON.stringify({ results: jsonResults, auto: autoPayload }, null, 2));
       return;
     }

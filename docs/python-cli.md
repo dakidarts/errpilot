@@ -424,6 +424,9 @@ errpilot providers list --active
 # Show providers missing API keys
 errpilot providers list --missing
 
+# Missing-key hints only (CI-friendly)
+errpilot providers list --hint-only --missing
+
 # Show environment variables needed
 errpilot providers list --env
 
@@ -444,6 +447,9 @@ errpilot providers doctor --all-models 50
 
 # JSON hints for CI pipelines
 errpilot providers doctor --hint-only --json
+
+# JSONL hints for CI pipelines
+errpilot providers doctor --hint-only --jsonl
 
 # JSON with timing (only when requested)
 errpilot providers doctor --latency --json
@@ -558,6 +564,7 @@ errpilot prompts cache inspect
 errpilot prompts cache inspect --format table
 errpilot prompts cache inspect --format plain
 errpilot prompts cache inspect --format jsonl
+errpilot prompts cache inspect --format jsonl --no-header
 errpilot prompts cache rebuild
 errpilot prompts cache clear
 ```

@@ -43,6 +43,7 @@ errpilot providers
 | `--json` | Output JSON |
 | `--env` | Print export lines for API keys |
 | `--missing` | Show only providers missing API keys |
+| `--hint-only` | Output missing-key hints only |
 | `--details` | Include all fields |
 
 **Examples:**
@@ -59,6 +60,9 @@ errpilot providers --provider openai --details
 
 # Show providers missing keys
 errpilot providers --missing
+
+# Missing-key hints only (CI-friendly)
+errpilot providers --hint-only --missing
 
 # Export API key templates
 errpilot providers --env
@@ -99,9 +103,12 @@ errpilot providers doctor
 | `--timeout <ms>` | Request timeout in ms |
 | `--auto` | Auto-detect common local provider hosts |
 | `--probe` | Send test request to validate auth |
+| `--latency` | Show latency timing in output |
+| `--hint-only` | Print only actionable hints (CI-friendly) |
 | `--all-models [limit]` | List available models |
 | `--fix` | Print suggested config commands |
 | `--json` | Output JSON |
+| `--jsonl` | Output JSON Lines |
 
 **Examples:**
 
@@ -130,6 +137,15 @@ errpilot providers doctor --all-models 100
 
 # JSON output
 errpilot providers doctor --json
+
+# JSON hints
+errpilot providers doctor --hint-only --json
+
+# JSONL hints
+errpilot providers doctor --hint-only --jsonl
+
+# JSON with timing + hints
+errpilot providers doctor --latency --json --hint-only
 ```
 
 **Example Output:**
