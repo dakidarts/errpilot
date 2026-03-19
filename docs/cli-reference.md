@@ -226,6 +226,8 @@ errpilot providers --details
 errpilot providers --active
 errpilot providers --json
 errpilot providers --hint-only --missing
+errpilot providers --jsonl
+errpilot providers --hint-only --jsonl --missing
 ```
 
 **Options:**
@@ -235,6 +237,7 @@ errpilot providers --hint-only --missing
 | `--provider <id>` | Show details for a provider id |
 | `--active` | Show only the active provider |
 | `--json` | Output JSON |
+| `--jsonl` | Output JSON Lines |
 | `--hint-only` | Output missing-key hints only |
 | `--env` | Print export lines for provider API keys |
 | `--missing` | Show only providers missing API keys |
@@ -258,6 +261,7 @@ errpilot providers doctor --hint-only --json
 errpilot providers doctor --latency --json
 errpilot providers doctor --latency --json --hint-only
 errpilot providers doctor --hint-only --jsonl
+errpilot providers doctor --hint-only --jsonl --auto
 errpilot providers doctor --json
 ```
 

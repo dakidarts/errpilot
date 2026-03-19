@@ -947,6 +947,7 @@ def providers_list(
     provider: Optional[str] = typer.Option(None, "--provider"),
     active: bool = typer.Option(False, "--active"),
     json_out: bool = typer.Option(False, "--json"),
+    jsonl: bool = typer.Option(False, "--jsonl"),
     env: bool = typer.Option(False, "--env"),
     missing: bool = typer.Option(False, "--missing"),
     details: bool = typer.Option(False, "--details"),
@@ -991,6 +992,19 @@ def providers_list(
     if missing:
         items = [p for p in items if not p["hasKey"]]
 
+    if jsonl and hint_only:
+        for p in items:
+            if p.get("hasKey"):
+                continue
+            lines = []
+            if p.get("apiKeyEnv"):
+                lines.append(f"export {p['apiKeyEnv']}=YOUR_KEY")
+            if p.get("apiKeyConfig"):
+                lines.append(f"errpilot config set {p['apiKeyConfig']} YOUR_KEY")
+            if lines:
+                typer.echo(json.dumps({"id": p["id"], "hints": lines}))
+        return
+
     if json_out and hint_only:
         hints = []
         for p in items:
@@ -1004,6 +1018,11 @@ def providers_list(
             if lines:
                 hints.append({"id": p["id"], "hints": lines})
         typer.echo(json.dumps({"hints": hints}, indent=2))
+        return
+
+    if jsonl:
+        for p in items:
+            typer.echo(json.dumps(p))
         return
 
     if json_out:

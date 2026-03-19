@@ -427,6 +427,12 @@ errpilot providers list --missing
 # Missing-key hints only (CI-friendly)
 errpilot providers list --hint-only --missing
 
+# JSONL output (streaming)
+errpilot providers list --jsonl
+
+# JSONL missing-key hints
+errpilot providers list --hint-only --jsonl --missing
+
 # Show environment variables needed
 errpilot providers list --env
 
@@ -450,6 +456,9 @@ errpilot providers doctor --hint-only --json
 
 # JSONL hints for CI pipelines
 errpilot providers doctor --hint-only --jsonl
+
+# JSONL hints with auto-detect stream
+errpilot providers doctor --hint-only --jsonl --auto
 
 # JSON with timing (only when requested)
 errpilot providers doctor --latency --json

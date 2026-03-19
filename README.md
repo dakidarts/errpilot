@@ -140,6 +140,8 @@ errpilot providers --env
 errpilot providers --missing
 errpilot providers --hint-only --missing
 errpilot providers --json
+errpilot providers --jsonl
+errpilot providers --hint-only --jsonl --missing
 ```
 
 ### Providers Doctor
@@ -158,6 +160,7 @@ errpilot providers doctor --hint-only --json
 errpilot providers doctor --latency --json
 errpilot providers doctor --latency --json --hint-only
 errpilot providers doctor --hint-only --jsonl
+errpilot providers doctor --hint-only --jsonl --auto
 errpilot providers doctor --json
 ```
 

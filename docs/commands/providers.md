@@ -64,6 +64,12 @@ errpilot providers --missing
 # Missing-key hints only (CI-friendly)
 errpilot providers --hint-only --missing
 
+# JSONL output (streaming)
+errpilot providers --jsonl
+
+# JSONL missing-key hints
+errpilot providers --hint-only --jsonl --missing
+
 # Export API key templates
 errpilot providers --env
 
@@ -108,6 +114,7 @@ errpilot providers doctor
 | `--all-models [limit]` | List available models |
 | `--fix` | Print suggested config commands |
 | `--json` | Output JSON |
+| `--jsonl` | Output JSON Lines |
 | `--jsonl` | Output JSON Lines |
 
 **Examples:**

@@ -1811,6 +1811,7 @@ providersCmd
   .option('--provider <id>', 'Show details for a provider id')
   .option('--active', 'Show only the active provider')
   .option('--json', 'Output JSON')
+  .option('--jsonl', 'Output JSON Lines')
   .option('--hint-only', 'Output only missing-key hints (CI-friendly)')
   .option('--env', 'Print export lines for provider API keys')
   .option('--missing', 'Show only providers missing API keys')
@@ -1863,6 +1864,20 @@ providersCmd
       list = list.filter(p => !p.hasKey);
     }
 
+    if (options.jsonl && options.hintOnly) {
+      list
+        .filter(p => !p.hasKey)
+        .forEach((p) => {
+          const lines = [];
+          if (p.apiKeyEnv) lines.push(`export ${p.apiKeyEnv}=YOUR_KEY`);
+          if (p.apiKeyConfig) lines.push(`errpilot config set ${p.apiKeyConfig} YOUR_KEY`);
+          if (lines.length) {
+            console.log(JSON.stringify({ id: p.id, hints: lines }));
+          }
+        });
+      return;
+    }
+
     if (options.json && options.hintOnly) {
       const hints = list
         .filter(p => !p.hasKey)
@@ -1874,6 +1889,13 @@ providersCmd
         })
         .filter(entry => entry.hints.length);
       console.log(JSON.stringify({ hints }, null, 2));
+      return;
+    }
+
+    if (options.jsonl) {
+      list.forEach((p) => {
+        console.log(JSON.stringify(p));
+      });
       return;
     }
 
