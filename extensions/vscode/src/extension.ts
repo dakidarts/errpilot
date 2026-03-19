@@ -1382,6 +1382,9 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:copyJson') {
         void copyDiagnosticsJson();
       }
+      if (message?.type === 'diagnostics:copyCsv') {
+        void copyDiagnosticsCsv();
+      }
     });
   }
 
@@ -2110,6 +2113,17 @@ async function copyDiagnosticsJson() {
     void vscode.window.showInformationMessage('Diagnostics JSON copied to clipboard.');
   } catch (err: any) {
     void vscode.window.showErrorMessage(`Copy JSON failed: ${err?.message || 'unknown error'}`);
+  }
+}
+
+async function copyDiagnosticsCsv() {
+  try {
+    const report = await buildDiagnosticsReport(true);
+    const csv = diagnosticsToCsv(report);
+    await vscode.env.clipboard.writeText(csv);
+    void vscode.window.showInformationMessage('Diagnostics CSV copied to clipboard.');
+  } catch (err: any) {
+    void vscode.window.showErrorMessage(`Copy CSV failed: ${err?.message || 'unknown error'}`);
   }
 }
 
