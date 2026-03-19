@@ -1165,6 +1165,34 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
   private lastAutoDetect: { ts: number; items: Array<{ id: string; ok: boolean; host: string }> } | null = null;
   constructor(private readonly context: vscode.ExtensionContext) {}
 
+  private async probeProvider(cfg: ReturnType<typeof resolveProviderConfig>) {
+    let ok = false;
+    let message = '';
+    try {
+      if (cfg.provider === 'ollama') {
+        ok = await isOllamaAvailable(cfg.host);
+        message = ok ? 'Ollama reachable' : 'Ollama not reachable';
+      } else if (cfg.provider === 'lmstudio') {
+        ok = await isLmStudioAvailable(cfg.host);
+        message = ok ? 'LM Studio reachable' : 'LM Studio not reachable';
+      } else {
+        if (!cfg.apiKey) {
+          ok = false;
+          message = 'API key missing';
+          logDebug(`doctor probe skipped: provider=${cfg.provider} reason=missing_api_key`);
+        } else {
+          await queryProvider(cfg, { system: 'You are a terse assistant.', user: 'ping' });
+          ok = true;
+          message = `Provider responded${cfg.baseUrl ? ` (${cfg.baseUrl})` : ''}`;
+        }
+      }
+    } catch (err: any) {
+      ok = false;
+      message = err?.message || 'Probe failed';
+    }
+    return { ok, message, baseUrl: cfg.baseUrl || cfg.host || '' };
+  }
+
   resolveWebviewView(webviewView: vscode.WebviewView) {
     this.view = webviewView;
     webviewView.webview.options = { enableScripts: true };
@@ -1182,6 +1210,9 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'providers:doctor') {
         void this.postDoctor(message.provider);
+      }
+      if (message?.type === 'providers:doctorAll') {
+        void this.postDoctorAll();
       }
       if (message?.type === 'providers:auto') {
         void this.postAutoDetect();
@@ -1219,33 +1250,31 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     if (!this.view) return;
     const cfg = resolveProviderConfig({ ...(buildEngineOptions()), provider: providerId || buildEngineOptions().provider });
     logDebug(`doctor probe start: provider=${cfg.provider} model=${cfg.model || 'n/a'} baseUrl=${cfg.baseUrl || 'n/a'} host=${cfg.host || 'n/a'}`);
-    let ok = false;
-    let message = '';
-    try {
-      if (cfg.provider === 'ollama') {
-        ok = await isOllamaAvailable(cfg.host);
-        message = ok ? 'Ollama reachable' : 'Ollama not reachable';
-      } else if (cfg.provider === 'lmstudio') {
-        ok = await isLmStudioAvailable(cfg.host);
-        message = ok ? 'LM Studio reachable' : 'LM Studio not reachable';
-      } else {
-        if (!cfg.apiKey) {
-          ok = false;
-          message = 'API key missing';
-          logDebug(`doctor probe skipped: provider=${cfg.provider} reason=missing_api_key`);
-        } else {
-          await queryProvider(cfg, { system: 'You are a terse assistant.', user: 'ping' });
-          ok = true;
-          message = `Provider responded${cfg.baseUrl ? ` (${cfg.baseUrl})` : ''}`;
-        }
-      }
-    } catch (err: any) {
-      ok = false;
-      message = err?.message || 'Probe failed';
-    }
-    logDebug(`doctor probe result: provider=${cfg.provider} ok=${ok} message=${message}`);
-    void this.view.webview.postMessage({ type: 'providers:doctor', provider: cfg.provider, ok, message, baseUrl: cfg.baseUrl || cfg.host || '' });
+    const result = await this.probeProvider(cfg);
+    logDebug(`doctor probe result: provider=${cfg.provider} ok=${result.ok} message=${result.message}`);
+    void this.view.webview.postMessage({ type: 'providers:doctor', provider: cfg.provider, ok: result.ok, message: result.message, baseUrl: result.baseUrl });
     return ok;
+  }
+
+  async postDoctorAll() {
+    if (!this.view) return;
+    const presets = listProviderPresets();
+    const lines: string[] = [];
+    let okAll = true;
+    for (const preset of presets) {
+      const cfg = resolveProviderConfig({ ...(buildEngineOptions()), provider: preset.id });
+      const result = await this.probeProvider(cfg);
+      okAll = okAll && result.ok;
+      lines.push(`${preset.id}: ${result.ok ? 'ok' : 'fail'}${result.baseUrl ? ` · ${result.baseUrl}` : ''}${result.message ? ` · ${result.message}` : ''}`);
+    }
+    const message = lines.join('\n');
+    void this.view.webview.postMessage({
+      type: 'providers:doctor',
+      provider: 'all',
+      ok: okAll,
+      message,
+      baseUrl: '',
+    });
   }
 
   async postAutoDetect() {

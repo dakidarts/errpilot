@@ -418,6 +418,7 @@ const updateSetting = (key: string, value: any) => {
               ))}
             </div>
             <div className="settings-actions">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:doctorAll' })}>Doctor All</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:auto' })}>Auto-detect</button>
             </div>
             {state.providerAuto.length > 0 && (
@@ -471,6 +472,10 @@ const updateSetting = (key: string, value: any) => {
                     Showing {state.providerModels.list.filter((m) => m.toLowerCase().includes(state.providerModelsFilter.toLowerCase())).length} of {state.providerModels.list.length}
                   </div>
                 )}
+                {state.providerModels.list.length > 0 &&
+                  state.providerModels.list.filter((m) => m.toLowerCase().includes(state.providerModelsFilter.toLowerCase())).length === 0 && (
+                    <div className="provider-output-meta">No matches. Try clearing the filter.</div>
+                  )}
                 {state.providerModels.count === 0 && (
                   <div className="provider-output-meta">No models returned. Check API key or base URL.</div>
                 )}
