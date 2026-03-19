@@ -222,6 +222,10 @@ function postToOpenViews(payload: unknown) {
   }
 }
 
+function postLiveFixStatus(active: boolean, filePath?: string | null) {
+  postToOpenViews({ type: 'liveFix', active, path: filePath || '' });
+}
+
 function setStatus(text: string) {
   postToOpenViews({ type: 'status', text });
   updateWorkStatus(text);
@@ -1791,6 +1795,7 @@ async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: n
   liveFixMaxLines = maxLines;
   liveFixLastHash = '';
   setStatus(`Live Fix: watching ${path.basename(logPath)}`);
+  postLiveFixStatus(true, logPath);
   const cwd = getRunCwd(logPath);
 
   const runOnce = async () => {
@@ -1840,6 +1845,7 @@ function stopLiveFix() {
     clearTimeout(liveFixDebounce);
     liveFixDebounce = null;
   }
+  postLiveFixStatus(false, null);
 }
 
 function extractDiff(text: string): string | null {
@@ -2239,8 +2245,10 @@ async function exportDiagnostics(format: string) {
     const payload = format === 'csv' ? diagnosticsToCsv(report) : JSON.stringify(diagnosticsToJson(report), null, 2);
     await vscode.workspace.fs.writeFile(uri, Buffer.from(payload, 'utf8'));
     void vscode.window.showInformationMessage(`Diagnostics exported to ${uri.fsPath}`);
+    diagnosticsProvider?.postMessage({ type: 'diagnostics:exported', path: uri.fsPath });
   } catch (err: any) {
     void vscode.window.showErrorMessage(`Diagnostics export failed: ${err?.message || 'unknown error'}`);
+    diagnosticsProvider?.postMessage({ type: 'diagnostics:exported', error: err?.message || 'unknown error' });
   }
 }
 

@@ -36,6 +36,9 @@ type State = {
   providerModels: { provider: string; count: number; text: string; list: string[]; cached: boolean } | null;
   providerModelsFilter: string;
   diagnostics: string;
+  diagnosticsExportNote: string;
+  liveFixActive: boolean;
+  liveFixPath: string;
   workspaceTrusted: boolean;
   trustPendingApply: boolean;
   recentUpdates: Record<string, number>;
@@ -75,6 +78,9 @@ const initialState: State = {
   providerModels: null,
   providerModelsFilter: '',
   diagnostics: 'Diagnostics will appear here.',
+  diagnosticsExportNote: '',
+  liveFixActive: false,
+  liveFixPath: '',
   workspaceTrusted: true,
   trustPendingApply: false,
   recentUpdates: {},
@@ -208,6 +214,17 @@ const updateSetting = (key: string, value: any) => {
           next.promptSelected = message.active || next.promptSelected;
         }
         if (message.type === 'diagnostics:data') next.diagnostics = message.report || '';
+        if (message.type === 'diagnostics:exported') {
+          if (message.error) {
+            next.diagnosticsExportNote = `Export failed: ${message.error}`;
+          } else if (message.path) {
+            next.diagnosticsExportNote = `Exported to ${message.path}`;
+          }
+        }
+        if (message.type === 'liveFix') {
+          next.liveFixActive = Boolean(message.active);
+          next.liveFixPath = message.path || '';
+        }
         if (message.type === 'workspace:trust') {
           next.workspaceTrusted = Boolean(message.trusted);
           next.trustPendingApply = Boolean(message.pendingApply);
@@ -272,6 +289,9 @@ const updateSetting = (key: string, value: any) => {
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixPwd' })}>Fix PWD</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:liveFix' })}>Live Fix</button>
           <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })}>Batch Summary</button>
+          {state.liveFixActive && (
+            <span className="status-pill" title={state.liveFixPath ? `Watching ${state.liveFixPath}` : 'Live Fix active'}>Live Fix ON</span>
+          )}
         </div>
       )}
 
@@ -430,13 +450,18 @@ const updateSetting = (key: string, value: any) => {
                   <div className="provider-meta">
                     {p.apiKeyEnv ? `Env: ${p.apiKeyEnv}` : 'No API key required'} · {p.apiKeySet ? 'Key set' : 'Key missing'}
                   </div>
-                  {p.perf && (
+                  {p.perf ? (
                     <div className="provider-perf">
                       <div className="provider-perf-line">
                         {`Perf: avg ${Math.round(p.perf.avgLatencyMs || 0)}ms · ${p.perf.successRate ?? 0}% ok · last ${Math.round(p.perf.lastLatencyMs || 0)}ms${p.perf.lastModel ? ` · ${p.perf.lastModel}` : ''}`}
                       </div>
                       <div className="provider-sparkline">{renderSparkline(p.perf.latencies || [])}</div>
+                      <div className="provider-perf-meta">
+                        {`Last updated: ${p.perf.lastTs ? new Date(p.perf.lastTs).toLocaleTimeString() : 'n/a'} · ${p.perf.total || 0} samples`}
+                      </div>
                     </div>
+                  ) : (
+                    <div className="provider-perf muted">No perf samples yet.</div>
                   )}
                   <div className="provider-actions">
                     <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:doctor', provider: p.id })}>Doctor</button>
@@ -524,7 +549,11 @@ const updateSetting = (key: string, value: any) => {
           <div className="card">
             <div className="card-title">Diagnostics</div>
             <div className="card-desc">Health checks, versions, provider status.</div>
+            <div className="muted">CLI bonus: try `errpilot check build.log --severity critical` or `errpilot fix error.log --tui`.</div>
             <pre className="mono">{state.diagnostics}</pre>
+            {state.diagnosticsExportNote && (
+              <div className="provider-output-meta">{state.diagnosticsExportNote}</div>
+            )}
             <div className="settings-actions">
               <button onClick={() => vscode.postMessage({ type: 'diagnostics:run' })}>Run Health Checks</button>
               <button className="secondary" title="Copy the human-readable diagnostics report" onClick={() => vscode.postMessage({ type: 'diagnostics:copy' })}>Copy</button>

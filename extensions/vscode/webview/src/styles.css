@@ -580,6 +580,23 @@ body {
   gap: 4px;
 }
 
+.provider-perf-meta {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.status-pill {
+  align-self: center;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--vscode-panel-border);
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--vscode-button-background) 20%, transparent);
+}
+
 .provider-perf-line {
   color: var(--vscode-foreground);
 }
