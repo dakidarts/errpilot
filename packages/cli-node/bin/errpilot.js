@@ -1307,9 +1307,14 @@ const promptsCmd = program
 promptsCmd
   .command('list')
   .description('List available prompt templates with metadata')
+  .option('--tag-only <tag>', 'Filter templates by tag')
   .option('--json', 'Output JSON')
   .action((options) => {
-    const items = listPromptTemplateMeta();
+    let items = listPromptTemplateMeta();
+    if (options.tagOnly) {
+      const needle = String(options.tagOnly).toLowerCase();
+      items = items.filter(item => Array.isArray(item.tags) && item.tags.some(tag => String(tag).toLowerCase().includes(needle)));
+    }
     if (options.json) {
       console.log(JSON.stringify(items, null, 2));
       return;
@@ -1415,7 +1420,7 @@ promptsCmd
   .option('--min-count <n>', 'Filter tags with count >= N', parseInt)
   .option('--sort <mode>', 'Sort by "name" or "count"', 'count')
   .option('--reverse', 'Reverse the sort order')
-  .option('--format <mode>', 'Output format: table, json, plain, markdown', 'table')
+  .option('--format <mode>', 'Output format: table, json, plain, markdown, csv', 'table')
   .option('--no-header', 'Omit header for plain output')
   .option('--jsonl', 'Output JSON Lines for streaming pipelines')
   .option('--group-by <mode>', 'Group tags (first-letter, count-bucket)')
@@ -1544,6 +1549,16 @@ promptsCmd
       } else {
         renderMarkdown(list);
       }
+      return;
+    }
+    if (format === 'csv') {
+      if (!options.noHeader) {
+        console.log('tag,count');
+      }
+      list.forEach(({ tag, count }) => {
+        const safe = String(tag).includes(',') ? `"${String(tag).replace(/"/g, '""')}"` : tag;
+        console.log(`${safe},${count}`);
+      });
       return;
     }
     if (groupByFirstLetter || groupByBucket) {

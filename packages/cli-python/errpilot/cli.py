@@ -1197,8 +1197,18 @@ def plugins_list():
 
 
 @prompts_app.command("list")
-def prompts_list(json_out: bool = typer.Option(False, "--json")):
+def prompts_list(
+    tag_only: Optional[str] = typer.Option(None, "--tag-only"),
+    json_out: bool = typer.Option(False, "--json"),
+):
     items = list_prompt_template_meta()
+    if tag_only:
+        needle = tag_only.lower()
+        items = [
+            item
+            for item in items
+            if any(needle in str(tag).lower() for tag in (item.get("tags") or []))
+        ]
     if json_out:
         typer.echo(json.dumps(items, indent=2))
         return
@@ -1336,6 +1346,13 @@ def prompts_tags(
             typer.echo("tag\tcount")
         for tag, count in entries:
             typer.echo(f"{tag}\t{count}")
+        return
+    if fmt.lower() == "csv":
+        if not no_header:
+            typer.echo("tag,count")
+        for tag, count in entries:
+            safe = f"\"{tag.replace('\"', '\"\"')}\"" if "," in tag else tag
+            typer.echo(f"{safe},{count}")
         return
     if fmt.lower() == "markdown":
         def render_md(rows: list[tuple[str, int]]) -> None:

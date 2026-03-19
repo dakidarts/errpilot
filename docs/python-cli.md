@@ -513,6 +513,7 @@ errpilot prompts search django --title-only
 
 # Match tags only + list tags
 errpilot prompts search react --tag-only
+errpilot prompts list --tag-only python
 errpilot prompts tags
 errpilot prompts tags --top 5
 errpilot prompts tags --contains web
@@ -526,6 +527,7 @@ errpilot prompts tags --jsonl
 errpilot prompts tags --group-by first-letter
 errpilot prompts tags --group-by count-bucket
 errpilot prompts tags --format markdown
+errpilot prompts tags --format csv
 ```
 
 ---

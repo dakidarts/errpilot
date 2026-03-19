@@ -372,6 +372,7 @@ errpilot prompts search react
 errpilot prompts search react --tag frontend
 errpilot prompts search django --title-only
 errpilot prompts search react --tag-only
+errpilot prompts list --tag-only python
 errpilot prompts tags
 errpilot prompts tags --top 5
 errpilot prompts tags --contains web
@@ -385,6 +386,7 @@ errpilot prompts tags --jsonl
 errpilot prompts tags --group-by first-letter
 errpilot prompts tags --group-by count-bucket
 errpilot prompts tags --format markdown
+errpilot prompts tags --format csv
 ```
 
 See [Prompt Templates Command](commands/prompts.md) for details.
