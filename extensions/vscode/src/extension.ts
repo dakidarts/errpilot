@@ -984,6 +984,9 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'settings:importProfiles') {
         void importWorkspaceProfiles();
       }
+      if (message?.type === 'settings:resetAnimation') {
+        void resetAnimationSettings();
+      }
     });
   }
 
@@ -1414,6 +1417,14 @@ async function importWorkspaceProfiles() {
   await extensionContext.workspaceState.update('errpilot.profiles', parsed);
   settingsProvider?.postSettings();
   void vscode.window.showInformationMessage('ErrPilot profiles imported.');
+}
+
+async function resetAnimationSettings() {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  await cfg.update('statusAnimationEnabled', true, vscode.ConfigurationTarget.Global);
+  await cfg.update('statusAnimationMs', 1000, vscode.ConfigurationTarget.Global);
+  settingsProvider?.postSettings();
+  void vscode.window.showInformationMessage('ErrPilot animation settings restored.');
 }
 
 function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar' | 'settings' | 'providers' | 'diagnostics'): string {

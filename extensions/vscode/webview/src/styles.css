@@ -149,6 +149,14 @@ body {
   accent-color: var(--vscode-button-background);
 }
 
+.setting.disabled {
+  opacity: 0.5;
+}
+
+.setting.disabled input[type="range"] {
+  cursor: not-allowed;
+}
+
 .card {
   border: 1px solid var(--vscode-panel-border);
   border-radius: 12px;
