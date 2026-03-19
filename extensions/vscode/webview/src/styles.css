@@ -141,12 +141,25 @@ body {
   padding: 6px 8px;
 }
 
+.setting input[type="text"]:focus-visible,
+.setting input[type="password"]:focus-visible,
+.setting input[type="number"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--vscode-focusBorder) 70%, transparent);
+  border-color: var(--vscode-focusBorder);
+}
+
 .setting input[type="checkbox"] {
   accent-color: var(--vscode-button-background);
 }
 
 .setting input[type="range"] {
   accent-color: var(--vscode-button-background);
+}
+
+.setting input[type="range"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--vscode-focusBorder) 70%, transparent);
 }
 
 .setting-label {
@@ -234,6 +247,12 @@ body {
   background: var(--vscode-editorWidget-background);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
   animation: fadeIn 0.4s ease;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.card:hover {
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--vscode-button-background) 18%, rgba(0, 0, 0, 0.2));
+  transform: translateY(-1px);
 }
 
 .card-title {
@@ -647,6 +666,7 @@ button:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .card {
     animation: none;
+    transition: none;
   }
   button {
     transition: none;
