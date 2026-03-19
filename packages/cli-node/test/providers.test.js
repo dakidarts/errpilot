@@ -16,7 +16,7 @@ test('queryProvider requires api key for openai-compatible providers', async () 
     () => queryProvider({
       provider: 'openai',
       type: 'openai_compat',
-      model: 'gpt-4o-mini',
+      model: 'gpt-4.1-mini',
       baseUrl: 'https://api.openai.com/v1',
       apiKey: '',
       apiKeyEnv: 'OPENAI_API_KEY',

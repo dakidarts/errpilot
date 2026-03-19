@@ -32,7 +32,7 @@ errpilot "TypeError: unsupported operand type(s)"
 python app.py 2>&1 | errpilot
 
 # With provider override
-errpilot --provider openai --model gpt-4o "error"
+errpilot --provider openai --model gpt-4.1 "error"
 ```
 
 ---
@@ -250,7 +250,7 @@ Check provider connectivity and model availability.
 ```bash
 errpilot providers doctor
 errpilot providers doctor --active
-errpilot providers doctor --provider openai --model gpt-4o-mini
+errpilot providers doctor --provider openai --model gpt-4.1-mini
 errpilot providers doctor --timeout 8000
 errpilot providers doctor --probe
 errpilot providers doctor --latency
@@ -531,7 +531,7 @@ See [Themes Command](commands/themes.md) for creating custom themes.
 errpilot "TypeError: x is not a function"
 
 # With specific provider
-errpilot --provider openai --model gpt-4o "error"
+errpilot --provider openai --model gpt-4.1 "error"
 ```
 
 ### Run and Analyze

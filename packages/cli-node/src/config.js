@@ -51,7 +51,7 @@ const config = new Conf({
     },
     openaiModel: {
       type: 'string',
-      default: 'gpt-4o-mini',
+      default: 'gpt-4.1-mini',
     },
     anthropicKey: {
       type: 'string',

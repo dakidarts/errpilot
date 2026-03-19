@@ -1260,7 +1260,7 @@ configCmd
       provider: 'ollama',
       ollamaModel: 'mistral',
       lmstudioModel: '',
-      openaiModel: 'gpt-4o-mini',
+      openaiModel: 'gpt-4.1-mini',
       ollamaHost: 'http://localhost:11434',
       lmstudioHost: 'http://localhost:1234',
       model: '',

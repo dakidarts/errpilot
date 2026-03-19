@@ -150,7 +150,7 @@ errpilot providers --hint-only --jsonl --missing
 ```bash
 errpilot providers doctor
 errpilot providers doctor --active
-errpilot providers doctor --provider openai --model gpt-4o-mini
+errpilot providers doctor --provider openai --model gpt-4.1-mini
 errpilot providers doctor --timeout 8000
 errpilot providers doctor --probe
 errpilot providers doctor --latency

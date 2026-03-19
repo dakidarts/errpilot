@@ -99,7 +99,7 @@ errpilot config list
   ⚙️  ErrPilot Configuration
   ─────────────────────────
   provider: openai
-  openaiModel: gpt-4o-mini
+  openaiModel: gpt-4.1-mini
   ollamaHost: http://localhost:11434
   cache: true
   cacheTtlHours: 48
@@ -123,7 +123,7 @@ This restores all settings to their default values:
 |-----|---------|
 | `provider` | `ollama` |
 | `ollamaModel` | `mistral` |
-| `openaiModel` | `gpt-4o-mini` |
+| `openaiModel` | `gpt-4.1-mini` |
 | `ollamaHost` | `http://localhost:11434` |
 | `cache` | `true` |
 | `cacheTtlHours` | `48` |
@@ -142,7 +142,7 @@ This restores all settings to their default values:
 | `ollamaHost` | Ollama server URL | `http://localhost:11434` |
 | `ollamaModel` | Ollama model | `mistral` |
 | `openaiKey` | OpenAI API key | `""` |
-| `openaiModel` | OpenAI model | `gpt-4o-mini` |
+| `openaiModel` | OpenAI model | `gpt-4.1-mini` |
 | `anthropicKey` | Anthropic API key | `""` |
 | `anthropicModel` | Anthropic model | `""` |
 | `googleKey` | Google API key | `""` |
@@ -176,7 +176,7 @@ See [Configuration Guide](../configuration.md) for all provider keys.
 # Configure for OpenAI
 errpilot config set provider openai
 errpilot config set openaiKey sk-your-key-here
-errpilot config set openaiModel gpt-4o-mini
+errpilot config set openaiModel gpt-4.1-mini
 
 # Configure for Ollama
 errpilot config set provider ollama
@@ -239,7 +239,7 @@ Any configuration can be overridden via command-line flags:
 errpilot --provider openai "error"
 
 # Override model
-errpilot --model gpt-4o "error"
+errpilot --model gpt-4.1 "error"
 
 # Override API key
 errpilot --api-key sk-... "error"

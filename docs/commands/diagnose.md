@@ -68,7 +68,7 @@ For cloud providers:
   Node: v20.10.0
   Platform: darwin arm64
   Provider: openai
-  Model: gpt-4o-mini
+  Model: gpt-4.1-mini
   Redaction: enabled
   Cache: enabled (48h)
   Base URL: https://api.openai.com/v1
@@ -177,7 +177,7 @@ errpilot diagnose
 errpilot providers doctor --all-models
 
 # Set correct model
-errpilot config set openaiModel gpt-4o-mini
+errpilot config set openaiModel gpt-4.1-mini
 ```
 
 ---

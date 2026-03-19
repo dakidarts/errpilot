@@ -9,7 +9,7 @@ import OpenAI from 'openai';
  * Send a prompt to OpenAI and get a response.
  * @param {object} options
  * @param {string} options.apiKey - OpenAI API key
- * @param {string} options.model - Model name (e.g., 'gpt-4o-mini')
+ * @param {string} options.model - Model name (e.g., 'gpt-4.1-mini')
  * @param {string} options.system - System prompt
  * @param {string} options.user - User message
  * @returns {Promise<string>} The LLM response text

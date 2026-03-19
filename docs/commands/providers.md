@@ -126,7 +126,7 @@ errpilot providers doctor
 errpilot providers doctor --active
 
 # Check specific provider with model
-errpilot providers doctor --provider openai --model gpt-4o-mini
+errpilot providers doctor --provider openai --model gpt-4.1-mini
 
 # With custom timeout
 errpilot providers doctor --timeout 8000
@@ -167,7 +167,7 @@ errpilot providers doctor --latency --json --hint-only
     model: qwen3.5:4b
   openai — ok, model: found, probe: ok
     baseUrl: https://api.openai.com/v1
-    model: gpt-4o-mini
+    model: gpt-4.1-mini
   anthropic — fail, model: unknown
     info: API key missing
 ```
@@ -259,7 +259,7 @@ errpilot providers doctor
 errpilot providers doctor --provider openai
 
 # With model check
-errpilot providers doctor --provider openai --model gpt-4o-mini
+errpilot providers doctor --provider openai --model gpt-4.1-mini
 ```
 
 ### List Available Models
@@ -405,7 +405,7 @@ export OPENAI_API_KEY=sk-...
 errpilot providers doctor --all-models
 
 # Set correct model
-errpilot config set openaiModel gpt-4o-mini
+errpilot config set openaiModel gpt-4.1-mini
 ```
 
 ### Probe Failed
@@ -415,7 +415,7 @@ errpilot config set openaiModel gpt-4o-mini
 errpilot providers doctor --provider openai --probe
 
 # Verify model name
-errpilot providers doctor --provider openai --model gpt-4o-mini
+errpilot providers doctor --provider openai --model gpt-4.1-mini
 ```
 
 ---

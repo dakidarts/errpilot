@@ -59,7 +59,7 @@ errpilot "TypeError: can only concatenate str (not 'int') to str"
 npm run build 2>&1 | errpilot
 
 # Specify provider and model
-errpilot --provider openai --model gpt-4o "error message"
+errpilot --provider openai --model gpt-4.1 "error message"
 
 # Add file context
 errpilot --context src/app.py --context lib/utils.py "error"
@@ -628,7 +628,7 @@ ollama_model = "mistral"
 lmstudio_host = "http://localhost:1234"
 lmstudio_model = ""
 openai_key = ""
-openai_model = "gpt-4o-mini"
+openai_model = "gpt-4.1-mini"
 anthropic_key = ""
 anthropic_model = ""
 google_key = ""

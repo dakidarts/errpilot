@@ -44,7 +44,7 @@ cargo build 2>&1 | errpilot
 ### With Provider Override
 
 ```bash
-errpilot --provider openai --model gpt-4o "error message"
+errpilot --provider openai --model gpt-4.1 "error message"
 ```
 
 ---
@@ -161,7 +161,7 @@ errpilot --json "error message"
 
 ```bash
 # Use OpenAI for this analysis
-errpilot --provider openai --model gpt-4o "error"
+errpilot --provider openai --model gpt-4.1 "error"
 
 # Use local Ollama
 errpilot --provider ollama --model qwen3.5:4b "error"
@@ -203,7 +203,7 @@ Convert the integer to a string first:
 Use f-strings for cleaner formatting:
   result = f"{age} years old"
 
-  🧩 Provider: openai · gpt-4o-mini
+  🧩 Provider: openai · gpt-4.1-mini
   🧾 Tokens: req 512 • res 214 • total 726
 
 ──────────────────────────────────────────────────────────

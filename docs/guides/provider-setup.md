@@ -138,22 +138,24 @@ Best overall quality for error analysis.
 ```bash
 errpilot config set provider openai
 errpilot config set openaiKey sk-proj-xxxxxxxxxxxx
-errpilot config set openaiModel gpt-4o-mini
+errpilot config set openaiModel gpt-4.1-mini
 ```
 
 **Recommended Models:**
 
 | Model | Quality | Speed | Cost |
 |-------|---------|-------|------|
-| `gpt-4.1-mini` | Good | Fast | Low |
-| `gpt-5.4-mini` | Best | Fast | Medium |
 | `gpt-5.4` | Best+ | Medium | High |
+| `gpt-5-mini` | Best | Fast | Low |
 | `gpt-4.1` | Best | Medium | Medium |
+| `gpt-4.1-mini` | Good | Fast | Low |
+| `gpt-4.1-nano` | Good | Fastest | Lowest |
 
 **Notes:**
 - `gpt-5.4` — Best for complex coding and reasoning tasks
-- `gpt-4.1-mini` — Best value for general use (recommended default)
-- `gpt-5.4-nano` — Fastest/cheapest for simple tasks
+- `gpt-5-mini` — Best price/performance for general use
+- `gpt-4.1-mini` — Best value for low-latency workloads (recommended default)
+- `gpt-4.1-nano` — Fastest/cheapest for simple tasks
 - GPT-4o series retired Feb 2026
 
 **Environment Variable:**
@@ -225,21 +227,23 @@ Excellent for detailed explanations.
 ```bash
 errpilot config set provider anthropic
 errpilot config set anthropicKey sk-ant-xxxxxxxxxxxx
-errpilot config set anthropicModel claude-sonnet-4-6
+errpilot config set anthropicModel claude-sonnet-4-20250514
 ```
 
 **Recommended Models:**
 
 | Model | Quality | Speed | Cost |
 |-------|---------|-------|------|
-| `claude-sonnet-4-6-20260121` | Best | Fast | Medium |
-| `claude-haiku-4-5-20251001` | Good | Fastest | Low |
-| `claude-opus-4-5-20251101` | Best+ | Slow | High |
+| `claude-opus-4-1-20250805` | Best+ | Slow | High |
+| `claude-opus-4-20250514` | Best+ | Slow | High |
+| `claude-sonnet-4-20250514` | Best | Fast | Medium |
+| `claude-3-7-sonnet-20250219` | Best | Medium | Medium |
+| `claude-3-5-haiku-20241022` | Good | Fastest | Low |
 
 **Notes:**
-- `claude-sonnet-4-6` — Best balance of speed/intelligence (recommended default)
-- `claude-haiku-4-5` — Fastest, most cost-efficient for simple tasks
-- `claude-opus-4-5` — Best for complex reasoning and code
+- `claude-sonnet-4-20250514` — Best balance of speed/intelligence (recommended default)
+- `claude-3-5-haiku-20241022` — Fastest, most cost-efficient for simple tasks
+- `claude-opus-4-1-20250805` — Best for complex reasoning and code
 
 **Environment Variable:**
 
@@ -263,7 +267,7 @@ Good balance of quality and cost.
 ```bash
 errpilot config set provider google
 errpilot config set googleKey xxxxxxxxxxxx
-errpilot config set googleModel gemini-3.1-flash
+errpilot config set googleModel gemini-2.5-flash
 ```
 
 **Recommended Models:**
@@ -272,13 +276,14 @@ errpilot config set googleModel gemini-3.1-flash
 |-------|---------|-------|------|
 | `gemini-2.5-flash` | Best | Fast | Low |
 | `gemini-2.5-pro` | Best+ | Medium | Medium |
-| `gemini-3.1-flash` | Best | Fastest | Low |
-| `gemini-3.1-pro-preview` | Best++ | Medium | High |
+| `gemini-2.5-flash-lite` | Good | Fastest | Lowest |
+| `gemini-3.1-pro-preview` | Best++ | Medium | High (Preview) |
+| `gemini-3-flash` | Best | Fast | Low (Preview) |
 
 **Notes:**
 - `gemini-2.5-flash` — Best price/performance (recommended default)
 - `gemini-2.5-pro` — Complex reasoning and coding tasks
-- `gemini-3.1-flash-lite-preview` — Fastest, most cost-effective
+- `gemini-2.5-flash-lite` — Fastest, most cost-effective
 - Gemini 2.0 series deprecated
 
 **Environment Variable:**
@@ -303,23 +308,25 @@ European provider with good models.
 ```bash
 errpilot config set provider mistral
 errpilot config set mistralKey xxxxxxxxxxxx
-errpilot config set mistralModel mistral-large-3
+errpilot config set mistralModel mistral-large-2512
 ```
 
 **Recommended Models:**
 
 | Model | Quality | Speed | Cost |
 |-------|---------|-------|------|
-| `mistral-large-3` | Best | Medium | Medium |
-| `magistral-1.2` | Best+ | Medium | Medium-High |
-| `devstral-2` | Best (Code) | Fast | Medium |
-| `ministral-3` | Good | Fastest | Low |
+| `mistral-large-2512` | Best | Medium | Medium |
+| `mistral-medium-2508` | Best | Medium | Medium |
+| `mistral-small-2506` | Good | Fast | Low |
+| `ministral-14b-2512` | Good | Fast | Low |
+| `ministral-8b-2512` | Good | Fastest | Lowest |
+| `ministral-3b-2512` | Good | Fastest | Lowest |
 
 **Notes:**
-- `mistral-large-3` — Best general purpose model (recommended default)
-- `magistral-1.2` — Reasoning-focused for complex tasks
-- `devstral-2` — Code-optimized model
-- `ministral-3` — Edge-optimized, fastest
+- `mistral-large-2512` — Best general purpose model (recommended default)
+- `mistral-medium-2508` — Strong balance for general tasks
+- `mistral-small-2506` — Cost‑efficient for production
+- `ministral-8b-2512` — Fast, efficient for edge deployment
 
 ---
 
@@ -337,21 +344,67 @@ Access to Qwen models via API.
 ```bash
 errpilot config set provider alibaba
 errpilot config set alibabaKey xxxxxxxxxxxx
-errpilot config set alibabaModel qwen3.5-235b-a22b
+errpilot config set alibabaModel qwen3.5-plus
 ```
 
 **Recommended Models:**
 
 | Model | Quality | Speed | Cost |
 |-------|---------|-------|------|
-| `qwen3.5-235b-a22b` | Best | Fast | Medium |
-| `qwen3.5-30b-a3b` | Good | Fastest | Low |
-| `qwen-max` | Best+ | Medium | High |
+| `qwen3-max` | Best+ | Medium | High |
+| `qwen3.5-plus` | Best | Fast | Medium |
+| `qwen3.5-flash` | Good | Fastest | Low |
+| `qwen-turbo` | Good | Fastest | Low |
+| `qwen3-coder-plus` | Best (Code) | Fast | Medium |
+| `qwen3-coder-flash` | Good (Code) | Fastest | Low |
 
 **Notes:**
-- `qwen3.5-235b-a22b` — Best balance (recommended default)
-- `qwen3.5-30b-a3b` — Cost-effective mid-sized model
-- `qwen-max` — Highest quality for complex tasks
+- `qwen3.5-plus` — Best balance (recommended default)
+- `qwen3-max` — Highest quality for complex tasks
+- `qwen3.5-flash` — Fast, cost‑effective
+- `qwen3-coder-plus` — Best for code‑heavy workflows
+
+---
+
+### Kimi (Moonshot)
+
+Fast, long‑context models with OpenAI‑compatible API.
+
+**Get API Key:**
+
+1. Sign up at [platform.moonshot.cn](https://platform.moonshot.cn)
+2. Create API key
+
+**Configuration:**
+
+```bash
+errpilot config set provider kimi
+errpilot config set kimiKey xxxxxxxxxxxx
+errpilot config set kimiModel kimi-latest
+```
+
+**Recommended Models (Current):**
+
+| Model | Notes |
+|-------|-------|
+| `kimi-latest` | General default for most tasks |
+| `kimi-thinking-preview` | Long‑reasoning / chain‑of‑thought |
+| `kimi-k2-0905-preview` | Kimi K2 preview, strong reasoning + tools |
+| `kimi-k2-turbo-preview` | Lower latency K2 preview |
+| `moonshot-v1-128k` | Long‑context workloads |
+
+**Legacy Models (Still Supported):**
+
+| Model | Notes |
+|-------|-------|
+| `moonshot-v1-32k` | Stable mid‑context |
+| `moonshot-v1-8k` | Smallest context |
+
+**Environment Variable:**
+
+```bash
+export MOONSHOT_API_KEY=xxxxxxxxxxxx
+```
 
 ---
 
@@ -369,21 +422,19 @@ Cost-effective Chinese provider.
 ```bash
 errpilot config set provider deepseek
 errpilot config set deepseekKey xxxxxxxxxxxx
-errpilot config set deepseekModel deepseek-v3-0324
+errpilot config set deepseekModel deepseek-chat
 ```
 
 **Recommended Models:**
 
 | Model | Quality | Speed | Cost |
 |-------|---------|-------|------|
-| `deepseek-v3-0324` | Best | Fast | Low |
-| `deepseek-r1` | Best+ (Reasoning) | Medium | Low |
-| `deepseek-chat` | Good | Fastest | Lowest |
+| `deepseek-chat` | Best | Fast | Low |
+| `deepseek-reasoner` | Best+ (Reasoning) | Medium | Low |
 
 **Notes:**
-- `deepseek-v3-0324` — Latest V3 update, best overall (recommended default)
-- `deepseek-r1` — Reasoning-optimized for complex tasks
-- `deepseek-chat` — Fast, cost-effective for simple tasks
+- `deepseek-chat` — Best balance for general use (recommended default)
+- `deepseek-reasoner` — Reasoning-optimized for complex tasks
 
 ---
 
@@ -401,19 +452,21 @@ Chinese provider with GLM models.
 ```bash
 errpilot config set provider zai
 errpilot config set zaiKey xxxxxxxxxxxx
-errpilot config set zaiModel glm-4.5
+errpilot config set zaiModel glm-4.7
 ```
 
 **Recommended Models:**
 
 | Model | Quality | Speed | Cost |
 |-------|---------|-------|------|
-| `glm-4.5` | Best | Fast | Medium |
-| `glm-4.5-air` | Good | Fastest | Low |
 | `glm-5` | Best+ | Medium | High |
+| `glm-4.7` | Best | Fast | Medium |
+| `glm-4.6` | Good | Fast | Low |
+| `glm-4.5-air` | Good | Fastest | Low |
 
 **Notes:**
-- `glm-4.5` — Best balance with reasoning/coding/agent capabilities (recommended default)
+- `glm-4.7` — Best balance with reasoning/coding/agent capabilities (recommended default)
+- `glm-4.6` — Cost‑efficient for general use
 - `glm-4.5-air` — Faster, more cost-efficient variant
 - `glm-5` — Latest flagship with enhanced agentic capabilities
 
@@ -446,6 +499,7 @@ errpilot config set llamaModel llama-4-scout-17b-16e-instruct
 - `llama-4-scout` — Lightweight, fast (recommended default)
 - `llama-4-maverick` — High-performance MoE model for complex tasks
 - `llama-3.3-70b` — Previous gen, still excellent performance
+ - Model IDs vary by account. Use `errpilot providers doctor --provider meta-llama --all-models` (or `GET /v1/models`) to see the exact IDs available to you.
 
 ---
 
@@ -464,26 +518,27 @@ Access to Meta and Nemotron models.
 # For Meta models (via NIM)
 errpilot config set provider meta
 errpilot config set nvidiaKey xxxxxxxxxxxx
-errpilot config set nvidiaModel nemotron-3-super
+errpilot config set metaModel Llama-3.1-405b-instruct
 
 # For Nemotron models
 errpilot config set provider nemotron
 errpilot config set nvidiaKey xxxxxxxxxxxx
-errpilot config set nemotronModel nemotron-3-ultra
+errpilot config set nemotronModel nemotron-4-340b-instruct
 ```
 
 **Recommended Nemotron Models:**
 
 | Model | Quality | Speed | Cost |
 |-------|---------|-------|------|
-| `nemotron-3-ultra` | Best+ | Medium | High |
-| `nemotron-3-super` | Best | Fast | Medium |
-| `nemotron-3-nano` | Good | Fastest | Low |
+| `nemotron-4-340b-instruct` | Best+ | Medium | High |
+| `nemotron-4-340b-instruct-128k` | Best+ | Medium | High |
 
 **Notes:**
-- `nemotron-3-ultra` (~500B) — Highest quality for complex tasks
-- `nemotron-3-super` (~100B) — Best balance (recommended default)
-- `nemotron-3-nano` (31.6B) — Fast, efficient for edge deployment
+- `nemotron-4-340b-instruct` — Highest quality for complex tasks
+- `nemotron-4-340b-instruct-128k` — Same quality with longer context
+
+**Notes:**
+- NIM model IDs vary by deployment and region. Run `errpilot providers doctor --provider nvidia --all-models` to list what you can access.
 
 ---
 
@@ -538,19 +593,19 @@ errpilot --base-url https://api.example.com/v1 \
 
 1. **Ollama (Local)** — Fastest (no network)
 2. **Haiku (Anthropic)** — Very fast
-3. **GPT-4o-mini** — Fast
-4. **Gemini Flash** — Fast
+3. **GPT-5-mini** — Fast
+4. **Gemini 2.5 Flash** — Fast
 
 ### Cost Ranking (Low to High)
 
 1. **Ollama** — Free
 2. **LM Studio** — Free
 3. **DeepSeek** — Very low
-4. **GPT-4o-mini** — Low
+4. **GPT-5-mini** — Low
 5. **Haiku** — Low
-6. **GPT-4o** — Medium
+6. **GPT-4.1** — Medium
 7. **Claude Sonnet** — Medium
-8. **GPT-4-Turbo** — Medium-High
+8. **GPT-5.4** — Medium-High
 9. **Claude Opus** — High
 
 ---

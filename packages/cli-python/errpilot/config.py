@@ -12,7 +12,7 @@ DEFAULTS: Dict[str, Any] = {
     "ollama_model": "mistral",
     "lmstudio_model": "",
     "openai_key": "",
-    "openai_model": "gpt-4o-mini",
+    "openai_model": "gpt-4.1-mini",
     "anthropic_key": "",
     "anthropic_model": "",
     "google_key": "",

@@ -156,7 +156,7 @@ errpilot run --ci cargo test
 ### With Provider Override
 
 ```bash
-errpilot run --provider openai --model gpt-4o npm test
+errpilot run --provider openai --model gpt-4.1 npm test
 ```
 
 ---

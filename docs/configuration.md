@@ -33,12 +33,12 @@ errpilot config set lmstudioModel <model>
 # OpenAI
 errpilot config set provider openai
 errpilot config set openaiKey sk-your-key-here
-errpilot config set openaiModel gpt-4o-mini
+errpilot config set openaiModel gpt-4.1-mini
 
 # Anthropic
 errpilot config set provider anthropic
 errpilot config set anthropicKey sk-your-key-here
-errpilot config set anthropicModel claude-sonnet-4-5-20250929
+errpilot config set anthropicModel claude-sonnet-4-20250514
 ```
 
 ### View and Reset
@@ -92,7 +92,7 @@ Example output:
   ⚙️  ErrPilot Configuration
   ─────────────────────────
   provider: openai
-  openaiModel: gpt-4o-mini
+  openaiModel: gpt-4.1-mini
   cache: true
   cacheTtlHours: 48
   redact: true
@@ -155,21 +155,21 @@ errpilot config set <provider>Model model-name
 ```bash
 errpilot config set provider openai
 errpilot config set openaiKey sk-proj-xxxxxxxxxxxx
-errpilot config set openaiModel gpt-4o-mini
+errpilot config set openaiModel gpt-4.1-mini
 ```
 
 **Anthropic:**
 ```bash
 errpilot config set provider anthropic
 errpilot config set anthropicKey sk-ant-xxxxxxxxxxxx
-errpilot config set anthropicModel claude-sonnet-4-5-20250929
+errpilot config set anthropicModel claude-sonnet-4-20250514
 ```
 
 **Google (Gemini):**
 ```bash
 errpilot config set provider google
 errpilot config set googleKey xxxxxxxxxxxx
-errpilot config set googleModel gemini-1.5-pro
+errpilot config set googleModel gemini-2.5-pro
 ```
 
 **OpenAI-Compatible (Custom Endpoint):**
@@ -198,7 +198,7 @@ errpilot config set openaiCompatibleModel your-model
 | `ollamaHost` | Ollama server URL | `http://localhost:11434` |
 | `ollamaModel` | Ollama model | `mistral` |
 | `openaiKey` | OpenAI API key | `""` |
-| `openaiModel` | OpenAI model | `gpt-4o-mini` |
+| `openaiModel` | OpenAI model | `gpt-4.1-mini` |
 | `anthropicKey` | Anthropic API key | `""` |
 | `anthropicModel` | Anthropic model | `""` |
 | `googleKey` | Google API key | `""` |
@@ -298,7 +298,7 @@ All configuration can be overridden via command-line flags:
 errpilot --provider openai "error"
 
 # Override model
-errpilot --model gpt-4o "error"
+errpilot --model gpt-4.1 "error"
 
 # Override API key
 errpilot --api-key sk-... "error"
@@ -343,7 +343,7 @@ Use command-line flags to temporarily switch providers:
 errpilot "error"
 
 # Use OpenAI for better analysis
-errpilot --provider openai --model gpt-4o "error"
+errpilot --provider openai --model gpt-4.1 "error"
 ```
 
 ### Check Provider Status

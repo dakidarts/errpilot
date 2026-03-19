@@ -62,7 +62,7 @@ You should see the version number printed.
 ```bash
 errpilot config set provider openai
 errpilot config set openaiKey sk-your-key-here
-errpilot config set openaiModel gpt-4o-mini
+errpilot config set openaiModel gpt-4.1-mini
 ```
 
 ### Option 3: Cloud Provider (Anthropic)
@@ -70,7 +70,7 @@ errpilot config set openaiModel gpt-4o-mini
 ```bash
 errpilot config set provider anthropic
 errpilot config set anthropicKey sk-your-key-here
-errpilot config set anthropicModel claude-sonnet-4-5-20250929
+errpilot config set anthropicModel claude-sonnet-4-20250514
 ```
 
 See [Provider Setup](guides/provider-setup.md) for all supported providers.
