@@ -267,10 +267,14 @@ function App() {
               {renderInput('cacheTtlHours', 'Cache TTL (hrs)', state.settings, updateSetting, 'number')}
               {renderToggle('redact', 'Redact', state.settings, updateSetting, 'Mask secrets before sending to providers.')}
               {renderToggle('redactEmails', 'Redact Emails', state.settings, updateSetting, 'Also mask email addresses in prompts.')}
-              {renderToggle('security', 'Security Mode', state.settings, updateSetting, 'Adds defensive security guidance to outputs.')}
-              <button className="link-chip" onClick={() => vscode.postMessage({ type: 'link:open', url: 'https://github.com/dakidarts/errpilot/blob/main/docs/security.md' })}>Learn more</button>
-              {renderToggle('debug', 'Debug', state.settings, updateSetting, 'Logs provider metadata to the ErrPilot output channel.')}
-              <button className="link-chip" onClick={() => vscode.postMessage({ type: 'link:open', url: 'https://github.com/dakidarts/errpilot/blob/main/docs/troubleshooting.md' })}>Learn more</button>
+              {renderToggle('security', 'Security Mode', state.settings, updateSetting, 'Adds defensive security guidance to outputs.', {
+                label: 'Learn more',
+                url: 'https://github.com/dakidarts/errpilot/blob/main/docs/security.md',
+              })}
+              {renderToggle('debug', 'Debug', state.settings, updateSetting, 'Logs provider metadata to the ErrPilot output channel.', {
+                label: 'Learn more',
+                url: 'https://github.com/dakidarts/errpilot/blob/main/docs/troubleshooting.md',
+              })}
             </div>
           </div>
           <div className="card">
@@ -640,14 +644,29 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
   );
 }
 
-function renderToggle(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void, help?: string) {
+function renderToggle(
+  key: string,
+  label: string,
+  settings: Record<string, any> | null,
+  update: (key: string, value: any) => void,
+  help?: string,
+  link?: { label: string; url: string }
+) {
   const value = settings ? Boolean(settings[key]) : false;
   return (
     <label className="setting">
       <span className="setting-label">
-        {label}
-        {help && (
-          <span className="hint" title={help}>?</span>
+        <span className="setting-title">
+          {label}
+          {help && (
+            <span className="hint" title={help}>?</span>
+          )}
+        </span>
+        {link && (
+          <button className="link-chip" onClick={() => vscode.postMessage({ type: 'link:open', url: link.url })}>
+            <span className="chip-icon">↗</span>
+            {link.label}
+          </button>
         )}
       </span>
       {help && (
