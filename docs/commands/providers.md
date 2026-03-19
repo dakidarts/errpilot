@@ -172,6 +172,26 @@ errpilot providers doctor --latency --json --hint-only
     info: API key missing
 ```
 
+**Hint Payload (JSON/JSONL) Example:**
+
+The `--hint-only` modes emit a compact payload that is ideal for CI pipelines.  
+Each record includes a provider id plus remediation hints, along with `baseUrl` / `host` for debugging.
+
+```json
+{
+  "provider": "openai",
+  "hints": [
+    "API key missing",
+    "export OPENAI_API_KEY=YOUR_KEY",
+    "errpilot config set openaiKey YOUR_KEY"
+  ],
+  "base_url": "https://api.openai.com/v1",
+  "host": "https://api.openai.com/v1"
+}
+```
+
+For `--jsonl`, the same structure is emitted one JSON object per line.
+
 ---
 
 ## Supported Providers
