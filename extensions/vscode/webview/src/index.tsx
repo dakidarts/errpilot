@@ -17,7 +17,7 @@ type State = {
   diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; selected: boolean }>;
   settings: Record<string, any> | null;
   signatures: string;
-  signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string }>;
+  signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string }>;
   signatureGroupBy: 'none' | 'language' | 'file';
 };
 
@@ -172,6 +172,10 @@ function App() {
                 ))}
               </div>
             )}
+            <div className="settings-actions">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:importProfiles' })}>Import Profiles</button>
+              <button onClick={() => vscode.postMessage({ type: 'settings:exportProfiles' })}>Export Profiles</button>
+            </div>
           </div>
           <div className="card">
             <div className="card-title">Behavior</div>
@@ -385,6 +389,7 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
             <div className="sig-actions">
               <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
               <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
+              <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:preview', signature: item.signature })}>Preview Diff</button>
             </div>
           </div>
         ))}
@@ -410,6 +415,7 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
               <div className="sig-actions">
                 <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
                 <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
+                <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:preview', signature: item.signature })}>Preview Diff</button>
               </div>
             </div>
           ))}

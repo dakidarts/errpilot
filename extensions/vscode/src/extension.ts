@@ -192,6 +192,30 @@ async function rerunSignature(signature: string, mode: 'analyze' | 'fix') {
   }
 }
 
+async function previewSignature(signature: string) {
+  const entry = recentRunDetails.find((item) => item.signature === signature);
+  if (!entry || !entry.sample) {
+    void vscode.window.showWarningMessage('No stored sample for this signature.');
+    return;
+  }
+  const cwd = entry.filePath ? getRunCwd(entry.filePath) : getRunCwd();
+  postToOpenViews({ type: 'status', text: 'Generating preview...' });
+  try {
+    const result = await runErrpilotFix(entry.sample, cwd);
+    const diff = extractDiff(result.raw);
+    if (diff) {
+      lastDiff = { text: diff, baseDir: cwd };
+      postToOpenViews({ type: 'result', text: result.formatted, diff, diffFiles: parsePatchBlocks(diff) });
+      await showDiffPreview(diff, cwd);
+    } else {
+      void vscode.window.showWarningMessage('No diff found for this signature.');
+    }
+  } catch (err: any) {
+    postToOpenViews({ type: 'status', text: 'Failed' });
+    void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
+  }
+}
+
 class ErrPilotPanel {
   private static currentPanel: ErrPilotPanel | undefined;
   private readonly panel: vscode.WebviewPanel;
@@ -249,6 +273,9 @@ class ErrPilotPanel {
       if (message?.type === 'signature:fix') {
         void rerunSignature(message.signature, 'fix');
       }
+      if (message?.type === 'signature:preview') {
+        void previewSignature(message.signature);
+      }
       if (message?.type === 'ready') {
         this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
         this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
@@ -289,6 +316,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'signature:fix') {
         void rerunSignature(message.signature, 'fix');
+      }
+      if (message?.type === 'signature:preview') {
+        void previewSignature(message.signature);
       }
       if (message?.type === 'ready') {
         webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
@@ -338,6 +368,12 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'settings:deleteProfile') {
         void deleteWorkspaceProfile(message.name);
+      }
+      if (message?.type === 'settings:exportProfiles') {
+        void exportWorkspaceProfiles();
+      }
+      if (message?.type === 'settings:importProfiles') {
+        void importWorkspaceProfiles();
       }
     });
   }
@@ -507,6 +543,37 @@ async function deleteWorkspaceProfile(name: string) {
   await extensionContext.workspaceState.update('errpilot.profiles', next);
   settingsProvider?.postSettings();
   void vscode.window.showInformationMessage(`ErrPilot profile deleted: ${name}`);
+}
+
+async function exportWorkspaceProfiles() {
+  if (!extensionContext) return;
+  const profiles = (extensionContext.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
+  const uri = await vscode.window.showSaveDialog({
+    saveLabel: 'Export ErrPilot Profiles',
+    filters: { JSON: ['json'] },
+  });
+  if (!uri) return;
+  await vscode.workspace.fs.writeFile(uri, Buffer.from(JSON.stringify(profiles, null, 2), 'utf8'));
+  void vscode.window.showInformationMessage('ErrPilot profiles exported.');
+}
+
+async function importWorkspaceProfiles() {
+  if (!extensionContext) return;
+  const uri = await vscode.window.showOpenDialog({
+    canSelectMany: false,
+    openLabel: 'Import ErrPilot Profiles',
+    filters: { JSON: ['json'] },
+  });
+  if (!uri || uri.length === 0) return;
+  const raw = await vscode.workspace.fs.readFile(uri[0]);
+  const parsed = JSON.parse(raw.toString('utf8'));
+  if (!Array.isArray(parsed)) {
+    void vscode.window.showErrorMessage('Invalid profiles file.');
+    return;
+  }
+  await extensionContext.workspaceState.update('errpilot.profiles', parsed);
+  settingsProvider?.postSettings();
+  void vscode.window.showInformationMessage('ErrPilot profiles imported.');
 }
 
 function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar'): string {
