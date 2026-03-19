@@ -85,27 +85,27 @@ errpilot config set ollamaModel qwen3.5:4b
 # Local (LM Studio)
 errpilot config set provider lmstudio
 errpilot config set lmstudioHost http://localhost:1234
-errpilot config set lmstudioModel <model>
+errpilot config set lmstudioModel llama-3.1-8b-instruct
 
 # OpenAI
 errpilot config set provider openai
 errpilot config set openaiKey sk-your-key-here
-errpilot config set openaiModel <model>
+errpilot config set openaiModel gpt-4.1-mini
 
 # Anthropic
 errpilot config set provider anthropic
 errpilot config set anthropicKey sk-your-key-here
-errpilot config set anthropicModel <model>
+errpilot config set anthropicModel claude-sonnet-4-20250514
 
 # Google (Gemini)
 errpilot config set provider google
 errpilot config set googleKey your-key-here
-errpilot config set googleModel <model>
+errpilot config set googleModel gemini-2.5-flash
 
 # Z.ai / GLM
 errpilot config set provider zai
 errpilot config set zaiKey your-key-here
-errpilot config set zaiModel <model>
+errpilot config set zaiModel glm-4.7
 ```
 
 ### Supported Providers

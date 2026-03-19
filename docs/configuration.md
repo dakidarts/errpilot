@@ -28,7 +28,7 @@ errpilot config set ollamaModel qwen3.5:4b
 # Local (LM Studio)
 errpilot config set provider lmstudio
 errpilot config set lmstudioHost http://localhost:1234
-errpilot config set lmstudioModel <model>
+errpilot config set lmstudioModel llama-3.1-8b-instruct
 
 # OpenAI
 errpilot config set provider openai

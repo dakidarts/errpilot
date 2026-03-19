@@ -111,7 +111,7 @@ LM Studio runs locally and exposes a simple API endpoint.
 ```bash
 errpilot config set provider lmstudio
 errpilot config set lmstudioHost http://localhost:1234
-errpilot config set lmstudioModel <model>
+errpilot config set lmstudioModel llama-3.1-8b-instruct
 ```
 
 **Verify:**
