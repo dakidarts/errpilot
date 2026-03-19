@@ -377,6 +377,8 @@ errpilot prompts tags --top 5
 errpilot prompts tags --contains web
 errpilot prompts tags --json --top 10
 errpilot prompts tags --min-count 3
+errpilot prompts tags --sort name
+errpilot prompts tags --format plain
 ```
 
 See [Prompt Templates Command](commands/prompts.md) for details.

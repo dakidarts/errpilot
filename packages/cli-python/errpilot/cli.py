@@ -1295,25 +1295,35 @@ def prompts_tags(
     top: Optional[int] = typer.Option(None, "--top"),
     contains: Optional[str] = typer.Option(None, "--contains"),
     min_count: Optional[int] = typer.Option(None, "--min-count"),
+    sort: str = typer.Option("count", "--sort"),
+    fmt: str = typer.Option("table", "--format"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     counts: dict[str, int] = {}
     for item in list_prompt_template_meta():
         for tag in item.get("tags") or []:
             counts[tag] = counts.get(tag, 0) + 1
-    entries = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
+    entries = list(counts.items())
     if min_count is not None and min_count > 0:
         entries = [entry for entry in entries if entry[1] >= min_count]
     if contains:
         needle = contains.lower()
         entries = [entry for entry in entries if needle in entry[0].lower()]
+    if sort.lower() == "name":
+        entries = sorted(entries, key=lambda x: x[0])
+    else:
+        entries = sorted(entries, key=lambda x: (-x[1], x[0]))
     if top is not None and top > 0:
         entries = entries[:top]
-    if json_out:
+    if json_out or fmt.lower() == "json":
         typer.echo(json.dumps([{"tag": tag, "count": count} for tag, count in entries], indent=2))
         return
     if not entries:
         typer.echo("No prompt tags found.")
+        return
+    if fmt.lower() == "plain":
+        for tag, count in entries:
+            typer.echo(f"{tag}\t{count}")
         return
     typer.echo("\n🏷  Prompt Tags")
     for tag, count in entries:

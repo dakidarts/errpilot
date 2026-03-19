@@ -1413,6 +1413,8 @@ promptsCmd
   .option('--top <n>', 'Limit to the top N tags', parseInt)
   .option('--contains <query>', 'Filter tags by substring')
   .option('--min-count <n>', 'Filter tags with count >= N', parseInt)
+  .option('--sort <mode>', 'Sort by "name" or "count"', 'count')
+  .option('--format <mode>', 'Output format: table, json, plain', 'table')
   .option('--json', 'Output JSON')
   .action((options) => {
     const items = listPromptTemplateMeta();
@@ -1425,8 +1427,7 @@ promptsCmd
       });
     }
     let list = Object.entries(counts)
-      .map(([tag, count]) => ({ tag, count }))
-      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+      .map(([tag, count]) => ({ tag, count }));
     if (options.minCount && Number.isFinite(options.minCount)) {
       list = list.filter(entry => entry.count >= options.minCount);
     }
@@ -1434,10 +1435,17 @@ promptsCmd
       const needle = String(options.contains).toLowerCase();
       list = list.filter(entry => String(entry.tag).toLowerCase().includes(needle));
     }
+    const sortMode = String(options.sort || 'count').toLowerCase();
+    if (sortMode === 'name') {
+      list = list.sort((a, b) => a.tag.localeCompare(b.tag));
+    } else {
+      list = list.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+    }
     if (options.top && Number.isFinite(options.top)) {
       list = list.slice(0, options.top);
     }
-    if (options.json) {
+    const format = String(options.format || 'table').toLowerCase();
+    if (options.json || format === 'json') {
       console.log(JSON.stringify(list, null, 2));
       return;
     }
@@ -1446,6 +1454,12 @@ promptsCmd
       return;
     }
     console.log('');
+    if (format === 'plain') {
+      list.forEach(({ tag, count }) => {
+        console.log(`${tag}\t${count}`);
+      });
+      return;
+    }
     console.log(chalk.bold.white('  🏷  Prompt Tags'));
     console.log(chalk.dim('  ─'.repeat(22)));
     list.forEach(({ tag, count }) => {
