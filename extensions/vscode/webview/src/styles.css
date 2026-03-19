@@ -610,12 +610,27 @@ button {
 
 button:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--vscode-button-background) 35%, transparent);
 }
 
 button.secondary {
   background: var(--vscode-button-secondaryBackground);
   color: var(--vscode-button-secondaryForeground);
+}
+
+button.secondary:hover {
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--vscode-button-secondaryBackground) 40%, transparent);
+}
+
+button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--vscode-button-background) 65%, transparent);
+}
+
+.link-chip:focus-visible,
+.hint:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--vscode-textLink-foreground) 65%, transparent);
 }
 
 @keyframes fadeIn {
@@ -634,6 +649,9 @@ button.secondary {
     animation: none;
   }
   button {
+    transition: none;
+  }
+  .link-chip {
     transition: none;
   }
 }
