@@ -71,6 +71,27 @@ body {
   display: flex;
   gap: 8px;
   margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.settings-actions input[type="text"] {
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  min-width: 180px;
+}
+
+.profile-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--vscode-panel-border);
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 12px;
 }
 
 .setting {
@@ -137,6 +158,53 @@ body {
   gap: 8px;
   font-size: 12px;
   margin-bottom: 8px;
+}
+
+.sig-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sig-group {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.sig-group-title {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 6px;
+  text-transform: uppercase;
+}
+
+.sig-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--vscode-panel-border);
+}
+
+.sig-item:last-child {
+  border-bottom: none;
+}
+
+.sig-main {
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.sig-meta {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.sig-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .actions {

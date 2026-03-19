@@ -17,6 +17,8 @@ type State = {
   diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; selected: boolean }>;
   settings: Record<string, any> | null;
   signatures: string;
+  signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string }>;
+  signatureGroupBy: 'none' | 'language' | 'file';
 };
 
 const initialState: State = {
@@ -31,6 +33,8 @@ const initialState: State = {
   diffFiles: [],
   settings: null,
   signatures: 'No signatures yet.',
+  signatureItems: [],
+  signatureGroupBy: 'language',
 };
 
 function App() {
@@ -44,7 +48,9 @@ function App() {
       ...prev,
       settings: { ...(prev.settings || {}), [key]: value },
     }));
-    vscode.postMessage({ type: 'settings:update', key, value });
+    if (key !== 'profileName') {
+      vscode.postMessage({ type: 'settings:update', key, value });
+    }
   };
 
   useEffect(() => {
@@ -76,8 +82,18 @@ function App() {
         if (message.type === 'recent') next.recent = message.text || 'No runs yet.';
         if (message.type === 'terminal') next.terminal = message.text || 'No terminal summary yet.';
         if (message.type === 'terminalLive') next.terminalLive = message.text || 'No terminal stream yet.';
-        if (message.type === 'settings:data') next.settings = message.data || null;
-        if (message.type === 'signatures') next.signatures = message.text || 'No signatures yet.';
+        if (message.type === 'settings:data') {
+          const incoming = message.data || null;
+          const profiles = message.profiles || [];
+          next.settings = incoming ? { ...incoming, profiles, profileName: incoming.profileName || '' } : null;
+        }
+        if (message.type === 'signatures') {
+          if (Array.isArray(message.items)) {
+            next.signatureItems = message.items;
+          } else {
+            next.signatures = message.text || 'No signatures yet.';
+          }
+        }
         return next;
       });
     };
@@ -136,6 +152,26 @@ function App() {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:applyPreset', preset: 'cloud' })}>Preset: Cloud</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:applyPreset', preset: 'ci' })}>Preset: CI</button>
             </div>
+            <div className="settings-actions">
+              <input
+                type="text"
+                placeholder="Workspace profile name"
+                value={(state.settings?.profileName as string) || ''}
+                onChange={(event) => updateSetting('profileName', event.target.value)}
+              />
+              <button onClick={() => vscode.postMessage({ type: 'settings:saveProfile', name: state.settings?.profileName })}>Save Workspace Profile</button>
+            </div>
+            {state.settings?.profiles && Array.isArray(state.settings.profiles) && state.settings.profiles.length > 0 && (
+              <div className="settings-actions">
+                {state.settings.profiles.map((p: any) => (
+                  <div key={p.name} className="profile-pill">
+                    <span>{p.name}</span>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:applyProfile', name: p.name })}>Apply</button>
+                    <button onClick={() => vscode.postMessage({ type: 'settings:deleteProfile', name: p.name })}>Delete</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
           <div className="card">
             <div className="card-title">Behavior</div>
@@ -188,7 +224,21 @@ function App() {
         </div>
         <div className="card">
           <div className="card-title">Error Signatures</div>
-          <pre className="mono">{state.signatures}</pre>
+          <div className="toggle-row">
+            <label>
+              <input type="radio" name="sig-group" checked={state.signatureGroupBy === 'language'} onChange={() => setState((prev) => ({ ...prev, signatureGroupBy: 'language' }))} />
+              By language
+            </label>
+            <label>
+              <input type="radio" name="sig-group" checked={state.signatureGroupBy === 'file'} onChange={() => setState((prev) => ({ ...prev, signatureGroupBy: 'file' }))} />
+              By file
+            </label>
+            <label>
+              <input type="radio" name="sig-group" checked={state.signatureGroupBy === 'none'} onChange={() => setState((prev) => ({ ...prev, signatureGroupBy: 'none' }))} />
+              Flat
+            </label>
+          </div>
+          {renderSignatures(state.signatureItems, state.signatureGroupBy, vscode)}
         </div>
         <div className="card">
           <div className="card-title">Terminal Summary</div>
@@ -319,4 +369,52 @@ function filterTerminal(text: string, errorsOnly: boolean) {
     .split('\n')
     .filter((line) => pattern.test(line))
     .join('\n');
+}
+
+function renderSignatures(items: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string }>, groupBy: 'none' | 'language' | 'file', vscodeApi: any) {
+  if (!items || items.length === 0) {
+    return <pre className="mono">No signatures yet.</pre>;
+  }
+  if (groupBy === 'none') {
+    return (
+      <div className="sig-list">
+        {items.map((item, idx) => (
+          <div className="sig-item" key={`${item.signature}-${idx}`}>
+            <div className="sig-main">{item.signature}</div>
+            <div className="sig-meta">{item.label} · x{item.count} · {item.lastSeen}</div>
+            <div className="sig-actions">
+              <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
+              <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  const groups: Record<string, typeof items> = {};
+  for (const item of items) {
+    const key = groupBy === 'language' ? (item.language || 'unknown') : (item.filePath || 'unknown');
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(item);
+  }
+  return (
+    <div className="sig-list">
+      {Object.entries(groups).map(([key, group]) => (
+        <div className="sig-group" key={key}>
+          <div className="sig-group-title">{key}</div>
+          {group.map((item, idx) => (
+            <div className="sig-item" key={`${item.signature}-${idx}`}>
+              <div className="sig-main">{item.signature}</div>
+              <div className="sig-meta">{item.label} · x{item.count} · {item.lastSeen}</div>
+              <div className="sig-actions">
+                <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
+                <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
 }

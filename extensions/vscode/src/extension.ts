@@ -11,11 +11,12 @@ import { applyPatch as applyUnifiedPatch } from 'diff';
 
 let statusItem: vscode.StatusBarItem | undefined;
 const recentRuns: string[] = [];
-const recentRunDetails: Array<{ signature: string; count: number; lastSeen: string; label: string }> = [];
+const recentRunDetails: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string }> = [];
 let lastDiff: { text: string; baseDir?: string } | null = null;
 const diagnostics = vscode.languages.createDiagnosticCollection('errpilot');
 let sidebarProvider: ErrPilotSidebarProvider | null = null;
 let settingsProvider: ErrPilotSettingsProvider | null = null;
+let extensionContext: vscode.ExtensionContext | null = null;
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
@@ -31,19 +32,29 @@ function recordRun(panel: ErrPilotPanel, label: string, status: string) {
   sidebarProvider?.postMessage({ type: 'recent', text: recentRuns.join('\\n') });
 }
 
-function recordSignature(signature: string, label: string) {
+function recordSignature(signature: string, label: string, options: { language?: string; filePath?: string; sample?: string } = {}) {
   if (!signature) return;
   const now = new Date().toLocaleTimeString();
   const existing = recentRunDetails.find((entry) => entry.signature === signature);
   if (existing) {
     existing.count += 1;
     existing.lastSeen = now;
+    if (options.language) existing.language = options.language;
+    if (options.filePath) existing.filePath = options.filePath;
+    if (options.sample) existing.sample = options.sample;
   } else {
-    recentRunDetails.unshift({ signature, count: 1, lastSeen: now, label });
+    recentRunDetails.unshift({
+      signature,
+      count: 1,
+      lastSeen: now,
+      label,
+      language: options.language,
+      filePath: options.filePath,
+      sample: options.sample,
+    });
     if (recentRunDetails.length > 10) recentRunDetails.pop();
   }
-  const payload = recentRunDetails.map((entry) => `${entry.label} · ${entry.signature} · x${entry.count} · ${entry.lastSeen}`).join('\\n');
-  postToOpenViews({ type: 'signatures', text: payload || 'No signatures yet.' });
+  postToOpenViews({ type: 'signatures', items: recentRunDetails });
 }
 
 function postAll(panel: ErrPilotPanel, payload: unknown) {
@@ -140,6 +151,47 @@ async function summarizeTerminal(auto = false) {
   }
 }
 
+async function rerunSignature(signature: string, mode: 'analyze' | 'fix') {
+  const entry = recentRunDetails.find((item) => item.signature === signature);
+  if (!entry || !entry.sample) {
+    void vscode.window.showWarningMessage('No stored sample for this signature.');
+    return;
+  }
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const cwd = entry.filePath ? getRunCwd(entry.filePath) : getRunCwd();
+  postToOpenViews({ type: 'status', text: mode === 'fix' ? 'Generating fix...' : 'Re-analyzing...' });
+  const start = Date.now();
+  const steps: Array<{ label: string; ms: number }> = [];
+  steps.push({ label: 'Collect input', ms: 0 });
+  postToOpenViews({ type: 'steps', text: formatSteps(steps) });
+  try {
+    if (mode === 'fix') {
+      const result = await runErrpilotFix(entry.sample, cwd);
+      const diff = extractDiff(result.raw);
+      const baseDir = cwd;
+      lastDiff = diff ? { text: diff, baseDir } : null;
+      steps.push({ label: 'Run provider', ms: Date.now() - start });
+      steps.push({ label: 'Render output', ms: Date.now() - start });
+      postToOpenViews({ type: 'steps', text: formatSteps(steps) });
+      postToOpenViews({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+      postToOpenViews({ type: 'status', text: 'Done' });
+      recordRun(panel, 'Signature Fix', 'Done');
+    } else {
+      const result = await runErrpilot(entry.sample, cwd);
+      const diff = extractDiff(result.raw);
+      steps.push({ label: 'Run provider', ms: Date.now() - start });
+      steps.push({ label: 'Render output', ms: Date.now() - start });
+      postToOpenViews({ type: 'steps', text: formatSteps(steps) });
+      postToOpenViews({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+      postToOpenViews({ type: 'status', text: 'Done' });
+      recordRun(panel, 'Signature Analyze', 'Done');
+    }
+  } catch (err: any) {
+    postToOpenViews({ type: 'status', text: 'Failed' });
+    void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
+  }
+}
+
 class ErrPilotPanel {
   private static currentPanel: ErrPilotPanel | undefined;
   private readonly panel: vscode.WebviewPanel;
@@ -191,12 +243,17 @@ class ErrPilotPanel {
       if (message?.type === 'summarizeTerminal') {
         void summarizeTerminal(false);
       }
+      if (message?.type === 'signature:analyze') {
+        void rerunSignature(message.signature, 'analyze');
+      }
+      if (message?.type === 'signature:fix') {
+        void rerunSignature(message.signature, 'fix');
+      }
       if (message?.type === 'ready') {
         this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
         this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
         this.panel.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
-        const payload = recentRunDetails.map((entry) => `${entry.label} · ${entry.signature} · x${entry.count} · ${entry.lastSeen}`).join('\\n');
-        this.panel.webview.postMessage({ type: 'signatures', text: payload || 'No signatures yet.' });
+        this.panel.webview.postMessage({ type: 'signatures', items: recentRunDetails });
       }
     });
   }
@@ -227,12 +284,17 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'summarizeTerminal') {
         void summarizeTerminal(false);
       }
+      if (message?.type === 'signature:analyze') {
+        void rerunSignature(message.signature, 'analyze');
+      }
+      if (message?.type === 'signature:fix') {
+        void rerunSignature(message.signature, 'fix');
+      }
       if (message?.type === 'ready') {
         webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
         webviewView.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
         webviewView.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
-        const payload = recentRunDetails.map((entry) => `${entry.label} · ${entry.signature} · x${entry.count} · ${entry.lastSeen}`).join('\\n');
-        webviewView.webview.postMessage({ type: 'signatures', text: payload || 'No signatures yet.' });
+        webviewView.webview.postMessage({ type: 'signatures', items: recentRunDetails });
       }
     });
   }
@@ -268,6 +330,15 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'settings:applyPreset') {
         void applyPreset(message.preset);
       }
+      if (message?.type === 'settings:saveProfile') {
+        void saveWorkspaceProfile(message.name);
+      }
+      if (message?.type === 'settings:applyProfile') {
+        void applyWorkspaceProfile(message.name);
+      }
+      if (message?.type === 'settings:deleteProfile') {
+        void deleteWorkspaceProfile(message.name);
+      }
     });
   }
 
@@ -294,7 +365,8 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       terminalAutoCooldownMs: cfg.get('terminalAutoCooldownMs', 15000),
       terminalAutoNotify: cfg.get('terminalAutoNotify', true),
     };
-    void this.view.webview.postMessage({ type: 'settings:data', data: settings });
+    const profiles = (extensionContext?.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
+    void this.view.webview.postMessage({ type: 'settings:data', data: settings, profiles });
   }
 }
 
@@ -394,6 +466,47 @@ async function applyPreset(preset: 'local' | 'cloud' | 'ci') {
   }
   settingsProvider?.postSettings();
   void vscode.window.showInformationMessage(`ErrPilot preset applied: ${preset}`);
+}
+
+async function saveWorkspaceProfile(name: string) {
+  if (!extensionContext || !name) return;
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const settings: Record<string, any> = {};
+  for (const key of SETTINGS_KEYS) {
+    settings[key] = cfg.get(key);
+  }
+  const profiles = (extensionContext.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
+  const existing = profiles.find((p) => p.name === name);
+  if (existing) {
+    existing.settings = settings;
+  } else {
+    profiles.push({ name, settings });
+  }
+  await extensionContext.workspaceState.update('errpilot.profiles', profiles);
+  settingsProvider?.postSettings();
+  void vscode.window.showInformationMessage(`ErrPilot profile saved: ${name}`);
+}
+
+async function applyWorkspaceProfile(name: string) {
+  if (!extensionContext || !name) return;
+  const profiles = (extensionContext.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
+  const profile = profiles.find((p) => p.name === name);
+  if (!profile) return;
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  for (const [key, value] of Object.entries(profile.settings)) {
+    await cfg.update(key, value, vscode.ConfigurationTarget.Workspace);
+  }
+  settingsProvider?.postSettings();
+  void vscode.window.showInformationMessage(`ErrPilot profile applied: ${name}`);
+}
+
+async function deleteWorkspaceProfile(name: string) {
+  if (!extensionContext || !name) return;
+  const profiles = (extensionContext.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
+  const next = profiles.filter((p) => p.name !== name);
+  await extensionContext.workspaceState.update('errpilot.profiles', next);
+  settingsProvider?.postSettings();
+  void vscode.window.showInformationMessage(`ErrPilot profile deleted: ${name}`);
 }
 
 function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar'): string {
@@ -671,6 +784,7 @@ async function showDiffPreview(diff: string, baseDir?: string, preferFile?: stri
 }
 
 export function activate(context: vscode.ExtensionContext) {
+  extensionContext = context;
   context.subscriptions.push(diagnostics);
   const workspacePrompts = getWorkspaceRoot()
     ? path.join(getWorkspaceRoot() as string, 'prompts')
@@ -791,7 +905,7 @@ export function activate(context: vscode.ExtensionContext) {
       postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const result = await runErrpilot(text, getRunCwd(filePath));
-        if (result.signature) recordSignature(result.signature, 'Analyze Selection');
+        if (result.signature) recordSignature(result.signature, 'Analyze Selection', { language: result.meta?.language, filePath, sample: text });
         const diff = extractDiff(result.raw);
         const baseDir = getRunCwd(filePath);
         lastDiff = diff ? { text: diff, baseDir } : null;
@@ -826,7 +940,7 @@ export function activate(context: vscode.ExtensionContext) {
       postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const result = await runErrpilot(text, getRunCwd(filePath));
-        if (result.signature) recordSignature(result.signature, 'Analyze File');
+        if (result.signature) recordSignature(result.signature, 'Analyze File', { language: result.meta?.language, filePath, sample: text });
         const diff = extractDiff(result.raw);
         const baseDir = getRunCwd(filePath);
         lastDiff = diff ? { text: diff, baseDir } : null;
@@ -865,7 +979,7 @@ export function activate(context: vscode.ExtensionContext) {
       postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const result = await runErrpilot(text, getRunCwd(uri.fsPath));
-        if (result.signature) recordSignature(result.signature, 'Analyze Log');
+        if (result.signature) recordSignature(result.signature, 'Analyze Log', { language: result.meta?.language, filePath: uri.fsPath, sample: text });
         const diff = extractDiff(result.raw);
         const baseDir = getRunCwd(uri.fsPath);
         lastDiff = diff ? { text: diff, baseDir } : null;
@@ -950,7 +1064,7 @@ export function activate(context: vscode.ExtensionContext) {
       postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const result = await runErrpilotFix(text, getRunCwd(filePath));
-        if (result.signature) recordSignature(result.signature, 'Fix');
+        if (result.signature) recordSignature(result.signature, 'Fix', { language: result.meta?.language, filePath, sample: text });
         const diff = extractDiff(result.raw);
         const baseDir = getRunCwd(filePath);
         lastDiff = diff ? { text: diff, baseDir } : null;
