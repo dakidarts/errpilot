@@ -28,6 +28,7 @@ let terminalAutoTimer: NodeJS.Timeout | null = null;
 let lastAutoSummaryAt = 0;
 const terminalErrorPattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError|UnhandledPromiseRejection|EADDRINUSE|ECONNREFUSED)/i;
 let liveTerminalText = '';
+const signatureDiffCache = new Map<string, { diff: string; baseDir?: string; createdAt: number }>();
 
 function recordRun(panel: ErrPilotPanel, label: string, status: string) {
   const ts = new Date().toLocaleTimeString();
@@ -211,11 +212,21 @@ async function previewSignature(signature: string) {
   const cwd = entry.filePath ? getRunCwd(entry.filePath) : getRunCwd();
   postToOpenViews({ type: 'status', text: 'Generating preview...' });
   try {
-    const result = await runErrpilotFix(entry.sample, cwd);
-    const diff = extractDiff(result.raw);
+    const cached = signatureDiffCache.get(signature);
+    const ttlOk = cached && Date.now() - cached.createdAt < 30 * 60 * 1000;
+    let diff = ttlOk ? cached.diff : null;
+    let formatted = '';
+    if (!diff) {
+      const result = await runErrpilotFix(entry.sample, cwd);
+      diff = extractDiff(result.raw);
+      formatted = result.formatted;
+      if (diff) signatureDiffCache.set(signature, { diff, baseDir: cwd, createdAt: Date.now() });
+    }
     if (diff) {
       lastDiff = { text: diff, baseDir: cwd };
-      postToOpenViews({ type: 'result', text: result.formatted, diff, diffFiles: parsePatchBlocks(diff) });
+      if (formatted) {
+        postToOpenViews({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff) });
+      }
       await showDiffPreview(diff, cwd, entry.filePath);
     } else {
       void vscode.window.showWarningMessage('No diff found for this signature.');
@@ -235,8 +246,14 @@ async function applySignatureFix(signature: string) {
   const confirm = await vscode.window.showWarningMessage(`Apply fix for ${signature}?`, 'Apply', 'Cancel');
   if (confirm !== 'Apply') return;
   const cwd = entry.filePath ? getRunCwd(entry.filePath) : getRunCwd();
-  const result = await runErrpilotFix(entry.sample, cwd);
-  const diff = extractDiff(result.raw);
+  const cached = signatureDiffCache.get(signature);
+  const ttlOk = cached && Date.now() - cached.createdAt < 30 * 60 * 1000;
+  let diff = ttlOk ? cached.diff : null;
+  if (!diff) {
+    const result = await runErrpilotFix(entry.sample, cwd);
+    diff = extractDiff(result.raw);
+    if (diff) signatureDiffCache.set(signature, { diff, baseDir: cwd, createdAt: Date.now() });
+  }
   if (!diff) {
     void vscode.window.showWarningMessage('No diff found for this signature.');
     return;
@@ -252,13 +269,24 @@ async function previewAndApplySignature(signature: string) {
     return;
   }
   const cwd = entry.filePath ? getRunCwd(entry.filePath) : getRunCwd();
-  const result = await runErrpilotFix(entry.sample, cwd);
-  const diff = extractDiff(result.raw);
+  const cached = signatureDiffCache.get(signature);
+  const ttlOk = cached && Date.now() - cached.createdAt < 30 * 60 * 1000;
+  let diff = ttlOk ? cached.diff : null;
+  let formatted = '';
+  if (!diff) {
+    const result = await runErrpilotFix(entry.sample, cwd);
+    diff = extractDiff(result.raw);
+    formatted = result.formatted;
+    if (diff) signatureDiffCache.set(signature, { diff, baseDir: cwd, createdAt: Date.now() });
+  }
   if (!diff) {
     void vscode.window.showWarningMessage('No diff found for this signature.');
     return;
   }
   lastDiff = { text: diff, baseDir: cwd };
+  if (formatted) {
+    postToOpenViews({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff) });
+  }
   await showDiffPreview(diff, cwd, entry.filePath);
   const confirm = await vscode.window.showWarningMessage(`Apply fix for ${signature}?`, 'Apply', 'Cancel');
   if (confirm !== 'Apply') return;
@@ -418,7 +446,7 @@ class ErrPilotPanel {
     this.panel.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'applyDiff') {
         const target = message.diff || lastDiff?.text || '';
-        void applyPatchToWorkspace(target, message.files);
+        void applyPatchToWorkspace(target, message.files, message.hunkPatch);
       }
       if (message?.type === 'copyDiff') {
         void vscode.env.clipboard.writeText(message.diff || lastDiff?.text || '');
@@ -484,7 +512,7 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'applyDiff') {
         const target = message.diff || lastDiff?.text || '';
-        void applyPatchToWorkspace(target, message.files);
+        void applyPatchToWorkspace(target, message.files, message.hunkPatch);
       }
       if (message?.type === 'previewDiff') {
         if (message.filePath && message.patch) {
@@ -676,6 +704,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
       message = err?.message || 'Probe failed';
     }
     void this.view.webview.postMessage({ type: 'providers:doctor', provider: cfg.provider, ok, message });
+    return ok;
   }
 
   async postAutoDetect() {
@@ -721,6 +750,8 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
 
 async function switchProvider(providerId: string) {
   const cfg = vscode.workspace.getConfiguration('errpilot');
+  const prevProvider = cfg.get<string>('provider');
+  const prevModel = cfg.get<string>('model');
   await cfg.update('provider', providerId, vscode.ConfigurationTarget.Global);
   const preset = listProviderPresets().find((p) => p.id === providerId);
   if (preset?.modelConfig) {
@@ -729,10 +760,16 @@ async function switchProvider(providerId: string) {
       await cfg.update('model', defaultModel, vscode.ConfigurationTarget.Global);
     }
   }
-  try {
-    await providersProvider?.postDoctor(providerId);
-  } catch {
-    // ignore
+  const ok = await providersProvider?.postDoctor(providerId);
+  if (ok === false) {
+    await cfg.update('provider', prevProvider, vscode.ConfigurationTarget.Global);
+    if (prevModel !== undefined) {
+      await cfg.update('model', prevModel, vscode.ConfigurationTarget.Global);
+    }
+    providersProvider?.postProviders();
+    settingsProvider?.postSettings();
+    void vscode.window.showWarningMessage(`Provider ${providerId} failed health check. Rolled back.`);
+    return;
   }
   providersProvider?.postProviders();
   settingsProvider?.postSettings();
@@ -1074,7 +1111,7 @@ async function runQuickstartSample(cwd?: string): Promise<string> {
   return result.formatted || result.raw || '';
 }
 
-async function applyPatchToWorkspace(diff: string, files?: string[]) {
+async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?: string) {
   const runCwd = lastDiff?.baseDir || getRunCwd();
   if (!runCwd) {
     void vscode.window.showErrorMessage('Open a file or folder first.');
@@ -1092,10 +1129,11 @@ async function applyPatchToWorkspace(diff: string, files?: string[]) {
   let applied = 0;
   for (const block of blocks) {
     if (files && files.length && !files.includes(block.filePath)) continue;
+    if (hunkPatch && block.patch !== hunkPatch) continue;
     const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(runCwd, block.filePath);
     if (!fs.existsSync(filePath)) continue;
     const original = fs.readFileSync(filePath, 'utf8');
-    const patched = applyUnifiedPatch(original, block.patch);
+    const patched = applyUnifiedPatch(original, hunkPatch || block.patch);
     if (patched === false) continue;
     fs.writeFileSync(filePath, patched, 'utf8');
     applied += 1;
@@ -1107,7 +1145,7 @@ async function applyPatchToWorkspace(diff: string, files?: string[]) {
   }
 }
 
-function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[] }> {
+function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; hunkPatches: string[] }> {
   const trimmed = diff.trim();
   if (!trimmed) return [];
   const chunks = trimmed.split(/^diff --git /m).filter(Boolean);
@@ -1122,7 +1160,8 @@ function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string
     const stats = getFileStats(filePath);
     const hunkHeaders = block.split('\n').filter((line) => line.startsWith('@@'));
     const hunkSnippets = extractHunkSnippets(block);
-    return { filePath, patch: block, added, removed, hunks, risk, sizeBytes: stats.sizeBytes, language: stats.language, hunkHeaders, hunkSnippets };
+    const hunkPatches = buildHunkPatches(block);
+    return { filePath, patch: block, added, removed, hunks, risk, sizeBytes: stats.sizeBytes, language: stats.language, hunkHeaders, hunkSnippets, hunkPatches };
   }).filter((entry) => entry.filePath.length > 0);
 }
 
@@ -1151,6 +1190,33 @@ function extractHunkSnippets(patch: string): string[] {
   }
   if (buffer.length) snippets.push(buffer.join('\n'));
   return snippets;
+}
+
+function buildHunkPatches(fullPatch: string): string[] {
+  const lines = fullPatch.split('\n');
+  const headerLines: string[] = [];
+  const hunks: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.startsWith('@@')) break;
+    headerLines.push(line);
+    i += 1;
+  }
+  while (i < lines.length) {
+    if (!lines[i].startsWith('@@')) {
+      i += 1;
+      continue;
+    }
+    const hunk: string[] = [];
+    while (i < lines.length && (hunk.length === 0 || !lines[i].startsWith('@@') || hunk.length === 0)) {
+      if (hunk.length > 0 && lines[i].startsWith('@@')) break;
+      hunk.push(lines[i]);
+      i += 1;
+    }
+    hunks.push([...headerLines, ...hunk].join('\n'));
+  }
+  return hunks;
 }
 
 function getFileStats(filePath: string): { sizeBytes: number; language: string } {

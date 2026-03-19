@@ -347,6 +347,12 @@ body {
   gap: 8px;
 }
 
+.hunk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .stats {
   font-size: 11px;
   color: var(--vscode-descriptionForeground);

@@ -14,7 +14,7 @@ type State = {
   terminal: string;
   terminalLive: string;
   terminalErrorsOnly: boolean;
-  diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; selected: boolean }>;
+  diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; hunkPatches: string[]; selected: boolean }>;
   settings: Record<string, any> | null;
   signatures: string;
   signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number; line?: number }>;
@@ -82,6 +82,7 @@ function App() {
               language: item.language ?? 'unknown',
               hunkHeaders: Array.isArray(item.hunkHeaders) ? item.hunkHeaders : [],
               hunkSnippets: Array.isArray(item.hunkSnippets) ? item.hunkSnippets : [],
+              hunkPatches: Array.isArray(item.hunkPatches) ? item.hunkPatches : [],
               selected: true,
             }));
           }
@@ -387,6 +388,19 @@ function App() {
                       {expanded[file.filePath] && file.hunkSnippets.slice(1).map((snippet, sIdx) => (
                         <pre key={`${file.filePath}-snippet-${sIdx}`} className="mono">{snippet}</pre>
                       ))}
+                      {file.hunkPatches && file.hunkPatches.length > 0 && (
+                        <div className="hunk-actions">
+                          {file.hunkPatches.map((patch, pIdx) => (
+                            <button
+                              key={`${file.filePath}-hunk-${pIdx}`}
+                              className="secondary"
+                              onClick={() => vscode.postMessage({ type: 'applyDiff', diff: file.patch, hunkPatch: patch })}
+                            >
+                              Apply Hunk {pIdx + 1}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
