@@ -24,6 +24,7 @@ const diagnostics = vscode.languages.createDiagnosticCollection('errpilot');
 let sidebarProvider: ErrPilotSidebarProvider | null = null;
 let settingsProvider: ErrPilotSettingsProvider | null = null;
 let providersProvider: ErrPilotProvidersProvider | null = null;
+let lastProviderMetricsHash = '';
 let diagnosticsProvider: ErrPilotDiagnosticsProvider | null = null;
 let promptsProvider: ErrPilotPromptsProvider | null = null;
 let extensionContext: vscode.ExtensionContext | null = null;
@@ -218,7 +219,12 @@ function postToOpenViews(payload: unknown) {
   ErrPilotPanel.getCurrent()?.postMessage(payload);
   sidebarProvider?.postMessage(payload);
   if (payload && typeof payload === 'object' && (payload as any).type === 'result') {
-    providersProvider?.postProviders();
+    const metrics = getProviderMetrics();
+    const hash = createHash('sha1').update(JSON.stringify(metrics)).digest('hex');
+    if (hash !== lastProviderMetricsHash) {
+      lastProviderMetricsHash = hash;
+      providersProvider?.postProviders();
+    }
   }
 }
 

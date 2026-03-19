@@ -14,6 +14,7 @@ type State = {
   fixSafety: string;
   fixSafetyScore: number | null;
   terminal: string;
+  terminalLastSummaryAt: number | null;
   terminalLive: string;
   terminalErrorsOnly: boolean;
   diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; hunkPatches: string[]; selected: boolean }>;
@@ -56,6 +57,7 @@ const initialState: State = {
   fixSafety: 'No safety notes yet.',
   fixSafetyScore: null,
   terminal: 'No terminal summary yet.',
+  terminalLastSummaryAt: null,
   terminalLive: 'No terminal stream yet.',
   terminalErrorsOnly: false,
   diffFiles: [],
@@ -156,7 +158,10 @@ const updateSetting = (key: string, value: any) => {
         if (message.type === 'signatures') pulse('signatures');
         if (message.type === 'steps') next.steps = message.text || 'Idle';
         if (message.type === 'recent') next.recent = message.text || 'No runs yet.';
-        if (message.type === 'terminal') next.terminal = message.text || 'No terminal summary yet.';
+        if (message.type === 'terminal') {
+          next.terminal = message.text || 'No terminal summary yet.';
+          next.terminalLastSummaryAt = Date.now();
+        }
         if (message.type === 'terminalLive') next.terminalLive = message.text || 'No terminal stream yet.';
         if (message.type === 'settings:data') {
           const incoming = message.data || null;
@@ -299,7 +304,10 @@ const updateSetting = (key: string, value: any) => {
         <div className="trust-banner">
           <div>
             <strong>Workspace Untrusted</strong>
-            <div className="muted">ErrPilot won’t apply patches until you trust this workspace.</div>
+            <div className="muted">
+              ErrPilot won’t apply patches until you trust this workspace.
+              <span className="hint" title="VS Code blocks file edits in untrusted workspaces to keep you safe.">Why?</span>
+            </div>
           </div>
           <button onClick={() => vscode.postMessage({ type: 'workspace:trust' })}>Manage Trust</button>
         </div>
@@ -443,7 +451,7 @@ const updateSetting = (key: string, value: any) => {
             <div className="card-desc">Full list, missing keys, models, and health checks.</div>
             <div className="provider-list">
               {state.providers.map((p) => (
-                <div key={p.id} className={`provider-item ${p.active ? 'active' : ''}`}>
+                <div key={p.id} className={`provider-item interactive ${p.active ? 'active' : ''}`}>
                   <div className="provider-main">
                     <strong>{p.label}</strong> <span className="muted">({p.id})</span>
                   </div>
@@ -710,6 +718,9 @@ const updateSetting = (key: string, value: any) => {
         <div className="card interactive" data-pulse="terminal">
           <div className="card-title">Terminal Summary {renderNewDot(state.recentUpdates, 'terminal', state.updateDotFadeMs, state.updateDotPulseEnabled, 'warning', state.updateDotColors)}</div>
           <pre className="mono">{state.terminal}</pre>
+          {state.terminalLastSummaryAt && (
+            <div className="provider-output-meta">Last summary: {new Date(state.terminalLastSummaryAt).toLocaleTimeString()}</div>
+          )}
           <div className="actions">
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'summarizeTerminal' })}>Summarize</button>
           </div>
@@ -751,8 +762,9 @@ const updateSetting = (key: string, value: any) => {
               <div className="safety-bar-fill" style={{ width: `${safetyScore ?? 0}%` }} />
             </div>
             <div className="safety-value">{safetyScore === null ? '—' : `${safetyScore}%`}</div>
-            <div className="safety-meta">{safetyLabel} · High ≥ {safeHigh} · Medium ≥ {safeMedium}</div>
-            <div className="safety-sliders">
+          <div className="safety-meta">{safetyLabel} · High ≥ {safeHigh} · Medium ≥ {safeMedium}</div>
+          <button className="secondary small" onClick={() => vscode.postMessage({ type: 'settings:resetSafetyThresholds' })}>Reset safety thresholds</button>
+          <div className="safety-sliders">
               <label className="safety-slider" title="Set the threshold for High safety.">
                 High
                 <input
