@@ -27,6 +27,7 @@ let promptsProvider: ErrPilotPromptsProvider | null = null;
 let extensionContext: vscode.ExtensionContext | null = null;
 let outputChannel: vscode.OutputChannel | null = null;
 let pendingApplyDiff: { diff: string; files?: string[]; hunkPatch?: string } | null = null;
+let lastApplyStatusText = '';
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
@@ -108,11 +109,32 @@ function logProviderMeta(context: string, options: ReturnType<typeof buildEngine
   logDebug(`${context}: provider=${cfg.provider} model=${cfg.model || 'n/a'} baseUrl=${cfg.baseUrl || 'n/a'} host=${cfg.host || 'n/a'}`);
 }
 
+function getApplyStatusText() {
+  const choices = [
+    'Applying patch...',
+    'Hammering bugs...',
+    'Summoning diff gremlins...',
+    'Refactoring reality...',
+    'Untangling the stack...',
+    'Hotfix in flight...',
+    'Patching the universe...',
+    'Welding code paths...',
+    'Defusing exceptions...',
+    'Compiling calm...',
+  ];
+  const pick = choices[Math.floor(Math.random() * choices.length)] || 'Applying patch...';
+  if (pick === lastApplyStatusText && choices.length > 1) {
+    return choices[(choices.indexOf(pick) + 1) % choices.length];
+  }
+  lastApplyStatusText = pick;
+  return pick;
+}
+
 function updateTrustStatus(trusted: boolean) {
   if (!trustStatusItem) return;
   if (trusted) {
     if (pendingApplyDiff) {
-      trustStatusItem.text = '$(sync~spin) Applying patch...';
+      trustStatusItem.text = `$(sync~spin) ${getApplyStatusText()}`;
       trustStatusItem.command = 'errpilot.openPanel';
       trustStatusItem.tooltip = 'ErrPilot is applying a pending patch.';
       trustStatusItem.show();
