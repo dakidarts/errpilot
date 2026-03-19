@@ -224,6 +224,18 @@ body {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--vscode-panel-border);
+  color: var(--vscode-foreground);
+  cursor: pointer;
+}
+
+.prompt-tag.active {
+  border-color: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.prompt-tag:hover {
+  border-color: var(--vscode-button-background);
 }
 
 .prompt-actions {

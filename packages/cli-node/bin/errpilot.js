@@ -26,6 +26,7 @@ import { buildFixContext, buildPwdContext } from '../src/fix.js';
 import { detectLanguage } from '../src/detector.js';
 import { listProviderPresets } from '../src/providers/presets.js';
 import { buildContextFromPaths } from '../src/context.js';
+import { listPromptTemplateMeta, getPromptTemplate } from '../src/prompts.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -1286,6 +1287,67 @@ program
     }
     console.log('');
     console.log(chalk.dim('  Want to add a plugin? Contribute at https://github.com/dakidarts/errpilot'));
+    console.log('');
+  });
+
+// ─── Prompts Command ────────────────────────────────────
+
+const promptsCmd = program
+  .command('prompts')
+  .description('List and inspect prompt templates');
+
+promptsCmd
+  .command('list')
+  .description('List available prompt templates with metadata')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const items = listPromptTemplateMeta();
+    if (options.json) {
+      console.log(JSON.stringify(items, null, 2));
+      return;
+    }
+    if (!items.length) {
+      formatWarning('No prompt templates found (create ./prompts/*.md).');
+      return;
+    }
+    console.log('');
+    console.log(chalk.bold.white('  🧩 Prompt Templates'));
+    console.log(chalk.dim('  ─'.repeat(28)));
+    for (const item of items) {
+      const tagText = item.tags?.length ? item.tags.join(', ') : '—';
+      const title = item.title ? ` • ${item.title}` : '';
+      console.log(`  ${chalk.green('●')} ${chalk.bold(item.name)}${chalk.dim(title)}`);
+      console.log(`    ${chalk.dim('tags:')} ${tagText}`);
+      if (item.summary) {
+        console.log(`    ${chalk.dim('summary:')} ${item.summary}`);
+      }
+    }
+    console.log('');
+  });
+
+promptsCmd
+  .command('show <name>')
+  .description('Show a prompt template (metadata + content)')
+  .option('--json', 'Output JSON')
+  .action((name, options) => {
+    const entry = getPromptTemplate(name);
+    if (!entry) {
+      formatError(`Prompt template "${name}" not found.`);
+      process.exit(1);
+    }
+    if (options.json) {
+      console.log(JSON.stringify(entry, null, 2));
+      return;
+    }
+    console.log('');
+    console.log(chalk.bold.white(`  📌 Prompt: ${entry.name}`));
+    const tags = entry.meta?.tags?.length ? entry.meta.tags.join(', ') : '—';
+    const title = entry.meta?.title ? entry.meta.title : '';
+    if (title) console.log(`  Title: ${title}`);
+    console.log(`  Tags: ${tags}`);
+    if (entry.summary) console.log(`  Summary: ${entry.summary}`);
+    console.log('');
+    console.log(entry.content.trim());
     console.log('');
   });
 

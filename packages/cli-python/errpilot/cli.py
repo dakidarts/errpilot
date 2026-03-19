@@ -37,6 +37,7 @@ from .providers import (
 )
 from .batch import extract_error_blocks
 from .plugins import list_plugins
+from .prompt import list_prompt_template_meta, get_prompt_template
 
 app = typer.Typer(add_completion=False, help="AI-powered CLI to explain errors and suggest fixes.")
 config_app = typer.Typer(add_completion=False)
@@ -45,6 +46,7 @@ cache_app = typer.Typer(add_completion=False)
 themes_app = typer.Typer(add_completion=False)
 plugins_app = typer.Typer(add_completion=False)
 fix_app = typer.Typer(add_completion=False, invoke_without_command=True)
+prompts_app = typer.Typer(add_completion=False)
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
@@ -52,6 +54,7 @@ app.add_typer(cache_app, name="cache")
 app.add_typer(themes_app, name="themes")
 app.add_typer(plugins_app, name="plugins")
 app.add_typer(fix_app, name="fix")
+app.add_typer(prompts_app, name="prompts")
 
 
 def read_stdin() -> str:
@@ -1191,6 +1194,49 @@ def plugins_list():
         return
     for plugin in items:
         typer.echo(plugin.id)
+
+
+@prompts_app.command("list")
+def prompts_list(json_out: bool = typer.Option(False, "--json")):
+    items = list_prompt_template_meta()
+    if json_out:
+        typer.echo(json.dumps(items, indent=2))
+        return
+    if not items:
+        typer.echo("No prompt templates found. Add .md files to ./prompts.")
+        return
+    typer.echo("\n🧩 Prompt Templates")
+    for item in items:
+        title = item.get("title") or ""
+        tags = item.get("tags") or []
+        summary = item.get("summary") or ""
+        typer.echo(f"- {item.get('name')}{f' — {title}' if title else ''}")
+        typer.echo(f"  tags: {', '.join(tags) if tags else '—'}")
+        if summary:
+            typer.echo(f"  summary: {summary}")
+
+
+@prompts_app.command("show")
+def prompts_show(name: str, json_out: bool = typer.Option(False, "--json")):
+    entry = get_prompt_template(name)
+    if not entry:
+        render_error(f"Prompt template '{name}' not found.", get_config("theme"))
+        raise typer.Exit(1)
+    if json_out:
+        typer.echo(json.dumps(entry, indent=2))
+        return
+    meta = entry.get("meta") or {}
+    tags = meta.get("tags") or []
+    title = meta.get("title") or ""
+    summary = entry.get("summary") or ""
+    typer.echo(f"\n📌 Prompt: {entry.get('name')}")
+    if title:
+        typer.echo(f"Title: {title}")
+    typer.echo(f"Tags: {', '.join(tags) if tags else '—'}")
+    if summary:
+        typer.echo(f"Summary: {summary}")
+    typer.echo("")
+    typer.echo(entry.get("content") or "")
 
 
 @config_app.command("get")

@@ -4,6 +4,7 @@ PROMPT_VERSION = "3"
 FIX_PROMPT_VERSION = "1"
 
 _PROMPT_CACHE: list[tuple[str, str]] | None = None
+_PROMPT_META_CACHE: list[dict] | None = None
 
 SYSTEM_PROMPT = """You are ErrPilot, an expert software debugging assistant.
 Your job is to analyze error messages and explain them clearly.
@@ -116,6 +117,88 @@ def _load_prompt_index() -> list[tuple[str, str]]:
             continue
     _PROMPT_CACHE = items
     return items
+
+
+def _parse_frontmatter(content: str) -> tuple[dict, str]:
+    trimmed = content.lstrip()
+    if not trimmed.startswith("---"):
+        return {}, content
+    end_index = trimmed.find("\n---", 3)
+    if end_index == -1:
+        return {}, content
+    raw_frontmatter = trimmed[3:end_index].strip()
+    body = trimmed[end_index + 4 :].lstrip()
+    meta: dict[str, str | list[str]] = {}
+    current_key = ""
+    for line in raw_frontmatter.splitlines():
+        if ":" in line:
+            key, value = line.split(":", 1)
+            key = key.strip().lower()
+            value = value.strip()
+            current_key = key
+            if key == "tags":
+                if value.startswith("[") and value.endswith("]"):
+                    inner = value[1:-1]
+                    meta["tags"] = [t.strip() for t in inner.split(",") if t.strip()]
+                elif value:
+                    meta["tags"] = [t.strip() for t in value.split(",") if t.strip()]
+                else:
+                    meta["tags"] = []
+            elif value:
+                meta[key] = value
+            continue
+        if line.strip().startswith("-") and current_key == "tags":
+            tag = line.strip()[1:].strip()
+            tags = meta.get("tags") or []
+            if isinstance(tags, list):
+                tags.append(tag)
+                meta["tags"] = tags
+    return meta, body
+
+
+def _summarize_body(body: str) -> str:
+    for line in body.splitlines():
+        text = line.strip()
+        if text:
+            return text[:140]
+    return ""
+
+
+def list_prompt_template_meta() -> list[dict]:
+    global _PROMPT_META_CACHE
+    if _PROMPT_META_CACHE is not None:
+        return _PROMPT_META_CACHE
+    items: list[dict] = []
+    for name, content in _load_prompt_index():
+        meta, body = _parse_frontmatter(content)
+        tags = meta.get("tags") if isinstance(meta.get("tags"), list) else []
+        items.append(
+            {
+                "name": name,
+                "title": meta.get("title", ""),
+                "tags": tags or [],
+                "summary": _summarize_body(body),
+            }
+        )
+    _PROMPT_META_CACHE = items
+    return items
+
+
+def get_prompt_template(name: str) -> dict | None:
+    if not name:
+        return None
+    target = name.lower()
+    for entry_name, content in _load_prompt_index():
+        if entry_name == target:
+            meta, body = _parse_frontmatter(content)
+            tags = meta.get("tags") if isinstance(meta.get("tags"), list) else []
+            return {
+                "name": entry_name,
+                "content": content,
+                "meta": {**meta, "tags": tags},
+                "summary": _summarize_body(body),
+            }
+    return None
 
 
 def list_prompt_templates() -> list[str]:

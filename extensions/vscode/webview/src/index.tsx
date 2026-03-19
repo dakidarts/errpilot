@@ -347,7 +347,13 @@ function App() {
                   {tpl.tags && tpl.tags.length > 0 && (
                     <div className="prompt-tags">
                       {tpl.tags.map((tag) => (
-                        <span key={`${tpl.name}-${tag}`} className="prompt-tag">{tag}</span>
+                        <button
+                          key={`${tpl.name}-${tag}`}
+                          className={`prompt-tag ${state.promptTag === tag ? 'active' : ''}`}
+                          onClick={() => setState((prev) => ({ ...prev, promptTag: prev.promptTag === tag ? '' : tag }))}
+                        >
+                          {tag}
+                        </button>
                       ))}
                     </div>
                   )}
