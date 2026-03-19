@@ -238,7 +238,7 @@ errpilot providers --hint-only --jsonl --missing
 | `--active` | Show only the active provider |
 | `--json` | Output JSON |
 | `--jsonl` | Output JSON Lines |
-| `--hint-only` | Output missing-key hints only |
+| `--hint-only` | Output missing-key hints only (includes `baseUrl`/`host` in JSON/JSONL) |
 | `--env` | Print export lines for provider API keys |
 | `--missing` | Show only providers missing API keys |
 | `--details` | Include all fields |
@@ -275,7 +275,7 @@ errpilot providers doctor --json
 | `--timeout <ms>` | Request timeout in ms |
 | `--probe` | Send a tiny completion to validate auth + model |
 | `--latency` | Show latency timing in output |
-| `--hint-only` | Print only actionable hints (CI-friendly) |
+| `--hint-only` | Print only actionable hints (CI-friendly, includes `baseUrl`/`host` in JSON/JSONL) |
 | `--all-models [limit]` | Print available model list |
 | `--json` | Output JSON |
 | `--jsonl` | Output JSON Lines |

@@ -43,7 +43,7 @@ errpilot providers
 | `--json` | Output JSON |
 | `--env` | Print export lines for API keys |
 | `--missing` | Show only providers missing API keys |
-| `--hint-only` | Output missing-key hints only |
+| `--hint-only` | Output missing-key hints only (includes `baseUrl` and `host` in JSON/JSONL) |
 | `--details` | Include all fields |
 
 **Examples:**
@@ -61,7 +61,7 @@ errpilot providers --provider openai --details
 # Show providers missing keys
 errpilot providers --missing
 
-# Missing-key hints only (CI-friendly)
+# Missing-key hints only (CI-friendly, includes baseUrl/host in JSON/JSONL)
 errpilot providers --hint-only --missing
 
 # JSONL output (streaming)
@@ -110,11 +110,10 @@ errpilot providers doctor
 | `--auto` | Auto-detect common local provider hosts |
 | `--probe` | Send test request to validate auth |
 | `--latency` | Show latency timing in output |
-| `--hint-only` | Print only actionable hints (CI-friendly) |
+| `--hint-only` | Print only actionable hints (CI-friendly, includes `baseUrl`/`host` in JSON/JSONL) |
 | `--all-models [limit]` | List available models |
 | `--fix` | Print suggested config commands |
 | `--json` | Output JSON |
-| `--jsonl` | Output JSON Lines |
 | `--jsonl` | Output JSON Lines |
 
 **Examples:**

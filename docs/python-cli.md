@@ -424,7 +424,7 @@ errpilot providers list --active
 # Show providers missing API keys
 errpilot providers list --missing
 
-# Missing-key hints only (CI-friendly)
+# Missing-key hints only (CI-friendly, includes baseUrl/host in JSON/JSONL)
 errpilot providers list --hint-only --missing
 
 # JSONL output (streaming)
@@ -445,7 +445,7 @@ errpilot providers doctor --probe
 # Show latency timing in doctor output
 errpilot providers doctor --latency
 
-# Only show actionable hints (CI-friendly)
+# Only show actionable hints (CI-friendly, includes baseUrl/host in JSON/JSONL)
 errpilot providers doctor --hint-only
 
 # List available models for provider
