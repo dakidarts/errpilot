@@ -17,7 +17,7 @@ type State = {
   diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; selected: boolean }>;
   settings: Record<string, any> | null;
   signatures: string;
-  signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number }>;
+  signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number; line?: number }>;
   signatureGroupBy: 'none' | 'language' | 'file';
   trendWindow: 'last10' | 'lastHour';
   providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
@@ -461,8 +461,9 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
               <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
               <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:preview', signature: item.signature })}>Preview Diff</button>
               {item.filePath && (
-                <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:openFile', filePath: item.filePath })}>Open File</button>
+                <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:openFile', filePath: item.filePath, line: item.line })}>Open File</button>
               )}
+              <button onClick={() => vscodeApi.postMessage({ type: 'signature:apply', signature: item.signature })}>Apply Fix</button>
             </div>
           </div>
         ))}
@@ -490,8 +491,9 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
                 <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
                 <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:preview', signature: item.signature })}>Preview Diff</button>
                 {item.filePath && (
-                  <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:openFile', filePath: item.filePath })}>Open File</button>
+                  <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:openFile', filePath: item.filePath, line: item.line })}>Open File</button>
                 )}
+                <button onClick={() => vscodeApi.postMessage({ type: 'signature:apply', signature: item.signature })}>Apply Fix</button>
               </div>
             </div>
           ))}
