@@ -142,6 +142,15 @@
           "type": "boolean",
           "default": true,
           "description": "Enable pulse animation on update dots."
+        },
+        "errpilot.updateDotColors": {
+          "type": "object",
+          "default": {
+            "error": "#ef4444",
+            "warning": "#f59e0b",
+            "info": ""
+          },
+          "description": "Override update dot colors (hex). Leave info empty to use theme accent."
         }
       }
     },

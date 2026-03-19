@@ -36,6 +36,7 @@ type State = {
   recentUpdates: Record<string, number>;
   updateDotFadeMs: number;
   updateDotPulseEnabled: boolean;
+  updateDotColors: { error?: string; warning?: string; info?: string };
 };
 
 const initialState: State = {
@@ -69,6 +70,7 @@ const initialState: State = {
   recentUpdates: {},
   updateDotFadeMs: 4000,
   updateDotPulseEnabled: true,
+  updateDotColors: {},
 };
 
 function App() {
@@ -77,15 +79,15 @@ function App() {
   const viewMode = (window as any).__ERRPILOT_VIEW__ || 'panel';
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-  const updateSetting = (key: string, value: any) => {
-    setState((prev) => ({
-      ...prev,
-      settings: { ...(prev.settings || {}), [key]: value },
-    }));
-    if (key !== 'profileName') {
-      vscode.postMessage({ type: 'settings:update', key, value });
-    }
-  };
+const updateSetting = (key: string, value: any) => {
+  setState((prev) => ({
+    ...prev,
+    settings: applySettingUpdate(prev.settings || {}, key, value),
+  }));
+  if (key !== 'profileName') {
+    vscode.postMessage({ type: 'settings:update', key, value });
+  }
+};
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
@@ -140,6 +142,7 @@ function App() {
           next.settings = incoming ? { ...incoming, profiles, profileName: incoming.profileName || '' } : null;
           next.updateDotFadeMs = Number(incoming?.updateDotFadeMs ?? 4000);
           next.updateDotPulseEnabled = Boolean(incoming?.updateDotPulseEnabled ?? true);
+          next.updateDotColors = incoming?.updateDotColors || {};
         }
         if (message.type === 'signatures') {
           if (Array.isArray(message.items)) {
@@ -333,6 +336,16 @@ function App() {
                 'Controls how long the “new” dot stays visible.'
               )}
               {renderToggle('updateDotPulseEnabled', 'Dot Pulse', state.settings, updateSetting, 'Animate the “new” dot with a subtle pulse.')}
+              {renderInput('updateDotColors.error', 'Dot Color (Error)', state.settings, updateSetting, 'text', 'Hex color override for error dots (e.g., #ef4444).')}
+              {renderInput('updateDotColors.warning', 'Dot Color (Warning)', state.settings, updateSetting, 'text', 'Hex color override for warning dots (e.g., #f59e0b).')}
+              {renderInput('updateDotColors.info', 'Dot Color (Info)', state.settings, updateSetting, 'text', 'Hex color override for info dots. Leave blank to use theme accent.')}
+            </div>
+            <div className="settings-actions">
+              <div className="dot-legend">
+                <span className="legend-item"><span className="new-dot dot-error" /> Error</span>
+                <span className="legend-item"><span className="new-dot dot-warning" /> Warning</span>
+                <span className="legend-item"><span className="new-dot dot-info" /> Info</span>
+              </div>
             </div>
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetAnimation' })}>Restore Animation Defaults</button>
@@ -492,7 +505,7 @@ function App() {
           </div>
         </div>
         <div className="card interactive" data-pulse="result">
-          <div className="card-title">Result {renderNewDot(state.recentUpdates, 'result', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info')}</div>
+          <div className="card-title">Result {renderNewDot(state.recentUpdates, 'result', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
           <pre className="mono">{state.result}</pre>
         </div>
         <div className="card">
@@ -504,7 +517,7 @@ function App() {
           <pre className="mono">{state.recent}</pre>
         </div>
         <div className="card interactive" data-pulse="signatures">
-          <div className="card-title">Error Signatures {renderNewDot(state.recentUpdates, 'signatures', state.updateDotFadeMs, state.updateDotPulseEnabled, 'error')}</div>
+          <div className="card-title">Error Signatures {renderNewDot(state.recentUpdates, 'signatures', state.updateDotFadeMs, state.updateDotPulseEnabled, 'error', state.updateDotColors)}</div>
           <div className="toggle-row">
             <label>
               <input type="radio" name="sig-group" checked={state.signatureGroupBy === 'language'} onChange={() => setState((prev) => ({ ...prev, signatureGroupBy: 'language' }))} />
@@ -536,7 +549,7 @@ function App() {
           {renderSignatureChart(state.signatureItems, state.trendWindow)}
         </div>
         <div className="card interactive" data-pulse="terminal">
-          <div className="card-title">Terminal Summary {renderNewDot(state.recentUpdates, 'terminal', state.updateDotFadeMs, state.updateDotPulseEnabled, 'warning')}</div>
+          <div className="card-title">Terminal Summary {renderNewDot(state.recentUpdates, 'terminal', state.updateDotFadeMs, state.updateDotPulseEnabled, 'warning', state.updateDotColors)}</div>
           <pre className="mono">{state.terminal}</pre>
           <div className="actions">
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'summarizeTerminal' })}>Summarize</button>
@@ -557,7 +570,7 @@ function App() {
           <pre className="mono terminal-live">{filterTerminal(state.terminalLive, state.terminalErrorsOnly)}</pre>
         </div>
         <div className="card interactive" data-pulse="diff">
-          <div className="card-title">Diff {renderNewDot(state.recentUpdates, 'diff', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info')}</div>
+          <div className="card-title">Diff {renderNewDot(state.recentUpdates, 'diff', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
           <pre className="mono">{state.diff}</pre>
           <div className="actions">
             <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff })}>Apply</button>
@@ -565,7 +578,7 @@ function App() {
           </div>
         </div>
         <div className="card interactive" data-pulse="fix">
-          <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info')}</div>
+          <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
           {!state.workspaceTrusted && (
             <div className="trust-banner inline">
               <div>
@@ -660,7 +673,7 @@ const root = createRoot(document.getElementById('root')!);
 root.render(<App />);
 
 function renderInput(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void, type = 'text', help?: string) {
-  const value = settings ? settings[key] ?? '' : '';
+  const value = settings ? getSettingValue(settings, key) ?? '' : '';
   return (
     <label className="setting">
       <span className="setting-label">
@@ -679,6 +692,25 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
       />
     </label>
   );
+}
+
+function getSettingValue(settings: Record<string, any>, key: string) {
+  if (!key.includes('.')) return settings[key];
+  return key.split('.').reduce((acc: any, part) => (acc ? acc[part] : undefined), settings);
+}
+
+function applySettingUpdate(settings: Record<string, any>, key: string, value: any) {
+  if (!key.includes('.')) return { ...settings, [key]: value };
+  const parts = key.split('.');
+  const next = { ...settings };
+  let cursor: any = next;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const part = parts[i];
+    cursor[part] = { ...(cursor[part] || {}) };
+    cursor = cursor[part];
+  }
+  cursor[parts[parts.length - 1]] = value;
+  return next;
 }
 
 function renderToggle(
@@ -861,7 +893,14 @@ function renderCacheStatus(cacheAgeMs?: number) {
   return `Cache: ${freshness} · ${minutes}m`;
 }
 
-function renderNewDot(recent: Record<string, number>, key: string, fadeMs: number, pulseEnabled: boolean, severity?: 'error' | 'warning' | 'info') {
+function renderNewDot(
+  recent: Record<string, number>,
+  key: string,
+  fadeMs: number,
+  pulseEnabled: boolean,
+  severity: 'error' | 'warning' | 'info',
+  colors: { error?: string; warning?: string; info?: string }
+) {
   const last = recent[key];
   if (!last) return null;
   const age = Date.now() - last;
@@ -869,7 +908,13 @@ function renderNewDot(recent: Record<string, number>, key: string, fadeMs: numbe
   if (age > duration) return null;
   const fade = Math.max(0, 1 - age / duration);
   const className = `new-dot ${pulseEnabled ? 'pulse' : ''} ${severity ? `dot-${severity}` : ''}`;
-  return <span className={className} style={{ opacity: fade }} />;
+  const override = colors?.[severity] || '';
+  const style: React.CSSProperties = { opacity: fade };
+  if (override) {
+    style.background = override;
+    style.boxShadow = `0 0 6px ${override}`;
+  }
+  return <span className={className} style={style} />;
 }
 
 function collectTags(items: Array<{ tags?: string[] }>) {

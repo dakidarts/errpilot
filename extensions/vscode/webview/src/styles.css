@@ -301,6 +301,20 @@ body {
   box-shadow: 0 0 6px rgba(245, 158, 11, 0.45);
 }
 
+.dot-legend {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .new-dot.dot-info {
   background: var(--vscode-button-background);
   box-shadow: 0 0 6px color-mix(in srgb, var(--vscode-button-background) 45%, transparent);
