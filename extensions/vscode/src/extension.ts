@@ -111,12 +111,25 @@ function logProviderMeta(context: string, options: ReturnType<typeof buildEngine
 function updateTrustStatus(trusted: boolean) {
   if (!trustStatusItem) return;
   if (trusted) {
-    trustStatusItem.hide();
+    if (pendingApplyDiff) {
+      trustStatusItem.text = '$(sync~spin) Applying patch...';
+      trustStatusItem.command = 'errpilot.openPanel';
+      trustStatusItem.tooltip = 'ErrPilot is applying a pending patch.';
+      trustStatusItem.show();
+    } else {
+      trustStatusItem.hide();
+    }
     return;
   }
-  trustStatusItem.text = '$(shield) Trust Workspace';
-  trustStatusItem.command = 'workbench.trust.manage';
-  trustStatusItem.tooltip = 'ErrPilot requires workspace trust to apply patches.';
+  if (pendingApplyDiff) {
+    trustStatusItem.text = '$(shield) Trust & Apply';
+    trustStatusItem.command = 'workbench.trust.manage';
+    trustStatusItem.tooltip = 'Trust this workspace to apply the pending patch.';
+  } else {
+    trustStatusItem.text = '$(shield) Trust Workspace';
+    trustStatusItem.command = 'workbench.trust.manage';
+    trustStatusItem.tooltip = 'ErrPilot requires workspace trust to apply patches.';
+  }
   trustStatusItem.show();
 }
 
@@ -1554,17 +1567,21 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     if (choice === 'Trust & Apply') {
       pendingApplyDiff = { diff, files, hunkPatch };
       postToOpenViews({ type: 'workspace:trust', trusted: false, pendingApply: true });
+      updateTrustStatus(false);
       await vscode.commands.executeCommand('workbench.trust.manage');
       const trusted = await waitForWorkspaceTrust(15000);
       if (!trusted) {
         pendingApplyDiff = null;
+        updateTrustStatus(false);
         void vscode.window.showWarningMessage('Workspace is still untrusted. Patch not applied.');
         return;
       }
       const payload = pendingApplyDiff;
       pendingApplyDiff = null;
+      updateTrustStatus(true);
       if (payload) {
         await applyPatchToWorkspace(payload.diff, payload.files, payload.hunkPatch);
+        void vscode.window.showInformationMessage('ErrPilot applied the pending patch after trust.');
         return;
       }
     } else if (choice === 'Manage Trust') {
@@ -1833,6 +1850,7 @@ export function activate(context: vscode.ExtensionContext) {
         const payload = pendingApplyDiff;
         pendingApplyDiff = null;
         void applyPatchToWorkspace(payload.diff, payload.files, payload.hunkPatch);
+        void vscode.window.showInformationMessage('ErrPilot applied the pending patch after trust.');
       }
     })
   );
