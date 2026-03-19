@@ -7,7 +7,10 @@
 **ErrPilot turns raw errors into clear explanations and fixes — in seconds.**
 
 [![npm version](https://img.shields.io/npm/v/errpilot.svg)](https://www.npmjs.com/package/errpilot)
-[![ErrPilot CI Example](https://github.com/dakidarts/errpilot/actions/workflows/errpilot-ci.yml/badge.svg)](https://github.com/dakidarts/errpilot/actions/workflows/errpilot-ci.yml)
+[![PyPI version](https://img.shields.io/pypi/v/errpilot.svg)](https://pypi.org/project/errpilot/)
+[![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/dakidarts.errpilot.svg)](https://marketplace.visualstudio.com/items?itemName=dakidarts.errpilot)
+
+![ErrPilot Banner](assets/img/Banner.jpg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 </div>
@@ -392,26 +395,6 @@ export const meta = {
 ```
 
 Then register it in `packages/cli-node/src/plugins/index.js`. Open a PR!
-
-## 🚀 Next Moves for Maximum Impact
-
-1. Scaffold Repo / Monorepo Structure
-   packages/cli-node → done
-   packages/cli-python → future
-   plugins/ → ready for community
-   docs/ → landing page + examples
-2. Write Viral README
-   GIFs showing error → explanation → fix
-   Tagline: “Stop Googling errors. Understand them instantly.”
-   Highlight: multi-provider, CI-ready, batch mode
-3. Publish & Lock Names
-   GitHub: dakidarts/errpilot → done
-   npm: errpilot → done
-   PyPI: errpilot → plan later
-   Domain: errpilot.dev → lock
-4. First Community Plugins
-   Python, Node, Rust → basic mapping
-   Show power of plugin system
 
 ## 🤝 Contributing
 
