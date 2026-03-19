@@ -6,9 +6,38 @@
 import Conf from 'conf';
 import crypto from 'node:crypto';
 
-const cache = new Conf({
-  projectName: 'errpilot-cache',
-});
+function createFallbackCacheStore() {
+  const data = new Map();
+  return {
+    get(key) {
+      return data.get(key);
+    },
+    set(key, value) {
+      data.set(key, value);
+    },
+    delete(key) {
+      data.delete(key);
+    },
+    clear() {
+      data.clear();
+    },
+  };
+}
+
+let cacheStore = null;
+
+function getCacheStore() {
+  if (cacheStore) return cacheStore;
+  try {
+    cacheStore = new Conf({
+      projectName: 'errpilot-cache',
+    });
+  } catch {
+    // Fall back to in-memory cache when persistent storage is unavailable.
+    cacheStore = createFallbackCacheStore();
+  }
+  return cacheStore;
+}
 
 /**
  * Build a stable cache key for a prompt.
@@ -40,11 +69,11 @@ export function buildCacheKey({ provider, model, system, user, promptVersion }) 
  * @returns {string|object|null}
  */
 export function getCachedResponse(key) {
-  const entry = cache.get(key);
+  const entry = getCacheStore().get(key);
   if (!entry) return null;
 
   if (entry.expiresAt && Date.now() > entry.expiresAt) {
-    cache.delete(key);
+    getCacheStore().delete(key);
     return null;
   }
 
@@ -59,12 +88,12 @@ export function getCachedResponse(key) {
  */
 export function setCachedResponse(key, value, ttlMs) {
   const expiresAt = ttlMs > 0 ? Date.now() + ttlMs : null;
-  cache.set(key, { value, expiresAt });
+  getCacheStore().set(key, { value, expiresAt });
 }
 
 /**
  * Clear all cached entries.
  */
 export function clearCache() {
-  cache.clear();
+  getCacheStore().clear();
 }

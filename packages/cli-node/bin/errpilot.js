@@ -19,7 +19,7 @@ import { extractErrorBlocks } from '../src/batch.js';
 import { summarizeAnalyses } from '../src/summary.js';
 import { extractLocation, buildAnnotation } from '../src/ci.js';
 import { readFile, stat } from 'node:fs/promises';
-import { writeFileSync, readFileSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -283,6 +283,53 @@ function buildSelectedDiff(files, selected) {
     selectedHunks.forEach(hunk => output.push(...hunk.lines));
   });
   return output.join('\n').trim();
+}
+
+function getTouchedDiffPaths(diffBody) {
+  const files = parseUnifiedDiff(diffBody);
+  const paths = [];
+  const seen = new Set();
+  for (const file of files) {
+    const filePath = (file.path || '').trim();
+    if (!filePath || filePath === '/dev/null' || seen.has(filePath)) continue;
+    seen.add(filePath);
+    paths.push(filePath);
+  }
+  return paths;
+}
+
+function captureRollbackSnapshot(diffBody, baseDir = process.cwd()) {
+  const paths = getTouchedDiffPaths(diffBody);
+  return paths.map((relPath) => {
+    const absPath = path.resolve(baseDir, relPath);
+    if (!existsSync(absPath)) {
+      return { relPath, absPath, existed: false, content: null };
+    }
+    return { relPath, absPath, existed: true, content: readFileSync(absPath) };
+  });
+}
+
+function restoreRollbackSnapshot(snapshot, { unstage = false } = {}) {
+  if (!Array.isArray(snapshot) || snapshot.length === 0) return;
+  const touched = [];
+  for (const entry of snapshot) {
+    touched.push(entry.relPath);
+    if (entry.existed) {
+      mkdirSync(path.dirname(entry.absPath), { recursive: true });
+      writeFileSync(entry.absPath, entry.content);
+      continue;
+    }
+    if (existsSync(entry.absPath)) {
+      try {
+        unlinkSync(entry.absPath);
+      } catch {
+        // ignore cleanup failures
+      }
+    }
+  }
+  if (unstage && touched.length > 0) {
+    spawnSync('git', ['reset', '--', ...touched], { encoding: 'utf8' });
+  }
 }
 
 async function runFixReviewTui(files) {
@@ -621,8 +668,6 @@ program
   .option('--quickstart', 'Run self-diagnostic and sample analysis')
   .option('--context <path...>', 'Extra file(s) or project root for context')
   .option('--prompt <name>', 'Force a prompt template name')
-  .option('--security', 'Focus on defensive security hardening')
-  .option('--security', 'Focus on defensive security hardening')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)
   .option('--context-max-bytes <bytes>', 'Max file size (bytes) for full context', parseInt)
@@ -886,6 +931,10 @@ const fixCmd = program
           writeFileSync(backupPath, diffBody, 'utf8');
           formatSuccess(`Saved patch backup to ${backupPath}`);
         }
+          const rollbackSnapshot = applyOptions.applyCheck
+          ? null
+          : captureRollbackSnapshot(diffBody, process.cwd());
+        const touchedPaths = getTouchedDiffPaths(diffBody);
         const applyArgs = applyOptions.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
         const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
         if (applyResult.status !== 0) {
@@ -897,14 +946,17 @@ const fixCmd = program
         } else {
           formatSuccess('Diff applied to working tree.');
           if (applyOptions.applyStage) {
-            const stageResult = spawnSync('git', ['add', '-A'], { encoding: 'utf8' });
+            const stageArgs = touchedPaths.length > 0 ? ['add', '--', ...touchedPaths] : ['add', '-A'];
+            const stageResult = spawnSync('git', stageArgs, { encoding: 'utf8' });
             if (stageResult.status !== 0) {
               const err = stageResult.stderr || stageResult.stdout || 'git add failed';
               throw new Error(err.trim());
             }
             formatSuccess('Changes staged.');
           }
+          return rollbackSnapshot;
         }
+        return null;
       };
 
       const runFixOnce = async (logText, tag = 'fix') => {
@@ -963,6 +1015,7 @@ const fixCmd = program
 
         let handledByTui = false;
         let applied = false;
+        let rollbackSnapshot = null;
         if (options.tui && diffBody) {
           const files = parseUnifiedDiff(diffBody);
           const { apply, selected } = await runFixReviewTui(files);
@@ -972,7 +1025,7 @@ const fixCmd = program
             if (!selectedDiff) {
               formatWarning('No hunks selected.');
             } else {
-              applyDiffBody(selectedDiff, options);
+              rollbackSnapshot = applyDiffBody(selectedDiff, options);
               applied = true;
             }
           } else {
@@ -984,13 +1037,13 @@ const fixCmd = program
           if (!diffBody.trim()) {
             throw new Error('Diff section is empty.');
           }
-          applyDiffBody(diffBody, options);
+          rollbackSnapshot = applyDiffBody(diffBody, options);
           if (!options.applyCheck) applied = true;
         } else if (!handledByTui && options.autoApplySafe && diffBody) {
           const changedLines = countChangedLines(diffBody);
           if (changedLines <= options.autoApplyMaxLines) {
             formatWarning(`Auto-apply safe: applying tiny diff (${changedLines} changed line${changedLines === 1 ? '' : 's'}).`);
-            applyDiffBody(diffBody, { ...options, applyCheck: false });
+            rollbackSnapshot = applyDiffBody(diffBody, { ...options, applyCheck: false });
             applied = true;
           } else {
             formatWarning(`Auto-apply safe skipped: ${changedLines} changed lines exceeds limit (${options.autoApplyMaxLines}).`);
@@ -1011,12 +1064,7 @@ const fixCmd = program
             const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
             if (exitCode !== 0) {
               if (options.applyRollback) {
-                const resetArgs = options.applyStage ? ['reset', '--hard'] : ['checkout', '--', '.'];
-                const resetResult = spawnSync('git', resetArgs, { encoding: 'utf8' });
-                if (resetResult.status !== 0) {
-                  const err = resetResult.stderr || resetResult.stdout || 'git rollback failed';
-                  throw new Error(err.trim());
-                }
+                restoreRollbackSnapshot(rollbackSnapshot, { unstage: Boolean(options.applyStage) });
                 formatWarning('Tests failed; changes rolled back.');
               }
               process.exitCode = exitCode;
@@ -1208,6 +1256,7 @@ fixCmd
         output = result.formatted;
       }
 
+      let rollbackSnapshot = null;
       if (options.apply || options.applyCheck) {
         const diffSection = extractDiff(result.raw);
         if (!diffSection) {
@@ -1227,6 +1276,10 @@ fixCmd
           writeFileSync(backupPath, diffBody, 'utf8');
           formatSuccess(`Saved patch backup to ${backupPath}`);
         }
+        rollbackSnapshot = options.applyCheck
+          ? null
+          : captureRollbackSnapshot(diffBody, process.cwd());
+        const touchedPaths = getTouchedDiffPaths(diffBody);
         const applyArgs = options.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
         const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
         if (applyResult.status !== 0) {
@@ -1238,7 +1291,8 @@ fixCmd
         } else {
           formatSuccess('Diff applied to working tree.');
           if (options.applyStage) {
-            const stageResult = spawnSync('git', ['add', '-A'], { encoding: 'utf8' });
+            const stageArgs = touchedPaths.length > 0 ? ['add', '--', ...touchedPaths] : ['add', '-A'];
+            const stageResult = spawnSync('git', stageArgs, { encoding: 'utf8' });
             if (stageResult.status !== 0) {
               const err = stageResult.stderr || stageResult.stdout || 'git add failed';
               throw new Error(err.trim());
@@ -1262,12 +1316,7 @@ fixCmd
           const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
           if (exitCode !== 0) {
             if (options.applyRollback) {
-              const resetArgs = options.applyStage ? ['reset', '--hard'] : ['checkout', '--', '.'];
-              const resetResult = spawnSync('git', resetArgs, { encoding: 'utf8' });
-              if (resetResult.status !== 0) {
-                const err = resetResult.stderr || resetResult.stdout || 'git rollback failed';
-                throw new Error(err.trim());
-              }
+              restoreRollbackSnapshot(rollbackSnapshot, { unstage: Boolean(options.applyStage) });
               formatWarning('Tests failed; changes rolled back.');
             }
             process.exitCode = exitCode;

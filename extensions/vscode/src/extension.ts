@@ -2,17 +2,17 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { createHash } from 'node:crypto';
-import { analyzeErrorDetailed } from '../../packages/cli-node/src/engine.js';
-import { analyzeFixDetailed } from '../../packages/cli-node/src/engine.js';
-import { resolveProviderConfig, getConfig } from '../../packages/cli-node/src/config.js';
-import { getProviderMetrics } from '../../packages/cli-node/src/metrics.js';
-import { queryProvider } from '../../packages/cli-node/src/providers/index.js';
-import { isOllamaAvailable } from '../../packages/cli-node/src/providers/ollama.js';
-import { isLmStudioAvailable, listLmStudioModels } from '../../packages/cli-node/src/providers/lmstudio.js';
-import { listProviderPresets } from '../../packages/cli-node/src/providers/presets.js';
-import { buildPwdContext } from '../../packages/cli-node/src/fix.js';
-import { detectLanguage } from '../../packages/cli-node/src/detector.js';
-import { extractErrorBlocks } from '../../packages/cli-node/src/batch.js';
+import { analyzeErrorDetailed } from '../../../packages/cli-node/src/engine.js';
+import { analyzeFixDetailed } from '../../../packages/cli-node/src/engine.js';
+import { resolveProviderConfig, getConfig } from '../../../packages/cli-node/src/config.js';
+import { getProviderMetrics } from '../../../packages/cli-node/src/metrics.js';
+import { queryProvider } from '../../../packages/cli-node/src/providers/index.js';
+import { isOllamaAvailable } from '../../../packages/cli-node/src/providers/ollama.js';
+import { isLmStudioAvailable, listLmStudioModels } from '../../../packages/cli-node/src/providers/lmstudio.js';
+import { listProviderPresets } from '../../../packages/cli-node/src/providers/presets.js';
+import { buildPwdContext } from '../../../packages/cli-node/src/fix.js';
+import { detectLanguage } from '../../../packages/cli-node/src/detector.js';
+import { extractErrorBlocks } from '../../../packages/cli-node/src/batch.js';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 
 let statusItem: vscode.StatusBarItem | undefined;
@@ -2556,9 +2556,9 @@ async function showDiffPreview(diff: string, baseDir?: string, preferFile?: stri
 }
 
 function extractFirstHunkLine(patch: string): number | null {
-  const match = patch.match(/\\+\\+\\+\\s+b\\/[^\\n]+\\n@@\\s*-\\d+(?:,\\d+)?\\s+\\+(\\d+)/);
+  const match = patch.match(/\+\+\+\s+b\/[^\n]+\n@@\s*-\d+(?:,\d+)?\s+\+(\d+)/);
   if (match) return Number(match[1]);
-  const alt = patch.match(/@@\\s*-\\d+(?:,\\d+)?\\s+\\+(\\d+)/);
+  const alt = patch.match(/@@\s*-\d+(?:,\d+)?\s+\+(\d+)/);
   return alt ? Number(alt[1]) : null;
 }
 

@@ -4,19 +4,19 @@
 
 const LOCATION_PATTERNS = [
   // Python: File "app.py", line 42
-  /File "(.+?)", line (\d+)/,
+  { regex: /File "(.+?)", line (\d+)/, file: 1, line: 2 },
   // JS/TS: at foo (path/file.js:12:34)
-  /\((.+?):(\d+):(\d+)\)/,
+  { regex: /\((.+?):(\d+):(\d+)\)/, file: 1, line: 2, col: 3 },
   // JS/TS: path/file.js:12:34
-  /(^|\s)([^\s]+\.(?:js|ts|jsx|tsx)):(\d+):(\d+)/,
+  { regex: /(^|\s)([^\s]+\.(?:js|ts|jsx|tsx)):(\d+):(\d+)/, file: 2, line: 3, col: 4 },
   // Go: path/file.go:12
-  /(^|\s)([^\s]+\.go):(\d+)/,
+  { regex: /(^|\s)([^\s]+\.go):(\d+)/, file: 2, line: 3 },
   // Rust: --> src/main.rs:12:8
-  /--> (.+?):(\d+):(\d+)/,
+  { regex: /--> (.+?):(\d+):(\d+)/, file: 1, line: 2, col: 3 },
   // Java: (Foo.java:123)
-  /\(([^()]+\.java):(\d+)\)/,
+  { regex: /\(([^()]+\.java):(\d+)\)/, file: 1, line: 2 },
   // C/C++: file.c:123
-  /(^|\s)([^\s]+\.(?:c|cc|cpp|cxx|h|hpp|hh)):(\d+)/,
+  { regex: /(^|\s)([^\s]+\.(?:c|cc|cpp|cxx|h|hpp|hh)):(\d+)/, file: 2, line: 3 },
 ];
 
 /**
@@ -26,26 +26,14 @@ const LOCATION_PATTERNS = [
  */
 export function extractLocation(text) {
   for (const pattern of LOCATION_PATTERNS) {
-    const match = text.match(pattern);
+    const match = text.match(pattern.regex);
     if (!match) continue;
 
-    // Patterns with file/line/col
-    if (match.length >= 4) {
-      const file = match[1] || match[2];
-      const line = Number(match[2] || match[3]);
-      const col = Number(match[3] || match[4]);
-      if (file && Number.isFinite(line)) {
-        return { file, line, col: Number.isFinite(col) ? col : undefined };
-      }
-    }
-
-    // Patterns with file/line only
-    if (match.length >= 3) {
-      const file = match[1] || match[2];
-      const line = Number(match[2] || match[3]);
-      if (file && Number.isFinite(line)) {
-        return { file, line };
-      }
+    const file = (match[pattern.file] || '').trim();
+    const line = Number(match[pattern.line]);
+    const col = pattern.col ? Number(match[pattern.col]) : undefined;
+    if (file && Number.isFinite(line)) {
+      return { file, line, col: Number.isFinite(col) ? col : undefined };
     }
   }
 

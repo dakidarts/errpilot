@@ -6,9 +6,7 @@
 import Conf from 'conf';
 import { getProviderPreset } from './providers/presets.js';
 
-const config = new Conf({
-  projectName: 'errpilot',
-  schema: {
+const CONFIG_SCHEMA = {
     provider: {
       type: 'string',
       default: 'ollama',
@@ -209,8 +207,44 @@ const config = new Conf({
       type: 'string',
       default: '',
     },
-  },
-});
+};
+
+function createFallbackConfigStore() {
+  const data = {};
+  for (const [key, value] of Object.entries(CONFIG_SCHEMA)) {
+    data[key] = value?.default;
+  }
+  return {
+    get(key) {
+      return data[key];
+    },
+    set(key, value) {
+      data[key] = value;
+    },
+    delete(key) {
+      delete data[key];
+    },
+    get store() {
+      return { ...data };
+    },
+  };
+}
+
+let configStore = null;
+
+function getConfigStore() {
+  if (configStore) return configStore;
+  try {
+    configStore = new Conf({
+      projectName: 'errpilot',
+      schema: CONFIG_SCHEMA,
+    });
+  } catch {
+    // Fall back to in-memory config when filesystem-backed storage is unavailable.
+    configStore = createFallbackConfigStore();
+  }
+  return configStore;
+}
 
 /**
  * Get a config value.
@@ -218,7 +252,7 @@ const config = new Conf({
  * @returns {any}
  */
 export function getConfig(key) {
-  return config.get(key);
+  return getConfigStore().get(key);
 }
 
 /**
@@ -227,7 +261,7 @@ export function getConfig(key) {
  * @param {any} value
  */
 export function setConfig(key, value) {
-  config.set(key, value);
+  getConfigStore().set(key, value);
 }
 
 /**
@@ -235,7 +269,7 @@ export function setConfig(key, value) {
  * @returns {object}
  */
 export function getAllConfig() {
-  return config.store;
+  return getConfigStore().store;
 }
 
 /**
@@ -243,7 +277,7 @@ export function getAllConfig() {
  * @param {string} key
  */
 export function deleteConfig(key) {
-  config.delete(key);
+  getConfigStore().delete(key);
 }
 
 /**
@@ -279,14 +313,14 @@ export function getEffectiveModel(provider) {
  * @returns {{ provider: string, model: string, host?: string, apiKey?: string }}
  */
 export function resolveProviderConfig(options = {}) {
-  const provider = options.provider || process.env.errpilot_PROVIDER || getConfig('provider');
+  const provider = options.provider || process.env.ERRPILOT_PROVIDER || getConfig('provider');
   const preset = getProviderPreset(provider);
 
   if (!preset) {
     throw new Error(`Unknown provider "${provider}".`);
   }
 
-  const modelOverride = options.model || process.env.errpilot_MODEL || getConfig('model');
+  const modelOverride = options.model || process.env.ERRPILOT_MODEL || getConfig('model');
   const model = modelOverride || getEffectiveModel(provider);
   const host = provider === 'ollama'
     ? (process.env.OLLAMA_HOST || getConfig('ollamaHost'))

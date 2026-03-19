@@ -71,8 +71,10 @@ function resolveTheme(name, customThemes, customThemesOnly) {
 
 const SECTION_KEYS = {
   '❌': 'error_detected',
+  '🧠 What it means:': 'what_happened',
   '🧠 What happened:': 'what_happened',
   '📍 Why it happened:': 'why_happened',
+  '💡 Fix:': 'how_to_fix',
   '💡 How to fix it:': 'how_to_fix',
   '⚡ Pro Tip:': 'pro_tip',
 };
@@ -265,8 +267,10 @@ export function formatResponse(response, { compact = false, highlight = true, la
   const divider = chalk.hex(palette.muted)('─'.repeat(60));
   const SECTION_STYLES = {
     '❌': chalk.bold.hex(palette.danger),
+    '🧠 What it means:': chalk.bold.hex(palette.primary),
     '🧠 What happened:': chalk.bold.hex(palette.primary),
     '📍 Why it happened:': chalk.bold.hex(palette.accent),
+    '💡 Fix:': chalk.bold.hex(palette.success),
     '💡 How to fix it:': chalk.bold.hex(palette.success),
     '⚡ Pro Tip:': chalk.bold.hex(palette.accent),
   };

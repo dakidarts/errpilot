@@ -1,8 +1,9 @@
 import * as esbuild from 'esbuild';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 
-const extensionRoot = path.resolve(process.cwd(), 'extensions', 'vscode');
+const extensionRoot = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(extensionRoot, '..', '..');
 const outFile = path.join(extensionRoot, 'dist', 'extension.cjs');
 const webviewOutFile = path.join(extensionRoot, 'media', 'webview.js');

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -117,6 +118,54 @@ def classify_severity(text: str) -> str:
 def get_theme_config():
     cfg = get_all_config()
     return cfg.get("custom_themes") or {}, bool(cfg.get("custom_themes_only"))
+
+
+def extract_diff_paths(diff_body: str) -> list[Path]:
+    paths: list[Path] = []
+    seen = set()
+    for line in diff_body.splitlines():
+        if not line.startswith("+++ "):
+            continue
+        raw = line[4:].strip()
+        if not raw or raw == "/dev/null":
+            continue
+        normalized = re.sub(r"^b/", "", raw)
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        paths.append(Path(normalized))
+    return paths
+
+
+def capture_snapshot(paths: list[Path], base_dir: Path) -> dict[str, dict]:
+    snapshot: dict[str, dict] = {}
+    for rel in paths:
+        abs_path = rel if rel.is_absolute() else (base_dir / rel)
+        key = str(rel)
+        if abs_path.exists():
+            snapshot[key] = {"path": abs_path, "existed": True, "content": abs_path.read_bytes()}
+        else:
+            snapshot[key] = {"path": abs_path, "existed": False, "content": None}
+    return snapshot
+
+
+def restore_snapshot(snapshot: dict[str, dict], unstage: bool = False) -> None:
+    restored: list[str] = []
+    for entry in snapshot.values():
+        path = Path(entry["path"])
+        if entry.get("existed"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(entry["content"] or b"")
+            restored.append(str(path))
+            continue
+        if path.exists():
+            try:
+                path.unlink()
+            except Exception:
+                pass
+        restored.append(str(path))
+    if unstage and restored:
+        subprocess.run(["git", "reset", "--", *restored], check=False)
 
 
 def build_detection_text(entries: list[dict], limit: int = 20000) -> str:
@@ -450,14 +499,20 @@ def fix(
             raise typer.Exit(1)
         if check_only:
             typer.echo("Diff applies cleanly (check only).")
-            return
+            return None
+        touched_paths = [str(p) for p in extract_diff_paths(diff_body)]
+        rollback_state = capture_snapshot([Path(p) for p in touched_paths], Path.cwd())
         res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
         if res.returncode != 0:
             render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
             raise typer.Exit(1)
         typer.echo("Diff applied to working tree.")
         if apply_stage:
-            subprocess.run(["git", "add", "-A"], check=False)
+            if touched_paths:
+                subprocess.run(["git", "add", "--", *touched_paths], check=False)
+            else:
+                subprocess.run(["git", "add", "-A"], check=False)
+        return rollback_state
 
     def parse_unified_diff(diff_body: str):
         lines = diff_body.splitlines()
@@ -626,6 +681,7 @@ def fix(
             diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
 
         applied = False
+        rollback_state = None
         handled_by_tui = False
         if tui and diff_body:
             files = parse_unified_diff(diff_body)
@@ -634,7 +690,7 @@ def fix(
             if apply_selected:
                 selected_diff = build_selected_diff(files, selected)
                 if selected_diff:
-                    apply_diff(selected_diff, check_only=False)
+                    rollback_state = apply_diff(selected_diff, check_only=False)
                     applied = True
                 else:
                     typer.echo("No hunks selected.")
@@ -642,14 +698,14 @@ def fix(
                 typer.echo("Fix review canceled.")
 
         if not handled_by_tui and (apply or apply_check) and diff_body:
-            apply_diff(diff_body, check_only=apply_check and not apply)
+            rollback_state = apply_diff(diff_body, check_only=apply_check and not apply)
             if not apply_check:
                 applied = True
         elif not handled_by_tui and auto_apply_safe and diff_body:
             changed = count_changed_lines(diff_body)
             if changed <= auto_apply_max_lines:
                 typer.echo(f"Auto-apply safe: applying tiny diff ({changed} changed line{'s' if changed != 1 else ''}).")
-                apply_diff(diff_body, check_only=False)
+                rollback_state = apply_diff(diff_body, check_only=False)
                 applied = True
             else:
                 typer.echo(f"Auto-apply safe skipped: {changed} changed lines exceeds limit ({auto_apply_max_lines}).")
@@ -660,7 +716,8 @@ def fix(
             else:
                 res = subprocess.run(test, shell=True)
                 if res.returncode != 0 and apply_rollback:
-                    subprocess.run(["git", "checkout", "--", "."], check=False)
+                    if rollback_state:
+                        restore_snapshot(rollback_state, unstage=bool(apply_stage))
                     typer.echo("Tests failed; changes rolled back.")
 
         return diff_body
@@ -929,20 +986,25 @@ def fix_project(
         if apply_check and not apply:
             typer.echo("Diff applies cleanly (check only).")
         else:
+            touched_paths = [str(p) for p in extract_diff_paths(diff_body)]
+            rollback_state = capture_snapshot([Path(p) for p in touched_paths], Path.cwd())
             res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
             if res.returncode != 0:
                 render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
                 raise typer.Exit(1)
             typer.echo("Diff applied to working tree.")
             if apply_stage:
-                subprocess.run(["git", "add", "-A"], check=False)
+                if touched_paths:
+                    subprocess.run(["git", "add", "--", *touched_paths], check=False)
+                else:
+                    subprocess.run(["git", "add", "-A"], check=False)
         if test:
             if not apply:
                 typer.echo("Skipping tests: --test requires --apply.")
             else:
                 res = subprocess.run(test, shell=True)
                 if res.returncode != 0 and apply_rollback:
-                    subprocess.run(["git", "checkout", "--", "."], check=False)
+                    restore_snapshot(rollback_state, unstage=bool(apply_stage))
                     typer.echo("Tests failed; changes rolled back.")
 
 @app.command()
@@ -1151,7 +1213,6 @@ def providers_list(
     missing: bool = typer.Option(False, "--missing"),
     details: bool = typer.Option(False, "--details"),
     hint_only: bool = typer.Option(False, "--hint-only"),
-    perf: bool = typer.Option(False, "--perf"),
 ):
     presets = list_providers()
     metrics = get_provider_metrics() if perf else {}
@@ -1336,21 +1397,22 @@ def providers_doctor(
                 ("vllm", "http://localhost:8000/v1/models"),
                 ("localai", "http://localhost:8080/v1/models"),
             ]
-    for name, url in candidates:
-        try:
-            start = time.time()
-            res = requests.get(url, timeout=timeout / 1000)
-            auto_results.append({
-                "id": name,
-                "url": url,
-                "ok": res.ok,
-                "status": res.status_code,
-                "latency_ms": int((time.time() - start) * 1000),
-            })
-        except Exception as exc:
-            auto_results.append({"id": name, "url": url, "ok": False, "status": None, "error": str(exc)})
         except Exception:
             auto_results = []
+        else:
+            for name, url in candidates:
+                try:
+                    start = time.time()
+                    res = requests.get(url, timeout=timeout / 1000)
+                    auto_results.append({
+                        "id": name,
+                        "url": url,
+                        "ok": res.ok,
+                        "status": res.status_code,
+                        "latency_ms": int((time.time() - start) * 1000),
+                    })
+                except Exception as exc:
+                    auto_results.append({"id": name, "url": url, "ok": False, "status": None, "error": str(exc)})
     for preset in list_items:
         cfg = resolve_provider_config(preset.id, model, base_url, None, allow_missing=True)
         item = {
@@ -1757,7 +1819,7 @@ def prompts_list(
         def escape(value: str) -> str:
             text = str(value or "")
             if "," in text or '"' in text or "\n" in text:
-                return f"\"{text.replace('\"', '\"\"')}\""
+                return '"' + text.replace('"', '""') + '"'
             return text
         if not no_header:
             typer.echo(",".join([escape(c) for c in cols]))
@@ -1952,7 +2014,7 @@ def prompts_tags(
         if not no_header:
             typer.echo("tag,count")
         for tag, count in entries:
-            safe = f"\"{tag.replace('\"', '\"\"')}\"" if "," in tag else tag
+            safe = ('"' + tag.replace('"', '""') + '"') if "," in tag else tag
             typer.echo(f"{safe},{count}")
         return
     if fmt.lower() == "markdown":

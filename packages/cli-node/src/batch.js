@@ -30,9 +30,24 @@ const START_PATTERNS = [
 export function extractErrorBlocks(text, { maxBlocks = 20, maxLinesPerBlock = 120 } = {}) {
   const lines = text.split('\n');
   const startIndexes = [];
+  let inTraceback = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+
+    // Keep Python traceback blocks intact instead of splitting on trailing "*Error:" lines.
+    if (/Traceback \(most recent call last\)/.test(line)) {
+      inTraceback = true;
+      startIndexes.push(i);
+      continue;
+    }
+
+    if (inTraceback) {
+      const tracebackEnded = line.trim() === '' || /^(INFO|DEBUG|WARN|WARNING|ERROR)\b/.test(line);
+      if (!tracebackEnded) continue;
+      inTraceback = false;
+    }
+
     if (START_PATTERNS.some(p => p.test(line))) {
       startIndexes.push(i);
     }

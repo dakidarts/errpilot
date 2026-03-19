@@ -4,9 +4,32 @@
 
 import Conf from 'conf';
 
-const store = new Conf({
-  projectName: 'errpilot-metrics',
-});
+function createFallbackMetricsStore() {
+  const data = new Map();
+  return {
+    get(key) {
+      return data.get(key);
+    },
+    set(key, value) {
+      data.set(key, value);
+    },
+  };
+}
+
+let metricsStore = null;
+
+function getMetricsStore() {
+  if (metricsStore) return metricsStore;
+  try {
+    metricsStore = new Conf({
+      projectName: 'errpilot-metrics',
+    });
+  } catch {
+    // Fall back to in-memory metrics when persistent storage is unavailable.
+    metricsStore = createFallbackMetricsStore();
+  }
+  return metricsStore;
+}
 
 const MAX_SAMPLES = 20;
 
@@ -34,18 +57,18 @@ function updateEntry(entry, ok, latencyMs) {
 
 export function recordProviderMetric({ provider, model, ok, latencyMs }) {
   if (!provider) return;
-  const data = store.get('providers') || {};
+  const data = getMetricsStore().get('providers') || {};
   const entry = updateEntry(data[provider], ok, latencyMs);
   entry.lastModel = model || entry.lastModel;
   entry.models = entry.models || {};
   const modelKey = model || 'default';
   entry.models[modelKey] = updateEntry(entry.models[modelKey], ok, latencyMs);
   data[provider] = entry;
-  store.set('providers', data);
+  getMetricsStore().set('providers', data);
 }
 
 export function getProviderMetrics() {
-  const data = store.get('providers') || {};
+  const data = getMetricsStore().get('providers') || {};
   const normalize = (entry) => {
     if (!entry) return null;
     const successRate = entry.total ? Math.round((entry.success / entry.total) * 100) : 0;
