@@ -1167,6 +1167,8 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       updateDotFadeMs: cfg.get('updateDotFadeMs', 4000),
       updateDotPulseEnabled: cfg.get('updateDotPulseEnabled', true),
       updateDotColors: cfg.get('updateDotColors', {}),
+      fixSafetyHighThreshold: cfg.get('fixSafetyHighThreshold', 75),
+      fixSafetyMediumThreshold: cfg.get('fixSafetyMediumThreshold', 50),
     };
     const profiles = (extensionContext?.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
     void this.view.webview.postMessage({ type: 'settings:data', data: settings, profiles });

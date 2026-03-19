@@ -250,8 +250,12 @@ const updateSetting = (key: string, value: any) => {
 
   const hasFiles = state.diffFiles.length > 0;
   const safetyScore = typeof state.fixSafetyScore === 'number' ? Math.round(state.fixSafetyScore * 100) : null;
-  const safetyClass = safetyScore === null ? 'unknown' : safetyScore >= 75 ? 'high' : safetyScore >= 50 ? 'medium' : 'low';
-  const safetyLabel = safetyScore === null ? 'No signal' : safetyScore >= 75 ? 'High' : safetyScore >= 50 ? 'Medium' : 'Low';
+  const highThreshold = Number(getSettingValue(state.settings || {}, 'fixSafetyHighThreshold') ?? 75);
+  const mediumThreshold = Number(getSettingValue(state.settings || {}, 'fixSafetyMediumThreshold') ?? 50);
+  const safeHigh = Number.isFinite(highThreshold) ? highThreshold : 75;
+  const safeMedium = Number.isFinite(mediumThreshold) ? mediumThreshold : 50;
+  const safetyClass = safetyScore === null ? 'unknown' : safetyScore >= safeHigh ? 'high' : safetyScore >= safeMedium ? 'medium' : 'low';
+  const safetyLabel = safetyScore === null ? 'No signal' : safetyScore >= safeHigh ? 'High' : safetyScore >= safeMedium ? 'Medium' : 'Low';
 
   return (
     <div className={`app ${viewMode}`}>
@@ -382,6 +386,8 @@ const updateSetting = (key: string, value: any) => {
               {renderInput('updateDotColors.error', 'Dot Color (Error)', state.settings, updateSetting, 'text', 'Hex color override for error dots (e.g., #ef4444).')}
               {renderInput('updateDotColors.warning', 'Dot Color (Warning)', state.settings, updateSetting, 'text', 'Hex color override for warning dots (e.g., #f59e0b).')}
               {renderInput('updateDotColors.info', 'Dot Color (Info)', state.settings, updateSetting, 'text', 'Hex color override for info dots. Leave blank to use theme accent.')}
+              {renderInput('fixSafetyHighThreshold', 'Safety High Threshold (%)', state.settings, updateSetting, 'number', 'Scores at or above this value are labeled High.')}
+              {renderInput('fixSafetyMediumThreshold', 'Safety Medium Threshold (%)', state.settings, updateSetting, 'number', 'Scores at or above this value are labeled Medium.')}
             </div>
             <div className="settings-actions">
               <div className="dot-legend">
@@ -699,7 +705,10 @@ const updateSetting = (key: string, value: any) => {
         <div className="card interactive" data-pulse="fix">
           <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
           <div className={`safety-score ${safetyClass}`}>
-            <div className="safety-label">Safety score</div>
+            <div className="safety-label">
+              Safety score
+              <span className="hint" title="Estimated safety based on the fix rationale. Higher means smaller, well-tested, low-impact changes.">?</span>
+            </div>
             <div className="safety-bar">
               <div className="safety-bar-fill" style={{ width: `${safetyScore ?? 0}%` }} />
             </div>

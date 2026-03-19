@@ -168,6 +168,16 @@
             "info": ""
           },
           "description": "Override update dot colors (hex). Leave info empty to use theme accent."
+        },
+        "errpilot.fixSafetyHighThreshold": {
+          "type": "number",
+          "default": 75,
+          "description": "Safety score threshold for High rating (0-100)."
+        },
+        "errpilot.fixSafetyMediumThreshold": {
+          "type": "number",
+          "default": 50,
+          "description": "Safety score threshold for Medium rating (0-100)."
         }
       }
     },
