@@ -28,6 +28,7 @@ type State = {
   signatureGroupBy: 'none' | 'language' | 'file';
   trendWindow: 'last10' | 'lastHour';
   providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
+  providerAuto: Array<{ id: string; ok: boolean; host: string }>;
   providerDoctor: string;
   providerModels: string;
   diagnostics: string;
@@ -62,6 +63,7 @@ const initialState: State = {
   signatureGroupBy: 'language',
   trendWindow: 'last10',
   providers: [],
+  providerAuto: [],
   providerDoctor: '',
   providerModels: '',
   diagnostics: 'Diagnostics will appear here.',
@@ -152,6 +154,7 @@ const updateSetting = (key: string, value: any) => {
           }
         }
         if (message.type === 'providers:data') next.providers = message.items || [];
+        if (message.type === 'providers:auto') next.providerAuto = message.items || [];
         if (message.type === 'providers:doctor') next.providerDoctor = message.message || '';
         if (message.type === 'providers:models') next.providerModels = (message.models || []).join('\\n') || message.message || '';
         if (message.type === 'prompts:data') {
@@ -394,6 +397,17 @@ const updateSetting = (key: string, value: any) => {
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:auto' })}>Auto-detect</button>
             </div>
+            {state.providerAuto.length > 0 && (
+              <div className="provider-auto-list">
+                {state.providerAuto.map((item) => (
+                  <div key={`${item.id}-${item.host}`} className="provider-auto-item">
+                    <strong>{item.id}</strong>
+                    <span className="muted"> · {item.ok ? 'reachable' : 'not reachable'}</span>
+                    <span className="muted"> · {item.host}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {state.providerDoctor && (
               <pre className="mono">{state.providerDoctor}</pre>
             )}

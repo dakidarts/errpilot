@@ -577,6 +577,21 @@ body {
   margin-top: 8px;
 }
 
+.provider-auto-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 12px;
+  font-size: 11px;
+}
+
+.provider-auto-item {
+  padding: 6px 8px;
+  border: 1px dashed var(--vscode-panel-border);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
 .muted {
   color: var(--vscode-descriptionForeground);
 }

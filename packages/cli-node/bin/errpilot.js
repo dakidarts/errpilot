@@ -1050,7 +1050,7 @@ fixCmd
 program
   .command('run <command...>')
   .description('Execute a command and analyze any errors')
-  .option('-p, --provider <provider>', 'LLM provider')
+  .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)')
   .option('-m, --model <model>', 'LLM model name')
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -2632,7 +2632,7 @@ themesCmd
 program
   .command('batch <inputs...>')
   .description('Analyze many errors from log files and summarize')
-  .option('-p, --provider <provider>', 'LLM provider')
+  .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)')
   .option('-m, --model <model>', 'LLM model name')
   .option('--prompt <name>', 'Force a prompt template name')
   .option('--api-key <key>', 'Override API key for the selected provider')
