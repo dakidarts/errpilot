@@ -1351,6 +1351,42 @@ promptsCmd
     console.log('');
   });
 
+promptsCmd
+  .command('search <query>')
+  .description('Search prompt templates by name, title, tags, or summary')
+  .option('--json', 'Output JSON')
+  .action((query, options) => {
+    const needle = String(query || '').toLowerCase();
+    const items = listPromptTemplateMeta().filter((item) => {
+      const name = String(item.name || '').toLowerCase();
+      const title = String(item.title || '').toLowerCase();
+      const summary = String(item.summary || '').toLowerCase();
+      const tags = Array.isArray(item.tags) ? item.tags.map(t => String(t).toLowerCase()) : [];
+      return name.includes(needle) || title.includes(needle) || summary.includes(needle) || tags.some(t => t.includes(needle));
+    });
+    if (options.json) {
+      console.log(JSON.stringify(items, null, 2));
+      return;
+    }
+    if (!items.length) {
+      formatWarning(`No prompt templates matched "${query}".`);
+      return;
+    }
+    console.log('');
+    console.log(chalk.bold.white(`  🔎 Prompt Search (${items.length})`));
+    console.log(chalk.dim('  ─'.repeat(26)));
+    for (const item of items) {
+      const tagText = item.tags?.length ? item.tags.join(', ') : '—';
+      const title = item.title ? ` • ${item.title}` : '';
+      console.log(`  ${chalk.green('●')} ${chalk.bold(item.name)}${chalk.dim(title)}`);
+      console.log(`    ${chalk.dim('tags:')} ${tagText}`);
+      if (item.summary) {
+        console.log(`    ${chalk.dim('summary:')} ${item.summary}`);
+      }
+    }
+    console.log('');
+  });
+
 // ─── Providers Command ───────────────────────────────────
 
 const providersCmd = program

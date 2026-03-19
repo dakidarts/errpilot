@@ -22,6 +22,7 @@ type State = {
   promptSelected: string;
   promptSearch: string;
   promptTag: string;
+  promptAutoOpened: boolean;
   signatures: string;
   signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number; line?: number; cacheAgeMs?: number }>;
   signatureGroupBy: 'none' | 'language' | 'file';
@@ -49,6 +50,7 @@ const initialState: State = {
   promptSelected: '',
   promptSearch: '',
   promptTag: '',
+  promptAutoOpened: false,
   signatures: 'No signatures yet.',
   signatureItems: [],
   signatureGroupBy: 'language',
@@ -124,6 +126,10 @@ function App() {
           next.promptTemplates = message.items || [];
           next.promptActive = message.active || '';
           if (!next.promptSelected) next.promptSelected = message.active || '';
+          if ((window as any).__ERRPILOT_VIEW__ === 'sidebar' && !next.promptAutoOpened && next.promptTemplates.length === 0) {
+            vscode.postMessage({ type: 'prompts:open' });
+            next.promptAutoOpened = true;
+          }
         }
         if (message.type === 'prompts:preview') {
           next.promptPreview = message.preview || '';

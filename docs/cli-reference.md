@@ -361,6 +361,20 @@ See [Plugins Command](commands/plugins.md) for details.
 
 ---
 
+### `errpilot prompts`
+
+List, search, and inspect prompt templates.
+
+```bash
+errpilot prompts list
+errpilot prompts show django
+errpilot prompts search react
+```
+
+See [Prompt Templates Command](commands/prompts.md) for details.
+
+---
+
 ### `errpilot batch <inputs...>`
 
 Analyze multiple error logs and summarize.

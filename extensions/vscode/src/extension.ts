@@ -551,6 +551,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'prompts:apply') {
         void applyPromptTemplate(message.name || '');
       }
+      if (message?.type === 'prompts:open') {
+        void vscode.commands.executeCommand('errpilot.openPrompts');
+      }
       if (message?.type === 'applyDiff') {
         const target = message.diff || lastDiff?.text || '';
         void applyPatchToWorkspace(target, message.files, message.hunkPatch);

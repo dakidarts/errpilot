@@ -157,6 +157,14 @@ errpilot providers doctor --json
 errpilot --provider openai-compatible --base-url http://localhost:8000/v1 --model mistral
 ```
 
+### Prompt Templates
+
+```bash
+errpilot prompts list
+errpilot prompts show django
+errpilot prompts search react
+```
+
 ## 📚 Docs
 
 - [`docs/README.md`](https://github.com/dakidarts/errpilot/blob/main/docs/README.md) — Landing page + examples

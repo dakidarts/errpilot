@@ -493,6 +493,23 @@ errpilot plugins list
 
 ---
 
+### `prompts`
+
+Manage prompt templates (list, show, search).
+
+```bash
+# List templates with metadata
+errpilot prompts list
+
+# Show a template
+errpilot prompts show django
+
+# Search by name/title/tags/summary
+errpilot prompts search react
+```
+
+---
+
 ## Provider Reliability Flags
 
 Control request behavior with providers:

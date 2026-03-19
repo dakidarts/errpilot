@@ -48,6 +48,7 @@ errpilot fix error.log
 | [`errpilot themes`](commands/themes.md) | Manage color themes |
 | [`errpilot batch`](commands/batch.md) | Analyze multiple error logs |
 | [`errpilot plugins`](commands/plugins.md) | List language plugins |
+| [`errpilot prompts`](commands/prompts.md) | Manage prompt templates |
 | [`errpilot cache`](commands/cache.md) | Manage response cache |
 | [`errpilot diagnose`](commands/diagnose.md) | Run diagnostics |
 

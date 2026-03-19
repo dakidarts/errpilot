@@ -1239,6 +1239,39 @@ def prompts_show(name: str, json_out: bool = typer.Option(False, "--json")):
     typer.echo(entry.get("content") or "")
 
 
+@prompts_app.command("search")
+def prompts_search(query: str, json_out: bool = typer.Option(False, "--json")):
+    needle = query.lower().strip()
+    items = []
+    for item in list_prompt_template_meta():
+        name = str(item.get("name") or "").lower()
+        title = str(item.get("title") or "").lower()
+        summary = str(item.get("summary") or "").lower()
+        tags = [str(t).lower() for t in (item.get("tags") or [])]
+        if (
+            needle in name
+            or needle in title
+            or needle in summary
+            or any(needle in tag for tag in tags)
+        ):
+            items.append(item)
+    if json_out:
+        typer.echo(json.dumps(items, indent=2))
+        return
+    if not items:
+        typer.echo(f"No prompt templates matched '{query}'.")
+        return
+    typer.echo(f"\n🔎 Prompt Search ({len(items)})")
+    for item in items:
+        title = item.get("title") or ""
+        tags = item.get("tags") or []
+        summary = item.get("summary") or ""
+        typer.echo(f"- {item.get('name')}{f' — {title}' if title else ''}")
+        typer.echo(f"  tags: {', '.join(tags) if tags else '—'}")
+        if summary:
+            typer.echo(f"  summary: {summary}")
+
+
 @config_app.command("get")
 def config_get(key: str):
     value = get_config(key)
