@@ -32,7 +32,7 @@ errpilot "TypeError: unsupported operand type(s)"
 python app.py 2>&1 | errpilot
 
 # With provider override
-errpilot --provider openai --model gpt-4.1 "error"
+errpilot --provider openai --model gpt-4.1-mini "error"
 ```
 
 ---
@@ -531,7 +531,7 @@ See [Themes Command](commands/themes.md) for creating custom themes.
 errpilot "TypeError: x is not a function"
 
 # With specific provider
-errpilot --provider openai --model gpt-4.1 "error"
+errpilot --provider openai --model gpt-4.1-mini "error"
 ```
 
 ### Run and Analyze

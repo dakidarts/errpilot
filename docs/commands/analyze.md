@@ -44,7 +44,7 @@ cargo build 2>&1 | errpilot
 ### With Provider Override
 
 ```bash
-errpilot --provider openai --model gpt-4.1 "error message"
+errpilot --provider openai --model gpt-4.1-mini "error message"
 ```
 
 ---
@@ -161,7 +161,7 @@ errpilot --json "error message"
 
 ```bash
 # Use OpenAI for this analysis
-errpilot --provider openai --model gpt-4.1 "error"
+errpilot --provider openai --model gpt-4.1-mini "error"
 
 # Use local Ollama
 errpilot --provider ollama --model qwen3.5:4b "error"

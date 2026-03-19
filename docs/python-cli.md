@@ -59,7 +59,7 @@ errpilot "TypeError: can only concatenate str (not 'int') to str"
 npm run build 2>&1 | errpilot
 
 # Specify provider and model
-errpilot --provider openai --model gpt-4.1 "error message"
+errpilot --provider openai --model gpt-4.1-mini "error message"
 
 # Add file context
 errpilot --context src/app.py --context lib/utils.py "error"

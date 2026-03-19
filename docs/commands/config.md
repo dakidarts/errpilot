@@ -244,7 +244,7 @@ Any configuration can be overridden via command-line flags:
 errpilot --provider openai "error"
 
 # Override model
-errpilot --model gpt-4.1 "error"
+errpilot --model gpt-4.1-mini "error"
 
 # Override API key
 errpilot --api-key sk-... "error"

@@ -367,7 +367,7 @@ errpilot fix error.log --apply
 - Ensure error log contains actionable errors
 - Try with a different model:
   ```bash
-  errpilot fix error.log --provider openai --model gpt-4.1
+  errpilot fix error.log --provider openai --model gpt-4.1-mini
   ```
 
 ### Diff Won't Apply

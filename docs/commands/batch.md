@@ -153,7 +153,7 @@ cat errors.log | errpilot batch -
 ### With Provider Override
 
 ```bash
-errpilot batch build.log --provider openai --model gpt-4.1
+errpilot batch build.log --provider openai --model gpt-4.1-mini
 ```
 
 ---
