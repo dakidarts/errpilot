@@ -164,6 +164,8 @@ errpilot providers doctor --hint-only --jsonl --auto
 errpilot providers doctor --json
 ```
 
+Note: `type: "auto"` entries are emitted only when `--auto` is enabled.
+
 ### OpenAI-Compatible Providers
 
 ```bash
