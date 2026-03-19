@@ -510,6 +510,10 @@ errpilot prompts search react
 # Filter by tag or title-only
 errpilot prompts search react --tag frontend
 errpilot prompts search django --title-only
+
+# Match tags only + list tags
+errpilot prompts search react --tag-only
+errpilot prompts tags
 ```
 
 ---

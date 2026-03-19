@@ -1243,6 +1243,7 @@ def prompts_show(name: str, json_out: bool = typer.Option(False, "--json")):
 def prompts_search(
     query: str,
     tag: Optional[str] = typer.Option(None, "--tag"),
+    tag_only: bool = typer.Option(False, "--tag-only"),
     title_only: bool = typer.Option(False, "--title-only"),
     json_out: bool = typer.Option(False, "--json"),
 ):
@@ -1256,6 +1257,10 @@ def prompts_search(
         tags = [str(t).lower() for t in (item.get("tags") or [])]
         tag_match = True if not tag_needle else any(tag_needle in t for t in tags)
         if not tag_match:
+            continue
+        if tag_only:
+            if any(needle in t for t in tags):
+                items.append(item)
             continue
         if title_only:
             if needle in title:
@@ -1283,6 +1288,24 @@ def prompts_search(
         typer.echo(f"  tags: {', '.join(tags) if tags else '—'}")
         if summary:
             typer.echo(f"  summary: {summary}")
+
+
+@prompts_app.command("tags")
+def prompts_tags(json_out: bool = typer.Option(False, "--json")):
+    counts: dict[str, int] = {}
+    for item in list_prompt_template_meta():
+        for tag in item.get("tags") or []:
+            counts[tag] = counts.get(tag, 0) + 1
+    entries = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
+    if json_out:
+        typer.echo(json.dumps([{"tag": tag, "count": count} for tag, count in entries], indent=2))
+        return
+    if not entries:
+        typer.echo("No prompt tags found.")
+        return
+    typer.echo("\n🏷  Prompt Tags")
+    for tag, count in entries:
+        typer.echo(f"- {tag} ({count})")
 
 
 @config_app.command("get")

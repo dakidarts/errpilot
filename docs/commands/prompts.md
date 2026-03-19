@@ -27,10 +27,20 @@ errpilot prompts search react
 errpilot prompts search "stack trace" --json
 errpilot prompts search react --tag frontend
 errpilot prompts search django --title-only
+errpilot prompts search react --tag-only
 ```
 
 Searches by name, title, tags, or summary.
-Use `--tag` to filter by tag and `--title-only` to search only template titles.
+Use `--tag` to filter by tag, `--title-only` to search only template titles, and `--tag-only` to match tags only.
+
+## List Tags
+
+```bash
+errpilot prompts tags
+errpilot prompts tags --json
+```
+
+Prints all tags with counts.
 
 ## Template Format (Frontmatter)
 

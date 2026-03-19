@@ -1363,6 +1363,7 @@ promptsCmd
   .command('search <query>')
   .description('Search prompt templates by name, title, tags, or summary')
   .option('--tag <tag>', 'Filter by tag')
+  .option('--tag-only', 'Search only tags (ignores name/title/summary)')
   .option('--title-only', 'Search only prompt titles')
   .option('--json', 'Output JSON')
   .action((query, options) => {
@@ -1375,6 +1376,9 @@ promptsCmd
       const tags = Array.isArray(item.tags) ? item.tags.map(t => String(t).toLowerCase()) : [];
       const tagMatch = tagNeedle ? tags.some(t => t.includes(tagNeedle)) : true;
       if (!tagMatch) return false;
+      if (options.tagOnly) {
+        return tags.some(t => t.includes(needle));
+      }
       if (options.titleOnly) {
         return title.includes(needle);
       }
@@ -1400,6 +1404,40 @@ promptsCmd
         console.log(`    ${chalk.dim('summary:')} ${item.summary}`);
       }
     }
+    console.log('');
+  });
+
+promptsCmd
+  .command('tags')
+  .description('List prompt tags and counts')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const items = listPromptTemplateMeta();
+    const counts = {};
+    for (const item of items) {
+      const tags = Array.isArray(item.tags) ? item.tags : [];
+      tags.forEach((tag) => {
+        const key = String(tag);
+        counts[key] = (counts[key] || 0) + 1;
+      });
+    }
+    const list = Object.entries(counts)
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+    if (options.json) {
+      console.log(JSON.stringify(list, null, 2));
+      return;
+    }
+    if (!list.length) {
+      formatWarning('No prompt tags found.');
+      return;
+    }
+    console.log('');
+    console.log(chalk.bold.white('  🏷  Prompt Tags'));
+    console.log(chalk.dim('  ─'.repeat(22)));
+    list.forEach(({ tag, count }) => {
+      console.log(`  ${chalk.green('●')} ${chalk.bold(tag)} ${chalk.dim(`(${count})`)}`);
+    });
     console.log('');
   });
 
