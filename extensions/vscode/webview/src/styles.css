@@ -207,7 +207,12 @@ body {
 
 .link-chip:hover {
   border-color: var(--vscode-textLink-foreground);
-  box-shadow: 0 0 6px rgba(0, 150, 255, 0.25);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--vscode-textLink-foreground) 50%, transparent);
+}
+
+.link-chip:active {
+  transform: translateY(1px);
+  box-shadow: 0 0 3px color-mix(in srgb, var(--vscode-textLink-foreground) 60%, transparent);
 }
 
 .chip-icon {
