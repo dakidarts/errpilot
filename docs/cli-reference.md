@@ -248,6 +248,8 @@ errpilot providers doctor --active
 errpilot providers doctor --provider openai --model gpt-4o-mini
 errpilot providers doctor --timeout 8000
 errpilot providers doctor --probe
+errpilot providers doctor --latency
+errpilot providers doctor --hint-only
 errpilot providers doctor --all-models
 errpilot providers doctor --all-models 100
 errpilot providers doctor --json
@@ -399,6 +401,7 @@ errpilot prompts tags --group-by count-bucket
 errpilot prompts tags --format markdown
 errpilot prompts tags --format csv
 errpilot prompts cache inspect
+errpilot prompts cache inspect --format table
 errpilot prompts cache rebuild
 errpilot prompts cache clear
 ```

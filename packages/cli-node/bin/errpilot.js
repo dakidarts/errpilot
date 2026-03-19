@@ -1741,22 +1741,34 @@ promptsCacheCmd
   .command('inspect')
   .description('Show prompt cache metadata')
   .option('--json', 'Output JSON')
+  .option('--format <mode>', 'Output format: table, plain, json', 'table')
   .action((options) => {
     const info = getPromptCacheInfo();
     const ageSeconds = info.generatedAt ? Math.max(0, Math.floor((Date.now() - info.generatedAt) / 1000)) : null;
     const payload = { ...info, ageSeconds };
-    if (options.json) {
+    const format = String(options.format || 'table').toLowerCase();
+    if (options.json || format === 'json') {
       console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+    const rows = [
+      ['dir', payload.dir],
+      ['file', payload.path],
+      ['exists', payload.exists ? 'yes' : 'no'],
+      ['items', String(payload.items)],
+      ['age', ageSeconds === null ? 'n/a' : `${ageSeconds}s`],
+    ];
+    if (format === 'plain') {
+      rows.forEach(([k, v]) => console.log(`${k}\t${v}`));
       return;
     }
     console.log('');
     console.log(chalk.bold.white('  🧊 Prompt Cache'));
     console.log(chalk.dim('  ─'.repeat(22)));
-    console.log(`  Dir: ${payload.dir}`);
-    console.log(`  File: ${payload.path}`);
-    console.log(`  Exists: ${payload.exists ? 'yes' : 'no'}`);
-    console.log(`  Items: ${payload.items}`);
-    console.log(`  Age: ${ageSeconds === null ? 'n/a' : `${ageSeconds}s`}`);
+    const maxKey = Math.max(...rows.map(r => r[0].length), 6);
+    rows.forEach(([k, v]) => {
+      console.log(`  ${k.padEnd(maxKey)}  ${v}`);
+    });
     console.log('');
   });
 
@@ -1878,6 +1890,8 @@ providersCmd
   .option('--timeout <ms>', 'Request timeout in ms', parseInt, 5000)
   .option('--auto', 'Auto-detect common local provider hosts')
   .option('--probe', 'Send a tiny completion to validate auth + model')
+  .option('--latency', 'Show latency timing in output')
+  .option('--hint-only', 'Print only actionable hints (CI-friendly)')
   .option('--all-models [limit]', 'Print available model list when supported (optional limit)', parseInt)
   .option('--fix', 'Print suggested config commands')
   .option('--json', 'Output JSON')
@@ -2016,6 +2030,49 @@ providersCmd
       return;
     }
 
+    if (options.hintOnly) {
+      for (const r of results) {
+        const hints = [];
+        if (r.hasModel === false && r.model) {
+          hints.push(`model "${r.model}" not found`);
+          hints.push('run: errpilot providers doctor --all-models');
+        }
+        if (r.probeOk === false) {
+          hints.push(`probe failed${r.probeMessage ? `: ${r.probeMessage}` : ''}`);
+        }
+        if (!r.ok && r.message) {
+          hints.push(r.message);
+        }
+        if (options.fix) {
+          const preset = presets.find(p => p.id === r.id);
+          const cfgKey = preset?.apiKeyConfig;
+          const envKey = preset?.apiKeyEnv;
+          const modelKey = preset?.modelConfig;
+          if (preset && preset.type !== 'ollama' && preset.type !== 'lmstudio') {
+            if (!r.ok && r.message && !r.message.includes('model')) {
+              if (envKey) hints.push(`export ${envKey}=YOUR_KEY`);
+              if (cfgKey) hints.push(`errpilot config set ${cfgKey} YOUR_KEY`);
+            }
+          }
+          if (!r.model && modelKey) {
+            hints.push(`errpilot config set ${modelKey} <model>`);
+          }
+          if (preset?.type === 'ollama' && r.ok === false) {
+            hints.push('ollama serve');
+            hints.push('errpilot config set ollamaHost http://localhost:11434');
+          }
+          if (preset?.type === 'lmstudio' && r.ok === false) {
+            hints.push('Start LM Studio server on http://localhost:1234');
+            hints.push('errpilot config set lmstudioHost http://localhost:1234');
+          }
+        }
+        if (hints.length) {
+          console.log(`${r.id}: ${hints.join(' | ')}`);
+        }
+      }
+      return;
+    }
+
     console.log('');
     console.log(chalk.bold.white('  🩺 Provider Doctor'));
     console.log(chalk.dim('  ─'.repeat(22)));
@@ -2043,8 +2100,10 @@ providersCmd
       console.log(`  ${chalk.cyan(r.id)} — ${status}, ${modelStatus}${suffix}`);
       if (r.baseUrl) console.log(`    baseUrl: ${r.baseUrl}`);
       if (r.model) console.log(`    model: ${r.model}`);
-      if (Number.isFinite(r.latencyMs)) console.log(`    latency: ${r.latencyMs}ms`);
-      if (Number.isFinite(r.probeLatencyMs)) console.log(`    probe latency: ${r.probeLatencyMs}ms`);
+      if (options.latency) {
+        if (Number.isFinite(r.latencyMs)) console.log(`    latency: ${r.latencyMs}ms`);
+        if (Number.isFinite(r.probeLatencyMs)) console.log(`    probe latency: ${r.probeLatencyMs}ms`);
+      }
       if (r.message) console.log(`    info: ${r.message}`);
       if (r.probeMessage) console.log(`    probe: ${r.probeMessage}`);
       if (r.hasModel === false && r.model) {

@@ -76,6 +76,7 @@ Prints all tags with counts.
 ```bash
 errpilot prompts cache inspect
 errpilot prompts cache inspect --json
+errpilot prompts cache inspect --format table
 errpilot prompts cache rebuild
 errpilot prompts cache clear
 ```

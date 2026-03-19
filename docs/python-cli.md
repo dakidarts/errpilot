@@ -433,6 +433,12 @@ errpilot providers list --details
 # Doctor: probe provider connectivity
 errpilot providers doctor --probe
 
+# Show latency timing in doctor output
+errpilot providers doctor --latency
+
+# Only show actionable hints (CI-friendly)
+errpilot providers doctor --hint-only
+
 # List available models for provider
 errpilot providers doctor --all-models 50
 
@@ -540,6 +546,7 @@ errpilot prompts tags --group-by count-bucket
 errpilot prompts tags --format markdown
 errpilot prompts tags --format csv
 errpilot prompts cache inspect
+errpilot prompts cache inspect --format table
 errpilot prompts cache rebuild
 errpilot prompts cache clear
 ```
@@ -736,6 +743,9 @@ errpilot providers doctor --probe
 ```bash
 # List available models
 errpilot providers doctor --all-models 100
+
+# CI-friendly hints only
+errpilot providers doctor --hint-only
 
 # Set correct model
 errpilot config set ollama_model llama2

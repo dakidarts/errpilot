@@ -1031,6 +1031,8 @@ def providers_doctor(
     timeout: int = typer.Option(5000, "--timeout"),
     auto: bool = typer.Option(False, "--auto"),
     probe: bool = typer.Option(False, "--probe"),
+    latency: bool = typer.Option(False, "--latency"),
+    hint_only: bool = typer.Option(False, "--hint-only"),
     all_models: Optional[int] = typer.Option(None, "--all-models"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
     fix: bool = typer.Option(False, "--fix"),
@@ -1148,6 +1150,25 @@ def providers_doctor(
         typer.echo(json.dumps({"results": results, "auto": auto_results}, indent=2))
         return
 
+    if hint_only:
+        for item in results:
+            hints = []
+            if item.get("missing_model") and item.get("model"):
+                hints.append(f'model "{item.get("model")}" not found')
+                hints.append("run: errpilot providers doctor --all-models")
+            if item.get("probe") is False:
+                hint = "probe failed"
+                if item.get("probe_error"):
+                    hint += f": {item.get('probe_error')}"
+                hints.append(hint)
+            if not item.get("api_key_set") and item.get("type") not in ("ollama", "lmstudio"):
+                hints.append("API key missing")
+            if fix and item.get("suggestions"):
+                hints.extend(item.get("suggestions") or [])
+            if hints:
+                typer.echo(f"{item.get('provider')}: " + " | ".join(hints))
+        return
+
     typer.echo("\n🔎 Provider Doctor")
     if auto and auto_results:
         typer.echo("Auto-detect:")
@@ -1168,7 +1189,7 @@ def providers_doctor(
             typer.echo(f"API key set: {'yes' if item['api_key_set'] else 'no'}")
         if probe:
             typer.echo(f"Probe: {'ok' if item.get('probe') else 'failed'}")
-            if item.get("probe_latency_ms") is not None:
+            if latency and item.get("probe_latency_ms") is not None:
                 typer.echo(f"Probe latency: {item['probe_latency_ms']}ms")
             if item.get("probe_error"):
                 typer.echo(f"Probe error: {item['probe_error']}")
@@ -1183,7 +1204,7 @@ def providers_doctor(
                 if item.get("missing_model"):
                     typer.echo(f"\n⚠️  Configured model not found: {item['model']}")
                     typer.echo("Hint: run `errpilot providers doctor --all-models` to list available models.")
-                if item.get("models_latency_ms") is not None:
+                if latency and item.get("models_latency_ms") is not None:
                     typer.echo(f"\nModels latency: {item['models_latency_ms']}ms")
             else:
                 typer.echo("\nModels: unavailable")
@@ -1621,22 +1642,37 @@ def prompts_tags(
 
 
 @prompts_cache_app.command("inspect")
-def prompts_cache_inspect(json_out: bool = typer.Option(False, "--json")):
+def prompts_cache_inspect(
+    json_out: bool = typer.Option(False, "--json"),
+    fmt: str = typer.Option("table", "--format"),
+):
     info = get_prompt_cache_info()
     age_seconds = None
     if info.get("generatedAt"):
         age_seconds = max(0, int(time.time() - (info["generatedAt"] / 1000)))
     payload = {**info, "ageSeconds": age_seconds}
-    if json_out:
+    if json_out or fmt.lower() == "json":
         typer.echo(json.dumps(payload, indent=2))
         return
-    typer.echo("\n🧊 Prompt Cache")
-    typer.echo(f"Dir: {payload.get('dir')}")
-    typer.echo(f"File: {payload.get('path')}")
-    typer.echo(f"Exists: {'yes' if payload.get('exists') else 'no'}")
-    typer.echo(f"Items: {payload.get('items')}")
-    typer.echo(f"Age: {age_seconds if age_seconds is not None else 'n/a'}s")
-    typer.echo("")
+    if fmt.lower() == "plain":
+        for key, value in [
+            ("dir", payload.get("dir")),
+            ("file", payload.get("path")),
+            ("exists", "yes" if payload.get("exists") else "no"),
+            ("items", payload.get("items")),
+            ("age", f"{age_seconds}s" if age_seconds is not None else "n/a"),
+        ]:
+            typer.echo(f"{key}\t{value}")
+        return
+    table = Table(title="🧊 Prompt Cache")
+    table.add_column("Key", style="bold")
+    table.add_column("Value")
+    table.add_row("dir", str(payload.get("dir")))
+    table.add_row("file", str(payload.get("path")))
+    table.add_row("exists", "yes" if payload.get("exists") else "no")
+    table.add_row("items", str(payload.get("items")))
+    table.add_row("age", f"{age_seconds}s" if age_seconds is not None else "n/a")
+    Console().print(table)
 
 
 @prompts_cache_app.command("rebuild")
