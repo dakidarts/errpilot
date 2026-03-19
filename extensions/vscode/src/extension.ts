@@ -1019,6 +1019,7 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       statusAnimationMs: cfg.get('statusAnimationMs', 1000),
       statusAnimationEnabled: cfg.get('statusAnimationEnabled', true),
       updateDotFadeMs: cfg.get('updateDotFadeMs', 4000),
+      updateDotPulseEnabled: cfg.get('updateDotPulseEnabled', true),
     };
     const profiles = (extensionContext?.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
     void this.view.webview.postMessage({ type: 'settings:data', data: settings, profiles });
@@ -1270,6 +1271,7 @@ const SETTINGS_KEYS = [
   'statusAnimationMs',
   'statusAnimationEnabled',
   'updateDotFadeMs',
+  'updateDotPulseEnabled',
 ];
 
 async function exportSettings() {

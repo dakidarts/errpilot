@@ -137,6 +137,11 @@
           "type": "number",
           "default": 4000,
           "description": "Duration for update dot fade-out (ms)."
+        },
+        "errpilot.updateDotPulseEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable pulse animation on update dots."
         }
       }
     },
