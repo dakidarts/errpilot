@@ -219,11 +219,11 @@ function App() {
             <div className="card-title">Provider</div>
             <div className="card-desc">Choose your LLM provider and defaults used by the extension.</div>
             <div className="settings-grid">
-              {renderInput('provider', 'Provider', state.settings, updateSetting)}
-              {renderInput('model', 'Model', state.settings, updateSetting)}
-              {renderInput('apiKey', 'API Key', state.settings, updateSetting, 'password')}
-              {renderInput('prompt', 'Prompt Template', state.settings, updateSetting)}
-              {renderInput('baseUrl', 'Base URL', state.settings, updateSetting)}
+              {renderInput('provider', 'Provider', state.settings, updateSetting, 'text', 'Set the provider id (e.g., ollama, openai, anthropic).')}
+              {renderInput('model', 'Model', state.settings, updateSetting, 'text', 'Default model for the selected provider.')}
+              {renderInput('apiKey', 'API Key', state.settings, updateSetting, 'password', 'API key override for the selected provider.')}
+              {renderInput('prompt', 'Prompt Template', state.settings, updateSetting, 'text', 'Force a prompt template name from /prompts.')}
+              {renderInput('baseUrl', 'Base URL', state.settings, updateSetting, 'text', 'Override base URL for OpenAI-compatible providers.')}
             </div>
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:import' })}>Import</button>
@@ -268,7 +268,9 @@ function App() {
               {renderToggle('redact', 'Redact', state.settings, updateSetting, 'Mask secrets before sending to providers.')}
               {renderToggle('redactEmails', 'Redact Emails', state.settings, updateSetting, 'Also mask email addresses in prompts.')}
               {renderToggle('security', 'Security Mode', state.settings, updateSetting, 'Adds defensive security guidance to outputs.')}
+              <span className="learn-more"><a href="#" onClick={() => vscode.postMessage({ type: 'link:open', url: 'https://github.com/dakidarts/errpilot/blob/main/docs/security.md' })}>Learn more</a></span>
               {renderToggle('debug', 'Debug', state.settings, updateSetting, 'Logs provider metadata to the ErrPilot output channel.')}
+              <span className="learn-more"><a href="#" onClick={() => vscode.postMessage({ type: 'link:open', url: 'https://github.com/dakidarts/errpilot/blob/main/docs/troubleshooting.md' })}>Learn more</a></span>
             </div>
           </div>
           <div className="card">
@@ -616,13 +618,19 @@ function App() {
 const root = createRoot(document.getElementById('root')!);
 root.render(<App />);
 
-function renderInput(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void, type = 'text') {
+function renderInput(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void, type = 'text', help?: string) {
   const value = settings ? settings[key] ?? '' : '';
   return (
     <label className="setting">
       <span className="setting-label">
         {label}
+        {help && (
+          <span className="hint" title={help}>?</span>
+        )}
       </span>
+      {help && (
+        <span className="inline-help">{help}</span>
+      )}
       <input
         type={type}
         value={value}

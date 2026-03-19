@@ -987,6 +987,9 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'settings:resetAnimation') {
         void resetAnimationSettings();
       }
+      if (message?.type === 'link:open') {
+        void vscode.env.openExternal(vscode.Uri.parse(message.url));
+      }
     });
   }
 

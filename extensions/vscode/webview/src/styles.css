@@ -183,6 +183,19 @@ body {
   transform: translateY(0);
 }
 
+.learn-more {
+  font-size: 11px;
+}
+
+.learn-more a {
+  color: var(--vscode-textLink-foreground);
+  text-decoration: none;
+}
+
+.learn-more a:hover {
+  text-decoration: underline;
+}
+
 .setting.disabled {
   opacity: 0.5;
 }
