@@ -16,6 +16,7 @@ type State = {
   terminalErrorsOnly: boolean;
   diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; selected: boolean }>;
   settings: Record<string, any> | null;
+  signatures: string;
 };
 
 const initialState: State = {
@@ -29,12 +30,14 @@ const initialState: State = {
   terminalErrorsOnly: false,
   diffFiles: [],
   settings: null,
+  signatures: 'No signatures yet.',
 };
 
 function App() {
   const [state, setState] = useState<State>(initialState);
   const [pulse, setPulse] = useState('');
   const viewMode = (window as any).__ERRPILOT_VIEW__ || 'panel';
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const updateSetting = (key: string, value: any) => {
     setState((prev) => ({
@@ -74,6 +77,7 @@ function App() {
         if (message.type === 'terminal') next.terminal = message.text || 'No terminal summary yet.';
         if (message.type === 'terminalLive') next.terminalLive = message.text || 'No terminal stream yet.';
         if (message.type === 'settings:data') next.settings = message.data || null;
+        if (message.type === 'signatures') next.signatures = message.text || 'No signatures yet.';
         return next;
       });
     };
@@ -127,6 +131,11 @@ function App() {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:import' })}>Import</button>
               <button onClick={() => vscode.postMessage({ type: 'settings:export' })}>Export</button>
             </div>
+            <div className="settings-actions">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:applyPreset', preset: 'local' })}>Preset: Local</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:applyPreset', preset: 'cloud' })}>Preset: Cloud</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:applyPreset', preset: 'ci' })}>Preset: CI</button>
+            </div>
           </div>
           <div className="card">
             <div className="card-title">Behavior</div>
@@ -176,6 +185,10 @@ function App() {
         <div className="card">
           <div className="card-title">Recent Runs</div>
           <pre className="mono">{state.recent}</pre>
+        </div>
+        <div className="card">
+          <div className="card-title">Error Signatures</div>
+          <pre className="mono">{state.signatures}</pre>
         </div>
         <div className="card">
           <div className="card-title">Terminal Summary</div>
@@ -239,6 +252,17 @@ function App() {
                   {file.hunkSnippets && file.hunkSnippets.length > 0 && (
                     <div className="hunk-preview">
                       <pre className="mono">{file.hunkSnippets[0]}</pre>
+                      {file.hunkSnippets.length > 1 && (
+                        <button
+                          className="secondary"
+                          onClick={() => setExpanded((prev) => ({ ...prev, [file.filePath]: !prev[file.filePath] }))}
+                        >
+                          {expanded[file.filePath] ? 'Hide hunks' : `Show ${file.hunkSnippets.length - 1} more`}
+                        </button>
+                      )}
+                      {expanded[file.filePath] && file.hunkSnippets.slice(1).map((snippet, sIdx) => (
+                        <pre key={`${file.filePath}-snippet-${sIdx}`} className="mono">{snippet}</pre>
+                      ))}
                     </div>
                   )}
                 </div>
