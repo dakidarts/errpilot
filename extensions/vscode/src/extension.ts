@@ -1356,6 +1356,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
 
 class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
+  private lastReport = '';
   constructor(private readonly context: vscode.ExtensionContext) {}
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
@@ -1369,12 +1370,22 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:run') {
         void this.postDiagnostics(true);
       }
+      if (message?.type === 'diagnostics:copy') {
+        if (this.lastReport) {
+          void vscode.env.clipboard.writeText(this.lastReport);
+          void vscode.window.showInformationMessage('Diagnostics copied to clipboard.');
+        }
+      }
+      if (message?.type === 'diagnostics:export') {
+        void exportDiagnostics(message.format);
+      }
     });
   }
 
   async postDiagnostics(force = false) {
     if (!this.view) return;
     const report = await buildDiagnosticsReport(force);
+    this.lastReport = report;
     void this.view.webview.postMessage({ type: 'diagnostics:data', report });
   }
 }
@@ -2068,6 +2079,44 @@ async function buildDiagnosticsReport(force = false): Promise<string> {
     lines.push(doctor);
   }
   return lines.join('\n');
+}
+
+async function exportDiagnostics(format: string) {
+  const report = await buildDiagnosticsReport(true);
+  const now = new Date();
+  const defaultUri = vscode.Uri.file(`errpilot-diagnostics-${now.getTime()}.${format === 'csv' ? 'csv' : 'json'}`);
+  const uri = await vscode.window.showSaveDialog({
+    defaultUri,
+    filters: format === 'csv' ? { 'CSV': ['csv'] } : { 'JSON': ['json'] },
+  });
+  if (!uri) return;
+  const payload = format === 'csv' ? diagnosticsToCsv(report) : JSON.stringify(diagnosticsToJson(report), null, 2);
+  await vscode.workspace.fs.writeFile(uri, Buffer.from(payload, 'utf8'));
+  void vscode.window.showInformationMessage(`Diagnostics exported to ${uri.fsPath}`);
+}
+
+function diagnosticsToJson(report: string) {
+  const lines = report.split('\n');
+  const obj: Record<string, any> = { raw: report };
+  for (const line of lines) {
+    if (line.startsWith('Extension:')) obj.extension = line.replace('Extension:', '').trim();
+    if (line.startsWith('VS Code:')) obj.vscode = line.replace('VS Code:', '').trim();
+    if (line.startsWith('Node:')) obj.node = line.replace('Node:', '').trim();
+    if (line.startsWith('Workspace:')) obj.workspace = line.replace('Workspace:', '').trim();
+    if (line.startsWith('Workspace trust:')) obj.workspaceTrust = line.replace('Workspace trust:', '').trim();
+    if (line.startsWith('Active provider:')) obj.provider = line.replace('Active provider:', '').trim();
+    if (line.startsWith('Model:')) obj.model = line.replace('Model:', '').trim();
+    if (line.startsWith('Base URL:')) obj.baseUrl = line.replace('Base URL:', '').trim();
+    if (line.startsWith('Host:')) obj.host = line.replace('Host:', '').trim();
+    if (line.startsWith('API key:')) obj.apiKey = line.replace('API key:', '').trim();
+  }
+  return obj;
+}
+
+function diagnosticsToCsv(report: string) {
+  const data = diagnosticsToJson(report);
+  const rows = Object.keys(data).map((key) => `${key},${String(data[key]).replace(/\\n/g, ' ')}`);
+  return `key,value\n${rows.join('\n')}`;
 }
 
 async function runQuickstartSample(cwd?: string): Promise<string> {
