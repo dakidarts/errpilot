@@ -278,6 +278,7 @@ function App() {
               {renderInput('theme', 'Theme', state.settings, updateSetting)}
               {renderToggle('compact', 'Compact', state.settings, updateSetting)}
               {renderToggle('highlight', 'Highlight', state.settings, updateSetting)}
+              {renderInput('statusAnimationMs', 'Status Anim (ms)', state.settings, updateSetting, 'number')}
             </div>
           </div>
           <div className="card">

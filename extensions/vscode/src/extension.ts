@@ -32,6 +32,7 @@ let applyStatusTimer: NodeJS.Timeout | null = null;
 let workStatusTimer: NodeJS.Timeout | null = null;
 let lastWorkStatusText = '';
 let currentWorkStatus = '';
+let currentWorkMode: 'analyze' | 'fix' | 'batch' | 'doctor' | 'quickstart' | 'generic' = 'generic';
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
@@ -236,23 +237,62 @@ function getApplyStatusText() {
   return pick;
 }
 
-function getWorkStatusText(base: string) {
-  const choices = [
-    'Tracing the stack...',
-    'Hunting the bug...',
-    'Parsing the chaos...',
-    'Interpreting the trace...',
-    'Reading the tea leaves...',
-    'Debugging the unknown...',
-    'Crunching the logs...',
-    'Decoding the error...',
-  ];
+function getWorkStatusText(base: string, mode: typeof currentWorkMode) {
+  const pools: Record<typeof currentWorkMode, string[]> = {
+    analyze: [
+      'Tracing the stack...',
+      'Interpreting the trace...',
+      'Reading the tea leaves...',
+      'Decoding the error...',
+    ],
+    fix: [
+      'Crafting the patch...',
+      'Soldering the fix...',
+      'Stitching the diff...',
+      'Tightening the bolts...',
+    ],
+    batch: [
+      'Crunching the logs...',
+      'Correlating failures...',
+      'Summarizing the chaos...',
+      'Clustering root causes...',
+    ],
+    doctor: [
+      'Probing providers...',
+      'Checking the pulse...',
+      'Running diagnostics...',
+      'Testing the wires...',
+    ],
+    quickstart: [
+      'Spinning up the demo...',
+      'Booting the sample...',
+      'Preparing the walkthrough...',
+      'Warming the engines...',
+    ],
+    generic: [
+      'Hunting the bug...',
+      'Parsing the chaos...',
+      'Debugging the unknown...',
+      'Working the magic...',
+    ],
+  };
+  const choices = pools[mode] || pools.generic;
   const pick = choices[Math.floor(Math.random() * choices.length)] || base;
   if (pick === lastWorkStatusText && choices.length > 1) {
     return choices[(choices.indexOf(pick) + 1) % choices.length];
   }
   lastWorkStatusText = pick;
   return pick;
+}
+
+function inferWorkMode(text: string): typeof currentWorkMode {
+  const value = text.toLowerCase();
+  if (value.includes('fix')) return 'fix';
+  if (value.includes('batch') || value.includes('summarizing logs')) return 'batch';
+  if (value.includes('doctor')) return 'doctor';
+  if (value.includes('quickstart')) return 'quickstart';
+  if (value.includes('analyzing') || value.includes('re-analyzing')) return 'analyze';
+  return 'generic';
 }
 
 function isActiveStatus(text: string) {
@@ -271,13 +311,15 @@ function isActiveStatus(text: string) {
 
 function startWorkStatusTicker() {
   if (!statusItem || workStatusTimer) return;
-  statusItem.text = `ErrPilot: ${getWorkStatusText(currentWorkStatus)}`;
+  statusItem.text = `ErrPilot: ${getWorkStatusText(currentWorkStatus, currentWorkMode)}`;
   statusItem.tooltip = currentWorkStatus;
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const interval = Math.max(300, Number(cfg.get('statusAnimationMs', 1000)) || 1000);
   workStatusTimer = setInterval(() => {
     if (!statusItem) return;
-    statusItem.text = `ErrPilot: ${getWorkStatusText(currentWorkStatus)}`;
+    statusItem.text = `ErrPilot: ${getWorkStatusText(currentWorkStatus, currentWorkMode)}`;
     statusItem.tooltip = currentWorkStatus;
-  }, 1000);
+  }, interval);
 }
 
 function stopWorkStatusTicker() {
@@ -293,6 +335,7 @@ function stopWorkStatusTicker() {
 
 function updateWorkStatus(text: string) {
   currentWorkStatus = text;
+  currentWorkMode = inferWorkMode(text);
   if (isActiveStatus(text)) {
     startWorkStatusTicker();
   } else {
@@ -962,6 +1005,7 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       terminalAutoSummary: cfg.get('terminalAutoSummary', true),
       terminalAutoCooldownMs: cfg.get('terminalAutoCooldownMs', 15000),
       terminalAutoNotify: cfg.get('terminalAutoNotify', true),
+      statusAnimationMs: cfg.get('statusAnimationMs', 1000),
     };
     const profiles = (extensionContext?.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
     void this.view.webview.postMessage({ type: 'settings:data', data: settings, profiles });
@@ -1210,6 +1254,7 @@ const SETTINGS_KEYS = [
   'terminalAutoSummary',
   'terminalAutoCooldownMs',
   'terminalAutoNotify',
+  'statusAnimationMs',
 ];
 
 async function exportSettings() {

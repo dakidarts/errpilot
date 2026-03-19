@@ -122,6 +122,11 @@
           "type": "boolean",
           "default": true,
           "description": "Show a notification when auto terminal summaries are ready."
+        },
+        "errpilot.statusAnimationMs": {
+          "type": "number",
+          "default": 1000,
+          "description": "Status bar animation interval (ms)."
         }
       }
     },
