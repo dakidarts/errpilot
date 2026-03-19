@@ -63,6 +63,21 @@
           "default": 48,
           "description": "Cache TTL in hours."
         },
+        "errpilot.signatureCachePersist": {
+          "type": "boolean",
+          "default": true,
+          "description": "Persist signature diff cache to disk for faster previews."
+        },
+        "errpilot.signatureCacheMax": {
+          "type": "number",
+          "default": 50,
+          "description": "Maximum number of signature diffs to keep in memory."
+        },
+        "errpilot.signatureHistoryMax": {
+          "type": "number",
+          "default": 20,
+          "description": "Maximum number of signature entries to keep in the recent list."
+        },
         "errpilot.redact": {
           "type": "boolean",
           "default": true,

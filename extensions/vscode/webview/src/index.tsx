@@ -293,6 +293,9 @@ const updateSetting = (key: string, value: any) => {
             <div className="settings-grid">
               {renderToggle('cache', 'Cache', state.settings, updateSetting, 'Reuse recent responses to speed up repeated analyses.')}
               {renderInput('cacheTtlHours', 'Cache TTL (hrs)', state.settings, updateSetting, 'number')}
+              {renderToggle('signatureCachePersist', 'Persist Signature Cache', state.settings, updateSetting, 'Store signature diff previews on disk for faster reloads.')}
+              {renderInput('signatureCacheMax', 'Signature Cache Max', state.settings, updateSetting, 'number', 'Limit the number of cached signature diffs (LRU).')}
+              {renderInput('signatureHistoryMax', 'Signature History Max', state.settings, updateSetting, 'number', 'Limit the number of recent signature entries.')}
               {renderToggle('redact', 'Redact', state.settings, updateSetting, 'Mask secrets before sending to providers.')}
               {renderToggle('redactEmails', 'Redact Emails', state.settings, updateSetting, 'Also mask email addresses in prompts.')}
               {renderToggle('security', 'Security Mode', state.settings, updateSetting, 'Adds defensive security guidance to outputs.', {

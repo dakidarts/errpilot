@@ -39,7 +39,114 @@ let terminalAutoTimer: NodeJS.Timeout | null = null;
 let lastAutoSummaryAt = 0;
 const terminalErrorPattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError|UnhandledPromiseRejection|EADDRINUSE|ECONNREFUSED)/i;
 let liveTerminalText = '';
-const signatureDiffCache = new Map<string, { diff: string; baseDir?: string; createdAt: number }>();
+const signatureDiffCache = new Map<string, { diff: string; baseDir?: string; createdAt: number; lastAccessed: number }>();
+let signaturePersistTimer: NodeJS.Timeout | null = null;
+const SIGNATURE_STATE_KEY = 'errpilot.signatureState';
+
+function getSignatureCacheConfig() {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const max = Number(cfg.get('signatureCacheMax', 50)) || 50;
+  const historyMax = Number(cfg.get('signatureHistoryMax', 20)) || 20;
+  return {
+    max: Math.max(5, max),
+    historyMax: Math.max(5, historyMax),
+    persist: cfg.get<boolean>('signatureCachePersist', true),
+  };
+}
+
+function schedulePersistSignatureState() {
+  if (!extensionContext) return;
+  const { persist } = getSignatureCacheConfig();
+  if (!persist) return;
+  if (signaturePersistTimer) clearTimeout(signaturePersistTimer);
+  signaturePersistTimer = setTimeout(() => {
+    void persistSignatureState();
+  }, 500);
+}
+
+async function persistSignatureState() {
+  if (!extensionContext) return;
+  const { persist } = getSignatureCacheConfig();
+  if (!persist) return;
+  const diffCache = Array.from(signatureDiffCache.entries()).map(([signature, entry]) => ({
+    signature,
+    diff: entry.diff,
+    baseDir: entry.baseDir,
+    createdAt: entry.createdAt,
+    lastAccessed: entry.lastAccessed,
+  }));
+  const history = recentRunDetails.map((entry) => ({ ...entry }));
+  await extensionContext.globalState.update(SIGNATURE_STATE_KEY, { diffCache, history });
+}
+
+function loadSignatureState() {
+  if (!extensionContext) return;
+  const { persist } = getSignatureCacheConfig();
+  if (!persist) return;
+  const stored = extensionContext.globalState.get(SIGNATURE_STATE_KEY) as
+    | { diffCache?: Array<{ signature: string; diff: string; baseDir?: string; createdAt: number; lastAccessed?: number }>; history?: typeof recentRunDetails }
+    | undefined;
+  if (!stored) return;
+  if (Array.isArray(stored.diffCache)) {
+    signatureDiffCache.clear();
+    const sorted = [...stored.diffCache].sort((a, b) => {
+      const aTime = Number(a.lastAccessed ?? a.createdAt ?? 0);
+      const bTime = Number(b.lastAccessed ?? b.createdAt ?? 0);
+      return aTime - bTime;
+    });
+    for (const entry of sorted) {
+      if (!entry?.signature || !entry?.diff) continue;
+      const createdAt = Number(entry.createdAt) || Date.now();
+      signatureDiffCache.set(entry.signature, {
+        diff: entry.diff,
+        baseDir: entry.baseDir,
+        createdAt,
+        lastAccessed: Number(entry.lastAccessed) || createdAt,
+      });
+    }
+  }
+  if (Array.isArray(stored.history)) {
+    recentRunDetails.splice(0, recentRunDetails.length, ...stored.history);
+  }
+  pruneSignatureCache();
+  pruneSignatureHistory();
+}
+
+function pruneSignatureCache() {
+  const { max } = getSignatureCacheConfig();
+  if (signatureDiffCache.size <= max) return;
+  while (signatureDiffCache.size > max) {
+    const firstKey = signatureDiffCache.keys().next().value as string | undefined;
+    if (!firstKey) break;
+    signatureDiffCache.delete(firstKey);
+  }
+}
+
+function pruneSignatureHistory() {
+  const { historyMax } = getSignatureCacheConfig();
+  if (recentRunDetails.length <= historyMax) return;
+  recentRunDetails.splice(historyMax);
+}
+
+function touchSignatureCache(signature: string) {
+  const existing = signatureDiffCache.get(signature);
+  if (!existing) return;
+  signatureDiffCache.delete(signature);
+  signatureDiffCache.set(signature, { ...existing, lastAccessed: Date.now() });
+}
+
+function setSignatureCache(signature: string, entry: { diff: string; baseDir?: string; createdAt: number }) {
+  signatureDiffCache.set(signature, { ...entry, lastAccessed: Date.now() });
+  pruneSignatureCache();
+  schedulePersistSignatureState();
+}
+
+function getSignatureCache(signature: string) {
+  const cached = signatureDiffCache.get(signature);
+  if (!cached) return undefined;
+  touchSignatureCache(signature);
+  return cached;
+}
 
 function recordRun(panel: ErrPilotPanel, label: string, status: string) {
   const ts = new Date().toLocaleTimeString();
@@ -53,8 +160,9 @@ function recordSignature(signature: string, label: string, options: { language?:
   if (!signature) return;
   const now = new Date();
   const nowText = now.toLocaleTimeString();
-  const existing = recentRunDetails.find((entry) => entry.signature === signature);
-  if (existing) {
+  const existingIndex = recentRunDetails.findIndex((entry) => entry.signature === signature);
+  if (existingIndex >= 0) {
+    const existing = recentRunDetails[existingIndex];
     existing.count += 1;
     existing.lastSeen = nowText;
     existing.lastSeenAt = now.getTime();
@@ -62,6 +170,10 @@ function recordSignature(signature: string, label: string, options: { language?:
     if (options.filePath) existing.filePath = options.filePath;
     if (options.line) existing.line = options.line;
     if (options.sample) existing.sample = options.sample;
+    if (existingIndex > 0) {
+      recentRunDetails.splice(existingIndex, 1);
+      recentRunDetails.unshift(existing);
+    }
   } else {
     recentRunDetails.unshift({
       signature,
@@ -74,8 +186,9 @@ function recordSignature(signature: string, label: string, options: { language?:
       sample: options.sample,
       lastSeenAt: now.getTime(),
     });
-    if (recentRunDetails.length > 10) recentRunDetails.pop();
   }
+  pruneSignatureHistory();
+  schedulePersistSignatureState();
   postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
 }
 
@@ -529,15 +642,19 @@ async function previewSignature(signature: string) {
   const cwd = entry.filePath ? getRunCwd(entry.filePath) : getRunCwd();
   setStatus('Generating preview...');
   try {
-    const cached = signatureDiffCache.get(signature);
+    const cached = getSignatureCache(signature);
     const ttlOk = cached && Date.now() - cached.createdAt < 30 * 60 * 1000;
-    let diff = ttlOk ? cached.diff : null;
+    if (cached && !ttlOk) {
+      signatureDiffCache.delete(signature);
+      schedulePersistSignatureState();
+    }
+    let diff = ttlOk ? cached?.diff || null : null;
     let formatted = '';
     if (!diff) {
       const result = await runErrpilotFix(entry.sample, cwd);
       diff = extractDiff(result.raw);
       formatted = result.formatted;
-      if (diff) signatureDiffCache.set(signature, { diff, baseDir: cwd, createdAt: Date.now() });
+      if (diff) setSignatureCache(signature, { diff, baseDir: cwd, createdAt: Date.now() });
     }
     if (diff) {
       lastDiff = { text: diff, baseDir: cwd };
@@ -557,6 +674,7 @@ async function previewSignature(signature: string) {
 function clearSignatureCache(signature: string) {
   if (!signature) return;
   signatureDiffCache.delete(signature);
+  schedulePersistSignatureState();
   postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
   void vscode.window.showInformationMessage(`Cleared cache for ${signature}`);
 }
@@ -570,13 +688,17 @@ async function applySignatureFix(signature: string) {
   const confirm = await vscode.window.showWarningMessage(`Apply fix for ${signature}?`, 'Apply', 'Cancel');
   if (confirm !== 'Apply') return;
   const cwd = entry.filePath ? getRunCwd(entry.filePath) : getRunCwd();
-  const cached = signatureDiffCache.get(signature);
+  const cached = getSignatureCache(signature);
   const ttlOk = cached && Date.now() - cached.createdAt < 30 * 60 * 1000;
-  let diff = ttlOk ? cached.diff : null;
+  if (cached && !ttlOk) {
+    signatureDiffCache.delete(signature);
+    schedulePersistSignatureState();
+  }
+  let diff = ttlOk ? cached?.diff || null : null;
   if (!diff) {
     const result = await runErrpilotFix(entry.sample, cwd);
     diff = extractDiff(result.raw);
-    if (diff) signatureDiffCache.set(signature, { diff, baseDir: cwd, createdAt: Date.now() });
+    if (diff) setSignatureCache(signature, { diff, baseDir: cwd, createdAt: Date.now() });
   }
   if (!diff) {
     void vscode.window.showWarningMessage('No diff found for this signature.');
@@ -593,15 +715,19 @@ async function previewAndApplySignature(signature: string) {
     return;
   }
   const cwd = entry.filePath ? getRunCwd(entry.filePath) : getRunCwd();
-  const cached = signatureDiffCache.get(signature);
+  const cached = getSignatureCache(signature);
   const ttlOk = cached && Date.now() - cached.createdAt < 30 * 60 * 1000;
-  let diff = ttlOk ? cached.diff : null;
+  if (cached && !ttlOk) {
+    signatureDiffCache.delete(signature);
+    schedulePersistSignatureState();
+  }
+  let diff = ttlOk ? cached?.diff || null : null;
   let formatted = '';
   if (!diff) {
     const result = await runErrpilotFix(entry.sample, cwd);
     diff = extractDiff(result.raw);
     formatted = result.formatted;
-    if (diff) signatureDiffCache.set(signature, { diff, baseDir: cwd, createdAt: Date.now() });
+    if (diff) setSignatureCache(signature, { diff, baseDir: cwd, createdAt: Date.now() });
   }
   if (!diff) {
     void vscode.window.showWarningMessage('No diff found for this signature.');
@@ -1007,6 +1133,9 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       baseUrl: cfg.get('baseUrl', ''),
       cache: cfg.get('cache', true),
       cacheTtlHours: cfg.get('cacheTtlHours', 48),
+      signatureCachePersist: cfg.get('signatureCachePersist', true),
+      signatureCacheMax: cfg.get('signatureCacheMax', 50),
+      signatureHistoryMax: cfg.get('signatureHistoryMax', 20),
       redact: cfg.get('redact', true),
       redactEmails: cfg.get('redactEmails', false),
       theme: cfg.get('theme', ''),
@@ -1260,6 +1389,9 @@ const SETTINGS_KEYS = [
   'baseUrl',
   'cache',
   'cacheTtlHours',
+  'signatureCachePersist',
+  'signatureCacheMax',
+  'signatureHistoryMax',
   'redact',
   'redactEmails',
   'theme',
@@ -2094,6 +2226,7 @@ export function activate(context: vscode.ExtensionContext) {
       process.env.ERRPILOT_PROMPTS_DIR = extensionPrompts;
     }
   }
+  loadSignatureState();
 
   statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusItem.text = 'ErrPilot';
@@ -2154,6 +2287,25 @@ export function activate(context: vscode.ExtensionContext) {
       if (!event.affectsConfiguration('errpilot')) return;
       settingsProvider?.postSettings();
       providersProvider?.postProviders();
+      if (
+        event.affectsConfiguration('errpilot.signatureCacheMax') ||
+        event.affectsConfiguration('errpilot.signatureHistoryMax')
+      ) {
+        pruneSignatureCache();
+        pruneSignatureHistory();
+        postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+        schedulePersistSignatureState();
+      }
+      if (event.affectsConfiguration('errpilot.signatureCachePersist')) {
+        const { persist } = getSignatureCacheConfig();
+        if (!persist && extensionContext) {
+          void extensionContext.globalState.update(SIGNATURE_STATE_KEY, undefined);
+        }
+        if (persist) {
+          loadSignatureState();
+          postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+        }
+      }
     })
   );
 
@@ -2457,6 +2609,7 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {
+  void persistSignatureState();
   if (statusItem) {
     statusItem.dispose();
     statusItem = undefined;
