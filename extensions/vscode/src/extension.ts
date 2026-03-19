@@ -13,6 +13,11 @@ import { listProviderPresets } from '../../../packages/cli-node/src/providers/pr
 import { buildPwdContext } from '../../../packages/cli-node/src/fix.js';
 import { detectLanguage } from '../../../packages/cli-node/src/detector.js';
 import { extractErrorBlocks } from '../../../packages/cli-node/src/batch.js';
+import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
+import { buildDiffIntelligence } from '../../../packages/cli-node/src/diff-intel.js';
+import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../packages/cli-node/src/incident.js';
+import { runEvalBench } from '../../../packages/cli-node/src/eval-bench.js';
+import { searchSimilarFixes, getTeamMemoryStats } from '../../../packages/cli-node/src/team-memory.js';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
 
@@ -904,6 +909,78 @@ async function runBatchSummary() {
   recordRun(panel, 'Batch Summary', 'Done');
 }
 
+async function runFromIncidentUrl() {
+  const input = await vscode.window.showInputBox({
+    prompt: 'Incident URL or local JSON/log path',
+    placeHolder: 'https://sentry.io/api/... or ./incident.json',
+  });
+  if (!input) return;
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  setStatus('Loading incident...');
+  try {
+    const incident = await loadIncidentInput(input);
+    const extra = buildFailingTestFirstPrompt(incident);
+    const options = buildEngineOptions();
+    const result = await analyzeFixDetailed(incident.errorText || incident.raw, {
+      ...options,
+      extraContext: extra,
+      noSpinner: true,
+      highlight: false,
+    });
+    const diff = extractDiff(result.raw);
+    lastDiff = diff ? { text: diff, baseDir: getRunCwd() } : null;
+    postToOpenViews({
+      ...withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
+      ...buildInsightsPayload(result.meta),
+      incident: {
+        source: incident.source,
+      },
+    });
+    recordRun(panel, 'Incident Fix', 'Done');
+    setStatus('Incident analysis complete');
+  } catch (err: any) {
+    setStatus('Incident analysis failed');
+    void vscode.window.showErrorMessage(err?.message || 'Failed to process incident.');
+  }
+}
+
+async function runEvalBenchFromWorkspace() {
+  const picks = await vscode.window.showOpenDialog({
+    canSelectMany: false,
+    canSelectFiles: true,
+    canSelectFolders: false,
+    openLabel: 'Select eval corpus JSON',
+    filters: { JSON: ['json'] },
+  });
+  if (!picks || picks.length === 0) return;
+  const modePick = await vscode.window.showQuickPick(['analyze', 'fix'], { placeHolder: 'Eval mode' });
+  const mode = modePick === 'fix' ? 'fix' : 'analyze';
+  setStatus('Running eval bench...');
+  try {
+    const report = await runEvalBench({
+      corpusFile: picks[0].fsPath,
+      mode,
+      options: buildEngineOptions(),
+      variants: [],
+    });
+    if (extensionContext) {
+      await extensionContext.workspaceState.update('errpilot.evalReport', report);
+    }
+    const lines = [
+      `Eval Mode: ${report.mode}`,
+      `Corpus Size: ${report.corpusSize}`,
+      '',
+      ...report.variants.map((variant: any, idx: number) => `${idx + 1}. ${variant.name} -> ${variant.score}`),
+    ];
+    postToOpenViews({ type: 'diagnostics:data', report: lines.join('\n') });
+    setStatus('Eval bench complete');
+    void vscode.window.showInformationMessage(`Eval complete. Winner: ${report.winner?.name || 'n/a'}`);
+  } catch (err: any) {
+    setStatus('Eval bench failed');
+    void vscode.window.showErrorMessage(err?.message || 'Eval bench failed.');
+  }
+}
+
 function applyDiffWithSnapshots(diff: string, baseDir: string) {
   const blocks = parsePatchBlocks(diff, getFileStats);
   const snapshots = new Map<string, string>();
@@ -1094,6 +1171,12 @@ class ErrPilotPanel {
       if (message?.type === 'action:batchSummary') {
         void runBatchSummary();
       }
+      if (message?.type === 'action:incident') {
+        void runFromIncidentUrl();
+      }
+      if (message?.type === 'action:evalBench') {
+        void runEvalBenchFromWorkspace();
+      }
       if (message?.type === 'action:liveFix') {
         void vscode.commands.executeCommand('errpilot.liveFix');
       }
@@ -1193,6 +1276,12 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:batchSummary') {
         void runBatchSummary();
+      }
+      if (message?.type === 'action:incident') {
+        void runFromIncidentUrl();
+      }
+      if (message?.type === 'action:evalBench') {
+        void runEvalBenchFromWorkspace();
       }
       if (message?.type === 'action:liveFix') {
         void vscode.commands.executeCommand('errpilot.liveFix');
@@ -1309,6 +1398,10 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       confidenceCalibrate: cfg.get('confidenceCalibrate', true),
       skillsEnabled: cfg.get('skillsEnabled', true),
       skillsCustomPaths: (cfg.get<string[]>('skillsCustomPaths', []) || []).join(', '),
+      policyEnabled: cfg.get('policyEnabled', true),
+      policyMaxLineLength: cfg.get('policyMaxLineLength', 140),
+      streamDiffIntelligence: cfg.get('streamDiffIntelligence', false),
+      teamMemoryEnabled: cfg.get('teamMemoryEnabled', true),
       cache: cfg.get('cache', true),
       cacheTtlHours: cfg.get('cacheTtlHours', 48),
       signatureCachePersist: cfg.get('signatureCachePersist', true),
@@ -1971,6 +2064,31 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
   if (cwd) {
     process.chdir(prevCwd);
   }
+  const diff = extractDiff(result.raw || '');
+  const diffBody = diff
+    ? diff.split('\n').slice(1).join('\n').trim()
+    : '';
+  const policyEnabled = options.policy ?? true;
+  if (policyEnabled && diffBody) {
+    result.meta = result.meta || {};
+    result.meta.policy = runPolicyChecks(diffBody, {
+      maxLineLength: Number(options.policyMaxLine || 140),
+    });
+    publishPolicyDiagnostics(result.meta.policy, cwd);
+  }
+  if (diffBody) {
+    result.meta = result.meta || {};
+    result.meta.diffIntelligence = buildDiffIntelligence(diffBody);
+    if (options.streamCommentary) {
+      streamDiffIntelToViews(result.meta.diffIntelligence);
+    }
+    if (options.teamMemoryEnabled !== false) {
+      result.meta.similarFixes = searchSimilarFixes(result.raw || input, {
+        rootDir: cwd || getWorkspaceRoot() || process.cwd(),
+        topK: 5,
+      });
+    }
+  }
   const sig = extractSignature(result.raw);
   return { raw: result.raw || '', formatted: result.formatted || result.raw || '', meta: result.meta || {}, signature: sig.signature, location: sig.location };
 }
@@ -2094,12 +2212,35 @@ function buildInsightsPayload(meta: any) {
   const calibration = confidence?.calibration || null;
   const triage = meta?.triage || null;
   const citations = Array.isArray(meta?.ragCitations) ? meta.ragCitations : [];
+  const policy = meta?.policy || null;
+  const diffIntelligence = meta?.diffIntelligence || null;
+  const similarFixes = Array.isArray(meta?.similarFixes) ? meta.similarFixes : [];
+  const memoryStats = getTeamMemoryStats({ rootDir: getWorkspaceRoot() || process.cwd() });
   return {
     confidence,
     confidenceReason: calibration?.reason || '',
     triage,
     citations,
+    policy,
+    diffIntelligence,
+    similarFixes,
+    memoryStats,
   };
+}
+
+function streamDiffIntelToViews(diffIntelligence: any) {
+  const hunks = Array.isArray(diffIntelligence?.hunks) ? diffIntelligence.hunks : [];
+  if (!hunks.length) return;
+  let index = 0;
+  const timer = setInterval(() => {
+    if (index >= hunks.length) {
+      clearInterval(timer);
+      return;
+    }
+    const hunk = hunks[index];
+    postToOpenViews({ type: 'status', text: `Diff Intel ${index + 1}/${hunks.length}: ${hunk.commentary}` });
+    index += 1;
+  }, 120);
 }
 
 function extractSignature(text: string): { signature: string; location?: { file?: string; line?: number } } {
@@ -2141,6 +2282,10 @@ function buildEngineOptions() {
     calibrateConfidence: cfg.get<boolean>('confidenceCalibrate'),
     skills: cfg.get<boolean>('skillsEnabled'),
     skillsCustomPaths: cfg.get<string[]>('skillsCustomPaths'),
+    policy: cfg.get<boolean>('policyEnabled'),
+    policyMaxLine: cfg.get<number>('policyMaxLineLength'),
+    streamCommentary: cfg.get<boolean>('streamDiffIntelligence'),
+    teamMemoryEnabled: cfg.get<boolean>('teamMemoryEnabled'),
     cache: cfg.get<boolean>('cache'),
     cacheTtlHours: cfg.get<number>('cacheTtlHours'),
     redact: cfg.get<boolean>('redact'),
@@ -2650,6 +2795,31 @@ function getFileStats(filePath: string): { sizeBytes: number; language: string }
   return { sizeBytes, language };
 }
 
+function publishPolicyDiagnostics(policy: any, baseDir?: string) {
+  const violations = Array.isArray(policy?.violations) ? policy.violations : [];
+  if (!violations.length) return;
+  const grouped = new Map<string, vscode.Diagnostic[]>();
+  for (const violation of violations) {
+    const filePath = String(violation.filePath || '');
+    if (!filePath) continue;
+    const abs = path.isAbsolute(filePath) ? filePath : path.join(baseDir || getRunCwd() || '', filePath);
+    const range = new vscode.Range(0, 0, 0, 1);
+    const severity = violation.severity === 'high'
+      ? vscode.DiagnosticSeverity.Error
+      : violation.severity === 'medium'
+        ? vscode.DiagnosticSeverity.Warning
+        : vscode.DiagnosticSeverity.Information;
+    const message = `Policy: ${violation.id} — ${violation.message} (Autofix: ${violation.suggestion})`;
+    const diagnostic = new vscode.Diagnostic(range, message, severity);
+    const list = grouped.get(abs) || [];
+    list.push(diagnostic);
+    grouped.set(abs, list);
+  }
+  for (const [abs, list] of grouped.entries()) {
+    diagnostics.set(vscode.Uri.file(abs), list);
+  }
+}
+
 async function showDiffPreview(diff: string, baseDir?: string, preferFile?: string, hunkPatch?: string) {
   const blocks = parsePatchBlocks(diff, getFileStats);
   if (!blocks.length) return;
@@ -2831,6 +3001,18 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.selfHeal', async () => {
       await runSelfHealFromEditor();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.fromIncidentUrl', async () => {
+      await runFromIncidentUrl();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.runEvalBench', async () => {
+      await runEvalBenchFromWorkspace();
     })
   );
 

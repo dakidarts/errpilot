@@ -34,6 +34,11 @@ import { buildRagIndex, queryRagIndex, getRagStats } from '../src/rag.js';
 import { getMcpServers, probeMcpServer } from '../src/mcp.js';
 import { detectSkillSources } from '../src/skills.js';
 import { recordFixOutcome, getConfidenceHistorySummary } from '../src/confidence-calibration.js';
+import { runPolicyChecks } from '../src/policy.js';
+import { buildDiffIntelligence, streamDiffCommentary } from '../src/diff-intel.js';
+import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
+import { runEvalBench } from '../src/eval-bench.js';
+import { recordTeamMemory, searchSimilarFixes, getTeamMemoryStats } from '../src/team-memory.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -856,6 +861,9 @@ const fixCmd = program
   .option('--self-heal', 'Run iterative apply+validate loop with rollback between attempts')
   .option('--max-attempts <n>', 'Max self-heal attempts', parseInt)
   .option('--validate <command>', 'Validation command for self-heal (example: npm test)')
+  .option('--policy', 'Run governance policy checks on generated diff before apply')
+  .option('--policy-max-line <n>', 'Policy style max line length', parseInt)
+  .option('--stream-commentary', 'Stream hunk commentary and risk hotspots while rendering diff intelligence')
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM response without formatting')
   .option('--no-cache', 'Disable response cache')
@@ -981,8 +989,19 @@ const fixCmd = program
           const diffLines = diffSection.split('\n');
           diffBody = diffLines.slice(1).join('\n').trim();
         }
+        const policyEnabled = options.policy ?? getConfig('policyEnabled');
+        const policyMaxLine = Number(options.policyMaxLine || getConfig('policyMaxLineLength') || 140);
+        const policyReport = (policyEnabled && diffBody)
+          ? runPolicyChecks(diffBody, { maxLineLength: policyMaxLine })
+          : { summary: { total: 0, high: 0, medium: 0, low: 0, approvedAutofixes: [] }, violations: [] };
+        const diffIntel = diffBody ? buildDiffIntelligence(diffBody) : { summary: { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0 }, hunks: [], hotspots: [] };
+        result.meta.policy = policyReport;
+        result.meta.diffIntelligence = diffIntel;
 
         if (options.out) {
+          if (options.json) {
+            output = formatFixJsonResponse(result.raw, result.meta);
+          }
           writeFileSync(options.out, output, 'utf8');
           formatSuccess(`Wrote fix output to ${options.out}`);
         } else {
@@ -990,6 +1009,32 @@ const fixCmd = program
             console.log(chalk.hex('#94a3b8')(`\n— Live Fix @ ${new Date().toLocaleTimeString()} —`));
           }
           console.log(output);
+          if (policyReport.summary.total > 0) {
+            console.log(chalk.bold('\n🛡 Policy Guardrails'));
+            console.log(`  Violations: ${policyReport.summary.total} (high ${policyReport.summary.high}, medium ${policyReport.summary.medium}, low ${policyReport.summary.low})`);
+            policyReport.violations.slice(0, 8).forEach((violation) => {
+              console.log(`  - [${violation.severity}] ${violation.id} @ ${violation.filePath}`);
+              console.log(`    ${violation.message} -> ${violation.suggestion}`);
+            });
+          }
+          if (options.streamCommentary || getConfig('streamDiffIntelligence')) {
+            await streamDiffCommentary(diffBody || '', {
+              onChunk: (chunk) => {
+                console.log(chunk);
+              },
+              delayMs: 20,
+            });
+          } else if (diffIntel.summary.totalHunks > 0) {
+            console.log(chalk.bold('\n🧠 Diff Intelligence'));
+            console.log(`  Hunks: ${diffIntel.summary.totalHunks}, high-risk: ${diffIntel.summary.highRisk}, medium-risk: ${diffIntel.summary.mediumRisk}`);
+          }
+          if (Array.isArray(result?.meta?.similarFixes) && result.meta.similarFixes.length > 0) {
+            console.log(chalk.bold('\n📚 Similar Past Fixes'));
+            result.meta.similarFixes.slice(0, 5).forEach((item, idx) => {
+              console.log(`  ${idx + 1}. ${item.signature || '(no signature)'} [${item.outcome}] score=${item.score}`);
+              if (item.summary) console.log(`     ${item.summary.slice(0, 120)}`);
+            });
+          }
         }
 
         let handledByTui = false;
@@ -1015,6 +1060,9 @@ const fixCmd = program
         if (!handledByTui && (options.apply || options.applyCheck) && diffBody) {
           if (!diffBody.trim()) {
             throw new Error('Diff section is empty.');
+          }
+          if (policyReport.summary.high > 0) {
+            throw new Error('Policy guardrails blocked apply: high-severity violations detected.');
           }
           rollbackSnapshot = applyDiffBody(diffBody, options);
           if (!options.applyCheck) applied = true;
@@ -1054,9 +1102,33 @@ const fixCmd = program
                 restoreRollbackSnapshot(rollbackSnapshot, { unstage: Boolean(options.applyStage) });
                 formatWarning('Tests failed; changes rolled back.');
               }
+              if (getConfig('teamMemoryEnabled') !== false) {
+                recordTeamMemory({
+                  signature: result?.raw?.slice(0, 120) || '',
+                  language: result?.meta?.language || 'unknown',
+                  provider: result?.meta?.provider || 'unknown',
+                  model: result?.meta?.model || 'unknown',
+                  outcome: 'rejected',
+                  summary: 'Validation/test failure after apply.',
+                  diffPreview: diffBody || '',
+                  tags: ['fix', 'failed-validation'],
+                });
+              }
               process.exitCode = exitCode;
             } else {
               formatSuccess('Tests passed.');
+              if (getConfig('teamMemoryEnabled') !== false) {
+                recordTeamMemory({
+                  signature: result?.raw?.slice(0, 120) || '',
+                  language: result?.meta?.language || 'unknown',
+                  provider: result?.meta?.provider || 'unknown',
+                  model: result?.meta?.model || 'unknown',
+                  outcome: 'accepted',
+                  summary: 'Validation/test passed after apply.',
+                  diffPreview: diffBody || '',
+                  tags: ['fix', 'accepted'],
+                });
+              }
             }
           }
         }
@@ -1099,6 +1171,18 @@ const fixCmd = program
 
           if (success) {
             formatSuccess(`Self-heal succeeded on attempt ${attempt}.`);
+            if (getConfig('teamMemoryEnabled') !== false) {
+              recordTeamMemory({
+                signature: result?.raw?.slice(0, 120) || '',
+                language: result?.meta?.language || 'unknown',
+                provider: result?.meta?.provider || 'unknown',
+                model: result?.meta?.model || 'unknown',
+                outcome: 'accepted',
+                summary: `Self-heal succeeded on attempt ${attempt}.`,
+                diffPreview: diffBody || '',
+                tags: ['self-heal', 'accepted'],
+              });
+            }
             if (options.applyStage) {
               const touchedPaths = getTouchedDiffPaths(diffBody);
               const stageArgs = touchedPaths.length > 0 ? ['add', '--', ...touchedPaths] : ['add', '-A'];
@@ -1113,6 +1197,18 @@ const fixCmd = program
           }
 
           restoreRollbackSnapshot(rollbackSnapshot, { unstage: false });
+          if (getConfig('teamMemoryEnabled') !== false) {
+            recordTeamMemory({
+              signature: result?.raw?.slice(0, 120) || '',
+              language: result?.meta?.language || 'unknown',
+              provider: result?.meta?.provider || 'unknown',
+              model: result?.meta?.model || 'unknown',
+              outcome: 'rejected',
+              summary: `Self-heal attempt ${attempt} failed validation.`,
+              diffPreview: diffBody || '',
+              tags: ['self-heal', 'rejected'],
+            });
+          }
           formatWarning('Validation failed; rolled back and retrying with failure context.');
           iterativeLog = `${logText}\n\nPrevious attempt failed validation command: ${validateCommand}\nRetry with a safer and more targeted patch.`;
         }
@@ -1603,6 +1699,152 @@ skillsCmd
       }
     });
     console.log(`Confidence history: ${summary.total} runs, ${Math.round(summary.successRate * 100)}% success`);
+  });
+
+// ─── Incident Command ────────────────────────────────────
+
+program
+  .command('incident <input>')
+  .description('Ingest incident payload/log (file or URL) and generate failing-test-first fix plan')
+  .option('--provider <provider>', 'LLM provider')
+  .option('--model <model>', 'LLM model')
+  .option('--api-key <key>', 'Override API key')
+  .option('--base-url <url>', 'Override API base URL')
+  .option('--json', 'Output JSON')
+  .option('--mcp', 'Enable MCP context')
+  .option('--rag', 'Enable RAG context')
+  .option('--multi-agent', 'Enable multi-agent triage')
+  .action(async (input, options) => {
+    const incident = await loadIncidentInput(input);
+    const prompt = buildFailingTestFirstPrompt(incident);
+    const result = await analyzeFixDetailed(incident.errorText || incident.raw, {
+      ...options,
+      extraContext: prompt,
+      noSpinner: true,
+    });
+    if (options.json) {
+      console.log(formatFixJsonResponse(result.raw, {
+        ...result.meta,
+        incident: {
+          source: incident.source,
+        },
+      }));
+      return;
+    }
+    console.log(chalk.bold('\n🚨 Incident-to-Fix'));
+    console.log(`Source: ${incident.source}`);
+    console.log(result.formatted);
+  });
+
+// ─── Eval Command ────────────────────────────────────────
+
+const evalCmd = program
+  .command('eval')
+  .description('Run regression bench over golden corpus');
+
+evalCmd
+  .command('run <corpusFile>')
+  .description('Execute eval harness on corpus JSON')
+  .option('--mode <mode>', 'analyze or fix', 'analyze')
+  .option('--provider <provider>', 'LLM provider')
+  .option('--model <model>', 'LLM model')
+  .option('--variant <name=provider:model...>', 'Compare variants, repeatable', (value, acc = []) => {
+    acc.push(value);
+    return acc;
+  }, [])
+  .option('--json', 'Output JSON')
+  .action(async (corpusFile, options) => {
+    const variants = (options.variant || []).map((line) => {
+      const [name, spec = ''] = String(line).split('=');
+      const [provider = '', model = ''] = spec.split(':');
+      return {
+        name: name || `${provider}:${model}`,
+        options: {
+          ...(provider ? { provider } : {}),
+          ...(model ? { model } : {}),
+        },
+      };
+    });
+    const report = await runEvalBench({
+      corpusFile,
+      mode: options.mode === 'fix' ? 'fix' : 'analyze',
+      options,
+      variants,
+    });
+    if (options.json) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    console.log(chalk.bold('\n📊 Eval Bench Results'));
+    console.log(`Corpus size: ${report.corpusSize} • Mode: ${report.mode}`);
+    report.variants.forEach((variant, idx) => {
+      console.log(`${idx + 1}. ${variant.name} -> score ${variant.score}`);
+    });
+    if (report.winner) {
+      formatSuccess(`Winner: ${report.winner.name} (${report.winner.score})`);
+    }
+  });
+
+// ─── Memory Command ──────────────────────────────────────
+
+const memoryCmd = program
+  .command('memory')
+  .description('Team fix memory store and retrieval');
+
+memoryCmd
+  .command('stats')
+  .description('Show team memory stats')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const stats = getTeamMemoryStats({ rootDir: process.cwd() });
+    if (options.json) {
+      console.log(JSON.stringify(stats, null, 2));
+      return;
+    }
+    console.log(`Entries: ${stats.total} • accepted: ${stats.accepted} • rejected: ${stats.rejected} • acceptance: ${Math.round(stats.acceptanceRate * 100)}%`);
+  });
+
+memoryCmd
+  .command('search <query...>')
+  .description('Find similar past fixes')
+  .option('-k, --top-k <n>', 'Top K results', parseInt, 5)
+  .option('--json', 'Output JSON')
+  .action((queryParts, options) => {
+    const query = queryParts.join(' ');
+    const hits = searchSimilarFixes(query, { rootDir: process.cwd(), topK: Number(options.topK) || 5 });
+    if (options.json) {
+      console.log(JSON.stringify({ hits }, null, 2));
+      return;
+    }
+    if (!hits.length) {
+      console.log('No similar fixes found.');
+      return;
+    }
+    hits.forEach((item, idx) => {
+      console.log(`${idx + 1}. [${item.outcome}] score=${item.score} ${item.signature || '(no signature)'}`);
+      if (item.summary) console.log(`   ${item.summary.slice(0, 140)}`);
+    });
+  });
+
+memoryCmd
+  .command('record')
+  .description('Manually record an accepted/rejected fix outcome')
+  .requiredOption('--signature <text>', 'Fix signature')
+  .requiredOption('--outcome <accepted|rejected>', 'Outcome')
+  .option('--summary <text>', 'Summary')
+  .option('--language <lang>', 'Language')
+  .option('--provider <provider>', 'Provider')
+  .option('--model <model>', 'Model')
+  .action((options) => {
+    const entry = recordTeamMemory({
+      signature: options.signature,
+      outcome: options.outcome,
+      summary: options.summary || '',
+      language: options.language || 'unknown',
+      provider: options.provider || 'unknown',
+      model: options.model || 'unknown',
+    }, { rootDir: process.cwd() });
+    formatSuccess(`Recorded memory entry ${entry.id}`);
   });
 
 // ─── Run Command ─────────────────────────────────────────

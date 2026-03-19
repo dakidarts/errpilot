@@ -259,6 +259,22 @@ const CONFIG_SCHEMA = {
       type: 'string',
       default: '',
     },
+    policyEnabled: {
+      type: 'boolean',
+      default: true,
+    },
+    policyMaxLineLength: {
+      type: 'number',
+      default: 140,
+    },
+    streamDiffIntelligence: {
+      type: 'boolean',
+      default: false,
+    },
+    teamMemoryEnabled: {
+      type: 'boolean',
+      default: true,
+    },
 };
 
 function createFallbackConfigStore() {

@@ -23,6 +23,8 @@
     "onCommand:errpilot.quickstart",
     "onCommand:errpilot.fixWithErrpilot",
     "onCommand:errpilot.selfHeal",
+    "onCommand:errpilot.fromIncidentUrl",
+    "onCommand:errpilot.runEvalBench",
     "onCommand:errpilot.liveFix",
     "onCommand:errpilot.stopLiveFix"
   ],
@@ -110,6 +112,26 @@
           "type": "array",
           "default": [],
           "description": "Additional skill directories to include in discovery."
+        },
+        "errpilot.policyEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run security/license/style policy checks before patch apply."
+        },
+        "errpilot.policyMaxLineLength": {
+          "type": "number",
+          "default": 140,
+          "description": "Policy style threshold for max line length."
+        },
+        "errpilot.streamDiffIntelligence": {
+          "type": "boolean",
+          "default": false,
+          "description": "Stream hunk-level risk commentary for generated patches."
+        },
+        "errpilot.teamMemoryEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable team memory suggestions from accepted/rejected fixes."
         },
         "errpilot.cache": {
           "type": "boolean",
@@ -350,6 +372,14 @@
       {
         "command": "errpilot.selfHeal",
         "title": "ErrPilot: Self Heal"
+      },
+      {
+        "command": "errpilot.fromIncidentUrl",
+        "title": "ErrPilot: From Incident URL"
+      },
+      {
+        "command": "errpilot.runEvalBench",
+        "title": "ErrPilot: Run Eval Bench"
       }
     ]
   },

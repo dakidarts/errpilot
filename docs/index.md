@@ -49,16 +49,35 @@ errpilot fix error.log
 
 ### Commands
 
+#### Core Commands
+
 | Command | Description |
 |---------|-------------|
 | [`errpilot`](commands/analyze.md) | Analyze an error message |
 | [`errpilot run`](commands/run.md) | Execute a command and analyze errors |
 | [`errpilot fix`](commands/fix.md) | Generate patches and diffs from error logs |
+| [`errpilot heal`](commands/heal.md) | Self-healing patch loops with validation |
+| [`errpilot batch`](commands/batch.md) | Analyze multiple error logs |
+| [`errpilot check`](commands/check.md) | CI guardrails for logs |
+
+#### Intelligence Commands
+
+| Command | Description |
+|---------|-------------|
+| [`errpilot mcp`](commands/mcp.md) | Manage MCP server integration |
+| [`errpilot rag`](commands/rag.md) | Build and query RAG index |
+| [`errpilot incident`](commands/incident.md) | Analyze incident payloads |
+| [`errpilot memory`](commands/memory.md) | Team knowledge memory |
+| [`errpilot skills`](commands/skills.md) | Discover configured skills |
+| [`errpilot eval`](commands/eval.md) | Run regression benchmarks |
+
+#### Management Commands
+
+| Command | Description |
+|---------|-------------|
 | [`errpilot config`](commands/config.md) | Manage configuration |
 | [`errpilot providers`](commands/providers.md) | List and diagnose providers |
 | [`errpilot themes`](commands/themes.md) | Manage color themes |
-| [`errpilot batch`](commands/batch.md) | Analyze multiple error logs |
-| [`errpilot check`](commands/check.md) | CI guardrails for logs |
 | [`errpilot plugins`](commands/plugins.md) | List language plugins |
 | [`errpilot prompts`](commands/prompts.md) | Manage prompt templates |
 | [`errpilot cache`](commands/cache.md) | Manage response cache |

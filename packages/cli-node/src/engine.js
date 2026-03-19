@@ -23,6 +23,7 @@ import { buildMcpContext } from './mcp.js';
 import { buildRagContext } from './rag.js';
 import { runMultiAgentTriage } from './triage.js';
 import { buildSkillsContext } from './skills.js';
+import { searchSimilarFixes } from './team-memory.js';
 
 function withCacheStats(stats, cached) {
   if (!cached) return stats;
@@ -259,6 +260,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         ...normalized.stats.triage,
         lanes: normalized.stats?.lanes || {},
       } : null,
+      similarFixes: [],
     };
 
     const sections = parseStructuredResponse(normalized.text);
@@ -469,6 +471,10 @@ export async function analyzeFixDetailed(errorText, options = {}) {
         ...normalized.stats.triage,
         lanes: normalized.stats?.lanes || {},
       } : null,
+      similarFixes: searchSimilarFixes(redacted, {
+        rootDir: process.cwd(),
+        topK: 5,
+      }),
     };
 
     void sendTelemetry('fix', {

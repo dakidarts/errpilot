@@ -22,6 +22,11 @@ type State = {
   confidenceReason: string;
   triage: { lanes?: Record<string, string>; failedLanes?: number; laneCount?: number } | null;
   citations: Array<{ filePath: string; startLine: number; endLine: number; score: number; excerpt: string }>;
+  policy: { summary?: { total?: number; high?: number; medium?: number; low?: number }; violations?: Array<{ id: string; severity: string; filePath: string; message: string; suggestion: string }> } | null;
+  diffIntelligence: { summary?: { totalHunks?: number; highRisk?: number; mediumRisk?: number; lowRisk?: number }; hunks?: Array<{ commentary: string; risk: string; filePath: string; header: string }> } | null;
+  similarFixes: Array<{ signature?: string; summary?: string; score?: number; outcome?: string }>;
+  memoryStats: { total?: number; accepted?: number; rejected?: number; acceptanceRate?: number } | null;
+  incident: { source?: string } | null;
   settings: Record<string, any> | null;
   promptTemplates: Array<{ name: string; title?: string; tags?: string[]; summary?: string }>;
   promptPreview: string;
@@ -69,6 +74,11 @@ const initialState: State = {
   confidenceReason: '',
   triage: null,
   citations: [],
+  policy: null,
+  diffIntelligence: null,
+  similarFixes: [],
+  memoryStats: null,
+  incident: null,
   settings: null,
   promptTemplates: [],
   promptPreview: 'Select a template to preview.',
@@ -128,6 +138,11 @@ const updateSetting = (key: string, value: any) => {
           next.confidenceReason = message.confidenceReason || '';
           next.triage = message.triage || null;
           next.citations = Array.isArray(message.citations) ? message.citations : [];
+          next.policy = message.policy || null;
+          next.diffIntelligence = message.diffIntelligence || null;
+          next.similarFixes = Array.isArray(message.similarFixes) ? message.similarFixes : [];
+          next.memoryStats = message.memoryStats || null;
+          next.incident = message.incident || null;
           if (message.fixSafety) next.fixSafety = message.fixSafety;
           if (typeof message.fixSafetyScore === 'number') {
             next.fixSafetyScore = message.fixSafetyScore;
@@ -305,6 +320,8 @@ const updateSetting = (key: string, value: any) => {
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixProject' })}>Fix Project</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixPwd' })}>Fix PWD</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:selfHeal' })}>Self Heal</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:incident' })}>Incident URL</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })}>Eval Bench</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:liveFix' })}>Live Fix</button>
           <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })}>Batch Summary</button>
           {state.liveFixActive && (
@@ -408,6 +425,10 @@ const updateSetting = (key: string, value: any) => {
               {renderToggle('confidenceCalibrate', 'Confidence Calibration', state.settings, updateSetting, 'Adjust confidence from historical fix outcomes.')}
               {renderToggle('skillsEnabled', 'Skills Detection', state.settings, updateSetting, 'Detect Codex/Claude/VS Code skills and include signals.')}
               {renderInput('skillsCustomPaths', 'Skills Custom Paths (CSV)', state.settings, updateSetting, 'text', 'Comma-separated absolute paths for custom skills.')}
+              {renderToggle('policyEnabled', 'Policy Guardrails', state.settings, updateSetting, 'Run security/license/style checks before apply.')}
+              {renderInput('policyMaxLineLength', 'Policy Max Line', state.settings, updateSetting, 'number', 'Max allowed line length for style policy.')}
+              {renderToggle('streamDiffIntelligence', 'Stream Diff Intel', state.settings, updateSetting, 'Stream hunk risk commentary while patch is generated.')}
+              {renderToggle('teamMemoryEnabled', 'Team Memory', state.settings, updateSetting, 'Learn from accepted/rejected fixes and suggest similar patterns.')}
             </div>
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'mcp:quickAdd' })}>Add MCP Server</button>
@@ -722,6 +743,35 @@ const updateSetting = (key: string, value: any) => {
         <div className="card">
           <div className="card-title">RAG Citations</div>
           <pre className="mono">{state.citations.length ? state.citations.map((c) => `${c.filePath}:${c.startLine}-${c.endLine} (score ${c.score})\n${c.excerpt}`).join('\n\n') : 'No citations yet.'}</pre>
+        </div>
+        <div className="card">
+          <div className="card-title">Policy Violations</div>
+          <pre className="mono">
+            {state.policy?.summary?.total
+              ? `Total: ${state.policy.summary.total} (high ${state.policy.summary.high || 0}, medium ${state.policy.summary.medium || 0}, low ${state.policy.summary.low || 0})\n\n${(state.policy.violations || []).slice(0, 12).map((v) => `[${v.severity}] ${v.id} @ ${v.filePath}\n${v.message}\nAutofix: ${v.suggestion}`).join('\n\n')}`
+              : 'No policy violations.'}
+          </pre>
+        </div>
+        <div className="card">
+          <div className="card-title">Diff Intelligence</div>
+          <pre className="mono">
+            {state.diffIntelligence?.summary?.totalHunks
+              ? `Hunks: ${state.diffIntelligence.summary.totalHunks} (high ${state.diffIntelligence.summary.highRisk || 0}, medium ${state.diffIntelligence.summary.mediumRisk || 0}, low ${state.diffIntelligence.summary.lowRisk || 0})\n\n${(state.diffIntelligence.hunks || []).slice(0, 12).map((h) => `${h.filePath} ${h.header}\n${h.commentary}`).join('\n\n')}`
+              : 'No diff intelligence yet.'}
+          </pre>
+        </div>
+        <div className="card">
+          <div className="card-title">Similar Past Fixes</div>
+          <pre className="mono">
+            {state.similarFixes.length
+              ? state.similarFixes.slice(0, 8).map((item, idx) => `${idx + 1}. [${item.outcome || 'unknown'}] score=${item.score ?? 0}\n${item.signature || '(no signature)'}\n${item.summary || ''}`).join('\n\n')
+              : 'No similar fixes yet.'}
+          </pre>
+          {state.memoryStats && (
+            <div className="provider-output-meta">
+              Memory: {state.memoryStats.total || 0} entries · accepted {state.memoryStats.accepted || 0} · rejected {state.memoryStats.rejected || 0}
+            </div>
+          )}
         </div>
         <div className="card">
           <div className="card-title">Steps</div>
