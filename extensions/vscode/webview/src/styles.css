@@ -55,6 +55,39 @@ body {
   grid-template-columns: 1fr;
 }
 
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.setting input[type="text"],
+.setting input[type="password"],
+.setting input[type="number"] {
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.setting input[type="checkbox"] {
+  accent-color: var(--vscode-button-background);
+}
+
 .card {
   border: 1px solid var(--vscode-panel-border);
   border-radius: 12px;
@@ -68,6 +101,12 @@ body {
   font-size: 13px;
   font-weight: 600;
   margin-bottom: 8px;
+}
+
+.card-desc {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 10px;
 }
 
 .mono {
@@ -100,12 +139,13 @@ body {
 
 .review-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   padding: 8px 10px;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.12);
+  flex-wrap: wrap;
 }
 
 .review-item label {
@@ -118,6 +158,22 @@ body {
 .review-actions {
   display: flex;
   gap: 6px;
+}
+
+.hunks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.hunk-chip {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--vscode-panel-border);
+  color: var(--vscode-descriptionForeground);
 }
 
 .stats {

@@ -13,7 +13,8 @@ type State = {
   diff: string;
   terminal: string;
   terminalLive: string;
-  diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; selected: boolean }>;
+  diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; selected: boolean }>;
+  settings: Record<string, any> | null;
 };
 
 const initialState: State = {
@@ -25,12 +26,21 @@ const initialState: State = {
   terminal: 'No terminal summary yet.',
   terminalLive: 'No terminal stream yet.',
   diffFiles: [],
+  settings: null,
 };
 
 function App() {
   const [state, setState] = useState<State>(initialState);
   const [pulse, setPulse] = useState('');
   const viewMode = (window as any).__ERRPILOT_VIEW__ || 'panel';
+
+  const updateSetting = (key: string, value: any) => {
+    setState((prev) => ({
+      ...prev,
+      settings: { ...(prev.settings || {}), [key]: value },
+    }));
+    vscode.postMessage({ type: 'settings:update', key, value });
+  };
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
@@ -51,6 +61,7 @@ function App() {
               risk: item.risk ?? 'low',
               sizeBytes: item.sizeBytes ?? 0,
               language: item.language ?? 'unknown',
+              hunkHeaders: Array.isArray(item.hunkHeaders) ? item.hunkHeaders : [],
               selected: true,
             }));
           }
@@ -59,11 +70,15 @@ function App() {
         if (message.type === 'recent') next.recent = message.text || 'No runs yet.';
         if (message.type === 'terminal') next.terminal = message.text || 'No terminal summary yet.';
         if (message.type === 'terminalLive') next.terminalLive = message.text || 'No terminal stream yet.';
+        if (message.type === 'settings:data') next.settings = message.data || null;
         return next;
       });
     };
     window.addEventListener('message', handler);
     vscode.postMessage({ type: 'ready' });
+    if ((window as any).__ERRPILOT_VIEW__ === 'settings') {
+      vscode.postMessage({ type: 'settings:request' });
+    }
     return () => window.removeEventListener('message', handler);
   }, []);
 
@@ -94,6 +109,54 @@ function App() {
         <div className="status">{statusText}</div>
       </header>
 
+      {viewMode === 'settings' && (
+        <section className="settings">
+          <div className="card">
+            <div className="card-title">Provider</div>
+            <div className="card-desc">Choose your LLM provider and defaults used by the extension.</div>
+            <div className="settings-grid">
+              {renderInput('provider', 'Provider', state.settings, updateSetting)}
+              {renderInput('model', 'Model', state.settings, updateSetting)}
+              {renderInput('apiKey', 'API Key', state.settings, updateSetting, 'password')}
+              {renderInput('baseUrl', 'Base URL', state.settings, updateSetting)}
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-title">Behavior</div>
+            <div className="card-desc">Control caching, redaction, and security guidance.</div>
+            <div className="settings-grid">
+              {renderToggle('cache', 'Cache', state.settings, updateSetting)}
+              {renderInput('cacheTtlHours', 'Cache TTL (hrs)', state.settings, updateSetting, 'number')}
+              {renderToggle('redact', 'Redact', state.settings, updateSetting)}
+              {renderToggle('redactEmails', 'Redact Emails', state.settings, updateSetting)}
+              {renderToggle('security', 'Security Mode', state.settings, updateSetting)}
+              {renderToggle('debug', 'Debug', state.settings, updateSetting)}
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-title">Output</div>
+            <div className="card-desc">Tune formatting, theme, and compact mode.</div>
+            <div className="settings-grid">
+              {renderInput('theme', 'Theme', state.settings, updateSetting)}
+              {renderToggle('compact', 'Compact', state.settings, updateSetting)}
+              {renderToggle('highlight', 'Highlight', state.settings, updateSetting)}
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-title">Terminal</div>
+            <div className="card-desc">Capture terminal output and auto-summarize on errors.</div>
+            <div className="settings-grid">
+              {renderToggle('terminalCapture', 'Capture', state.settings, updateSetting)}
+              {renderInput('terminalCaptureMaxChars', 'Max Chars', state.settings, updateSetting, 'number')}
+              {renderToggle('terminalAutoSummary', 'Auto Summary', state.settings, updateSetting)}
+              {renderInput('terminalAutoCooldownMs', 'Auto Cooldown (ms)', state.settings, updateSetting, 'number')}
+              {renderToggle('terminalAutoNotify', 'Auto Notify', state.settings, updateSetting)}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {viewMode !== 'settings' && (
       <section className="grid">
         <div className="card">
           <div className="card-title">Result</div>
@@ -149,6 +212,13 @@ function App() {
                   <div className="review-actions">
                     <button className="secondary" onClick={() => vscode.postMessage({ type: 'previewDiff', filePath: file.filePath, patch: file.patch })}>Preview</button>
                   </div>
+                  {file.hunkHeaders.length > 0 && (
+                    <div className="hunks">
+                      {file.hunkHeaders.map((hunk, hIdx) => (
+                        <span key={`${file.filePath}-h${hIdx}`} className="hunk-chip">{hunk}</span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
               <div className="actions">
@@ -160,9 +230,38 @@ function App() {
           )}
         </div>
       </section>
+      )}
     </div>
   );
 }
 
 const root = createRoot(document.getElementById('root')!);
 root.render(<App />);
+
+function renderInput(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void, type = 'text') {
+  const value = settings ? settings[key] ?? '' : '';
+  return (
+    <label className="setting">
+      <span>{label}</span>
+      <input
+        type={type}
+        value={value}
+        onChange={(event) => update(key, type === 'number' ? Number(event.target.value) : event.target.value)}
+      />
+    </label>
+  );
+}
+
+function renderToggle(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void) {
+  const value = settings ? Boolean(settings[key]) : false;
+  return (
+    <label className="setting">
+      <span>{label}</span>
+      <input
+        type="checkbox"
+        checked={value}
+        onChange={(event) => update(key, event.target.checked)}
+      />
+    </label>
+  );
+}

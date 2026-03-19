@@ -14,6 +14,7 @@ const recentRuns: string[] = [];
 let lastDiff: { text: string; baseDir?: string } | null = null;
 const diagnostics = vscode.languages.createDiagnosticCollection('errpilot');
 let sidebarProvider: ErrPilotSidebarProvider | null = null;
+let settingsProvider: ErrPilotSettingsProvider | null = null;
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
@@ -83,12 +84,14 @@ function appendTerminalData(terminal: vscode.Terminal, data: string) {
     if (terminalAutoTimer) clearTimeout(terminalAutoTimer);
     terminalAutoTimer = setTimeout(async () => {
       lastAutoSummaryAt = Date.now();
-      await summarizeTerminal();
+      await summarizeTerminal(true);
     }, 1200);
   }
 }
 
-async function summarizeTerminal() {
+async function summarizeTerminal(auto = false) {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const notify = cfg.get<boolean>('terminalAutoNotify', true);
   const terminal = vscode.window.activeTerminal;
   const key = terminal ? getTerminalKey(terminal) : Array.from(terminalBuffers.keys()).pop();
   if (!key) {
@@ -112,6 +115,9 @@ async function summarizeTerminal() {
     postToOpenViews({ type: 'terminal', text: lastTerminalSummary });
     postToOpenViews({ type: 'status', text: 'Done' });
     ErrPilotPanel.getCurrent() && recordRun(ErrPilotPanel.getCurrent()!, 'Terminal Summary', 'Done');
+    if (auto && notify) {
+      void vscode.window.showInformationMessage('ErrPilot auto-summary ready from terminal output.');
+    }
   } catch (err: any) {
     postToOpenViews({ type: 'status', text: 'Failed' });
     void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
@@ -167,7 +173,7 @@ class ErrPilotPanel {
         }
       }
       if (message?.type === 'summarizeTerminal') {
-        void summarizeTerminal();
+        void summarizeTerminal(false);
       }
       if (message?.type === 'ready') {
         this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
@@ -201,7 +207,7 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
         }
       }
       if (message?.type === 'summarizeTerminal') {
-        void summarizeTerminal();
+        void summarizeTerminal(false);
       }
       if (message?.type === 'ready') {
         webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
@@ -214,6 +220,52 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
   postMessage(payload: unknown) {
     if (!this.view) return;
     void this.view.webview.postMessage(payload);
+  }
+}
+
+class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
+  private view?: vscode.WebviewView;
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  resolveWebviewView(webviewView: vscode.WebviewView) {
+    this.view = webviewView;
+    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'settings');
+    webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'settings:update') {
+        const cfg = vscode.workspace.getConfiguration('errpilot');
+        void cfg.update(message.key, message.value, vscode.ConfigurationTarget.Global);
+      }
+      if (message?.type === 'settings:request') {
+        this.postSettings();
+      }
+    });
+  }
+
+  postSettings() {
+    if (!this.view) return;
+    const cfg = vscode.workspace.getConfiguration('errpilot');
+    const settings = {
+      provider: cfg.get('provider', ''),
+      model: cfg.get('model', ''),
+      apiKey: cfg.get('apiKey', ''),
+      baseUrl: cfg.get('baseUrl', ''),
+      cache: cfg.get('cache', true),
+      cacheTtlHours: cfg.get('cacheTtlHours', 48),
+      redact: cfg.get('redact', true),
+      redactEmails: cfg.get('redactEmails', false),
+      theme: cfg.get('theme', ''),
+      compact: cfg.get('compact', false),
+      highlight: cfg.get('highlight', true),
+      security: cfg.get('security', false),
+      debug: cfg.get('debug', false),
+      terminalCapture: cfg.get('terminalCapture', true),
+      terminalCaptureMaxChars: cfg.get('terminalCaptureMaxChars', 12000),
+      terminalAutoSummary: cfg.get('terminalAutoSummary', true),
+      terminalAutoCooldownMs: cfg.get('terminalAutoCooldownMs', 15000),
+      terminalAutoNotify: cfg.get('terminalAutoNotify', true),
+    };
+    void this.view.webview.postMessage({ type: 'settings:data', data: settings });
   }
 }
 
@@ -396,7 +448,7 @@ async function applyPatchToWorkspace(diff: string, files?: string[]) {
   }
 }
 
-function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string }> {
+function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[] }> {
   const trimmed = diff.trim();
   if (!trimmed) return [];
   const chunks = trimmed.split(/^diff --git /m).filter(Boolean);
@@ -409,7 +461,8 @@ function parsePatchBlocks(diff: string): Array<{ filePath: string; patch: string
     const hunks = block.split('\n').filter((line) => line.startsWith('@@')).length;
     const risk = classifyRisk(filePath, added, removed, hunks);
     const stats = getFileStats(filePath);
-    return { filePath, patch: block, added, removed, hunks, risk, sizeBytes: stats.sizeBytes, language: stats.language };
+    const hunkHeaders = block.split('\n').filter((line) => line.startsWith('@@'));
+    return { filePath, patch: block, added, removed, hunks, risk, sizeBytes: stats.sizeBytes, language: stats.language, hunkHeaders };
   }).filter((entry) => entry.filePath.length > 0);
 }
 
@@ -478,6 +531,10 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('errpilot.sidebar', sidebarProvider)
   );
+  settingsProvider = new ErrPilotSettingsProvider(context);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider('errpilot.settings', settingsProvider)
+  );
 
   vscode.workspace.textDocuments.forEach(scanForErrors);
   context.subscriptions.push(
@@ -496,6 +553,12 @@ export function activate(context: vscode.ExtensionContext) {
     })
   );
 
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.openSettings', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      settingsProvider?.postSettings();
+    })
+  );
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.summarizeTerminal', async () => {
       await summarizeTerminal();

@@ -11,6 +11,7 @@
   "activationEvents": [
     "onStartupFinished",
     "onView:errpilot.sidebar",
+    "onView:errpilot.settings",
     "onCommand:errpilot.openPanel",
     "onCommand:errpilot.analyzeSelection",
     "onCommand:errpilot.analyzeFile",
@@ -108,6 +109,11 @@
           "type": "number",
           "default": 15000,
           "description": "Cooldown between auto terminal summaries (ms)."
+        },
+        "errpilot.terminalAutoNotify": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a notification when auto terminal summaries are ready."
         }
       }
     },
@@ -128,6 +134,11 @@
         {
           "id": "errpilot.sidebar",
           "name": "ErrPilot",
+          "type": "webview"
+        },
+        {
+          "id": "errpilot.settings",
+          "name": "Settings",
           "type": "webview"
         }
       ]
@@ -160,6 +171,10 @@
       {
         "command": "errpilot.summarizeTerminal",
         "title": "ErrPilot: Summarize Terminal"
+      },
+      {
+        "command": "errpilot.openSettings",
+        "title": "ErrPilot: Settings"
       },
       {
         "command": "errpilot.fixWithErrpilot",
