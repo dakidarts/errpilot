@@ -1876,7 +1876,12 @@ providersCmd
           if (p.apiKeyEnv) lines.push(`export ${p.apiKeyEnv}=YOUR_KEY`);
           if (p.apiKeyConfig) lines.push(`errpilot config set ${p.apiKeyConfig} YOUR_KEY`);
           if (lines.length) {
-            console.log(JSON.stringify({ id: p.id, hints: lines }));
+            console.log(JSON.stringify({
+              id: p.id,
+              hints: lines,
+              baseUrl: p.baseUrl || '',
+              host: p.baseUrl || '',
+            }));
           }
         });
       return;

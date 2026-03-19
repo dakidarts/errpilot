@@ -1005,7 +1005,12 @@ def providers_list(
             if p.get("apiKeyConfig"):
                 lines.append(f"errpilot config set {p['apiKeyConfig']} YOUR_KEY")
             if lines:
-                typer.echo(json.dumps({"id": p["id"], "hints": lines}))
+                typer.echo(json.dumps({
+                    "id": p["id"],
+                    "hints": lines,
+                    "baseUrl": p.get("baseUrl") or "",
+                    "host": p.get("baseUrl") or "",
+                }))
         return
 
     if json_out and hint_only:
@@ -1276,7 +1281,12 @@ def providers_doctor(
             if fix and item.get("suggestions"):
                 hints.extend(item.get("suggestions") or [])
             if hints:
-                hints_payload.append({"provider": item.get("provider"), "hints": hints})
+                hints_payload.append({
+                    "provider": item.get("provider"),
+                    "hints": hints,
+                    "base_url": item.get("base_url"),
+                    "host": item.get("host"),
+                })
         if latency:
             auto_payload = [
                 {
