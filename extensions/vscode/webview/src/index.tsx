@@ -658,7 +658,15 @@ function renderSlider(
   const value = settings ? Number(settings[key] ?? min) : min;
   return (
     <label className={`setting ${disabled ? 'disabled' : ''}`}>
-      <span title={help}>{label}{disabled ? '' : ` (${value}ms)`}</span>
+      <span className="setting-label">
+        {label}{disabled ? '' : ` (${value}ms)`}
+        {help && (
+          <span className="hint" title={help}>?</span>
+        )}
+      </span>
+      {help && (
+        <span className="inline-help">{help}</span>
+      )}
       <input
         type="range"
         min={min}

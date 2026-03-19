@@ -149,6 +149,35 @@ body {
   accent-color: var(--vscode-button-background);
 }
 
+.setting-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1px solid var(--vscode-panel-border);
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  cursor: help;
+}
+
+.inline-help {
+  display: none;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.setting:hover .inline-help {
+  display: block;
+}
+
 .setting.disabled {
   opacity: 0.5;
 }
