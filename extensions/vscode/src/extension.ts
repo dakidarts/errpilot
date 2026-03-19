@@ -15,7 +15,7 @@ import { applyPatch as applyUnifiedPatch } from 'diff';
 
 let statusItem: vscode.StatusBarItem | undefined;
 const recentRuns: string[] = [];
-const recentRunDetails: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string }> = [];
+const recentRunDetails: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt: number }> = [];
 let lastDiff: { text: string; baseDir?: string } | null = null;
 const diagnostics = vscode.languages.createDiagnosticCollection('errpilot');
 let sidebarProvider: ErrPilotSidebarProvider | null = null;
@@ -39,11 +39,13 @@ function recordRun(panel: ErrPilotPanel, label: string, status: string) {
 
 function recordSignature(signature: string, label: string, options: { language?: string; filePath?: string; sample?: string } = {}) {
   if (!signature) return;
-  const now = new Date().toLocaleTimeString();
+  const now = new Date();
+  const nowText = now.toLocaleTimeString();
   const existing = recentRunDetails.find((entry) => entry.signature === signature);
   if (existing) {
     existing.count += 1;
-    existing.lastSeen = now;
+    existing.lastSeen = nowText;
+    existing.lastSeenAt = now.getTime();
     if (options.language) existing.language = options.language;
     if (options.filePath) existing.filePath = options.filePath;
     if (options.sample) existing.sample = options.sample;
@@ -51,11 +53,12 @@ function recordSignature(signature: string, label: string, options: { language?:
     recentRunDetails.unshift({
       signature,
       count: 1,
-      lastSeen: now,
+      lastSeen: nowText,
       label,
       language: options.language,
       filePath: options.filePath,
       sample: options.sample,
+      lastSeenAt: now.getTime(),
     });
     if (recentRunDetails.length > 10) recentRunDetails.pop();
   }
@@ -221,6 +224,17 @@ async function previewSignature(signature: string) {
   }
 }
 
+async function openSignatureFile(filePath: string) {
+  if (!filePath) return;
+  const abs = path.isAbsolute(filePath) ? filePath : path.join(getWorkspaceRoot() || '', filePath);
+  if (!fs.existsSync(abs)) {
+    void vscode.window.showWarningMessage('File not found.');
+    return;
+  }
+  const doc = await vscode.workspace.openTextDocument(abs);
+  await vscode.window.showTextDocument(doc, { preview: false });
+}
+
 async function runFixProject() {
   const root = getWorkspaceRoot();
   if (!root) {
@@ -381,6 +395,9 @@ class ErrPilotPanel {
       if (message?.type === 'signature:preview') {
         void previewSignature(message.signature);
       }
+      if (message?.type === 'signature:openFile') {
+        void openSignatureFile(message.filePath);
+      }
       if (message?.type === 'action:fixProject') {
         void runFixProject();
       }
@@ -433,6 +450,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'signature:preview') {
         void previewSignature(message.signature);
+      }
+      if (message?.type === 'signature:openFile') {
+        void openSignatureFile(message.filePath);
       }
       if (message?.type === 'action:fixProject') {
         void runFixProject();
@@ -550,6 +570,9 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'providers:models') {
         void this.postModels(message.provider);
       }
+      if (message?.type === 'providers:switch') {
+        void switchProvider(message.provider);
+      }
     });
   }
 
@@ -636,6 +659,14 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     }
     void this.view.webview.postMessage({ type: 'providers:models', provider: cfg.provider, models, message });
   }
+}
+
+async function switchProvider(providerId: string) {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  await cfg.update('provider', providerId, vscode.ConfigurationTarget.Global);
+  providersProvider?.postProviders();
+  settingsProvider?.postSettings();
+  void vscode.window.showInformationMessage(`ErrPilot provider switched to ${providerId}`);
 }
 
 const SETTINGS_KEYS = [

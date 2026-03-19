@@ -17,8 +17,9 @@ type State = {
   diffFiles: Array<{ filePath: string; patch: string; added: number; removed: number; hunks: number; risk: string; sizeBytes: number; language: string; hunkHeaders: string[]; hunkSnippets: string[]; selected: boolean }>;
   settings: Record<string, any> | null;
   signatures: string;
-  signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string }>;
+  signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number }>;
   signatureGroupBy: 'none' | 'language' | 'file';
+  trendWindow: 'last10' | 'lastHour';
   providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
   providerDoctor: string;
   providerModels: string;
@@ -38,6 +39,7 @@ const initialState: State = {
   signatures: 'No signatures yet.',
   signatureItems: [],
   signatureGroupBy: 'language',
+  trendWindow: 'last10',
   providers: [],
   providerDoctor: '',
   providerModels: '',
@@ -183,13 +185,13 @@ function App() {
             {state.settings?.profiles && Array.isArray(state.settings.profiles) && state.settings.profiles.length > 0 && (
               <div className="settings-actions">
                 {state.settings.profiles.map((p: any) => (
-                  <div key={p.name} className="profile-pill">
-                    <span>{p.name}</span>
-                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:applyProfile', name: p.name })}>Apply</button>
-                    <button onClick={() => vscode.postMessage({ type: 'settings:deleteProfile', name: p.name })}>Delete</button>
-                  </div>
-                ))}
-              </div>
+                <div key={p.name} className="profile-pill">
+                  <span>{p.name}</span>
+                  <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:applyProfile', name: p.name })}>Apply</button>
+                  <button onClick={() => vscode.postMessage({ type: 'settings:deleteProfile', name: p.name })}>Delete</button>
+                </div>
+              ))}
+            </div>
             )}
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:importProfiles' })}>Import Profiles</button>
@@ -248,6 +250,7 @@ function App() {
                   <div className="provider-actions">
                     <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:doctor', provider: p.id })}>Doctor</button>
                     <button className="secondary" onClick={() => vscode.postMessage({ type: 'providers:models', provider: p.id })}>Models</button>
+                    <button onClick={() => vscode.postMessage({ type: 'providers:switch', provider: p.id })}>Use</button>
                   </div>
                 </div>
               ))}
@@ -299,7 +302,17 @@ function App() {
         </div>
         <div className="card">
           <div className="card-title">Signature Trends</div>
-          {renderSignatureChart(state.signatureItems)}
+          <div className="toggle-row">
+            <label>
+              <input type="radio" name="trend-window" checked={state.trendWindow === 'last10'} onChange={() => setState((prev) => ({ ...prev, trendWindow: 'last10' }))} />
+              Last 10 runs
+            </label>
+            <label>
+              <input type="radio" name="trend-window" checked={state.trendWindow === 'lastHour'} onChange={() => setState((prev) => ({ ...prev, trendWindow: 'lastHour' }))} />
+              Last hour
+            </label>
+          </div>
+          {renderSignatureChart(state.signatureItems, state.trendWindow)}
         </div>
         <div className="card">
           <div className="card-title">Terminal Summary</div>
@@ -447,6 +460,9 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
               <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
               <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
               <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:preview', signature: item.signature })}>Preview Diff</button>
+              {item.filePath && (
+                <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:openFile', filePath: item.filePath })}>Open File</button>
+              )}
             </div>
           </div>
         ))}
@@ -473,6 +489,9 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
                 <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:analyze', signature: item.signature })}>Re‑analyze</button>
                 <button onClick={() => vscodeApi.postMessage({ type: 'signature:fix', signature: item.signature })}>Fix</button>
                 <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:preview', signature: item.signature })}>Preview Diff</button>
+                {item.filePath && (
+                  <button className="secondary" onClick={() => vscodeApi.postMessage({ type: 'signature:openFile', filePath: item.filePath })}>Open File</button>
+                )}
               </div>
             </div>
           ))}
@@ -482,11 +501,17 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
   );
 }
 
-function renderSignatureChart(items: Array<{ signature: string; count: number }>) {
+function renderSignatureChart(items: Array<{ signature: string; count: number; lastSeenAt?: number }>, window: 'last10' | 'lastHour') {
   if (!items || items.length === 0) {
     return <pre className="mono">No signatures yet.</pre>;
   }
-  const top = [...items].sort((a, b) => b.count - a.count).slice(0, 6);
+  const filtered = window === 'lastHour'
+    ? items.filter((item) => item.lastSeenAt && Date.now() - item.lastSeenAt < 60 * 60 * 1000)
+    : items.slice(0, 10);
+  if (filtered.length === 0) {
+    return <pre className="mono">No signatures in this window.</pre>;
+  }
+  const top = [...filtered].sort((a, b) => b.count - a.count).slice(0, 6);
   const max = top[0]?.count || 1;
   return (
     <div className="sig-chart">
