@@ -268,9 +268,9 @@ function App() {
               {renderToggle('redact', 'Redact', state.settings, updateSetting, 'Mask secrets before sending to providers.')}
               {renderToggle('redactEmails', 'Redact Emails', state.settings, updateSetting, 'Also mask email addresses in prompts.')}
               {renderToggle('security', 'Security Mode', state.settings, updateSetting, 'Adds defensive security guidance to outputs.')}
-              <span className="learn-more"><a href="#" onClick={() => vscode.postMessage({ type: 'link:open', url: 'https://github.com/dakidarts/errpilot/blob/main/docs/security.md' })}>Learn more</a></span>
+              <button className="link-chip" onClick={() => vscode.postMessage({ type: 'link:open', url: 'https://github.com/dakidarts/errpilot/blob/main/docs/security.md' })}>Learn more</button>
               {renderToggle('debug', 'Debug', state.settings, updateSetting, 'Logs provider metadata to the ErrPilot output channel.')}
-              <span className="learn-more"><a href="#" onClick={() => vscode.postMessage({ type: 'link:open', url: 'https://github.com/dakidarts/errpilot/blob/main/docs/troubleshooting.md' })}>Learn more</a></span>
+              <button className="link-chip" onClick={() => vscode.postMessage({ type: 'link:open', url: 'https://github.com/dakidarts/errpilot/blob/main/docs/troubleshooting.md' })}>Learn more</button>
             </div>
           </div>
           <div className="card">

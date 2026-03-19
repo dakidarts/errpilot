@@ -183,17 +183,19 @@ body {
   transform: translateY(0);
 }
 
-.learn-more {
-  font-size: 11px;
-}
-
-.learn-more a {
+.link-chip {
+  align-self: flex-start;
+  border: 1px solid var(--vscode-panel-border);
+  background: transparent;
   color: var(--vscode-textLink-foreground);
-  text-decoration: none;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
 }
 
-.learn-more a:hover {
-  text-decoration: underline;
+.link-chip:hover {
+  border-color: var(--vscode-textLink-foreground);
 }
 
 .setting.disabled {
