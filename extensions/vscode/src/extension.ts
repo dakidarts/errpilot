@@ -1235,7 +1235,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
       message = err?.message || 'Probe failed';
     }
     logDebug(`doctor probe result: provider=${cfg.provider} ok=${ok} message=${message}`);
-    void this.view.webview.postMessage({ type: 'providers:doctor', provider: cfg.provider, ok, message });
+    void this.view.webview.postMessage({ type: 'providers:doctor', provider: cfg.provider, ok, message, baseUrl: cfg.baseUrl || cfg.host || '' });
     return ok;
   }
 
@@ -1288,7 +1288,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     } catch (err: any) {
       message = err?.message || 'Model list failed';
     }
-    void this.view.webview.postMessage({ type: 'providers:models', provider: cfg.provider, models, message });
+    void this.view.webview.postMessage({ type: 'providers:models', provider: cfg.provider, models, message, count: models.length });
     return models;
   }
 }

@@ -84,6 +84,7 @@ errpilot providers --json
   ────────────────────
   ollama (Ollama) — active, key set
   openai (OpenAI) — idle, key set
+  xai (xAI (Grok)) — idle, key set
   anthropic (Anthropic) — idle, key missing
   google (Google) — idle, key missing
 ```
@@ -168,6 +169,9 @@ errpilot providers doctor --latency --json --hint-only
   openai — ok, model: found, probe: ok
     baseUrl: https://api.openai.com/v1
     model: gpt-4.1-mini
+  xai — ok, model: found, probe: ok
+    baseUrl: https://api.x.ai/v1
+    model: grok-4-1-fast-reasoning
   anthropic — fail, model: unknown
     info: API key missing
 ```

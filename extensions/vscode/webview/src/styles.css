@@ -577,6 +577,23 @@ body {
   margin-top: 8px;
 }
 
+.provider-output {
+  margin-top: 10px;
+}
+
+.provider-output-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+  margin-bottom: 4px;
+}
+
+.provider-output-meta {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 6px;
+}
+
 .provider-auto-list {
   display: flex;
   flex-direction: column;

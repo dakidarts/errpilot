@@ -29,8 +29,8 @@ type State = {
   trendWindow: 'last10' | 'lastHour';
   providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean }>;
   providerAuto: Array<{ id: string; ok: boolean; host: string }>;
-  providerDoctor: string;
-  providerModels: string;
+  providerDoctor: { provider: string; baseUrl?: string; message: string } | null;
+  providerModels: { provider: string; count: number; text: string } | null;
   diagnostics: string;
   workspaceTrusted: boolean;
   trustPendingApply: boolean;
@@ -64,8 +64,8 @@ const initialState: State = {
   trendWindow: 'last10',
   providers: [],
   providerAuto: [],
-  providerDoctor: '',
-  providerModels: '',
+  providerDoctor: null,
+  providerModels: null,
   diagnostics: 'Diagnostics will appear here.',
   workspaceTrusted: true,
   trustPendingApply: false,
@@ -155,8 +155,20 @@ const updateSetting = (key: string, value: any) => {
         }
         if (message.type === 'providers:data') next.providers = message.items || [];
         if (message.type === 'providers:auto') next.providerAuto = message.items || [];
-        if (message.type === 'providers:doctor') next.providerDoctor = message.message || '';
-        if (message.type === 'providers:models') next.providerModels = (message.models || []).join('\\n') || message.message || '';
+        if (message.type === 'providers:doctor') {
+          next.providerDoctor = {
+            provider: message.provider || '',
+            baseUrl: message.baseUrl || '',
+            message: message.message || '',
+          };
+        }
+        if (message.type === 'providers:models') {
+          next.providerModels = {
+            provider: message.provider || '',
+            count: Number(message.count || 0),
+            text: (message.models || []).join('\\n') || message.message || '',
+          };
+        }
         if (message.type === 'prompts:data') {
           next.promptTemplates = message.items || [];
           next.promptActive = message.active || '';
@@ -409,10 +421,19 @@ const updateSetting = (key: string, value: any) => {
               </div>
             )}
             {state.providerDoctor && (
-              <pre className="mono">{state.providerDoctor}</pre>
+              <div className="provider-output">
+                <div className="provider-output-title">Doctor · {state.providerDoctor.provider}</div>
+                {state.providerDoctor.baseUrl && (
+                  <div className="provider-output-meta">Base URL: {state.providerDoctor.baseUrl}</div>
+                )}
+                <pre className="mono">{state.providerDoctor.message}</pre>
+              </div>
             )}
             {state.providerModels && (
-              <pre className="mono">{state.providerModels}</pre>
+              <div className="provider-output">
+                <div className="provider-output-title">Models · {state.providerModels.provider} ({state.providerModels.count})</div>
+                <pre className="mono">{state.providerModels.text}</pre>
+              </div>
             )}
           </div>
         </section>
