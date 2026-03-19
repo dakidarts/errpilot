@@ -2245,6 +2245,7 @@ def check(
         "threshold": severity,
         "failing": len(failing),
     }
+    summary["message"] = f"{summary['failing']}/{summary['total']} at or above {severity}"
     if json_out:
         typer.echo(json.dumps({"summary": summary, "failing": failing}, indent=2))
     elif ci or os.getenv("GITHUB_ACTIONS") == "true":
@@ -2279,6 +2280,7 @@ def main(ctx: typer.Context, quickstart_flag: bool = typer.Option(False, "--quic
             analyze(" ".join(args))
         else:
             typer.echo("Use: errpilot analyze <error> or errpilot --help")
+            typer.echo("Example: errpilot check build.log --severity critical")
 
 
 if __name__ == "__main__":

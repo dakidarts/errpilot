@@ -736,6 +736,7 @@ program
         console.log(chalk.cyan('    errpilot "TypeError: unsupported operand type(s)"'));
         console.log(chalk.cyan('    python app.py 2>&1 | errpilot'));
         console.log(chalk.cyan('    errpilot run python app.py'));
+        console.log(chalk.cyan('    errpilot check build.log --severity critical'));
         console.log('');
         console.log(chalk.dim('  Run errpilot --help or errpilot -h for more options'));
         console.log('');
@@ -2928,6 +2929,7 @@ program
         threshold,
         failing: failing.length,
       };
+      summary.message = `${summary.failing}/${summary.total} at or above ${threshold}`;
 
       if (options.json) {
         console.log(JSON.stringify({ summary, failing }, null, 2));
