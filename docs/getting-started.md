@@ -12,6 +12,7 @@ This guide will help you install ErrPilot and start analyzing errors in minutes.
 - **Python** 3.9+ (Python CLI)
 - **npm** (comes with Node.js)
 - Optional: **Ollama** for local AI inference
+- Optional: **VS Code** 1.90.0+ (for the VS Code extension)
 
 ---
 
@@ -28,6 +29,18 @@ npm install -g errpilot
 ```bash
 pip install errpilot
 ```
+
+### Install VS Code Extension
+
+For in-editor analysis:
+
+1. **Open VS Code Extensions** (`Ctrl+Shift+X` or `Cmd+Shift+X`)
+2. **Search for "ErrPilot"**
+3. **Click Install**
+
+Or install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=dakidarts.errpilot).
+
+See [VS Code Installation Guide](../extensions/vscode/docs/installation.md) for details.
 
 ### Verify Installation
 
@@ -202,6 +215,39 @@ See [Configuration Guide](configuration.md) for complete reference.
 
 ---
 
+## VS Code Extension
+
+For an integrated development experience, use the ErrPilot VS Code extension:
+
+### Features
+
+- 🧠 **In-editor analysis** — Analyze errors without leaving VS Code
+- 💡 **Fix previews** — See suggested fixes with unified diff previews
+- 📊 **Sidebar panels** — Dedicated views for settings, providers, and diagnostics
+- 🔍 **CodeLens integration** — Quick actions on error lines
+- 📝 **Terminal summaries** — Auto-summarize terminal output when errors occur
+- 🔄 **Live Fix mode** — Watch log files and refresh fixes automatically
+
+### Quick Start
+
+1. **Install** from VS Code Extensions (`Ctrl+Shift+X` or `Cmd+Shift+X`)
+2. **Configure provider** in settings or via Command Palette
+3. **Analyze errors** — Select text and run `ErrPilot: Analyze Selection`
+
+### Common Commands
+
+| Command | Description |
+|---------|-------------|
+| `ErrPilot: Open Panel` | Open the main analysis panel |
+| `ErrPilot: Analyze Selection` | Analyze selected text |
+| `ErrPilot: Fix with ErrPilot` | Generate fixes for selected text |
+| `ErrPilot: Summarize Terminal` | Summarize terminal output |
+| `ErrPilot: Providers Doctor` | Test provider connectivity |
+
+See [VS Code Documentation](../extensions/vscode/docs/index.md) for complete guides.
+
+---
+
 ## Troubleshooting
 
 ### Ollama Not Found
@@ -252,6 +298,7 @@ errpilot providers doctor --all-models
 - [Provider Setup](guides/provider-setup.md) — Detailed provider configuration
 - [Fix Mode Guide](guides/fix-mode.md) — Complete fix workflows
 - [CI Integration](guides/ci-integration.md) — GitHub Actions setup
+- [VS Code Documentation](../extensions/vscode/docs/index.md) — Extension guides
 
 ---
 

@@ -36,6 +36,17 @@ errpilot fix error.log
 | [CLI Reference](cli-reference.md) | Full command-line options |
 | [Python CLI](python-cli.md) | Python-specific install + usage |
 
+### VS Code Extension
+
+| Guide | Description |
+|-------|-------------|
+| [VS Code Overview](../extensions/vscode/docs/index.md) | Extension overview and quick start |
+| [VS Code Installation](../extensions/vscode/docs/installation.md) | Install and set up the extension |
+| [VS Code Commands](../extensions/vscode/docs/commands.md) | Complete command reference |
+| [VS Code Configuration](../extensions/vscode/docs/configuration.md) | Configure extension settings |
+| [VS Code Features](../extensions/vscode/docs/features.md) | Explore all features |
+| [VS Code Development](../extensions/vscode/docs/development.md) | Build and develop the extension |
+
 ### Commands
 
 | Command | Description |

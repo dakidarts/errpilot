@@ -1,0 +1,498 @@
+# ErrPilot VS Code Commands
+
+**Complete reference for all VS Code commands.**
+
+---
+
+## Table of Contents
+
+- [Analysis Commands](#analysis-commands)
+- [Fix Commands](#fix-commands)
+- [Panel Commands](#panel-commands)
+- [Provider Commands](#provider-commands)
+- [Utility Commands](#utility-commands)
+- [Keyboard Shortcuts](#keyboard-shortcuts)
+
+---
+
+## Analysis Commands
+
+### `ErrPilot: Analyze Selection`
+
+**Command ID:** `errpilot.analyzeSelection`
+
+Analyzes the selected text or current line for errors.
+
+**Usage:**
+1. Select an error message or problematic code
+2. Run the command from the Command Palette
+3. View the analysis in the ErrPilot panel
+
+**Context Menu:** Available on text selection in editor
+
+**CodeLens:** Appears on lines containing error patterns
+
+---
+
+### `ErrPilot: Analyze File`
+
+**Command ID:** `errpilot.analyzeFile`
+
+Analyzes the entire active file for errors.
+
+**Usage:**
+1. Open a file in the editor
+2. Run the command from the Command Palette
+3. View the analysis in the ErrPilot panel
+
+**Best for:** Full-file error scanning and review
+
+---
+
+### `ErrPilot: Analyze Log File`
+
+**Command ID:** `errpilot.analyzeLog`
+
+Analyzes a log file for errors.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. Select a log file (`.log`, `.txt`, or any file)
+3. View the analysis in the ErrPilot panel
+
+**Best for:** Build logs, test output, runtime error logs
+
+---
+
+### `ErrPilot: Summarize Terminal`
+
+**Command ID:** `errpilot.summarizeTerminal`
+
+Summarizes the captured terminal output.
+
+**Usage:**
+1. Run commands in the integrated terminal
+2. Run the command from the Command Palette
+3. View the summary in the ErrPilot panel
+
+**Auto Summary:** When enabled, automatically summarizes terminal output when errors are detected
+
+**Settings:**
+- `errpilot.terminalCapture` — Enable terminal capture
+- `errpilot.terminalAutoSummary` — Enable auto summaries
+- `errpilot.terminalAutoCooldownMs` — Cooldown between summaries
+- `errpilot.terminalAutoNotify` — Show notification when ready
+
+---
+
+## Fix Commands
+
+### `ErrPilot: Fix with ErrPilot`
+
+**Command ID:** `errpilot.fixWithErrpilot`
+
+Generates a fix for the selected error or problematic code.
+
+**Usage:**
+1. Select an error message or code
+2. Run the command from the Command Palette
+3. Review the diff preview
+4. Click "Apply" to apply the patch
+
+**Features:**
+- Unified diff preview
+- File-specific patch viewing
+- One-click apply to workspace
+
+**CodeLens:** Appears on lines containing error patterns
+
+---
+
+### `ErrPilot: Fix Project`
+
+**Command ID:** `errpilot.fixProject`
+
+Analyzes the entire project and suggests fixes.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. Describe the goal or problem
+3. View project-wide suggestions
+
+**Best for:** Code review, refactoring, bug hunting
+
+---
+
+### `ErrPilot: Fix PWD`
+
+**Command ID:** `errpilot.fixPwd`
+
+Fixes specific files or directories in the current workspace.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. Select files and/or directories
+3. Choose auto-discover option
+4. Describe the goal
+5. View fix suggestions
+
+**Best for:** Targeted fixes in specific parts of the codebase
+
+---
+
+### `ErrPilot: Live Fix (Watch Log)`
+
+**Command ID:** `errpilot.liveFix`
+
+Watches a log file and continuously refreshes fixes and diffs.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. Choose a log file to watch
+3. Optional safe auto‑apply for tiny diffs
+
+**Stop Live Fix:**
+- Run `ErrPilot: Stop Live Fix` (`errpilot.stopLiveFix`)
+
+---
+
+### `ErrPilot: Live Fix (Watch Log)`
+
+**Command ID:** `errpilot.liveFix`
+
+Watches a log file and updates fixes automatically.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. Select a log file to watch
+3. Choose auto-apply preference:
+   - **No (Recommended)** — Manual review
+   - **Yes (tiny fixes only)** — Auto-apply safe, small fixes
+
+**Features:**
+- Automatic refresh on log changes
+- Safe auto-apply for tiny changes
+- Real-time status updates
+
+**Settings:**
+- `errpilot.liveFixMaxLines` — Max lines for auto-apply
+
+---
+
+### `ErrPilot: Stop Live Fix`
+
+**Command ID:** `errpilot.stopLiveFix`
+
+Stops the active Live Fix watcher.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. Live Fix stops watching the log file
+
+---
+
+### `ErrPilot: Batch Log Summary`
+
+**Command ID:** `errpilot.batchSummary`
+
+Analyzes multiple log files and provides a summary.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. Select multiple log files
+3. View grouped summary by root cause
+
+**Best for:** CI/CD logs, multiple test runs, build analysis
+
+---
+
+## Panel Commands
+
+### `ErrPilot: Open Panel`
+
+**Command ID:** `errpilot.openPanel`
+
+Opens the main ErrPilot analysis panel.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. The panel opens in the editor area
+
+**Shortcut:** Click the ErrPilot status bar item
+
+---
+
+### `ErrPilot: Settings`
+
+**Command ID:** `errpilot.openSettings`
+
+Opens the ErrPilot settings view.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. Configure extension settings
+
+**Also:** Available in the activity bar sidebar
+
+---
+
+### `ErrPilot: Providers Panel`
+
+**Command ID:** `errpilot.openProviders`
+
+Opens the providers management view.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. View and configure AI providers
+
+**Also:** Available in the activity bar sidebar
+
+---
+
+### `ErrPilot: Diagnostics`
+
+**Command ID:** `errpilot.openDiagnostics`
+
+Opens the diagnostics view.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. View editor diagnostics and errors
+
+**Also:** Available in the activity bar sidebar
+
+---
+
+### `ErrPilot: Prompt Templates`
+
+**Command ID:** `errpilot.openPrompts`
+
+Opens the prompt templates view.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. Browse and apply prompt templates
+
+**Also:** Available in the activity bar sidebar
+
+---
+
+## Provider Commands
+
+### `ErrPilot: Providers Doctor`
+
+**Command ID:** `errpilot.providersDoctor`
+
+Tests provider connectivity and model availability.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. View connectivity results
+
+**Checks:**
+- Provider connectivity
+- Model availability
+- API authentication
+- Response latency
+
+**Best for:** Troubleshooting provider issues
+
+---
+
+### `ErrPilot: Quickstart`
+
+**Command ID:** `errpilot.quickstart`
+
+Runs the quickstart tutorial.
+
+**Usage:**
+1. Run the command from the Command Palette
+2. Follow the interactive tutorial
+
+**Includes:**
+- Self-diagnostic
+- Sample error analysis
+- Feature walkthrough
+
+**Best for:** First-time users
+
+---
+
+## Utility Commands
+
+### Workspace Trust
+
+**Command ID:** `workbench.trust.manage`
+
+Manages workspace trust for applying patches.
+
+**Usage:**
+1. Click "Trust & Apply" in the status bar
+2. Trust the workspace when prompted
+
+**Required for:** Applying patches to workspace files
+
+---
+
+## Keyboard Shortcuts
+
+The extension does not define default keyboard shortcuts, but you can add custom ones in `keybindings.json`:
+
+```json
+[
+  {
+    "key": "ctrl+shift+e",
+    "mac": "cmd+shift+e",
+    "command": "errpilot.openPanel"
+  },
+  {
+    "key": "ctrl+shift+a",
+    "mac": "cmd+shift+a",
+    "command": "errpilot.analyzeSelection"
+  },
+  {
+    "key": "ctrl+shift+f",
+    "mac": "cmd+shift+f",
+    "command": "errpilot.fixWithErrpilot"
+  },
+  {
+    "key": "ctrl+shift+t",
+    "mac": "cmd+shift+t",
+    "command": "errpilot.summarizeTerminal"
+  },
+  {
+    "key": "ctrl+shift+p",
+    "mac": "cmd+shift+p",
+    "command": "errpilot.providersDoctor"
+  }
+]
+```
+
+### Adding Keyboard Shortcuts
+
+1. **Open Keyboard Shortcuts**
+   - Menu: File → Preferences → Keyboard Shortcuts
+   - Command: `Preferences: Open Keyboard Shortcuts`
+
+2. **Search for "ErrPilot"**
+
+3. **Add a keybinding** by clicking the `+` icon
+
+4. **Press your desired shortcut**
+
+---
+
+## Context Menu Integration
+
+### Editor Context Menu
+
+Right-click in the editor to access:
+
+- **ErrPilot: Analyze Selection** — When text is selected
+- **ErrPilot: Fix with ErrPilot** — When text is selected
+
+### Command Palette
+
+All commands are available in the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`).
+
+Type "ErrPilot" to filter to extension commands.
+
+---
+
+## CodeLens Integration
+
+CodeLens provides inline actions on error lines:
+
+- **ErrPilot: Analyze** — Analyze the error
+- **ErrPilot: Fix** — Generate a fix
+
+**Enable/Disable:**
+
+```json
+{
+  "errpilot.codeLensEnabled": true
+}
+```
+
+---
+
+## Hover Integration
+
+Hover over error lines to see:
+
+- **Analyze with ErrPilot** — Link to analyze
+- **Fix with ErrPilot** — Link to fix
+
+**Enable/Disable:**
+
+```json
+{
+  "errpilot.hoverEnabled": true
+}
+```
+
+---
+
+## Command Availability
+
+Commands are available when:
+
+- **Editor has focus** — Analysis and fix commands
+- **Terminal has output** — Terminal summary commands
+- **Workspace is open** — Project and PWD fix commands
+- **Provider is configured** — All analysis commands
+
+---
+
+## Tips
+
+### Quick Access
+
+1. **Pin the ErrPilot panel** — Keep it open for quick access
+2. **Use the status bar** — Click for instant panel access
+3. **Add keyboard shortcuts** — Speed up common actions
+
+### Efficient Workflow
+
+1. **Auto terminal summaries** — Enable for passive error detection
+2. **Live Fix for CI** — Watch build logs during development
+3. **Signature cache** — Re-analyze recurring errors quickly
+
+### Provider Management
+
+1. **Run Providers Doctor** — When issues arise
+2. **Quickstart for testing** — Verify new provider setup
+3. **Switch providers per-analysis** — Use command palette for overrides
+
+---
+
+## Troubleshooting
+
+### Command Not Found
+
+1. **Check extension is enabled** — Look for ErrPilot icon
+2. **Reload the window** — "Developer: Reload Window"
+3. **Reinstall the extension** — Uninstall and reinstall
+
+### Command Not Working
+
+1. **Check provider is configured** — Run Providers Doctor
+2. **Check workspace trust** — Required for applying patches
+3. **View output panel** — View → Output → ErrPilot
+
+---
+
+## Next Steps
+
+- [Configuration Guide](configuration.md) — All available settings
+- [Features Guide](features.md) — Detailed feature documentation
+- [Provider Setup](../../docs/guides/provider-setup.md) — Configure AI providers
+
+---
+
+<div align="center">
+
+**Commands mastered?** [Explore advanced features](features.md) 🚀
+
+</div>
