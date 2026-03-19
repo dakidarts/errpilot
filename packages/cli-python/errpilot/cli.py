@@ -1294,6 +1294,7 @@ def prompts_search(
 def prompts_tags(
     top: Optional[int] = typer.Option(None, "--top"),
     contains: Optional[str] = typer.Option(None, "--contains"),
+    min_count: Optional[int] = typer.Option(None, "--min-count"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     counts: dict[str, int] = {}
@@ -1301,6 +1302,8 @@ def prompts_tags(
         for tag in item.get("tags") or []:
             counts[tag] = counts.get(tag, 0) + 1
     entries = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
+    if min_count is not None and min_count > 0:
+        entries = [entry for entry in entries if entry[1] >= min_count]
     if contains:
         needle = contains.lower()
         entries = [entry for entry in entries if needle in entry[0].lower()]

@@ -1412,6 +1412,7 @@ promptsCmd
   .description('List prompt tags and counts')
   .option('--top <n>', 'Limit to the top N tags', parseInt)
   .option('--contains <query>', 'Filter tags by substring')
+  .option('--min-count <n>', 'Filter tags with count >= N', parseInt)
   .option('--json', 'Output JSON')
   .action((options) => {
     const items = listPromptTemplateMeta();
@@ -1426,6 +1427,9 @@ promptsCmd
     let list = Object.entries(counts)
       .map(([tag, count]) => ({ tag, count }))
       .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+    if (options.minCount && Number.isFinite(options.minCount)) {
+      list = list.filter(entry => entry.count >= options.minCount);
+    }
     if (options.contains) {
       const needle = String(options.contains).toLowerCase();
       list = list.filter(entry => String(entry.tag).toLowerCase().includes(needle));
