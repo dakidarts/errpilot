@@ -26,6 +26,7 @@ let diagnosticsProvider: ErrPilotDiagnosticsProvider | null = null;
 let promptsProvider: ErrPilotPromptsProvider | null = null;
 let extensionContext: vscode.ExtensionContext | null = null;
 let outputChannel: vscode.OutputChannel | null = null;
+let pendingApplyDiff: { diff: string; files?: string[]; hunkPatch?: string } | null = null;
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
@@ -508,7 +509,7 @@ class ErrPilotPanel {
         void applyPromptTemplate(message.name || '');
       }
       if (message?.type === 'workspace:request') {
-        void this.panel.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted });
+        void this.panel.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted, pendingApply: Boolean(pendingApplyDiff) });
       }
       if (message?.type === 'workspace:trust') {
         void vscode.commands.executeCommand('workbench.trust.manage');
@@ -606,7 +607,7 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
         void createPromptTemplateFromSelection();
       }
       if (message?.type === 'workspace:request') {
-        void webviewView.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted });
+        void webviewView.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted, pendingApply: Boolean(pendingApplyDiff) });
       }
       if (message?.type === 'workspace:trust') {
         void vscode.commands.executeCommand('workbench.trust.manage');
@@ -911,7 +912,7 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
         void createPromptTemplateFromSelection();
       }
       if (message?.type === 'workspace:request') {
-        void webviewView.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted });
+        void webviewView.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted, pendingApply: Boolean(pendingApplyDiff) });
       }
       if (message?.type === 'workspace:trust') {
         void vscode.commands.executeCommand('workbench.trust.manage');
@@ -1551,10 +1552,19 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
       'Manage Trust'
     );
     if (choice === 'Trust & Apply') {
+      pendingApplyDiff = { diff, files, hunkPatch };
+      postToOpenViews({ type: 'workspace:trust', trusted: false, pendingApply: true });
       await vscode.commands.executeCommand('workbench.trust.manage');
       const trusted = await waitForWorkspaceTrust(15000);
       if (!trusted) {
+        pendingApplyDiff = null;
         void vscode.window.showWarningMessage('Workspace is still untrusted. Patch not applied.');
+        return;
+      }
+      const payload = pendingApplyDiff;
+      pendingApplyDiff = null;
+      if (payload) {
+        await applyPatchToWorkspace(payload.diff, payload.files, payload.hunkPatch);
         return;
       }
     } else if (choice === 'Manage Trust') {
@@ -1816,9 +1826,14 @@ export function activate(context: vscode.ExtensionContext) {
   );
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceTrust((trusted) => {
-      postToOpenViews({ type: 'workspace:trust', trusted });
+      postToOpenViews({ type: 'workspace:trust', trusted, pendingApply: Boolean(pendingApplyDiff) });
       promptsProvider?.postPrompts();
       updateTrustStatus(trusted);
+      if (trusted && pendingApplyDiff) {
+        const payload = pendingApplyDiff;
+        pendingApplyDiff = null;
+        void applyPatchToWorkspace(payload.diff, payload.files, payload.hunkPatch);
+      }
     })
   );
 

@@ -114,6 +114,11 @@ body {
   font-size: 12px;
 }
 
+.trust-banner.inline {
+  margin-bottom: 10px;
+  background: rgba(255, 179, 0, 0.08);
+}
+
 .trust-banner .muted {
   color: var(--vscode-descriptionForeground);
   font-size: 11px;

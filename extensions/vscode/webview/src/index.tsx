@@ -32,6 +32,7 @@ type State = {
   providerModels: string;
   diagnostics: string;
   workspaceTrusted: boolean;
+  trustPendingApply: boolean;
 };
 
 const initialState: State = {
@@ -61,6 +62,7 @@ const initialState: State = {
   providerModels: '',
   diagnostics: 'Diagnostics will appear here.',
   workspaceTrusted: true,
+  trustPendingApply: false,
 };
 
 function App() {
@@ -142,7 +144,10 @@ function App() {
           next.promptSelected = message.active || next.promptSelected;
         }
         if (message.type === 'diagnostics:data') next.diagnostics = message.report || '';
-        if (message.type === 'workspace:trust') next.workspaceTrusted = Boolean(message.trusted);
+        if (message.type === 'workspace:trust') {
+          next.workspaceTrusted = Boolean(message.trusted);
+          next.trustPendingApply = Boolean(message.pendingApply);
+        }
         return next;
       });
     };
@@ -503,6 +508,17 @@ function App() {
         </div>
         <div className="card">
           <div className="card-title">Fix Review</div>
+          {!state.workspaceTrusted && (
+            <div className="trust-banner inline">
+              <div>
+                <strong>Workspace Untrusted</strong>
+                <div className="muted">Trust to apply fixes.</div>
+              </div>
+              <button onClick={() => vscode.postMessage({ type: 'workspace:trust' })}>
+                {state.trustPendingApply ? 'Trust & Apply' : 'Trust Workspace'}
+              </button>
+            </div>
+          )}
           {hasFiles ? (
             <div className="review-list">
               {state.diffFiles.map((file, idx) => (
