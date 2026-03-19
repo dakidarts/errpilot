@@ -79,6 +79,7 @@ const SECTION_KEYS = {
 
 const FIX_SECTION_KEYS = {
   '🛠 Fix Summary:': 'fix_summary',
+  '✅ Why this fix is safe:': 'fix_safe',
   '📁 Patched Files:': 'patched_files',
   '🧾 Diff:': 'diff',
   '🧪 Tests:': 'tests',
@@ -416,6 +417,7 @@ export function formatFixResponse(response, { compact = false, highlight = true,
   const divider = chalk.hex(palette.muted)('─'.repeat(60));
   const SECTION_STYLES = {
     '🛠 Fix Summary:': chalk.bold.hex(palette.primary),
+    '✅ Why this fix is safe:': chalk.bold.hex(palette.success),
     '📁 Patched Files:': chalk.bold.hex(palette.success),
     '🧾 Diff:': chalk.bold.hex(palette.accent),
     '🧪 Tests:': chalk.bold.hex(palette.primary),

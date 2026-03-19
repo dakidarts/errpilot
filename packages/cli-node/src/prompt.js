@@ -40,6 +40,9 @@ You MUST respond in this exact format (use the emojis and headers exactly as sho
 🛠 Fix Summary:
 [2-5 bullet points describing the fix approach]
 
+✅ Why this fix is safe:
+[1-3 bullets explaining why the change is low-risk]
+
 📁 Patched Files:
 For each file:
 FILE: <path>

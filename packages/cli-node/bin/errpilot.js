@@ -7,6 +7,7 @@
 
 import { program } from 'commander';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import chalk from 'chalk';
 import { analyzeErrorDetailed, analyzeFixDetailed } from '../src/engine.js';
 import { getConfig, setConfig, getAllConfig, resolveProviderConfig } from '../src/config.js';
@@ -17,7 +18,7 @@ import { clearCache } from '../src/cache.js';
 import { extractErrorBlocks } from '../src/batch.js';
 import { summarizeAnalyses } from '../src/summary.js';
 import { extractLocation, buildAnnotation } from '../src/ci.js';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -686,6 +687,10 @@ const fixCmd = program
   .option('--apply-backup [file]', 'Save diff to a file before applying')
   .option('--apply-rollback', 'Revert applied changes if tests fail')
   .option('--test <command...>', 'Run tests after patch generation')
+  .option('--watch', 'Watch log file and re-run fix on changes')
+  .option('--watch-interval <ms>', 'Polling interval for watch mode', parseInt, 1000)
+  .option('--auto-apply-safe', 'Auto-apply tiny diffs safely')
+  .option('--auto-apply-max-lines <n>', 'Max changed lines for safe auto-apply', parseInt, 6)
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM response without formatting')
   .option('--no-cache', 'Disable response cache')
@@ -716,6 +721,187 @@ const fixCmd = program
         renderBanner({ theme: options.theme, customThemes, customThemesOnly });
       }
 
+      const countChangedLines = (diffBody) => diffBody.split('\n').filter(line => {
+        if (line.startsWith('+++') || line.startsWith('---')) return false;
+        if (line.startsWith('@@') || line.startsWith('diff --git') || line.startsWith('index ')) return false;
+        return line.startsWith('+') || line.startsWith('-');
+      }).length;
+
+      const applyDiffBody = (diffBody, applyOptions) => {
+        const patchPath = path.join(tmpdir(), `errpilot-fix-${Date.now()}.patch`);
+        writeFileSync(patchPath, diffBody, 'utf8');
+        if (applyOptions.applyBackup !== undefined) {
+          const backupPath = applyOptions.applyBackup === true || applyOptions.applyBackup === ''
+            ? path.join(process.cwd(), `errpilot-fix-${Date.now()}.patch`)
+            : String(applyOptions.applyBackup);
+          writeFileSync(backupPath, diffBody, 'utf8');
+          formatSuccess(`Saved patch backup to ${backupPath}`);
+        }
+        const applyArgs = applyOptions.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
+        const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
+        if (applyResult.status !== 0) {
+          const err = applyResult.stderr || applyResult.stdout || 'git apply failed';
+          throw new Error(err.trim());
+        }
+        if (applyOptions.applyCheck) {
+          formatSuccess('Diff applies cleanly (check only).');
+        } else {
+          formatSuccess('Diff applied to working tree.');
+          if (applyOptions.applyStage) {
+            const stageResult = spawnSync('git', ['add', '-A'], { encoding: 'utf8' });
+            if (stageResult.status !== 0) {
+              const err = stageResult.stderr || stageResult.stdout || 'git add failed';
+              throw new Error(err.trim());
+            }
+            formatSuccess('Changes staged.');
+          }
+        }
+      };
+
+      const runFixOnce = async (logText, tag = 'fix') => {
+        if (!logText || !logText.trim()) {
+          throw new Error('Error log is empty.');
+        }
+
+        const { errorBlock, contextText } = await buildFixContext({
+          logText,
+          baseDir: process.cwd(),
+          options,
+        });
+
+        const analysisOptions = {
+          ...options,
+          extraContext: contextText,
+          customThemes,
+          customThemesOnly,
+        };
+
+        const result = await analyzeFixDetailed(errorBlock, analysisOptions);
+        let output = '';
+
+        if (options.raw) {
+          output = result.raw;
+        } else if (options.json) {
+          output = formatFixJsonResponse(result.raw, result.meta);
+        } else if (options.diffOnly || options.codeOnly) {
+          if (options.diffOnly) {
+            output = extractDiff(result.raw) || result.formatted;
+          } else if (options.codeOnly) {
+            output = extractPatchedFiles(result.raw) || result.formatted;
+          } else {
+            output = result.formatted;
+          }
+        } else {
+          output = result.formatted;
+        }
+
+        const diffSection = extractDiff(result.raw);
+        let diffBody = null;
+        if (diffSection) {
+          const diffLines = diffSection.split('\n');
+          diffBody = diffLines.slice(1).join('\n').trim();
+        }
+
+        if (options.out) {
+          writeFileSync(options.out, output, 'utf8');
+          formatSuccess(`Wrote fix output to ${options.out}`);
+        } else {
+          if (tag === 'watch') {
+            console.log(chalk.hex('#94a3b8')(`\n— Live Fix @ ${new Date().toLocaleTimeString()} —`));
+          }
+          console.log(output);
+        }
+
+        if ((options.apply || options.applyCheck) && diffBody) {
+          if (!diffBody.trim()) {
+            throw new Error('Diff section is empty.');
+          }
+          applyDiffBody(diffBody, options);
+        } else if (options.autoApplySafe && diffBody) {
+          const changedLines = countChangedLines(diffBody);
+          if (changedLines <= options.autoApplyMaxLines) {
+            formatWarning(`Auto-apply safe: applying tiny diff (${changedLines} changed line${changedLines === 1 ? '' : 's'}).`);
+            applyDiffBody(diffBody, { ...options, applyCheck: false });
+          } else {
+            formatWarning(`Auto-apply safe skipped: ${changedLines} changed lines exceeds limit (${options.autoApplyMaxLines}).`);
+          }
+        }
+
+        if (options.test) {
+          if (!options.apply && !options.autoApplySafe) {
+            formatWarning('Skipping tests: --test requires --apply or --auto-apply-safe.');
+          } else {
+            const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
+            console.log(chalk.bold(`  🧪 Running tests: ${testCmd}`));
+            const testResult = spawnSync(testCmd, {
+              encoding: 'utf8',
+              shell: true,
+              stdio: 'inherit',
+            });
+            const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
+            if (exitCode !== 0) {
+              if (options.applyRollback) {
+                const resetArgs = options.applyStage ? ['reset', '--hard'] : ['checkout', '--', '.'];
+                const resetResult = spawnSync('git', resetArgs, { encoding: 'utf8' });
+                if (resetResult.status !== 0) {
+                  const err = resetResult.stderr || resetResult.stdout || 'git rollback failed';
+                  throw new Error(err.trim());
+                }
+                formatWarning('Tests failed; changes rolled back.');
+              }
+              process.exitCode = exitCode;
+            } else {
+              formatSuccess('Tests passed.');
+            }
+          }
+        }
+
+        return { result, diffBody };
+      };
+
+      if (options.watch) {
+        const logFile = options.log || logFileArg;
+        if (!logFile) {
+          throw new Error('Watch mode requires a log file path.');
+        }
+        if (options.stdin) {
+          throw new Error('Watch mode cannot be used with --stdin.');
+        }
+        let lastMtime = 0;
+        let running = false;
+        let lastDiffHash = '';
+        formatSuccess(`Live Fix Mode: watching ${logFile}`);
+        const runIfChanged = async () => {
+          if (running) return;
+          running = true;
+          try {
+            const statResult = await stat(logFile);
+            if (statResult.mtimeMs <= lastMtime) {
+              running = false;
+              return;
+            }
+            lastMtime = statResult.mtimeMs;
+            const logText = await readFile(logFile, 'utf8');
+            const { diffBody } = await runFixOnce(logText, 'watch');
+            if (diffBody) {
+              const hash = createHash('sha1').update(diffBody).digest('hex');
+              if (hash === lastDiffHash) {
+                formatWarning('Diff unchanged; skipping apply.');
+              } else {
+                lastDiffHash = hash;
+              }
+            }
+          } catch (err) {
+            formatError(err.message);
+          } finally {
+            running = false;
+          }
+        };
+        await runIfChanged();
+        setInterval(runIfChanged, Number(options.watchInterval) || 1000);
+        return;
+      }
+
       let logText = '';
       if (options.stdin) {
         logText = await readStdin();
@@ -727,117 +913,7 @@ const fixCmd = program
         logText = await readFile(logFile, 'utf8');
       }
 
-      if (!logText || !logText.trim()) {
-        throw new Error('Error log is empty.');
-      }
-
-      const { errorBlock, contextText } = await buildFixContext({
-        logText,
-        baseDir: process.cwd(),
-        options,
-      });
-
-      const analysisOptions = {
-        ...options,
-        extraContext: contextText,
-        customThemes,
-        customThemesOnly,
-      };
-
-      const result = await analyzeFixDetailed(errorBlock, analysisOptions);
-      let output = '';
-
-      if (options.raw) {
-        output = result.raw;
-      } else if (options.json) {
-        output = formatFixJsonResponse(result.raw, result.meta);
-      } else if (options.diffOnly || options.codeOnly) {
-        if (options.diffOnly) {
-          output = extractDiff(result.raw) || result.formatted;
-        } else if (options.codeOnly) {
-          output = extractPatchedFiles(result.raw) || result.formatted;
-        } else {
-          output = result.formatted;
-        }
-      } else {
-        output = result.formatted;
-      }
-
-      if (options.apply || options.applyCheck) {
-        const diffSection = extractDiff(result.raw);
-        if (!diffSection) {
-          throw new Error('No diff section found in fix response.');
-        }
-        const diffLines = diffSection.split('\n');
-        const diffBody = diffLines.slice(1).join('\n').trim();
-        if (!diffBody) {
-          throw new Error('Diff section is empty.');
-        }
-        const patchPath = path.join(tmpdir(), `errpilot-fix-${Date.now()}.patch`);
-        writeFileSync(patchPath, diffBody, 'utf8');
-        if (options.applyBackup !== undefined) {
-          const backupPath = options.applyBackup === true || options.applyBackup === ''
-            ? path.join(process.cwd(), `errpilot-fix-${Date.now()}.patch`)
-            : String(options.applyBackup);
-          writeFileSync(backupPath, diffBody, 'utf8');
-          formatSuccess(`Saved patch backup to ${backupPath}`);
-        }
-        const applyArgs = options.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
-        const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
-        if (applyResult.status !== 0) {
-          const err = applyResult.stderr || applyResult.stdout || 'git apply failed';
-          throw new Error(err.trim());
-        }
-        if (options.applyCheck) {
-          formatSuccess('Diff applies cleanly (check only).');
-        } else {
-          formatSuccess('Diff applied to working tree.');
-          if (options.applyStage) {
-            const stageResult = spawnSync('git', ['add', '-A'], { encoding: 'utf8' });
-            if (stageResult.status !== 0) {
-              const err = stageResult.stderr || stageResult.stdout || 'git add failed';
-              throw new Error(err.trim());
-            }
-            formatSuccess('Changes staged.');
-          }
-        }
-      }
-
-      if (options.test) {
-        if (!options.apply) {
-          formatWarning('Skipping tests: --test requires --apply.');
-        } else {
-          const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
-          console.log(chalk.bold(`  🧪 Running tests: ${testCmd}`));
-          const testResult = spawnSync(testCmd, {
-            encoding: 'utf8',
-            shell: true,
-            stdio: 'inherit',
-          });
-          const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
-          if (exitCode !== 0) {
-            if (options.applyRollback) {
-              const resetArgs = options.applyStage ? ['reset', '--hard'] : ['checkout', '--', '.'];
-              const resetResult = spawnSync('git', resetArgs, { encoding: 'utf8' });
-              if (resetResult.status !== 0) {
-                const err = resetResult.stderr || resetResult.stdout || 'git rollback failed';
-                throw new Error(err.trim());
-              }
-              formatWarning('Tests failed; changes rolled back.');
-            }
-            process.exitCode = exitCode;
-          } else {
-            formatSuccess('Tests passed.');
-          }
-        }
-      }
-
-      if (options.out) {
-        writeFileSync(options.out, output, 'utf8');
-        formatSuccess(`Wrote fix output to ${options.out}`);
-      } else {
-        console.log(output);
-      }
+      await runFixOnce(logText);
     } catch (error) {
       formatError(error.message);
       process.exit(1);

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import { createHash } from 'node:crypto';
 import { analyzeErrorDetailed } from '../../packages/cli-node/src/engine.js';
 import { analyzeFixDetailed } from '../../packages/cli-node/src/engine.js';
 import { resolveProviderConfig, getConfig } from '../../packages/cli-node/src/config.js';
@@ -27,6 +28,12 @@ let promptsProvider: ErrPilotPromptsProvider | null = null;
 let extensionContext: vscode.ExtensionContext | null = null;
 let outputChannel: vscode.OutputChannel | null = null;
 let lastAutoDetectSnapshot: { ts: number; items: Array<{ id: string; ok: boolean; host: string }> } | null = null;
+let liveFixWatcher: fs.FSWatcher | null = null;
+let liveFixPath: string | null = null;
+let liveFixAutoApply = false;
+let liveFixMaxLines = 6;
+let liveFixLastHash = '';
+let liveFixDebounce: NodeJS.Timeout | null = null;
 let pendingApplyDiff: { diff: string; files?: string[]; hunkPatch?: string } | null = null;
 let lastApplyStatusText = '';
 let applyStatusTimer: NodeJS.Timeout | null = null;
@@ -615,7 +622,7 @@ async function rerunSignature(signature: string, mode: 'analyze' | 'fix') {
       steps.push({ label: 'Run provider', ms: Date.now() - start });
       steps.push({ label: 'Render output', ms: Date.now() - start });
       postToOpenViews({ type: 'steps', text: formatSteps(steps) });
-      postToOpenViews({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+      postToOpenViews({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || ''), fixSafety: extractFixSafety(result.raw) });
       setStatus('Done');
       recordRun(panel, 'Signature Fix', 'Done');
     } else {
@@ -624,7 +631,7 @@ async function rerunSignature(signature: string, mode: 'analyze' | 'fix') {
       steps.push({ label: 'Run provider', ms: Date.now() - start });
       steps.push({ label: 'Render output', ms: Date.now() - start });
       postToOpenViews({ type: 'steps', text: formatSteps(steps) });
-      postToOpenViews({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+      postToOpenViews({ type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || ''), fixSafety: extractFixSafety(result.raw) });
       setStatus('Done');
       recordRun(panel, 'Signature Analyze', 'Done');
     }
@@ -660,7 +667,7 @@ async function previewSignature(signature: string) {
     if (diff) {
       lastDiff = { text: diff, baseDir: cwd };
       if (formatted) {
-        postToOpenViews({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff) });
+        postToOpenViews({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff), fixSafety: extractFixSafety(formatted) });
       }
       await showDiffPreview(diff, cwd, entry.filePath);
     } else {
@@ -736,7 +743,7 @@ async function previewAndApplySignature(signature: string) {
   }
   lastDiff = { text: diff, baseDir: cwd };
   if (formatted) {
-    postToOpenViews({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff) });
+    postToOpenViews({ type: 'result', text: formatted, diff, diffFiles: parsePatchBlocks(diff), fixSafety: extractFixSafety(formatted) });
   }
   await showDiffPreview(diff, cwd, entry.filePath);
   const confirm = await vscode.window.showWarningMessage(`Apply fix for ${signature}?`, 'Apply', 'Cancel');
@@ -784,7 +791,7 @@ async function runFixProject() {
   const result = await analyzeFixDetailed(goal || 'Review the project and propose minimal fixes.', { ...analysisOptions, noSpinner: true, highlight: false });
   const diff = extractDiff(result.raw);
   lastDiff = diff ? { text: diff, baseDir: root } : null;
-  postToOpenViews({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+  postToOpenViews({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || ''), fixSafety: extractFixSafety(result.raw) });
   recordRun(panel, 'Fix Project', 'Done');
 }
 
@@ -832,7 +839,7 @@ async function runFixPwd() {
   const result = await analyzeFixDetailed(goal || 'Review the provided code and fix the most likely bugs.', { ...analysisOptions, noSpinner: true, highlight: false });
   const diff = extractDiff(result.raw);
   lastDiff = diff ? { text: diff, baseDir: root } : null;
-  postToOpenViews({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+  postToOpenViews({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || ''), fixSafety: extractFixSafety(result.raw) });
   recordRun(panel, 'Fix PWD', 'Done');
 }
 
@@ -1751,6 +1758,64 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
   return { raw: result.raw || '', formatted: result.formatted || result.raw || '', meta: result.meta || {}, signature: sig.signature, location: sig.location };
 }
 
+async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: number) {
+  if (!logPath) return;
+  stopLiveFix();
+  liveFixPath = logPath;
+  liveFixAutoApply = autoApplySafe;
+  liveFixMaxLines = maxLines;
+  liveFixLastHash = '';
+  setStatus(`Live Fix: watching ${path.basename(logPath)}`);
+  const cwd = getRunCwd(logPath);
+
+  const runOnce = async () => {
+    try {
+      const buffer = fs.readFileSync(logPath, 'utf8');
+      if (!buffer.trim()) return;
+      const result = await runErrpilotFix(buffer, cwd);
+      const diff = extractDiff(result.raw);
+      const safety = extractFixSafety(result.raw);
+      if (diff) {
+        lastDiff = { text: diff, baseDir: cwd };
+        const files = parsePatchBlocks(diff);
+        postToOpenViews({ type: 'result', text: result.formatted, diff, diffFiles: files, fixSafety: safety });
+        const hash = diff ? createHash('sha1').update(diff).digest('hex') : '';
+        if (hash === liveFixLastHash) return;
+        liveFixLastHash = hash;
+        if (liveFixAutoApply) {
+          const changed = countDiffChangedLines(diff);
+          if (changed <= liveFixMaxLines) {
+            await applyPatchToWorkspace(diff);
+          }
+        }
+      } else {
+        postToOpenViews({ type: 'result', text: result.formatted, diff: 'No diff found.', diffFiles: [], fixSafety: safety });
+      }
+    } catch (err: any) {
+      void vscode.window.showErrorMessage(err?.message || 'Live Fix failed.');
+    }
+  };
+
+  await runOnce();
+  liveFixWatcher = fs.watch(logPath, () => {
+    if (liveFixDebounce) clearTimeout(liveFixDebounce);
+    liveFixDebounce = setTimeout(runOnce, 300);
+  });
+}
+
+function stopLiveFix() {
+  if (liveFixWatcher) {
+    liveFixWatcher.close();
+    liveFixWatcher = null;
+  }
+  liveFixPath = null;
+  liveFixLastHash = '';
+  if (liveFixDebounce) {
+    clearTimeout(liveFixDebounce);
+    liveFixDebounce = null;
+  }
+}
+
 function extractDiff(text: string): string | null {
   const fenced = text.match(/```diff\n([\s\S]*?)\n```/i);
   if (fenced) return fenced[1].trim();
@@ -1759,6 +1824,31 @@ function extractDiff(text: string): string | null {
   const plusMinus = text.match(/(^---[\s\S]*?^\+\+\+)/m);
   if (plusMinus) return plusMinus[0].trim();
   return null;
+}
+
+function countDiffChangedLines(diffBody: string): number {
+  return diffBody.split('\n').filter((line) => {
+    if (line.startsWith('+++') || line.startsWith('---')) return false;
+    if (line.startsWith('@@') || line.startsWith('diff --git') || line.startsWith('index ')) return false;
+    return line.startsWith('+') || line.startsWith('-');
+  }).length;
+}
+
+function extractSection(text: string, header: string, stops: string[]): string | null {
+  const start = text.indexOf(header);
+  if (start === -1) return null;
+  const tail = text.slice(start + header.length);
+  let end = tail.length;
+  for (const stop of stops) {
+    const idx = tail.indexOf(stop);
+    if (idx >= 0 && idx < end) end = idx;
+  }
+  const body = tail.slice(0, end).trim();
+  return body || null;
+}
+
+function extractFixSafety(text: string): string | null {
+  return extractSection(text, '✅ Why this fix is safe:', ['📁 Patched Files:', '🧾 Diff:', '🧪 Tests:', '⚠️ Notes:']);
 }
 
 function extractSignature(text: string): { signature: string; location?: { file?: string; line?: number } } {
@@ -2566,6 +2656,32 @@ export function activate(context: vscode.ExtensionContext) {
     })
   );
 
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.liveFix', async () => {
+      const pick = await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        openLabel: 'Watch log file',
+        filters: { 'Log files': ['log', 'txt'], 'All files': ['*'] },
+      });
+      if (!pick || pick.length === 0) return;
+      const autoApply = await vscode.window.showQuickPick(
+        ['No (Recommended)', 'Yes (tiny fixes only)'],
+        { placeHolder: 'Auto-apply tiny fixes when safe?' }
+      );
+      const autoApplySafe = autoApply === 'Yes (tiny fixes only)';
+      await startLiveFix(pick[0].fsPath, autoApplySafe, 6);
+      void vscode.window.showInformationMessage(`Live Fix started for ${path.basename(pick[0].fsPath)}`);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.stopLiveFix', async () => {
+      stopLiveFix();
+      setStatus('Live Fix stopped');
+      void vscode.window.showInformationMessage('Live Fix stopped.');
+    })
+  );
+
   const codelensProvider: vscode.CodeLensProvider = {
     provideCodeLenses(document) {
       const lenses: vscode.CodeLens[] = [];
@@ -2636,7 +2752,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || ''), fixSafety: extractFixSafety(result.raw) });
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Analyze Selection', 'Done');
       } catch (err: any) {
@@ -2672,7 +2788,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || ''), fixSafety: extractFixSafety(result.raw) });
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Analyze File', 'Done');
       } catch (err: any) {
@@ -2711,7 +2827,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+        postAll(panel, { type: 'result', text: result.raw, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || ''), fixSafety: extractFixSafety(result.raw) });
         setStatusAll(panel, 'Done');
         recordRun(panel, `Analyze Log (${path.basename(uri.fsPath)})`, 'Done');
       } catch (err: any) {
@@ -2795,7 +2911,7 @@ export function activate(context: vscode.ExtensionContext) {
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
-        postAll(panel, { type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '') });
+        postAll(panel, { type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || ''), fixSafety: extractFixSafety(result.raw) });
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Fix with ErrPilot', 'Done');
         if (diff) {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import subprocess
 import sys
@@ -354,6 +355,10 @@ def fix(
     apply_backup: Optional[Path] = typer.Option(None, "--apply-backup"),
     apply_rollback: bool = typer.Option(False, "--apply-rollback"),
     test: Optional[str] = typer.Option(None, "--test"),
+    watch: bool = typer.Option(False, "--watch"),
+    watch_interval: float = typer.Option(1.0, "--watch-interval"),
+    auto_apply_safe: bool = typer.Option(False, "--auto-apply-safe"),
+    auto_apply_max_lines: int = typer.Option(6, "--auto-apply-max-lines"),
     dry_run: bool = typer.Option(False, "--dry-run"),
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
@@ -395,108 +400,161 @@ def fix(
     if should_render_banner(json_out, raw, compact):
         render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
 
-    context_payload = build_fix_context(
-        log_text,
-        Path.cwd(),
-        max_files,
-        context_lines,
-        max_file_bytes,
-        max_blocks=max_blocks,
-        max_lines_per_block=max_lines_per_block,
-        block_index=block,
-        include=[str(p) for p in include] if include else None,
-        full_file=full_file,
-        snippet_only=snippet,
-    )
-    error_block = context_payload["error_block"]
-    context_text = context_payload["context_text"]
-    if progress:
-        progress.update(task, description="Analyzing with provider...")
-    try:
-        result = analyze_fix_detailed(error_block, {
-            "provider": provider,
-            "model": model,
-            "api_key": api_key,
-            "base_url": base_url,
-            "extra_context": context_text,
-            "cache": cache,
-            "cache_ttl_hours": cache_ttl,
-            "redact": redact,
-            "redact_emails": redact_emails,
-            "timeout": timeout,
-            "retries": retries,
-            "retry_backoff": retry_backoff,
-            "prompt_name": prompt,
-        })
-    except Exception as exc:
-        if progress:
-            progress.stop()
-        render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
-        raise typer.Exit(1)
-    if progress:
-        progress.stop()
+    def count_changed_lines(diff_body: str) -> int:
+        count = 0
+        for line in diff_body.splitlines():
+            if line.startswith("+++"):
+                continue
+            if line.startswith("---"):
+                continue
+            if line.startswith("diff --git") or line.startswith("index ") or line.startswith("@@"):
+                continue
+            if line.startswith("+") or line.startswith("-"):
+                count += 1
+        return count
 
-    output = result["raw"]
-    if raw:
-        if out:
-            out.write_text(output)
-        typer.echo(output)
-    elif json_out:
-        if out:
-            out.write_text(output)
-        typer.echo(json.dumps({"meta": result["meta"], "raw": output}, indent=2))
-    else:
-        if debug:
-            output += "\n\n🧪 Debug\n" + format_debug(result["meta"])
-        if diff_only:
-            output = extract_diff(output) or output
-        if code_only:
-            output = extract_patched_files(output) or output
-        if out:
-            out.write_text(output)
-        if not apply and not diff_only and not code_only:
-            diff_section = extract_diff(output)
-            render_output(diff_section or output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
-        else:
-            render_output(output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
-
-    if apply or apply_check:
-        diff_section = extract_diff(result["raw"])
-        if not diff_section:
-            render_error("No diff section found in fix response.", theme or get_config("theme"), custom_themes, custom_only)
-            raise typer.Exit(1)
-        diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
-        if not diff_body:
-            render_error("Diff section is empty.", theme or get_config("theme"), custom_themes, custom_only)
-            raise typer.Exit(1)
+    def apply_diff(diff_body: str, check_only: bool = False):
         patch_path = Path(os.getenv("TMPDIR", "/tmp")) / f"errpilot-fix-{os.getpid()}.patch"
         patch_path.write_text(diff_body)
         if apply_backup:
             apply_backup.write_text(diff_body)
-        # Always check patch applies cleanly first.
         res = subprocess.run(["git", "apply", "--check", str(patch_path)], capture_output=True, text=True)
         if res.returncode != 0:
             render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
             raise typer.Exit(1)
-        if apply_check and not apply:
+        if check_only:
             typer.echo("Diff applies cleanly (check only).")
+            return
+        res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
+        if res.returncode != 0:
+            render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+            raise typer.Exit(1)
+        typer.echo("Diff applied to working tree.")
+        if apply_stage:
+            subprocess.run(["git", "add", "-A"], check=False)
+
+    def run_fix_once(text: str, tag: str = "fix"):
+        context_payload = build_fix_context(
+            text,
+            Path.cwd(),
+            max_files,
+            context_lines,
+            max_file_bytes,
+            max_blocks=max_blocks,
+            max_lines_per_block=max_lines_per_block,
+            block_index=block,
+            include=[str(p) for p in include] if include else None,
+            full_file=full_file,
+            snippet_only=snippet,
+        )
+        error_block = context_payload["error_block"]
+        context_text = context_payload["context_text"]
+        if progress:
+            progress.update(task, description="Analyzing with provider...")
+        try:
+            result = analyze_fix_detailed(error_block, {
+                "provider": provider,
+                "model": model,
+                "api_key": api_key,
+                "base_url": base_url,
+                "extra_context": context_text,
+                "cache": cache,
+                "cache_ttl_hours": cache_ttl,
+                "redact": redact,
+                "redact_emails": redact_emails,
+                "timeout": timeout,
+                "retries": retries,
+                "retry_backoff": retry_backoff,
+                "prompt_name": prompt,
+            })
+        except Exception as exc:
+            if progress:
+                progress.stop()
+            render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
+            raise typer.Exit(1)
+        if progress:
+            progress.stop()
+
+        output = result["raw"]
+        if raw:
+            if out:
+                out.write_text(output)
+            typer.echo(output)
+        elif json_out:
+            if out:
+                out.write_text(output)
+            typer.echo(json.dumps({"meta": result["meta"], "raw": output}, indent=2))
         else:
-            res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
-            if res.returncode != 0:
-                render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
-                raise typer.Exit(1)
-            typer.echo("Diff applied to working tree.")
-            if apply_stage:
-                subprocess.run(["git", "add", "-A"], check=False)
+            if debug:
+                output += "\n\n🧪 Debug\n" + format_debug(result["meta"])
+            if diff_only:
+                output = extract_diff(output) or output
+            if code_only:
+                output = extract_patched_files(output) or output
+            if out:
+                out.write_text(output)
+            if not apply and not diff_only and not code_only:
+                diff_section = extract_diff(output)
+                render_output(diff_section or output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
+            else:
+                render_output(output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
+
+        diff_section = extract_diff(result["raw"])
+        diff_body = ""
+        if diff_section:
+            diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
+
+        if (apply or apply_check) and diff_body:
+            apply_diff(diff_body, check_only=apply_check and not apply)
+        elif auto_apply_safe and diff_body:
+            changed = count_changed_lines(diff_body)
+            if changed <= auto_apply_max_lines:
+                typer.echo(f"Auto-apply safe: applying tiny diff ({changed} changed line{'s' if changed != 1 else ''}).")
+                apply_diff(diff_body, check_only=False)
+            else:
+                typer.echo(f"Auto-apply safe skipped: {changed} changed lines exceeds limit ({auto_apply_max_lines}).")
 
         if test:
-            if not apply:
-                typer.echo("Skipping tests: --test requires --apply.")
+            if not apply and not auto_apply_safe:
+                typer.echo("Skipping tests: --test requires --apply or --auto-apply-safe.")
             else:
                 res = subprocess.run(test, shell=True)
                 if res.returncode != 0 and apply_rollback:
                     subprocess.run(["git", "checkout", "--", "."], check=False)
                     typer.echo("Tests failed; changes rolled back.")
+
+        return diff_body
+
+    if watch:
+        if stdin:
+            render_error("Watch mode cannot be used with --stdin.", theme or get_config("theme"), custom_themes, custom_only)
+            raise typer.Exit(1)
+        target = log or log_file
+        if not target:
+            render_error("Watch mode requires a log file path.", theme or get_config("theme"), custom_themes, custom_only)
+            raise typer.Exit(1)
+        last_mtime = 0.0
+        last_hash = ""
+        typer.echo(f"Live Fix Mode: watching {target}")
+        while True:
+            try:
+                stat = target.stat()
+                if stat.st_mtime > last_mtime:
+                    last_mtime = stat.st_mtime
+                    text = target.read_text()
+                    diff_body = run_fix_once(text, tag="watch")
+                    if diff_body:
+                        h = hashlib.sha1(diff_body.encode("utf-8")).hexdigest()
+                        if h == last_hash:
+                            typer.echo("Diff unchanged; skipping apply.")
+                        else:
+                            last_hash = h
+                time.sleep(watch_interval)
+            except KeyboardInterrupt:
+                break
+        return
+
+    run_fix_once(log_text)
 
 
 @fix_app.command("pwd")

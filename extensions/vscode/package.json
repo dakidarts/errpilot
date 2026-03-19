@@ -21,7 +21,9 @@
     "onCommand:errpilot.analyzeLog",
     "onCommand:errpilot.providersDoctor",
     "onCommand:errpilot.quickstart",
-    "onCommand:errpilot.fixWithErrpilot"
+    "onCommand:errpilot.fixWithErrpilot",
+    "onCommand:errpilot.liveFix",
+    "onCommand:errpilot.stopLiveFix"
   ],
   "main": "./dist/extension.cjs",
   "contributes": {
@@ -262,6 +264,14 @@
       {
         "command": "errpilot.fixPwd",
         "title": "ErrPilot: Fix PWD"
+      },
+      {
+        "command": "errpilot.liveFix",
+        "title": "ErrPilot: Live Fix (Watch Log)"
+      },
+      {
+        "command": "errpilot.stopLiveFix",
+        "title": "ErrPilot: Stop Live Fix"
       },
       {
         "command": "errpilot.batchSummary",

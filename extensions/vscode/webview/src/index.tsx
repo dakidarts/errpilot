@@ -11,6 +11,7 @@ type State = {
   recent: string;
   result: string;
   diff: string;
+  fixSafety: string;
   terminal: string;
   terminalLive: string;
   terminalErrorsOnly: boolean;
@@ -48,6 +49,7 @@ const initialState: State = {
   recent: 'No runs yet.',
   result: 'Run “ErrPilot: Analyze Selection” to get started.',
   diff: 'No diff yet.',
+  fixSafety: 'No safety notes yet.',
   terminal: 'No terminal summary yet.',
   terminalLive: 'No terminal stream yet.',
   terminalErrorsOnly: false,
@@ -104,6 +106,7 @@ const updateSetting = (key: string, value: any) => {
         if (message.type === 'result') {
           next.result = message.text || '';
           next.diff = message.diff || 'No diff found.';
+          if (message.fixSafety) next.fixSafety = message.fixSafety;
           if (Array.isArray(message.diffFiles)) {
             next.diffFiles = message.diffFiles.map((item: any) => ({
               filePath: item.filePath,
@@ -677,6 +680,10 @@ const updateSetting = (key: string, value: any) => {
             <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff })}>Apply</button>
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'copyDiff', diff: state.diff })}>Copy</button>
           </div>
+        </div>
+        <div className="card">
+          <div className="card-title">Fix Safety</div>
+          <pre className="mono">{state.fixSafety || 'No safety notes yet.'}</pre>
         </div>
         <div className="card interactive" data-pulse="fix">
           <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
