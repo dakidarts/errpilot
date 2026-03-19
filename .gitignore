@@ -4,3 +4,11 @@ node_modules/
 coverage/
 dist/
 *.tgz
+__pycache__/
+*.pyc
+.pytest_cache/
+prompts/.errpilot-prompt-index.json
+extensions/vscode/prompts/.errpilot-prompt-index.json
+extensions/vscode/media/webview.css
+extensions/vscode/media/webview.js
+extensions/vscode/media/webview.js.map

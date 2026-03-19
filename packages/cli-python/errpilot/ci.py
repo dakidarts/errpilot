@@ -49,5 +49,5 @@ def build_annotation(level: str, message: str, file: str | None = None, line: in
         props.append(f"line={line}")
     if col:
         props.append(f"col={col}")
-    props_part = f" {' '.join(props)}" if props else ""
+    props_part = f" {','.join(props)}" if props else ""
     return f"::{level}{props_part}::{encode(message)}"
