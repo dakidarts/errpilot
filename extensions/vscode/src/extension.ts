@@ -1315,12 +1315,23 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
         const cfg = vscode.workspace.getConfiguration('errpilot');
         let value = message.value;
         if (message.key === 'mcpServerConfigs') {
-          try {
-            value = typeof message.value === 'string' && message.value.trim()
-              ? JSON.parse(message.value)
-              : [];
-          } catch {
+          const raw = typeof message.value === 'string' ? message.value.trim() : '';
+          if (!raw) {
             value = [];
+          } else {
+            try {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) {
+                value = parsed;
+              } else if (parsed && typeof parsed === 'object') {
+                value = [parsed];
+              } else {
+                return;
+              }
+            } catch {
+              // Ignore transient invalid JSON while the user is still editing.
+              return;
+            }
           }
         }
         if (message.key === 'skillsCustomPaths') {

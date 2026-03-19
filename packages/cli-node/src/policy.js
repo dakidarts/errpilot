@@ -80,8 +80,17 @@ export function runPolicyChecks(diffBody = '', { maxLineLength = 140 } = {}) {
       }
     }
 
-    if ((lowerPath.endsWith('package.json') || lowerPath.includes('requirements')) &&
-      file.addedLines.some((line) => /license/i.test(line) === false)) {
+    const dependencySignals = file.addedLines.some((line) => {
+      if (lowerPath.endsWith('package.json')) {
+        return /"dependencies"\s*:|"devDependencies"\s*:|"peerDependencies"\s*:|"optionalDependencies"\s*:/.test(line);
+      }
+      if (lowerPath.includes('requirements') || lowerPath.endsWith('pyproject.toml') || lowerPath.endsWith('poetry.lock')) {
+        return /\S+\s*(==|>=|<=|~=|!=|>)\s*\S+/.test(line) || /^\s*[^#\s][a-z0-9._-]+\s*$/i.test(line);
+      }
+      return false;
+    });
+
+    if (dependencySignals) {
       violations.push({
         id: 'license.review-new-dependency',
         severity: 'medium',
