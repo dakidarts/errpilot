@@ -1271,6 +1271,28 @@ def prompts_list(
                     row.append("")
             typer.echo(f"| {' | '.join(row)} |")
         return
+    if fmt.lower() == "csv":
+        def escape(value: str) -> str:
+            text = str(value or "")
+            if "," in text or '"' in text or "\n" in text:
+                return f"\"{text.replace('\"', '\"\"')}\""
+            return text
+        typer.echo(",".join([escape(c) for c in cols]))
+        for item in items:
+            row = []
+            for col in cols:
+                if col == "name":
+                    row.append(item.get("name") or "")
+                elif col == "title":
+                    row.append(item.get("title") or "")
+                elif col == "tags":
+                    row.append(", ".join(item.get("tags") or []))
+                elif col == "summary":
+                    row.append(item.get("summary") or "")
+                else:
+                    row.append("")
+            typer.echo(",".join([escape(v) for v in row]))
+        return
     typer.echo("\n🧩 Prompt Templates")
     for item in items:
         title = item.get("title") or ""
@@ -1283,13 +1305,48 @@ def prompts_list(
 
 
 @prompts_app.command("show")
-def prompts_show(name: str, json_out: bool = typer.Option(False, "--json")):
+def prompts_show(
+    name: str,
+    fmt: str = typer.Option("table", "--format"),
+    columns: str = typer.Option("name,title,tags,summary,content", "--columns"),
+    json_out: bool = typer.Option(False, "--json"),
+):
     entry = get_prompt_template(name)
     if not entry:
         render_error(f"Prompt template '{name}' not found.", get_config("theme"))
         raise typer.Exit(1)
-    if json_out:
-        typer.echo(json.dumps(entry, indent=2))
+    cols = [c.strip() for c in columns.split(",") if c.strip()]
+    def pick(item: dict) -> dict:
+        out: dict[str, object] = {}
+        for col in cols:
+            if col == "name":
+                out["name"] = item.get("name") or ""
+            elif col == "title":
+                out["title"] = (item.get("meta") or {}).get("title") or ""
+            elif col == "tags":
+                out["tags"] = (item.get("meta") or {}).get("tags") or []
+            elif col == "summary":
+                out["summary"] = item.get("summary") or ""
+            elif col == "content":
+                out["content"] = item.get("content") or ""
+        return out
+    if json_out or fmt.lower() == "json":
+        typer.echo(json.dumps(pick(entry), indent=2))
+        return
+    if fmt.lower() == "markdown":
+        picked = pick(entry)
+        typer.echo(f"## {picked.get('name') or entry.get('name')}")
+        for col in cols:
+            if col == "title":
+                typer.echo(f"- **Title:** {picked.get('title') or '—'}")
+            elif col == "tags":
+                tags = picked.get("tags") or []
+                typer.echo(f"- **Tags:** {', '.join(tags) if tags else '—'}")
+            elif col == "summary":
+                typer.echo(f"- **Summary:** {picked.get('summary') or '—'}")
+            elif col == "content":
+                typer.echo("\n### Content\n")
+                typer.echo(picked.get("content") or "")
         return
     meta = entry.get("meta") or {}
     tags = meta.get("tags") or []

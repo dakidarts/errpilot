@@ -173,6 +173,7 @@ errpilot prompts list --format plain --no-header
 errpilot prompts list --columns name,tags
 errpilot prompts list --format markdown
 errpilot prompts list --columns name,tags --format json
+errpilot prompts list --format csv
 errpilot prompts tags
 errpilot prompts tags --top 5
 errpilot prompts tags --contains web

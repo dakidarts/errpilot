@@ -1309,7 +1309,7 @@ promptsCmd
   .description('List available prompt templates with metadata')
   .option('--tag-only <tag>', 'Filter templates by tag')
   .option('--sort <mode>', 'Sort by "name" or "tag-count"', 'name')
-  .option('--format <mode>', 'Output format: table, json, plain, markdown', 'table')
+  .option('--format <mode>', 'Output format: table, json, plain, markdown, csv', 'table')
   .option('--no-header', 'Omit header for plain output')
   .option('--columns <list>', 'Comma-separated columns (name,title,tags,summary)')
   .option('--json', 'Output JSON')
@@ -1381,6 +1381,27 @@ promptsCmd
       });
       return;
     }
+    if (format === 'csv') {
+      const escape = (value) => {
+        const text = String(value ?? '');
+        if (text.includes(',') || text.includes('"') || text.includes('\n')) {
+          return `"${text.replace(/"/g, '""')}"`;
+        }
+        return text;
+      };
+      console.log(columns.map(col => escape(col)).join(','));
+      items.forEach((item) => {
+        const row = columns.map((col) => {
+          if (col === 'name') return item.name || '';
+          if (col === 'title') return item.title || '';
+          if (col === 'tags') return item.tags?.length ? item.tags.join(', ') : '';
+          if (col === 'summary') return item.summary || '';
+          return '';
+        });
+        console.log(row.map(escape).join(','));
+      });
+      return;
+    }
     console.log('');
     console.log(chalk.bold.white('  🧩 Prompt Templates'));
     console.log(chalk.dim('  ─'.repeat(28)));
@@ -1400,14 +1421,50 @@ promptsCmd
   .command('show <name>')
   .description('Show a prompt template (metadata + content)')
   .option('--json', 'Output JSON')
+  .option('--format <mode>', 'Output format: table, json, markdown', 'table')
+  .option('--columns <list>', 'Comma-separated columns (name,title,tags,summary,content)')
   .action((name, options) => {
     const entry = getPromptTemplate(name);
     if (!entry) {
       formatError(`Prompt template "${name}" not found.`);
       process.exit(1);
     }
-    if (options.json) {
-      console.log(JSON.stringify(entry, null, 2));
+    const columns = String(options.columns || 'name,title,tags,summary,content')
+      .split(',')
+      .map(c => c.trim())
+      .filter(Boolean);
+    const pick = () => {
+      const out = {};
+      for (const col of columns) {
+        if (col === 'name') out.name = entry.name || '';
+        if (col === 'title') out.title = entry.meta?.title || '';
+        if (col === 'tags') out.tags = entry.meta?.tags || [];
+        if (col === 'summary') out.summary = entry.summary || '';
+        if (col === 'content') out.content = entry.content || '';
+      }
+      return out;
+    };
+    const format = String(options.format || 'table').toLowerCase();
+    if (options.json || format === 'json') {
+      console.log(JSON.stringify(pick(), null, 2));
+      return;
+    }
+    if (format === 'markdown') {
+      const rows = pick();
+      console.log(`## ${rows.name || entry.name}`);
+      columns.forEach((col) => {
+        const value = rows[col];
+        if (value === undefined) return;
+        if (col === 'content') {
+          console.log(`\n### Content\n\n${value}`.trimEnd());
+        } else if (col === 'tags') {
+          console.log(`- **Tags:** ${Array.isArray(value) && value.length ? value.join(', ') : '—'}`);
+        } else if (col === 'summary') {
+          console.log(`- **Summary:** ${value || '—'}`);
+        } else if (col === 'title') {
+          console.log(`- **Title:** ${value || '—'}`);
+        }
+      });
       return;
     }
     console.log('');
