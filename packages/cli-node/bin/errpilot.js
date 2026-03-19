@@ -1309,7 +1309,7 @@ promptsCmd
   .description('List available prompt templates with metadata')
   .option('--tag-only <tag>', 'Filter templates by tag')
   .option('--sort <mode>', 'Sort by "name" or "tag-count"', 'name')
-  .option('--format <mode>', 'Output format: table, json, plain', 'table')
+  .option('--format <mode>', 'Output format: table, json, plain, markdown', 'table')
   .option('--no-header', 'Omit header for plain output')
   .option('--columns <list>', 'Comma-separated columns (name,title,tags,summary)')
   .option('--json', 'Output JSON')
@@ -1326,8 +1326,23 @@ promptsCmd
       items = items.sort((a, b) => a.name.localeCompare(b.name));
     }
     const format = String(options.format || 'table').toLowerCase();
+    const columns = String(options.columns || 'name,title,tags,summary')
+      .split(',')
+      .map(c => c.trim())
+      .filter(Boolean);
+    const pickColumns = (item) => {
+      const out = {};
+      for (const col of columns) {
+        if (col === 'name') out.name = item.name || '';
+        if (col === 'title') out.title = item.title || '';
+        if (col === 'tags') out.tags = item.tags || [];
+        if (col === 'summary') out.summary = item.summary || '';
+      }
+      return out;
+    };
     if (options.json || format === 'json') {
-      console.log(JSON.stringify(items, null, 2));
+      const payload = items.map(pickColumns);
+      console.log(JSON.stringify(payload, null, 2));
       return;
     }
     if (!items.length) {
@@ -1335,10 +1350,6 @@ promptsCmd
       return;
     }
     if (format === 'plain') {
-      const columns = String(options.columns || 'name,title,tags,summary')
-        .split(',')
-        .map(c => c.trim())
-        .filter(Boolean);
       const resolve = (item, col) => {
         if (col === 'name') return item.name || '';
         if (col === 'title') return item.title || '';
@@ -1351,6 +1362,22 @@ promptsCmd
       }
       items.forEach((item) => {
         console.log(columns.map(col => resolve(item, col)).join('\t'));
+      });
+      return;
+    }
+    if (format === 'markdown') {
+      const header = columns.map(col => col.charAt(0).toUpperCase() + col.slice(1)).join(' | ');
+      console.log(`| ${header} |`);
+      console.log(`| ${columns.map(() => '---').join(' | ')} |`);
+      items.forEach((item) => {
+        const row = columns.map((col) => {
+          if (col === 'name') return item.name || '';
+          if (col === 'title') return item.title || '';
+          if (col === 'tags') return item.tags?.length ? item.tags.join(', ') : '';
+          if (col === 'summary') return item.summary || '';
+          return '';
+        });
+        console.log(`| ${row.join(' | ')} |`);
       });
       return;
     }

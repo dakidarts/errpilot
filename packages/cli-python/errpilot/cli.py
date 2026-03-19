@@ -1217,14 +1217,26 @@ def prompts_list(
         items = sorted(items, key=lambda i: (-(len(i.get("tags") or [])), i.get("name") or ""))
     else:
         items = sorted(items, key=lambda i: i.get("name") or "")
+    cols = [c.strip() for c in columns.split(",") if c.strip()]
+    def pick(item: dict) -> dict:
+        out: dict[str, object] = {}
+        for col in cols:
+            if col == "name":
+                out["name"] = item.get("name") or ""
+            elif col == "title":
+                out["title"] = item.get("title") or ""
+            elif col == "tags":
+                out["tags"] = item.get("tags") or []
+            elif col == "summary":
+                out["summary"] = item.get("summary") or ""
+        return out
     if json_out or fmt.lower() == "json":
-        typer.echo(json.dumps(items, indent=2))
+        typer.echo(json.dumps([pick(item) for item in items], indent=2))
         return
     if not items:
         typer.echo("No prompt templates found. Add .md files to ./prompts.")
         return
     if fmt.lower() == "plain":
-        cols = [c.strip() for c in columns.split(",") if c.strip()]
         def resolve(item: dict, col: str) -> str:
             if col == "name":
                 return str(item.get("name") or "")
@@ -1239,6 +1251,25 @@ def prompts_list(
             typer.echo("\t".join(cols))
         for item in items:
             typer.echo("\t".join(resolve(item, col) for col in cols))
+        return
+    if fmt.lower() == "markdown":
+        header = " | ".join([c.capitalize() for c in cols])
+        typer.echo(f"| {header} |")
+        typer.echo(f"| {' | '.join(['---'] * len(cols))} |")
+        for item in items:
+            row = []
+            for col in cols:
+                if col == "name":
+                    row.append(str(item.get("name") or ""))
+                elif col == "title":
+                    row.append(str(item.get("title") or ""))
+                elif col == "tags":
+                    row.append(", ".join(item.get("tags") or []))
+                elif col == "summary":
+                    row.append(str(item.get("summary") or ""))
+                else:
+                    row.append("")
+            typer.echo(f"| {' | '.join(row)} |")
         return
     typer.echo("\n🧩 Prompt Templates")
     for item in items:
