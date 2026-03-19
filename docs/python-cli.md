@@ -523,6 +523,8 @@ errpilot prompts list --columns name,tags --format json
 errpilot prompts list --format csv
 errpilot prompts list --format markdown --no-header
 errpilot prompts list --format csv --no-header
+errpilot prompts list --format csv --columns name,tags --no-header
+errpilot prompts show django --format markdown --columns name,summary,content
 errpilot prompts tags
 errpilot prompts tags --top 5
 errpilot prompts tags --contains web
