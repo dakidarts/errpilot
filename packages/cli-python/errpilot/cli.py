@@ -1146,8 +1146,36 @@ def providers_doctor(
                 item["suggestions"] = suggestions
         results.append(item)
 
+    if json_out and hint_only:
+        hints_payload = []
+        for item in results:
+            hints = []
+            if item.get("missing_model") and item.get("model"):
+                hints.append(f'model "{item.get("model")}" not found')
+                hints.append("run: errpilot providers doctor --all-models")
+            if item.get("probe") is False:
+                hint = "probe failed"
+                if item.get("probe_error"):
+                    hint += f": {item.get('probe_error')}"
+                hints.append(hint)
+            if not item.get("api_key_set") and item.get("type") not in ("ollama", "lmstudio"):
+                hints.append("API key missing")
+            if fix and item.get("suggestions"):
+                hints.extend(item.get("suggestions") or [])
+            if hints:
+                hints_payload.append({"provider": item.get("provider"), "hints": hints})
+        typer.echo(json.dumps({"hints": hints_payload, "auto": auto_results}, indent=2))
+        return
+
     if json_out:
-        typer.echo(json.dumps({"results": results, "auto": auto_results}, indent=2))
+        filtered = []
+        for item in results:
+            out = dict(item)
+            if not latency:
+                out.pop("probe_latency_ms", None)
+                out.pop("models_latency_ms", None)
+            filtered.append(out)
+        typer.echo(json.dumps({"results": filtered, "auto": auto_results}, indent=2))
         return
 
     if hint_only:

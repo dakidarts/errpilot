@@ -2025,8 +2025,58 @@ providersCmd
       results.push(result);
     }
 
+    if (options.json && options.hintOnly) {
+      const hints = results.map((r) => {
+        const list = [];
+        if (r.hasModel === false && r.model) {
+          list.push(`model "${r.model}" not found`);
+          list.push('run: errpilot providers doctor --all-models');
+        }
+        if (r.probeOk === false) {
+          list.push(`probe failed${r.probeMessage ? `: ${r.probeMessage}` : ''}`);
+        }
+        if (!r.ok && r.message) {
+          list.push(r.message);
+        }
+        if (options.fix) {
+          const preset = presets.find(p => p.id === r.id);
+          const cfgKey = preset?.apiKeyConfig;
+          const envKey = preset?.apiKeyEnv;
+          const modelKey = preset?.modelConfig;
+          if (preset && preset.type !== 'ollama' && preset.type !== 'lmstudio') {
+            if (!r.ok && r.message && !r.message.includes('model')) {
+              if (envKey) list.push(`export ${envKey}=YOUR_KEY`);
+              if (cfgKey) list.push(`errpilot config set ${cfgKey} YOUR_KEY`);
+            }
+          }
+          if (!r.model && modelKey) {
+            list.push(`errpilot config set ${modelKey} <model>`);
+          }
+          if (preset?.type === 'ollama' && r.ok === false) {
+            list.push('ollama serve');
+            list.push('errpilot config set ollamaHost http://localhost:11434');
+          }
+          if (preset?.type === 'lmstudio' && r.ok === false) {
+            list.push('Start LM Studio server on http://localhost:1234');
+            list.push('errpilot config set lmstudioHost http://localhost:1234');
+          }
+        }
+        return { id: r.id, hints: list };
+      }).filter(entry => entry.hints.length);
+      console.log(JSON.stringify({ hints, auto: autoResults }, null, 2));
+      return;
+    }
+
     if (options.json) {
-      console.log(JSON.stringify({ results, auto: autoResults }, null, 2));
+      const jsonResults = results.map((r) => {
+        const out = { ...r };
+        if (!options.latency) {
+          delete out.latencyMs;
+          delete out.probeLatencyMs;
+        }
+        return out;
+      });
+      console.log(JSON.stringify({ results: jsonResults, auto: autoResults }, null, 2));
       return;
     }
 

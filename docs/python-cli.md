@@ -442,6 +442,12 @@ errpilot providers doctor --hint-only
 # List available models for provider
 errpilot providers doctor --all-models 50
 
+# JSON hints for CI pipelines
+errpilot providers doctor --hint-only --json
+
+# JSON with timing (only when requested)
+errpilot providers doctor --latency --json
+
 # JSON output
 errpilot providers list --json
 ```
@@ -547,6 +553,7 @@ errpilot prompts tags --format markdown
 errpilot prompts tags --format csv
 errpilot prompts cache inspect
 errpilot prompts cache inspect --format table
+errpilot prompts cache inspect --format plain
 errpilot prompts cache rebuild
 errpilot prompts cache clear
 ```

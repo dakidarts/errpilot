@@ -252,6 +252,8 @@ errpilot providers doctor --latency
 errpilot providers doctor --hint-only
 errpilot providers doctor --all-models
 errpilot providers doctor --all-models 100
+errpilot providers doctor --hint-only --json
+errpilot providers doctor --latency --json
 errpilot providers doctor --json
 ```
 
@@ -402,6 +404,7 @@ errpilot prompts tags --format markdown
 errpilot prompts tags --format csv
 errpilot prompts cache inspect
 errpilot prompts cache inspect --format table
+errpilot prompts cache inspect --format plain
 errpilot prompts cache rebuild
 errpilot prompts cache clear
 ```
