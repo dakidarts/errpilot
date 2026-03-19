@@ -207,6 +207,43 @@ body {
   gap: 8px;
 }
 
+.sig-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sig-chart-row {
+  display: grid;
+  grid-template-columns: 1fr 2fr auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+}
+
+.sig-chart-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sig-chart-bar {
+  height: 8px;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.sig-chart-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #22c55e, #3b82f6);
+}
+
+.sig-chart-count {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+}
+
 .actions {
   display: flex;
   gap: 8px;

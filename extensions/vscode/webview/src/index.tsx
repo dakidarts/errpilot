@@ -245,6 +245,10 @@ function App() {
           {renderSignatures(state.signatureItems, state.signatureGroupBy, vscode)}
         </div>
         <div className="card">
+          <div className="card-title">Signature Trends</div>
+          {renderSignatureChart(state.signatureItems)}
+        </div>
+        <div className="card">
           <div className="card-title">Terminal Summary</div>
           <pre className="mono">{state.terminal}</pre>
           <div className="actions">
@@ -375,7 +379,7 @@ function filterTerminal(text: string, errorsOnly: boolean) {
     .join('\n');
 }
 
-function renderSignatures(items: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string }>, groupBy: 'none' | 'language' | 'file', vscodeApi: any) {
+function renderSignatures(items: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string }>, groupBy: 'none' | 'language' | 'file', vscodeApi: any) {
   if (!items || items.length === 0) {
     return <pre className="mono">No signatures yet.</pre>;
   }
@@ -419,6 +423,27 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
               </div>
             </div>
           ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function renderSignatureChart(items: Array<{ signature: string; count: number }>) {
+  if (!items || items.length === 0) {
+    return <pre className="mono">No signatures yet.</pre>;
+  }
+  const top = [...items].sort((a, b) => b.count - a.count).slice(0, 6);
+  const max = top[0]?.count || 1;
+  return (
+    <div className="sig-chart">
+      {top.map((item, idx) => (
+        <div className="sig-chart-row" key={`${item.signature}-${idx}`}>
+          <span className="sig-chart-label">{item.signature}</span>
+          <div className="sig-chart-bar">
+            <div className="sig-chart-fill" style={{ width: `${(item.count / max) * 100}%` }} />
+          </div>
+          <span className="sig-chart-count">x{item.count}</span>
         </div>
       ))}
     </div>
