@@ -1310,7 +1310,7 @@ promptsCmd
   .option('--tag-only <tag>', 'Filter templates by tag')
   .option('--sort <mode>', 'Sort by "name" or "tag-count"', 'name')
   .option('--format <mode>', 'Output format: table, json, plain, markdown, csv', 'table')
-  .option('--no-header', 'Omit header for plain output')
+  .option('--no-header', 'Omit header for plain/markdown/csv output')
   .option('--columns <list>', 'Comma-separated columns (name,title,tags,summary)')
   .option('--json', 'Output JSON')
   .action((options) => {
@@ -1367,8 +1367,10 @@ promptsCmd
     }
     if (format === 'markdown') {
       const header = columns.map(col => col.charAt(0).toUpperCase() + col.slice(1)).join(' | ');
-      console.log(`| ${header} |`);
-      console.log(`| ${columns.map(() => '---').join(' | ')} |`);
+      if (!options.noHeader) {
+        console.log(`| ${header} |`);
+        console.log(`| ${columns.map(() => '---').join(' | ')} |`);
+      }
       items.forEach((item) => {
         const row = columns.map((col) => {
           if (col === 'name') return item.name || '';
@@ -1389,7 +1391,9 @@ promptsCmd
         }
         return text;
       };
-      console.log(columns.map(col => escape(col)).join(','));
+      if (!options.noHeader) {
+        console.log(columns.map(col => escape(col)).join(','));
+      }
       items.forEach((item) => {
         const row = columns.map((col) => {
           if (col === 'name') return item.name || '';
@@ -1421,7 +1425,7 @@ promptsCmd
   .command('show <name>')
   .description('Show a prompt template (metadata + content)')
   .option('--json', 'Output JSON')
-  .option('--format <mode>', 'Output format: table, json, markdown', 'table')
+  .option('--format <mode>', 'Output format: table, json, markdown, plain', 'table')
   .option('--columns <list>', 'Comma-separated columns (name,title,tags,summary,content)')
   .action((name, options) => {
     const entry = getPromptTemplate(name);
@@ -1464,6 +1468,16 @@ promptsCmd
         } else if (col === 'title') {
           console.log(`- **Title:** ${value || '—'}`);
         }
+      });
+      return;
+    }
+    if (format === 'plain') {
+      columns.forEach((col) => {
+        if (col === 'name') console.log(`name\t${entry.name || ''}`);
+        if (col === 'title') console.log(`title\t${entry.meta?.title || ''}`);
+        if (col === 'tags') console.log(`tags\t${(entry.meta?.tags || []).join(',')}`);
+        if (col === 'summary') console.log(`summary\t${entry.summary || ''}`);
+        if (col === 'content') console.log(`content\t${entry.content || ''}`);
       });
       return;
     }

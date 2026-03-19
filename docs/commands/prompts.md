@@ -15,6 +15,8 @@ errpilot prompts list --columns name,tags
 errpilot prompts list --format markdown
 errpilot prompts list --columns name,tags --format json
 errpilot prompts list --format csv
+errpilot prompts list --format markdown --no-header
+errpilot prompts list --format csv --no-header
 ```
 
 Shows the prompt name plus metadata such as `title`, `tags`, and a short summary.
@@ -26,6 +28,7 @@ errpilot prompts show django
 errpilot prompts show django --json
 errpilot prompts show django --format markdown --columns name,title,tags
 errpilot prompts show django --format json --columns name,summary
+errpilot prompts show django --format plain --columns name,tags
 ```
 
 Outputs the metadata and full content for the template.

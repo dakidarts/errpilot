@@ -1254,8 +1254,9 @@ def prompts_list(
         return
     if fmt.lower() == "markdown":
         header = " | ".join([c.capitalize() for c in cols])
-        typer.echo(f"| {header} |")
-        typer.echo(f"| {' | '.join(['---'] * len(cols))} |")
+        if not no_header:
+            typer.echo(f"| {header} |")
+            typer.echo(f"| {' | '.join(['---'] * len(cols))} |")
         for item in items:
             row = []
             for col in cols:
@@ -1277,7 +1278,8 @@ def prompts_list(
             if "," in text or '"' in text or "\n" in text:
                 return f"\"{text.replace('\"', '\"\"')}\""
             return text
-        typer.echo(",".join([escape(c) for c in cols]))
+        if not no_header:
+            typer.echo(",".join([escape(c) for c in cols]))
         for item in items:
             row = []
             for col in cols:
@@ -1347,6 +1349,11 @@ def prompts_show(
             elif col == "content":
                 typer.echo("\n### Content\n")
                 typer.echo(picked.get("content") or "")
+        return
+    if fmt.lower() == "plain":
+        picked = pick(entry)
+        for col in cols:
+            typer.echo(f"{col}\t{picked.get(col) if col in picked else ''}")
         return
     meta = entry.get("meta") or {}
     tags = meta.get("tags") or []
