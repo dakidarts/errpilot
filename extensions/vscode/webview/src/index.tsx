@@ -279,7 +279,17 @@ function App() {
               {renderToggle('compact', 'Compact', state.settings, updateSetting)}
               {renderToggle('highlight', 'Highlight', state.settings, updateSetting)}
               {renderToggle('statusAnimationEnabled', 'Status Anim', state.settings, updateSetting)}
-              {renderSlider('statusAnimationMs', 'Status Speed', state.settings, updateSetting, 600, 2000, 100, !Boolean(state.settings?.statusAnimationEnabled))}
+              {renderSlider(
+                'statusAnimationMs',
+                'Status Speed',
+                state.settings,
+                updateSetting,
+                600,
+                2000,
+                100,
+                !Boolean(state.settings?.statusAnimationEnabled),
+                'Controls how fast the status bar animation cycles.'
+              )}
             </div>
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetAnimation' })}>Restore Animation Defaults</button>
@@ -642,12 +652,13 @@ function renderSlider(
   min: number,
   max: number,
   step: number,
-  disabled = false
+  disabled = false,
+  help?: string
 ) {
   const value = settings ? Number(settings[key] ?? min) : min;
   return (
     <label className={`setting ${disabled ? 'disabled' : ''}`}>
-      <span>{label} ({value}ms)</span>
+      <span title={help}>{label}{disabled ? '' : ` (${value}ms)`}</span>
       <input
         type="range"
         min={min}
