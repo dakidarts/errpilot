@@ -51,6 +51,14 @@ export const PROVIDER_PRESETS = {
     apiKeyConfig: 'deepseekKey',
     modelConfig: 'deepseekModel',
   },
+  xai: {
+    type: 'openai_compat',
+    label: 'xAI (Grok)',
+    baseUrl: 'https://api.x.ai/v1',
+    apiKeyEnv: 'XAI_API_KEY',
+    apiKeyConfig: 'xaiKey',
+    modelConfig: 'xaiModel',
+  },
   alibaba: {
     type: 'openai_compat',
     label: 'Alibaba DashScope (Qwen)',

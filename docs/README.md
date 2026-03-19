@@ -112,6 +112,7 @@ errpilot fix error.log
 | Kimi (Moonshot) | Cloud |
 | MiniMax | Cloud |
 | DeepSeek | Cloud |
+| xAI (Grok) | Cloud |
 | Z.ai/GLM | Cloud |
 | NVIDIA (NIM) | Cloud |
 | Meta Llama API (official) | Cloud |

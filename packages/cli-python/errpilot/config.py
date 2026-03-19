@@ -27,6 +27,8 @@ DEFAULTS: Dict[str, Any] = {
     "minimax_model": "",
     "deepseek_key": "",
     "deepseek_model": "",
+    "xai_key": "",
+    "xai_model": "",
     "zai_key": "",
     "zai_model": "",
     "nvidia_key": "",

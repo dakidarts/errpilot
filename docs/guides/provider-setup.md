@@ -151,6 +151,38 @@ errpilot "error"
 
 ---
 
+### xAI (Grok)
+
+Great for fast, direct troubleshooting with Grok.
+
+**Get API Key:**
+
+1. Sign up at [console.x.ai](https://console.x.ai)
+2. Create API key
+
+**Configuration:**
+
+```bash
+errpilot config set provider xai
+errpilot config set xaiKey xai-xxxxxxxxxxxx
+errpilot config set xaiModel grok-2-latest
+```
+
+**Recommended Models:**
+
+| Model | Quality | Speed | Cost |
+|-------|---------|-------|------|
+| `grok-2-latest` | Best | Fast | Medium |
+| `grok-2-mini` | Good | Fastest | Low |
+
+**Environment Variable:**
+
+```bash
+export XAI_API_KEY=xai-xxxxxxxxxxxx
+```
+
+---
+
 ### Anthropic (Claude)
 
 Excellent for detailed explanations.
@@ -430,6 +462,9 @@ export DEEPSEEK_API_KEY=...
 
 # NVIDIA
 export NVIDIA_API_KEY=...
+
+# xAI
+export XAI_API_KEY=...
 
 # OpenAI-Compatible
 export ERRPILOT_API_KEY=...

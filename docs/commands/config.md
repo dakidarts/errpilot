@@ -147,6 +147,8 @@ This restores all settings to their default values:
 | `anthropicModel` | Anthropic model | `""` |
 | `googleKey` | Google API key | `""` |
 | `googleModel` | Google model | `""` |
+| `xaiKey` | xAI (Grok) API key | `""` |
+| `xaiModel` | xAI (Grok) model | `""` |
 
 See [Configuration Guide](../configuration.md) for all provider keys.
 
@@ -221,6 +223,7 @@ Configuration can also be set via environment variables:
 | `ZAI_API_KEY` | `zaiKey` |
 | `LLAMA_API_KEY` | `llamaKey` |
 | `NVIDIA_API_KEY` | `nvidiaKey` |
+| `XAI_API_KEY` | `xaiKey` |
 | `ERRPILOT_API_KEY` | `openaiCompatibleKey` |
 
 Environment variables take precedence over stored configuration.

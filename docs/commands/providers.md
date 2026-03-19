@@ -227,6 +227,7 @@ Note: `type: "auto"` entries are emitted only when `--auto` is enabled.
 | Kimi (Moonshot) | `kimi` | Cloud | `MOONSHOT_API_KEY` |
 | MiniMax | `minimax` | Cloud | `MINIMAX_API_KEY` |
 | DeepSeek | `deepseek` | Cloud | `DEEPSEEK_API_KEY` |
+| xAI (Grok) | `xai` | Cloud | `XAI_API_KEY` |
 | Z.ai/GLM | `zai` | Cloud | `ZAI_API_KEY` |
 | NVIDIA (NIM) | `nvidia` | Cloud | `NVIDIA_API_KEY` |
 | Meta Llama API (official) | `meta-llama` | Cloud | `LLAMA_API_KEY` |

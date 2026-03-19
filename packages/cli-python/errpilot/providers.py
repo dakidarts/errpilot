@@ -26,6 +26,7 @@ PROVIDERS: Dict[str, ProviderPreset] = {
     "google": ProviderPreset("google", "google", "Google Gemini", base_url="https://generativelanguage.googleapis.com", api_key_env="GOOGLE_API_KEY", api_key_config="google_key", model_config="google_model"),
     "mistral": ProviderPreset("mistral", "openai_compat", "Mistral", base_url="https://api.mistral.ai/v1", api_key_env="MISTRAL_API_KEY", api_key_config="mistral_key", model_config="mistral_model"),
     "deepseek": ProviderPreset("deepseek", "openai_compat", "DeepSeek", base_url="https://api.deepseek.com/v1", api_key_env="DEEPSEEK_API_KEY", api_key_config="deepseek_key", model_config="deepseek_model"),
+    "xai": ProviderPreset("xai", "openai_compat", "xAI (Grok)", base_url="https://api.x.ai/v1", api_key_env="XAI_API_KEY", api_key_config="xai_key", model_config="xai_model"),
     "alibaba": ProviderPreset("alibaba", "openai_compat", "Alibaba DashScope (Qwen)", base_url="https://dashscope.aliyuncs.com/compatible-mode/v1", api_key_env="DASHSCOPE_API_KEY", api_key_config="alibaba_key", model_config="alibaba_model"),
     "kimi": ProviderPreset("kimi", "openai_compat", "Kimi (Moonshot)", base_url="https://api.moonshot.cn/v1", api_key_env="MOONSHOT_API_KEY", api_key_config="kimi_key", model_config="kimi_model"),
     "minimax": ProviderPreset("minimax", "openai_compat", "MiniMax", base_url="https://api.minimax.chat/v1", api_key_env="MINIMAX_API_KEY", api_key_config="minimax_key", model_config="minimax_model"),

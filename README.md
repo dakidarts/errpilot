@@ -122,6 +122,7 @@ errpilot config set zaiModel <model>
 | Kimi (Moonshot) | `kimi` | `kimiKey` | `MOONSHOT_API_KEY` |
 | MiniMax | `minimax` | `minimaxKey` | `MINIMAX_API_KEY` |
 | DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` |
+| xAI (Grok) | `xai` | `xaiKey` | `XAI_API_KEY` |
 | Z.ai/GLM | `zai` | `zaiKey` | `ZAI_API_KEY` |
 | NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | Meta Llama API (official) | `meta-llama` | `llamaKey` | `LLAMA_API_KEY` |

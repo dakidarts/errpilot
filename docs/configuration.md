@@ -130,6 +130,7 @@ errpilot config reset
 | DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` | `deepseekModel` |
 | Z.ai/GLM | `zai` | `zaiKey` | `ZAI_API_KEY` | `zaiModel` |
 | NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` | `nvidiaModel` |
+| xAI (Grok) | `xai` | `xaiKey` | `XAI_API_KEY` | `xaiModel` |
 | Meta Llama API (official) | `meta-llama` | `llamaKey` | `LLAMA_API_KEY` | `llamaModel` |
 | Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` | `metaModel` |
 | Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` | `nemotronModel` |

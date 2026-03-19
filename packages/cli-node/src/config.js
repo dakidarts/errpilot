@@ -23,6 +23,7 @@ const config = new Conf({
         'kimi',
         'minimax',
         'deepseek',
+        'xai',
         'zai',
         'nvidia',
         'meta-llama',
@@ -105,6 +106,14 @@ const config = new Conf({
       default: '',
     },
     deepseekModel: {
+      type: 'string',
+      default: '',
+    },
+    xaiKey: {
+      type: 'string',
+      default: '',
+    },
+    xaiModel: {
       type: 'string',
       default: '',
     },
