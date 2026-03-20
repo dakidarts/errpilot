@@ -22,6 +22,27 @@ errpilot [options] [error...]
 
 Analyzes an error message and provides plain-English explanations with fix suggestions.
 
+### Help UX (Node + Python Parity)
+
+ErrPilot now renders a **unified themed help UI** for both CLIs:
+
+- `errpilot -h` and `errpilot --help` use rounded-box sections
+- Subcommand help is also themed, for example:
+  - `errpilot fix -h`
+  - `errpilot pilot -h`
+  - `errpilot prompts cache -h`
+- Help rows use curated command descriptions for nested paths (not generic placeholders)
+
+```bash
+# Root help
+errpilot -h
+
+# Subcommand help
+errpilot fix -h
+errpilot pilot -h
+errpilot prompts cache -h
+```
+
 ### Basic Usage
 
 ```bash
@@ -106,11 +127,13 @@ errpilot --provider openai --model gpt-4.1-mini "error"
 | Option | Description |
 |--------|-------------|
 | `-v, --version` | Show version number |
-| `-h, --help` | Display help |
+| `-h, --help` | Display themed boxed help with curated command descriptions |
 
 ---
 
 ## Subcommands
+
+All command groups and nested command paths include polished help descriptions in `-h` output.
 
 ### `errpilot run <command...>`
 

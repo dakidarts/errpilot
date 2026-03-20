@@ -112,6 +112,7 @@ errpilot fix error.log
 
 - 🧠 **Plain-English explanations** — No more deciphering cryptic errors
 - 💡 **Actionable fixes** — With real code suggestions
+- 🧭 **Unified help UX** — Themed rounded `-h` help with curated nested command guidance (Node + Python parity)
 - ⚡ **Fix Mode** — Patch + diff straight from error logs
 - 🧪 **CI-ready** — GitHub Actions annotations + JSON output
 - 🗂 **Batch mode** — Analyze many logs at once
