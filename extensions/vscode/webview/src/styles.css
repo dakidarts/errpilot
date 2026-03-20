@@ -125,11 +125,45 @@ body {
 }
 
 .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 4px 8px;
   border-radius: 4px;
   border: 1px solid var(--ep-border);
   background: var(--ep-surface);
   font-size: 12px;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: 0 0 8px;
+}
+
+.status-dot.pulse {
+  animation: dotPulse 1.2s ease-in-out infinite;
+}
+
+.status-dot.dot-success {
+  background: var(--ep-success);
+}
+
+.status-dot.dot-warning {
+  background: var(--ep-warning);
+}
+
+.status-dot.dot-busy {
+  background: var(--vscode-button-background);
+}
+
+.status-warning {
+  border-color: color-mix(in srgb, var(--ep-warning) 40%, var(--ep-border));
+}
+
+.status-success {
+  border-color: color-mix(in srgb, var(--ep-success) 40%, var(--ep-border));
 }
 
 .grid {

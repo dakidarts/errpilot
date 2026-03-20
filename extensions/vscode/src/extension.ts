@@ -83,6 +83,22 @@ const signatureDiffCache = new Map<string, { diff: string; baseDir?: string; cre
 let signaturePersistTimer: NodeJS.Timeout | null = null;
 const SIGNATURE_STATE_KEY = 'errpilot.signatureState';
 const STATUS_BAR_BRAND = '$(shield) ErrPilot';
+type ProviderUiState = {
+  state: 'checking' | 'connected' | 'warning';
+  text: string;
+  provider: string;
+  detail: string;
+  checkedAt: number;
+};
+let providerUiState: ProviderUiState = {
+  state: 'checking',
+  text: 'Connect Provider',
+  provider: '',
+  detail: 'Provider health not checked yet.',
+  checkedAt: 0,
+};
+let providerUiProbeInFlight: Promise<void> | null = null;
+let providerUiProbeTimer: NodeJS.Timeout | null = null;
 
 function getSignatureCacheConfig() {
   const cfg = vscode.workspace.getConfiguration('errpilot');
@@ -249,7 +265,11 @@ function postAll(panel: ErrPilotPanel, payload: unknown) {
 function postToOpenViews(payload: unknown) {
   ErrPilotPanel.getCurrent()?.postMessage(payload);
   sidebarProvider?.postMessage(payload);
+  settingsProvider?.postMessage(payload);
+  providersProvider?.postMessage(payload);
+  diagnosticsProvider?.postMessage(payload);
   runtimeProvider?.postMessage(payload);
+  promptsProvider?.postMessage(payload);
   if (payload && typeof payload === 'object' && (payload as any).type === 'result') {
     const metrics = getProviderMetrics();
     const hash = createHash('sha1').update(JSON.stringify(metrics)).digest('hex');
@@ -257,6 +277,157 @@ function postToOpenViews(payload: unknown) {
       lastProviderMetricsHash = hash;
       providersProvider?.postProviders();
     }
+  }
+}
+
+function getProviderLabel(providerId: string) {
+  const preset = listProviderPresets().find((item) => item.id === providerId);
+  return preset?.label || providerId || 'Provider';
+}
+
+function postProviderStateToWebview(webview: vscode.Webview) {
+  void webview.postMessage({
+    type: 'provider:state',
+    state: providerUiState.state,
+    text: providerUiState.text,
+    provider: providerUiState.provider,
+    detail: providerUiState.detail,
+    checkedAt: providerUiState.checkedAt,
+  });
+}
+
+function setProviderUiState(next: ProviderUiState) {
+  providerUiState = next;
+  postToOpenViews({
+    type: 'provider:state',
+    state: next.state,
+    text: next.text,
+    provider: next.provider,
+    detail: next.detail,
+    checkedAt: next.checkedAt,
+  });
+}
+
+function promiseWithTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout | null = null;
+  return new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+    promise.then(
+      (value) => {
+        if (timer) clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        if (timer) clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
+async function refreshProviderUiState(force = false) {
+  if (providerUiProbeInFlight && !force) return providerUiProbeInFlight;
+  providerUiProbeInFlight = (async () => {
+    let cfg: ReturnType<typeof resolveProviderConfig>;
+    try {
+      cfg = resolveProviderConfig(buildEngineOptions());
+    } catch (error: any) {
+      setProviderUiState({
+        state: 'warning',
+        text: 'Connect Provider',
+        provider: '',
+        detail: error?.message || 'Provider configuration is invalid.',
+        checkedAt: Date.now(),
+      });
+      return;
+    }
+    const providerLabel = getProviderLabel(cfg.provider);
+    if (force || providerUiState.state !== 'connected') {
+      setProviderUiState({
+        state: 'checking',
+        text: `Checking ${providerLabel}`,
+        provider: cfg.provider,
+        detail: `Verifying ${providerLabel} endpoint and model handshake...`,
+        checkedAt: Date.now(),
+      });
+    }
+
+    try {
+      if (cfg.type !== 'local' && !cfg.apiKey) {
+        setProviderUiState({
+          state: 'warning',
+          text: 'Connect Provider',
+          provider: cfg.provider,
+          detail: `${providerLabel} API key is missing.`,
+          checkedAt: Date.now(),
+        });
+        return;
+      }
+      if (cfg.provider === 'ollama') {
+        const reachable = await promiseWithTimeout(isOllamaAvailable(cfg.host), 3500, 'Ollama probe');
+        if (!reachable) {
+          setProviderUiState({
+            state: 'warning',
+            text: 'Connect Provider',
+            provider: cfg.provider,
+            detail: `Ollama endpoint not reachable at ${cfg.host || 'configured host'}.`,
+            checkedAt: Date.now(),
+          });
+          return;
+        }
+      }
+      if (cfg.provider === 'lmstudio') {
+        const reachable = await promiseWithTimeout(isLmStudioAvailable(cfg.host), 3500, 'LM Studio probe');
+        if (!reachable) {
+          setProviderUiState({
+            state: 'warning',
+            text: 'Connect Provider',
+            provider: cfg.provider,
+            detail: `LM Studio endpoint not reachable at ${cfg.host || 'configured host'}.`,
+            checkedAt: Date.now(),
+          });
+          return;
+        }
+      }
+      await promiseWithTimeout(
+        queryProvider(cfg, { system: 'You are a provider health checker.', user: 'Reply with: OK' }),
+        9000,
+        `${providerLabel} model handshake`
+      );
+      setProviderUiState({
+        state: 'connected',
+        text: `Provider: ${providerLabel}`,
+        provider: cfg.provider,
+        detail: `${providerLabel} endpoint and model responded successfully.`,
+        checkedAt: Date.now(),
+      });
+    } catch (error: any) {
+      setProviderUiState({
+        state: 'warning',
+        text: 'Connect Provider',
+        provider: cfg.provider,
+        detail: error?.message || `${providerLabel} is not reachable right now.`,
+        checkedAt: Date.now(),
+      });
+    }
+  })().finally(() => {
+    providerUiProbeInFlight = null;
+  });
+  return providerUiProbeInFlight;
+}
+
+function ensureProviderUiStateFresh(maxAgeMs = 60000) {
+  if (!providerUiState.checkedAt || Date.now() - providerUiState.checkedAt > maxAgeMs) {
+    void refreshProviderUiState();
+  } else {
+    postToOpenViews({
+      type: 'provider:state',
+      state: providerUiState.state,
+      text: providerUiState.text,
+      provider: providerUiState.provider,
+      detail: providerUiState.detail,
+      checkedAt: providerUiState.checkedAt,
+    });
   }
 }
 
@@ -2235,6 +2406,8 @@ class ErrPilotPanel {
         this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
         this.panel.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
         this.panel.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+        postProviderStateToWebview(this.panel.webview);
+        ensureProviderUiStateFresh(20000);
         postPromptTemplates(this.panel.webview);
         postPilotSnapshot();
       }
@@ -2378,6 +2551,8 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
         webviewView.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
         webviewView.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
         webviewView.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+        postProviderStateToWebview(webviewView.webview);
+        ensureProviderUiStateFresh(20000);
         postPromptTemplates(webviewView.webview);
         postPilotSnapshot();
       }
@@ -2399,6 +2574,10 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = { enableScripts: true };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'settings');
     webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'ready') {
+        postProviderStateToWebview(webviewView.webview);
+        ensureProviderUiStateFresh(20000);
+      }
       if (message?.type === 'settings:update') {
         const cfg = vscode.workspace.getConfiguration('errpilot');
         let value = message.value;
@@ -2482,6 +2661,11 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
     const settings = getSettingsSnapshot();
     const profiles = (extensionContext?.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
     void this.view.webview.postMessage({ type: 'settings:data', data: settings, profiles });
+  }
+
+  postMessage(payload: unknown) {
+    if (!this.view) return;
+    void this.view.webview.postMessage(payload);
   }
 }
 
@@ -2590,6 +2774,10 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = { enableScripts: true };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'providers');
     webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'ready') {
+        postProviderStateToWebview(webviewView.webview);
+        ensureProviderUiStateFresh(20000);
+      }
       if (message?.type === 'providers:request') {
         void this.postProviders();
         if (this.lastAutoDetect) {
@@ -2745,6 +2933,11 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     void this.view.webview.postMessage({ type: 'providers:models', provider: cfg.provider, models, message, count: models.length, cached: false });
     return models;
   }
+
+  postMessage(payload: unknown) {
+    if (!this.view) return;
+    void this.view.webview.postMessage(payload);
+  }
 }
 
 class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
@@ -2757,6 +2950,10 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = { enableScripts: true };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'diagnostics');
     webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'ready') {
+        postProviderStateToWebview(webviewView.webview);
+        ensureProviderUiStateFresh(20000);
+      }
       if (message?.type === 'diagnostics:request') {
         void this.postDiagnostics();
       }
@@ -2790,6 +2987,11 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
     this.lastReport = report;
     void this.view.webview.postMessage({ type: 'diagnostics:data', report });
   }
+
+  postMessage(payload: unknown) {
+    if (!this.view) return;
+    void this.view.webview.postMessage(payload);
+  }
 }
 
 class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
@@ -2803,6 +3005,10 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'runtime:request' || message?.type === 'runtime:refresh' || message?.type === 'ready') {
         postPilotSnapshot();
+        if (message?.type === 'ready') {
+          postProviderStateToWebview(webviewView.webview);
+          ensureProviderUiStateFresh(20000);
+        }
       }
       if (message?.type === 'runtime:openFile') {
         void openSignatureFile(message.filePath, message.line);
@@ -2873,6 +3079,10 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = { enableScripts: true };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'prompts');
     webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'ready') {
+        postProviderStateToWebview(webviewView.webview);
+        ensureProviderUiStateFresh(20000);
+      }
       if (message?.type === 'prompts:request') {
         postPromptTemplates(webviewView.webview);
       }
@@ -2904,6 +3114,11 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
   postPrompts() {
     if (!this.view) return;
     postPromptTemplates(this.view.webview);
+  }
+
+  postMessage(payload: unknown) {
+    if (!this.view) return;
+    void this.view.webview.postMessage(payload);
   }
 }
 
@@ -2937,11 +3152,13 @@ async function switchProvider(providerId: string) {
     }
     providersProvider?.postProviders();
     settingsProvider?.postSettings();
+    void refreshProviderUiState(true);
     void vscode.window.showWarningMessage(`Provider ${providerId} failed health check. Rolled back.`);
     return;
   }
   providersProvider?.postProviders();
   settingsProvider?.postSettings();
+  void refreshProviderUiState(true);
   void vscode.window.showInformationMessage(`ErrPilot provider switched to ${providerId}`);
 }
 
@@ -3295,6 +3512,14 @@ async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; 
   const options = buildEngineOptions();
   logProviderMeta('analyze request', options);
   const result = await analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false });
+  const activeProvider = resolveProviderConfig(options);
+  setProviderUiState({
+    state: 'connected',
+    text: `Provider: ${getProviderLabel(activeProvider.provider)}`,
+    provider: activeProvider.provider,
+    detail: `${getProviderLabel(activeProvider.provider)} responded to analysis request.`,
+    checkedAt: Date.now(),
+  });
   if (cwd) {
     process.chdir(prevCwd);
   }
@@ -3313,6 +3538,14 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
   const options = buildEngineOptions();
   logProviderMeta('fix request', options);
   const result = await analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false });
+  const activeProvider = resolveProviderConfig(options);
+  setProviderUiState({
+    state: 'connected',
+    text: `Provider: ${getProviderLabel(activeProvider.provider)}`,
+    provider: activeProvider.provider,
+    detail: `${getProviderLabel(activeProvider.provider)} responded to fix request.`,
+    checkedAt: Date.now(),
+  });
   if (cwd) {
     process.chdir(prevCwd);
   }
@@ -4198,6 +4431,14 @@ export function activate(context: vscode.ExtensionContext) {
             postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
           }
         }
+        if (
+          event.affectsConfiguration('errpilot.provider') ||
+          event.affectsConfiguration('errpilot.model') ||
+          event.affectsConfiguration('errpilot.apiKey') ||
+          event.affectsConfiguration('errpilot.baseUrl')
+        ) {
+          void refreshProviderUiState(true);
+        }
       })
     );
   } catch (error: any) {
@@ -4205,6 +4446,20 @@ export function activate(context: vscode.ExtensionContext) {
     outputChannel.appendLine(`[ErrPilot] UI provider initialization error: ${message}`);
     void vscode.window.showErrorMessage(`ErrPilot view initialization failed: ${message}`);
   }
+
+  void refreshProviderUiState(true);
+  if (providerUiProbeTimer) clearInterval(providerUiProbeTimer);
+  providerUiProbeTimer = setInterval(() => {
+    void refreshProviderUiState();
+  }, 120000);
+  context.subscriptions.push({
+    dispose: () => {
+      if (providerUiProbeTimer) {
+        clearInterval(providerUiProbeTimer);
+        providerUiProbeTimer = null;
+      }
+    },
+  });
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openSettings', () => {

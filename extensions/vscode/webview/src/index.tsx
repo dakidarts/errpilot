@@ -58,6 +58,13 @@ type State = {
   updateDotFadeMs: number;
   updateDotPulseEnabled: boolean;
   updateDotColors: { error?: string; warning?: string; info?: string };
+  providerStatus: {
+    state: 'checking' | 'connected' | 'warning';
+    text: string;
+    provider?: string;
+    detail?: string;
+    checkedAt?: number;
+  };
 };
 
 type MenuItem = {
@@ -119,6 +126,13 @@ const initialState: State = {
   updateDotFadeMs: 4000,
   updateDotPulseEnabled: true,
   updateDotColors: {},
+  providerStatus: {
+    state: 'warning',
+    text: 'Connect Provider',
+    provider: '',
+    detail: 'Provider not connected yet.',
+    checkedAt: 0,
+  },
 };
 
 function getDefaultSection(view: string): string {
@@ -344,6 +358,15 @@ const updateSetting = (key: string, value: any) => {
           next.workspaceTrusted = Boolean(message.trusted);
           next.trustPendingApply = Boolean(message.pendingApply);
         }
+        if (message.type === 'provider:state') {
+          next.providerStatus = {
+            state: message.state || 'warning',
+            text: message.text || 'Connect Provider',
+            provider: message.provider || '',
+            detail: message.detail || '',
+            checkedAt: typeof message.checkedAt === 'number' ? message.checkedAt : Date.now(),
+          };
+        }
         return next;
       });
     };
@@ -369,8 +392,10 @@ const updateSetting = (key: string, value: any) => {
     return () => window.removeEventListener('message', handler);
   }, []);
 
+  const busyStatus = useMemo(() => isBusyStatus(state.status), [state.status]);
+
   useEffect(() => {
-    if (state.status.toLowerCase().includes('analyzing') || state.status.toLowerCase().includes('running') || state.status.toLowerCase().includes('generating')) {
+    if (busyStatus) {
       let frame = 0;
       const id = setInterval(() => {
         frame = (frame + 1) % 4;
@@ -380,9 +405,36 @@ const updateSetting = (key: string, value: any) => {
     }
     setPulse('');
     return undefined;
-  }, [state.status]);
+  }, [busyStatus]);
 
-  const statusText = useMemo(() => `${state.status}${pulse}`, [state.status, pulse]);
+  const statusView = useMemo(() => {
+    if (busyStatus) {
+      return {
+        text: `${state.status}${pulse}`,
+        tone: 'busy',
+        detail: state.status,
+      } as const;
+    }
+    if (state.providerStatus.state === 'connected') {
+      return {
+        text: state.providerStatus.text || 'Provider Connected',
+        tone: 'success',
+        detail: state.providerStatus.detail || '',
+      } as const;
+    }
+    if (state.providerStatus.state === 'checking') {
+      return {
+        text: state.providerStatus.text || 'Checking Provider',
+        tone: 'busy',
+        detail: state.providerStatus.detail || '',
+      } as const;
+    }
+    return {
+      text: state.providerStatus.text || 'Connect Provider',
+      tone: 'warning',
+      detail: state.providerStatus.detail || '',
+    } as const;
+  }, [busyStatus, pulse, state.providerStatus, state.status]);
 
   const hasFiles = state.diffFiles.length > 0;
   const safetyScore = typeof state.fixSafetyScore === 'number' ? Math.round(state.fixSafetyScore * 100) : null;
@@ -424,7 +476,10 @@ const updateSetting = (key: string, value: any) => {
           </div>
           <div className="subtitle">Enterprise debugging, right inside VS Code</div>
         </div>
-        <div className="status">{statusText}</div>
+        <div className={`status status-${statusView.tone}`} title={statusView.detail || statusView.text}>
+          <span className={`status-dot dot-${statusView.tone} pulse`} />
+          <span>{statusView.text}</span>
+        </div>
       </header>
       <div className="workspace-shell">
         <aside className="side-nav" aria-label="ErrPilot navigation">
@@ -1528,6 +1583,13 @@ function renderSparkline(values: number[]) {
       return blocks[idx];
     })
     .join('');
+}
+
+function isBusyStatus(status: string) {
+  const text = String(status || '').toLowerCase();
+  if (!text.trim()) return false;
+  if (text === 'ready' || text === 'done' || text === 'idle') return false;
+  return /(analyzing|running|generating|summarizing|applying|probing|loading|ingesting|healing|fixing|starting|tailing|doctor|refresh|attach|stream)/.test(text);
 }
 
 function filterTerminal(text: string, errorsOnly: boolean) {
