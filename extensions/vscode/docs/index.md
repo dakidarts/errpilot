@@ -1,6 +1,6 @@
 # ErrPilot VS Code Extension
 
-**AI-powered error explainer and fixer — in your editor.**
+**Your self-healing runtime incident responder — in your editor.**
 
 The ErrPilot VS Code extension brings AI-powered error analysis and fix generation directly into your development workflow. Get instant explanations, fix suggestions, and patch previews without leaving VS Code.
 

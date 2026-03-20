@@ -67,7 +67,7 @@ from .pilot import (
 
 app = typer.Typer(
     add_completion=False,
-    help="AI-powered CLI to explain errors and suggest fixes.",
+    help="Self-healing runtime incident responder with autonomous analysis and guarded fixes.",
     epilog="Example: errpilot check build.log --severity critical",
 )
 config_app = typer.Typer(add_completion=False)
@@ -687,7 +687,7 @@ def prioritize_files(files: list[Path], language: str | None) -> list[Path]:
 def start_wave_animation(theme: str, custom_themes: dict | None = None, custom_only: bool = False) -> threading.Event:
     palette = get_theme(theme, custom_themes, custom_only)
     console = Console()
-    message = "🚀 ErrPilot — AI Error Message Translator"
+    message = "🚀 ErrPilot — Self-Healing Runtime Incident Responder"
     stop_event = threading.Event()
 
     def run() -> None:

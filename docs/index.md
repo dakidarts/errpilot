@@ -1,6 +1,6 @@
 # ErrPilot Documentation
 
-**Stop Googling Errors. Understand Them Instantly.**
+**Your Self-healing runtime incident responder.**
 
 ErrPilot is a fast CLI that turns cryptic compiler/runtime errors into clear explanations with concrete fixes. It runs locally with Ollama or across best-in-class cloud providers — and it's built for CI, batch logs, and real-world debugging.
 

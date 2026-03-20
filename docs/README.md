@@ -1,6 +1,6 @@
 # ErrPilot Documentation
 
-**Stop Googling Errors. Understand Them Instantly.**
+**Your Self-healing runtime incident responder.**
 
 This is the main documentation for ErrPilot — a fast CLI that turns cryptic compiler/runtime errors into clear explanations with concrete fixes.
 

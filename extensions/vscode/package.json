@@ -1,7 +1,7 @@
 {
   "name": "errpilot",
   "displayName": "ErrPilot",
-  "description": "AI-powered error explainer and fixer for your editor.",
+  "description": "Your self-healing runtime incident responder inside VS Code.",
   "version": "0.1.0",
   "publisher": "dakidarts",
   "engines": {

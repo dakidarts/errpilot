@@ -2,7 +2,7 @@
 
 # 🚀 ErrPilot
 
-### Stop Googling Errors. Understand Them Instantly.
+### Your Self-healing runtime incident responder.
 
 **ErrPilot turns raw errors into clear explanations and fixes — in seconds.**
 

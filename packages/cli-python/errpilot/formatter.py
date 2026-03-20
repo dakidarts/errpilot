@@ -110,9 +110,9 @@ def render_banner(theme: str = "neon", version: str = "", custom_themes: Dict[st
     console.print(f"[{palette['muted']}]{line}[/]")
     for row in art:
         console.print(f"[{palette['primary']}]{row}[/]")
-    console.print(f"[{palette['accent']}]  🚀 AI-powered CLI to explain errors and suggest fixes[/]")
+    console.print(f"[{palette['accent']}]  🚀 Self-healing runtime incident responder with guarded fixes[/]")
     console.print(f"[{palette['success']}]  ✨ Most used: python app.py 2>&1 | errpilot[/]")
-    console.print(f"[{palette['accent']}]  ERRPILOT — Stop Googling errors. Understand them instantly.[/]")
+    console.print(f"[{palette['accent']}]  ERRPILOT — Your Self-healing runtime incident responder.[/]")
     suffix = f"v{version} • " if version else ""
     console.print(f"[{palette['muted']}]  {suffix}https://github.com/dakidarts/errpilot[/]")
     console.print(f"[{palette['muted']}]{line}[/]")

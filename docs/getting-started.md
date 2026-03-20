@@ -1,6 +1,6 @@
 # Getting Started with ErrPilot
 
-**Stop Googling Errors. Understand Them Instantly.**
+**Your Self-healing runtime incident responder.**
 
 This guide will help you install ErrPilot and start analyzing errors in minutes.
 

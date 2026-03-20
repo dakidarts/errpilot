@@ -2,7 +2,7 @@
   "name": "errpilot",
   "private": true,
   "version": "1.0.0",
-  "description": "Your AI debugging companion — translate cryptic error messages into clear explanations and actionable fixes.",
+  "description": "Your self-healing runtime incident responder — autonomous intelligence for detection, diagnosis, and safe fixes.",
   "workspaces": [
     "packages/*"
   ],

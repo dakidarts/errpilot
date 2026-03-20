@@ -83,9 +83,9 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   console.log('');
   console.log(line);
   art.forEach((row) => console.log(chalk.hex(palette.primary)(row)));
-  console.log(chalk.hex(palette.accent)('  ✧ AI-powered CLI to explain errors and suggest fixes'));
+  console.log(chalk.hex(palette.accent)('  ✧ Self-healing runtime incident responder with autonomous intelligence'));
   console.log(chalk.hex(palette.success)('  ⚡︎Just Pilot It: python app.py 2>&1 | errpilot'));
-  console.log(chalk.hex(palette.accent)('  ERRPILOT — Stop Googling errors. Understand them instantly.'));
+  console.log(chalk.hex(palette.accent)('  ERRPILOT — Your Self-healing runtime incident responder.'));
   console.log(chalk.hex(palette.muted)(`  v${version} • https://github.com/dakidarts/errpilot`));
   console.log(line);
   console.log('');
@@ -1061,7 +1061,7 @@ async function probeLmStudio({ host, model, timeoutMs }) {
 
 program
   .name('errpilot')
-  .description(`  ✧ Your AI debugging companion.\n  Pipe an error or pass it as an argument to get instant help.`)
+  .description(`  ✧ Your self-healing runtime incident responder.\n  Pipe runtime signals or pass errors for autonomous triage and guarded fixes.`)
   .addHelpText('afterAll', '\nAliases:\n  ep → errpilot\n')
   .showSuggestionAfterError(true)
   .version(version, '-v, --version')
@@ -1161,7 +1161,7 @@ program
         console.log(chalk.dim(sampleError));
         console.log('');
         if (shouldRenderBanner(options)) {
-          waveStop = startWaveAnimation('✧ ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
+          waveStop = startWaveAnimation('✧ ErrPilot — Self-Healing Runtime Incident Responder', { theme: options.theme, customThemes, customThemesOnly });
         }
         const result = await analyzeErrorDetailed(sampleError, { ...options, noSpinner: true });
         if (waveStop) waveStop();
@@ -1193,7 +1193,7 @@ program
 
       if (!errorText) {
         console.log('');
-        console.log(chalk.bold.white('  ✦ ErrPilot') + chalk.dim(' — AI Error Message Translator'));
+        console.log(chalk.bold.white('  ✦ ErrPilot') + chalk.dim(' — Self-Healing Runtime Incident Responder'));
         console.log('');
         console.log(chalk.white('  Usage:'));
         console.log(chalk.cyan('    errpilot "TypeError: unsupported operand type(s)"'));
@@ -1212,7 +1212,7 @@ program
         ? await buildContextFromPaths({ paths: contextPaths, baseDir: process.cwd(), options })
         : null;
       if (shouldRenderBanner(options)) {
-        waveStop = startWaveAnimation('✧ ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
+        waveStop = startWaveAnimation('✧ ErrPilot — Self-Healing Runtime Incident Responder', { theme: options.theme, customThemes, customThemesOnly });
       }
       const securityNote = options.security
         ? 'Security mode: Focus on defensive security hardening and safe fixes.'
@@ -2534,7 +2534,7 @@ program
           ? `${extraContext}\n\n${contextInfo.contextText}${securityNote}`
           : `${extraContext}${securityNote}`;
         if (shouldRenderBanner(options)) {
-          waveStop = startWaveAnimation('✧ ErrPilot — AI Error Message Translator', { theme: options.theme, customThemes, customThemesOnly });
+          waveStop = startWaveAnimation('✧ ErrPilot — Self-Healing Runtime Incident Responder', { theme: options.theme, customThemes, customThemesOnly });
         }
         const analysisOptions = { ...options, extraContext: mergedContext, ...(waveStop ? { noSpinner: true } : {}) };
 

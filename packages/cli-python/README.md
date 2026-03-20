@@ -1,6 +1,6 @@
 # ErrPilot (Python CLI)
 
-AI-powered CLI to explain errors and suggest fixes.
+Self-healing runtime incident responder for autonomous diagnosis and guarded fixes.
 
 ## Install (local dev)
 
