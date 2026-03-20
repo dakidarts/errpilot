@@ -363,6 +363,65 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "context_lines": "Max lines per snippet for context",
     "context_max_files": "Max files to include for context",
     "context_max_bytes": "Max file size (bytes) for full context",
+    "workspace": "Workspace root for runtime state",
+    "source": "Source descriptor (repeatable): docker://, k8s://, journal://, or file path",
+    "limit": "Number of events/clusters to show",
+    "severity": "Filter by severity (critical|error|warning)",
+    "live": "Follow a source file continuously and stream incident feed",
+    "from_start": "In live mode, start from file beginning",
+    "poll_interval": "Polling interval for live/watch mode",
+    "tail_lines": "Number of lines to pull from adapter sources",
+    "ai": "Enable AI root-cause enrichment for runtime output",
+    "group": "Grouping mode (none|root-cause)",
+    "slo_target": "SLO target percentage used for burn-rate signal",
+    "slo_window_hours": "Lookback window (hours) for SLO signal",
+    "daemon": "Run pilot as detached background watcher",
+    "follow": "Continuously follow appended input data",
+    "ai_group": "Use semantic root-cause grouping for ingested events",
+    "semantic_merge_threshold": "Semantic merge threshold (0-1)",
+    "semantic_lexical_threshold": "Lexical fallback merge threshold (0-1)",
+    "semantic_embedding_threshold": "Embedding similarity floor for merges (0-1)",
+    "provider_embeddings": "Use provider-backed embeddings for semantic grouping",
+    "embedding_model": "Embedding model override",
+    "embedding_cache_ttl_hours": "Embedding cache TTL in hours",
+    "embedding_cache_max": "Maximum cached embedding entries",
+    "quiet": "Suppress per-event stream lines",
+    "query": "Error text to match against team memory",
+    "pid": "Attach to a specific process id",
+    "list_only": "List attachable workspace processes and exit",
+    "auto_analyze": "Auto-analyze ingested runtime incidents",
+    "autopatch": "Enable guarded one-click autopatch loop for live incidents",
+    "autopatch_policy": "Autopatch policy profile (strict|balanced|aggressive)",
+    "autopatch_max_lines": "Override max changed lines for autopatch",
+    "autopatch_max_attempts": "Override max autopatch attempts per fingerprint",
+    "autopatch_min_confidence": "Override minimum autopatch confidence (0-1)",
+    "simple": "Explain root cause in concise on-call mode",
+    "why_confidence": "Explain confidence calibration deltas",
+    "repro": "Prioritize a minimal reproducible failing test",
+    "test_first": "Generate failing test before patch plan",
+    "risk": "Include diff risk hotspot analysis",
+    "rollback_plan": "Include rollback planning steps",
+    "verify": "Temporarily apply preview diff, run validation command, then rollback",
+    "verify_timeout": "Verification command timeout in seconds",
+    "gist": "Publish shared incident report via GitHub gist",
+    "top_k": "Top K similar memory matches",
+    "recommend": "Include continuous learning recommendations",
+    "fail_known": "Fail CI when recurring known fingerprints are detected",
+    "baseline": "Git baseline ref used for recurring fingerprint compare",
+}
+
+HELP_ARGUMENT_DESCRIPTIONS: dict[str, str] = {
+    "source": "Source log file path",
+    "sources": "One or more source descriptors/log files",
+    "incident_id": "Runtime incident id from pilot store",
+    "target": "Use `last-error` or a specific runtime event id",
+    "input": "Incident source (file path, URL, or raw payload)",
+    "maybe_input": "Optional second token for `incident from <source>` form",
+    "adapter": "Adapter type: docker, journal, or k8s",
+    "query": "Search query text",
+    "inputs": "One or more input log files (`-` for stdin)",
+    "command": "Command to execute and analyze",
+    "log_file": "Runtime log file to analyze",
 }
 
 def _fallback_description(name: str, path: list[str] | None = None, kind: str = "command") -> str:
@@ -433,7 +492,11 @@ def _flags_label(option_info: Any, param_name: str, annotation: Any) -> str:
         return label
     if "<" in label and ">" in label:
         return label
-    suffix = f"<{param_name.replace('_', '-')}{'...' if _is_list_annotation(annotation) else ''}>"
+    metavar = str(getattr(option_info, "metavar", "") or "").strip()
+    if metavar:
+        suffix = f"<{metavar}{'...' if _is_list_annotation(annotation) and not metavar.endswith('...') else ''}>"
+    else:
+        suffix = f"<{param_name.replace('_', '-')}{'...' if _is_list_annotation(annotation) else ''}>"
     return f"{label} {suffix}"
 
 
@@ -449,7 +512,8 @@ def _usage_for_path(path: list[str], callback: Optional[Any]) -> str:
             continue
         name = parameter.name.replace("_", "-")
         required = getattr(default, "default", None) is ...
-        tokens.append(f"<{name}>" if required else f"<{name}>")
+        marker = f"{name}{'...' if _is_list_annotation(parameter.annotation) else ''}"
+        tokens.append(f"<{marker}>" if required else f"[{marker}]")
     return f"Usage: {base} [options]{(' ' + ' '.join(tokens)) if tokens else ''}"
 
 
@@ -471,7 +535,7 @@ def _rows_for_callback(callback: Optional[Any]) -> tuple[list[tuple[str, str]], 
         elif info_type == "ArgumentInfo":
             arg_name = parameter.name.replace("_", "-")
             label = f"<{arg_name}>"
-            desc = str(getattr(default, "help", "") or "")
+            desc = str(getattr(default, "help", "") or HELP_ARGUMENT_DESCRIPTIONS.get(parameter.name, ""))
             if not desc:
                 desc = f"{arg_name.replace('-', ' ').capitalize()} argument"
             argument_rows.append((label, desc))
@@ -4396,7 +4460,7 @@ def patch_preview(
 
 @memory_app.command("suggest")
 def memory_suggest(
-    query: str = typer.Option(..., "--for"),
+    query: str = typer.Option(..., "--for", metavar="error"),
     top_k: int = typer.Option(5, "--top-k"),
     recommend: bool = typer.Option(True, "--recommend/--no-recommend"),
     json_out: bool = typer.Option(False, "--json"),
