@@ -457,6 +457,16 @@ function setStatusAll(panel: ErrPilotPanel, text: string) {
   updateWorkStatus(text);
 }
 
+async function focusSettingsView() {
+  await vscode.commands.executeCommand('workbench.view.extension.errpilot');
+  try {
+    await vscode.commands.executeCommand('errpilot.settings.focus');
+  } catch {
+    // Fallback when generated focus command is unavailable.
+  }
+  settingsProvider?.postSettings();
+}
+
 function logDebug(message: string) {
   if (!outputChannel) return;
   const cfg = vscode.workspace.getConfiguration('errpilot');
@@ -4349,12 +4359,17 @@ export function activate(context: vscode.ExtensionContext) {
 
   statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusItem.text = STATUS_BAR_BRAND;
-  statusItem.command = 'errpilot.openPanel';
+  statusItem.command = 'errpilot.openSettings';
   statusItem.show();
   context.subscriptions.push(statusItem);
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openPanel', () => {
       ErrPilotPanel.createOrShow(context);
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.openSettings', async () => {
+      await focusSettingsView();
     })
   );
 
@@ -4460,13 +4475,6 @@ export function activate(context: vscode.ExtensionContext) {
       }
     },
   });
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('errpilot.openSettings', () => {
-      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
-      settingsProvider?.postSettings();
-    })
-  );
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openProviders', () => {

@@ -1251,7 +1251,7 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card" data-section="overview">
           <div className="card-title">Recent Runs</div>
-          <pre className="mono">{state.recent}</pre>
+          {renderRecentRuns(state.recent)}
         </div>
         <div className="card interactive" data-section="signatures" data-pulse="signatures">
           <div className="card-title">Error Signatures {renderNewDot(state.recentUpdates, 'signatures', state.updateDotFadeMs, state.updateDotPulseEnabled, 'error', state.updateDotColors)}</div>
@@ -1466,9 +1466,6 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
           <span className="hint" tabIndex={0} title={help}>?</span>
         )}
       </span>
-      {help && (
-        <span className="inline-help">{help}</span>
-      )}
       <input
         type={type}
         value={value}
@@ -1522,9 +1519,6 @@ function renderToggle(
           </button>
         )}
       </span>
-      {help && (
-        <span className="inline-help">{help}</span>
-      )}
       <input
         type="checkbox"
         checked={value}
@@ -1554,9 +1548,6 @@ function renderSlider(
           <span className="hint" tabIndex={0} title={help}>?</span>
         )}
       </span>
-      {help && (
-        <span className="inline-help">{help}</span>
-      )}
       <input
         type="range"
         min={min}
@@ -1729,6 +1720,40 @@ function collectTags(items: Array<{ tags?: string[] }>) {
     (item.tags || []).forEach((tag) => set.add(tag));
   }
   return Array.from(set).sort();
+}
+
+type RecentRunTone = 'success' | 'failed' | 'pending' | 'warning' | 'neutral';
+
+function classifyRecentRunTone(line: string): RecentRunTone {
+  const text = line.toLowerCase();
+  if (/(fail|error|rollback)/.test(text)) return 'failed';
+  if (/(warn|skip|partial)/.test(text)) return 'warning';
+  if (/(running|starting|analyzing|generating|probing|summarizing|tail|watch|attach|apply)/.test(text)) return 'pending';
+  if (/(done|success|ok|passed|applied|connected)/.test(text)) return 'success';
+  return 'neutral';
+}
+
+function renderRecentRuns(text: string) {
+  const lines = String(text || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (!lines.length) {
+    return <pre className="mono">No runs yet.</pre>;
+  }
+  return (
+    <ul className="recent-list">
+      {lines.map((line, idx) => {
+        const tone = classifyRecentRunTone(line);
+        return (
+          <li key={`${line}-${idx}`} className={`recent-item recent-${tone}`}>
+            <span className={`recent-dot recent-dot-${tone}`} />
+            <span className="recent-text">{line}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 function filterPrompts(

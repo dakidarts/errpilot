@@ -1,11 +1,14 @@
 :root {
   color-scheme: light dark;
+  --ep-accent: #128337;
+  --ep-accent-contrast: #ffffff;
+  --ep-pending: #2563eb;
   --ep-bg: var(--vscode-editor-background);
   --ep-surface: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, var(--vscode-editor-background)));
   --ep-surface-muted: color-mix(in srgb, var(--ep-surface) 84%, var(--ep-bg));
   --ep-border: var(--vscode-panel-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.35)));
   --ep-muted: var(--vscode-descriptionForeground);
-  --ep-focus: var(--vscode-focusBorder, var(--vscode-button-background));
+  --ep-focus: var(--ep-accent);
   --ep-danger: var(--vscode-errorForeground, #d13438);
   --ep-warning: var(--vscode-editorWarning-foreground, #b89500);
   --ep-success: var(--vscode-testing-iconPassed, #388a34);
@@ -155,7 +158,7 @@ body {
 }
 
 .status-dot.dot-busy {
-  background: var(--vscode-button-background);
+  background: var(--ep-accent);
 }
 
 .status-warning {
@@ -280,11 +283,11 @@ body {
 }
 
 .setting input[type="checkbox"] {
-  accent-color: var(--vscode-button-background);
+  accent-color: var(--ep-accent);
 }
 
 .setting input[type="range"] {
-  accent-color: var(--vscode-button-background);
+  accent-color: var(--ep-accent);
 }
 
 .setting input[type="range"]:focus-visible {
@@ -319,27 +322,11 @@ body {
   cursor: help;
 }
 
-.inline-help {
-  display: none;
-  font-size: 11px;
-  color: var(--ep-muted);
-  opacity: 0;
-  transform: translateY(-2px);
-  transition: opacity 160ms ease, transform 160ms ease;
-}
-
-.setting:has(.hint:hover) .inline-help,
-.setting:has(.hint:focus-visible) .inline-help {
-  display: block;
-  opacity: 1;
-  transform: translateY(0);
-}
-
 .link-chip {
   align-self: flex-start;
   border: 1px solid var(--ep-border);
   background: transparent;
-  color: var(--vscode-textLink-foreground);
+  color: var(--ep-accent);
   font-size: 11px;
   padding: 3px 8px;
   border-radius: 4px;
@@ -350,8 +337,8 @@ body {
 }
 
 .link-chip:hover {
-  border-color: var(--vscode-textLink-foreground);
-  background: color-mix(in srgb, var(--vscode-textLink-foreground) 8%, transparent);
+  border-color: var(--ep-accent);
+  background: color-mix(in srgb, var(--ep-accent) 10%, transparent);
 }
 
 .link-chip:active {
@@ -402,7 +389,7 @@ body {
   height: 6px;
   border-radius: 999px;
   margin-left: 6px;
-  background: var(--vscode-button-background);
+  background: var(--ep-accent);
   box-shadow: none;
 }
 
@@ -435,7 +422,7 @@ body {
 }
 
 .new-dot.dot-info {
-  background: var(--vscode-button-background);
+  background: var(--ep-accent);
   box-shadow: none;
 }
 
@@ -548,8 +535,8 @@ body {
 }
 
 .runtime-cluster.active {
-  border-color: var(--vscode-button-background);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vscode-button-background) 40%, transparent);
+  border-color: var(--ep-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ep-accent) 40%, transparent);
 }
 
 .runtime-cluster-head {
@@ -625,8 +612,8 @@ body {
 }
 
 .prompt-item.active {
-  border-color: var(--vscode-button-background);
-  box-shadow: 0 0 0 1px var(--vscode-button-background);
+  border-color: var(--ep-accent);
+  box-shadow: 0 0 0 1px var(--ep-accent);
 }
 
 .prompt-title {
@@ -656,13 +643,13 @@ body {
 }
 
 .prompt-tag.active {
-  border-color: var(--vscode-button-background);
-  color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background);
+  border-color: var(--ep-accent);
+  color: var(--ep-accent-contrast);
+  background: var(--ep-accent);
 }
 
 .prompt-tag:hover {
-  border-color: var(--vscode-button-background);
+  border-color: var(--ep-accent);
 }
 
 .prompt-actions {
@@ -778,7 +765,7 @@ body {
 
 .sig-chart-fill {
   height: 100%;
-  background: var(--vscode-button-background);
+  background: var(--ep-accent);
 }
 
 .sig-chart-count {
@@ -801,7 +788,7 @@ body {
 }
 
 .provider-item.active {
-  border-color: var(--vscode-button-background);
+  border-color: var(--ep-accent);
 }
 
 .provider-meta {
@@ -833,7 +820,7 @@ body {
   border-radius: 999px;
   border: 1px solid var(--vscode-panel-border);
   color: var(--vscode-foreground);
-  background: color-mix(in srgb, var(--vscode-button-background) 20%, transparent);
+  background: color-mix(in srgb, var(--ep-accent) 20%, transparent);
 }
 
 .provider-perf-line {
@@ -843,7 +830,7 @@ body {
 .provider-sparkline {
   font-family: var(--vscode-editor-font-family, ui-monospace);
   letter-spacing: 1px;
-  color: var(--vscode-charts-blue, #3b82f6);
+  color: var(--ep-accent);
 }
 
 .provider-actions {
@@ -1143,8 +1130,8 @@ body {
 }
 
 button {
-  background: var(--vscode-button-background);
-  color: var(--vscode-button-foreground);
+  background: var(--ep-accent);
+  color: var(--ep-accent-contrast);
   border: 1px solid transparent;
   padding: 6px 12px;
   border-radius: 4px;
@@ -1192,6 +1179,71 @@ button:focus-visible {
 .side-nav .nav-item.active {
   background: color-mix(in srgb, var(--ep-focus) 10%, var(--ep-bg));
   border-color: color-mix(in srgb, var(--ep-focus) 40%, var(--ep-border));
+}
+
+.recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recent-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--ep-border);
+  border-radius: 4px;
+  background: var(--ep-surface-muted);
+}
+
+.recent-text {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recent-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: 0 0 8px;
+}
+
+.recent-success {
+  border-left-color: var(--ep-success);
+}
+
+.recent-success .recent-dot {
+  background: var(--ep-success);
+}
+
+.recent-failed {
+  border-left-color: var(--ep-danger);
+}
+
+.recent-failed .recent-dot {
+  background: var(--ep-danger);
+}
+
+.recent-warning {
+  border-left-color: var(--ep-warning);
+}
+
+.recent-warning .recent-dot {
+  background: var(--ep-warning);
+}
+
+.recent-pending {
+  border-left-color: var(--ep-pending);
+}
+
+.recent-pending .recent-dot {
+  background: var(--ep-pending);
 }
 
 .link-chip:focus-visible,
