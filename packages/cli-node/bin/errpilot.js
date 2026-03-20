@@ -19,7 +19,7 @@ import { extractErrorBlocks } from '../src/batch.js';
 import { summarizeAnalyses } from '../src/summary.js';
 import { extractLocation, buildAnnotation } from '../src/ci.js';
 import { readFile, stat } from 'node:fs/promises';
-import { writeFileSync, readFileSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -398,6 +398,123 @@ function buildAdapterCommand(adapter, target, tailLines = 500, follow = false) {
     return { cmd: 'kubectl', args };
   }
   throw new Error(`Unknown adapter: ${adapter}`);
+}
+
+function parsePilotSourceDescriptor(value = '') {
+  const text = String(value || '').trim();
+  if (!text) return null;
+  if (text.startsWith('docker://')) return { kind: 'adapter', adapter: 'docker', target: text.slice('docker://'.length), source: text };
+  if (text.startsWith('k8s://')) return { kind: 'adapter', adapter: 'k8s', target: text.slice('k8s://'.length), source: text };
+  if (text.startsWith('journal://')) return { kind: 'adapter', adapter: 'journal', target: text.slice('journal://'.length), source: text };
+  return { kind: 'file', path: text, source: text };
+}
+
+function listWorkspaceRuntimeEvents(workspaceRoot = process.cwd(), limit = 5000) {
+  const events = getRuntimeEvents({ workspaceRoot, limit: Math.max(50, Number(limit) || 5000) });
+  return [...events].reverse();
+}
+
+function findIncidentEventById(incidentId, workspaceRoot = process.cwd()) {
+  const pool = listWorkspaceRuntimeEvents(workspaceRoot, 5000);
+  return pool.find((item) => item.id === incidentId) || null;
+}
+
+function summarizeSpikeWindows(events = []) {
+  const byHour = new Map();
+  for (const event of events) {
+    const ts = String(event.ts || '');
+    const bucket = ts.length >= 13 ? `${ts.slice(0, 13)}:00:00Z` : 'unknown';
+    byHour.set(bucket, (byHour.get(bucket) || 0) + 1);
+  }
+  const windows = [...byHour.entries()].map(([hour, count]) => ({ hour, count })).sort((a, b) => b.count - a.count);
+  if (!windows.length) return [];
+  const avg = windows.reduce((acc, item) => acc + item.count, 0) / windows.length;
+  return windows.filter((item) => item.count >= Math.max(2, Math.ceil(avg * 1.8))).slice(0, 5);
+}
+
+function collectDeployHints({ firstSeen, lastSeen }) {
+  if (!firstSeen && !lastSeen) return [];
+  const args = ['log', '--pretty=format:%h|%ad|%s', '--date=iso'];
+  if (firstSeen) args.push(`--since=${firstSeen}`);
+  if (lastSeen) args.push(`--until=${lastSeen}`);
+  args.push('-n', '6');
+  const run = spawnSync('git', args, { encoding: 'utf8' });
+  if (run.status !== 0 || !run.stdout.trim()) return [];
+  return run.stdout
+    .split('\n')
+    .map((line) => {
+      const [sha = '', ts = '', ...rest] = line.split('|');
+      const subject = rest.join('|').trim();
+      return { sha: sha.trim(), ts: ts.trim(), subject };
+    })
+    .filter((item) => item.sha && item.subject);
+}
+
+function buildIncidentTimeline(incidentId, workspaceRoot = process.cwd()) {
+  const target = findIncidentEventById(incidentId, workspaceRoot);
+  if (!target) {
+    throw new Error(`Incident id not found: ${incidentId}`);
+  }
+  const allEvents = listWorkspaceRuntimeEvents(workspaceRoot, 5000);
+  const semanticKey = buildSemanticClusterKey(target.rootCause || target.message || target.block || '');
+  const related = allEvents.filter((item) => (
+    item.id === target.id
+    || item.fingerprint === target.fingerprint
+    || buildSemanticClusterKey(item.rootCause || item.message || item.block || '') === semanticKey
+  ));
+  const ordered = [...related].sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
+  const firstSeen = ordered[0]?.ts || target.ts;
+  const lastSeen = ordered[ordered.length - 1]?.ts || target.ts;
+  const spikes = summarizeSpikeWindows(ordered);
+  const locationSet = new Set();
+  const sourceSet = new Set();
+  const severityRank = { warning: 1, error: 2, critical: 3 };
+  let highest = 'warning';
+  for (const event of ordered) {
+    if (event.location?.file) locationSet.add(String(event.location.file));
+    sourceSet.add(String(event.source || 'unknown'));
+    if ((severityRank[event.severity] || 0) > (severityRank[highest] || 0)) highest = event.severity;
+  }
+  const deployHints = collectDeployHints({ firstSeen, lastSeen });
+  return {
+    incidentId,
+    firstSeen,
+    lastSeen,
+    occurrences: ordered.length,
+    spikes,
+    deployHints,
+    blastRadius: {
+      sources: sourceSet.size,
+      files: locationSet.size,
+      highestSeverity: highest,
+      uniqueSources: [...sourceSet].slice(0, 20),
+      touchedFiles: [...locationSet].slice(0, 20),
+    },
+    rootCause: target.rootCause || '',
+    suggestion: target.suggestion || '',
+    target,
+  };
+}
+
+function buildRollbackPlan(diffBody = '') {
+  const files = getTouchedDiffPaths(diffBody || '');
+  return {
+    files,
+    steps: [
+      'Save patch artifact: errpilot patch preview <incident-id> --json > patch-preview.json',
+      'Apply patch in a feature branch and validate test/lint gates.',
+      'If rollback is needed, reverse the patch with: git apply -R <patch-file>',
+      'If branch is dirty, restore only touched files from backup/snapshot.',
+    ],
+  };
+}
+
+function redactReportText(text = '', { redactEmails = false } = {}) {
+  let out = String(text || '');
+  out = out.replace(/\b(sk|rk|pk|ghp|xoxb|xoxp|AKIA|AIza)[A-Za-z0-9_\-]{8,}\b/g, '[REDACTED_SECRET]');
+  out = out.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[REDACTED_IP]');
+  if (redactEmails) out = out.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]');
+  return out;
 }
 
 function parseUnifiedDiff(diffBody) {
@@ -2014,6 +2131,37 @@ memoryCmd
   });
 
 memoryCmd
+  .command('suggest')
+  .description('Suggest similar past fixes with acceptance hints')
+  .requiredOption('--for <error>', 'Error text to match against team memory')
+  .option('-k, --top-k <n>', 'Top K results', parseInt, 5)
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const query = String(options.for || '').trim();
+    if (!query) {
+      throw new Error('Missing --for "<error>" query.');
+    }
+    const topK = Number(options.topK) || 5;
+    const hits = searchSimilarFixes(query, { rootDir: process.cwd(), topK });
+    const stats = getTeamMemoryStats({ rootDir: process.cwd() });
+    if (options.json) {
+      console.log(JSON.stringify({ query, stats, hits }, null, 2));
+      return;
+    }
+    if (!hits.length) {
+      console.log('No similar past fixes found.');
+      return;
+    }
+    console.log(chalk.bold('\n🧠 Memory Suggestions'));
+    console.log(`Query: ${query}`);
+    console.log(`Team acceptance: ${Math.round((stats.acceptanceRate || 0) * 100)}% (${stats.accepted}/${stats.total || 0})`);
+    hits.forEach((item, idx) => {
+      console.log(`${idx + 1}. [${item.outcome}] score=${item.score} ${item.signature || '(no signature)'}`);
+      if (item.summary) console.log(chalk.dim(`   ${item.summary.slice(0, 180)}`));
+    });
+  });
+
+memoryCmd
   .command('record')
   .description('Manually record an accepted/rejected fix outcome')
   .requiredOption('--signature <text>', 'Fix signature')
@@ -2032,6 +2180,79 @@ memoryCmd
       model: options.model || 'unknown',
     }, { rootDir: process.cwd() });
     formatSuccess(`Recorded memory entry ${entry.id}`);
+  });
+
+// ─── Patch Preview Command ──────────────────────────────
+
+const patchCmd = program
+  .command('patch')
+  .description('Patch workflows for incident-driven preview and risk planning');
+
+patchCmd
+  .command('preview <incidentId>')
+  .description('Preview generated patch from incident id with risk hotspots and rollback plan')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--risk', 'Include risk hotspot analysis')
+  .option('--rollback-plan', 'Include rollback plan')
+  .option('--provider <provider>', 'LLM provider')
+  .option('--model <model>', 'LLM model')
+  .option('--api-key <key>', 'Override API key')
+  .option('--base-url <url>', 'Override API base URL')
+  .option('--json', 'Output JSON')
+  .action(async (incidentId, options) => {
+    const workspaceRoot = path.resolve(options.workspace || process.cwd());
+    const event = findIncidentEventById(incidentId, workspaceRoot);
+    if (!event?.block) {
+      throw new Error(`Incident id not found: ${incidentId}`);
+    }
+    const result = await analyzeFixDetailed(event.block, {
+      ...options,
+      noSpinner: true,
+    });
+    const diff = extractDiff(result.raw) || '';
+    const diffBody = diff ? diff.split('\n').slice(1).join('\n').trim() : '';
+    const risk = options.risk ? (diffBody ? buildDiffIntelligence(diffBody) : { summary: { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0 }, hotspots: [], hunks: [] }) : null;
+    const rollback = options.rollbackPlan ? buildRollbackPlan(diffBody) : null;
+    const payload = {
+      incidentId,
+      message: event.message,
+      rootCause: event.rootCause || '',
+      suggestion: event.suggestion || '',
+      diff,
+      risk,
+      rollbackPlan: rollback,
+    };
+    if (options.json) {
+      console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+    console.log(chalk.bold('\n🧩 Patch Preview'));
+    console.log(`Incident: ${incidentId}`);
+    console.log(`Message: ${event.message}`);
+    if (event.rootCause) console.log(`Root Cause: ${event.rootCause}`);
+    if (event.suggestion) console.log(`One-line Fix: ${event.suggestion}`);
+    console.log('');
+    if (diff) {
+      console.log(diff);
+    } else {
+      formatWarning('No diff section produced by provider output.');
+    }
+    if (risk) {
+      console.log(chalk.bold('\n⚠️ Risk Hotspots'));
+      console.log(`Hunks: ${risk.summary.totalHunks} • high: ${risk.summary.highRisk} • medium: ${risk.summary.mediumRisk} • low: ${risk.summary.lowRisk}`);
+      for (const hotspot of (risk.hotspots || []).slice(0, 8)) {
+        console.log(`- [${hotspot.risk}] ${hotspot.file || 'unknown'}:${hotspot.line || '?'} ${hotspot.summary || ''}`);
+      }
+    }
+    if (rollback) {
+      console.log(chalk.bold('\n↩ Rollback Plan'));
+      rollback.steps.forEach((step, idx) => {
+        console.log(`${idx + 1}. ${step}`);
+      });
+      if (rollback.files.length) {
+        console.log(chalk.dim(`Touched files: ${rollback.files.join(', ')}`));
+      }
+    }
   });
 
 // ─── Run Command ─────────────────────────────────────────
@@ -3643,9 +3864,14 @@ const pilotCmd = program
 pilotCmd
   .command('start [sources...]')
   .description('Start runtime ingestion from logs/stdin (optionally daemonized)')
+  .option('--source <uri>', 'Source descriptor (repeatable): docker://, k8s://, journal://, or file path', (value, acc = []) => {
+    acc.push(value);
+    return acc;
+  }, [])
   .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
   .option('--daemon', 'Run as detached background watcher')
   .option('--follow', 'Keep following appended log data in foreground mode')
+  .option('--tail-lines <n>', 'When using adapter sources, number of log lines to pull', parseInt, 500)
   .option('--from-start', 'Read full files before tailing (default starts from end)')
   .option('--poll-interval <ms>', 'Polling interval for followed files', parseInt, 1500)
   .option('--max-blocks <n>', 'Max error blocks detected per ingest chunk', parseInt, 25)
@@ -3663,9 +3889,16 @@ pilotCmd
     try {
       const jsonOut = Boolean(options.json || program.opts().json);
       const workspaceRoot = path.resolve(options.workspace || process.cwd());
-      const sourceList = Array.isArray(sources) ? sources.filter(Boolean) : [];
+      const positional = Array.isArray(sources) ? sources.filter(Boolean) : [];
+      const optionSources = Array.isArray(options.source) ? options.source.filter(Boolean) : [];
+      const sourceList = [...positional, ...optionSources];
+      const parsedSources = sourceList.map((item) => parsePilotSourceDescriptor(item));
+      const hasAdapterSources = parsedSources.some((item) => item?.kind === 'adapter');
 
       if (options.daemon) {
+        if (hasAdapterSources) {
+          throw new Error('Daemon mode with adapter URIs is not supported via `pilot start`. Use `errpilot pilot stream <adapter> <target>` for live adapter ingestion.');
+        }
         const cliPath = process.argv[1];
         const args = [cliPath, 'pilot', 'watch', ...sourceList, '--workspace', workspaceRoot];
         if (options.pollInterval) args.push('--poll-interval', String(options.pollInterval));
@@ -3703,10 +3936,26 @@ pilotCmd
 
       const ingestedEvents = [];
       if (sourceList.length > 0) {
-        for (const source of sourceList) {
-          const data = await readFile(source, 'utf8');
+        for (const desc of parsedSources) {
+          if (!desc) continue;
+          let data = '';
+          let sourceLabel = desc.source;
+          if (desc.kind === 'adapter') {
+            const resolved = buildAdapterCommand(desc.adapter, desc.target, options.tailLines, false);
+            const run = spawnSync(resolved.cmd, resolved.args, { encoding: 'utf8' });
+            if (run.status !== 0) {
+              const detail = run.stderr || run.stdout || `${resolved.cmd} exited ${run.status}`;
+              throw new Error(detail.trim());
+            }
+            data = `${run.stdout || ''}\n${run.stderr || ''}`.trim();
+            sourceLabel = `${desc.adapter}:${desc.target || 'default'}`;
+          } else {
+            data = await readFile(desc.path, 'utf8');
+            sourceLabel = desc.path;
+          }
+          if (!data.trim()) continue;
           let events = analyzeRuntimeText(data, {
-            source,
+            source: sourceLabel,
             maxBlocks: options.maxBlocks,
           });
           if (options.aiGroup) {
@@ -3747,6 +3996,9 @@ pilotCmd
       }, { workspaceRoot });
 
       if (options.follow) {
+        if (hasAdapterSources) {
+          throw new Error('Follow mode with adapter URIs is not supported via `pilot start`. Use `errpilot pilot stream <adapter> <target>`.');
+        }
         const cursors = {};
         for (const source of sourceList) {
           try {
@@ -4255,6 +4507,108 @@ program
         console.log(chalk.dim(`    ${event.source} • ${event.ts}`));
       }
       console.log('');
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+program
+  .command('timeline <incidentId>')
+  .description('Show incident timeline: first seen, spikes, deploy hints, and blast radius')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--json', 'Output structured JSON')
+  .action((incidentId, options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const timeline = buildIncidentTimeline(incidentId, workspaceRoot);
+      if (jsonOut) {
+        console.log(JSON.stringify(timeline, null, 2));
+        return;
+      }
+      console.log('');
+      console.log(chalk.bold.white('  🕒 Incident Timeline'));
+      console.log(chalk.dim('  ─'.repeat(26)));
+      console.log(`  Incident: ${incidentId}`);
+      console.log(`  First Seen: ${timeline.firstSeen || 'n/a'}`);
+      console.log(`  Last Seen: ${timeline.lastSeen || 'n/a'}`);
+      console.log(`  Occurrences: ${timeline.occurrences}`);
+      console.log(`  Highest Severity: ${timeline.blastRadius.highestSeverity}`);
+      console.log(`  Blast Radius: ${timeline.blastRadius.sources} source(s), ${timeline.blastRadius.files} file(s)`);
+      if (timeline.spikes.length) {
+        console.log('');
+        console.log(chalk.bold('  Frequency Spikes'));
+        timeline.spikes.forEach((item) => {
+          console.log(`  - ${item.hour}: ${item.count} events`);
+        });
+      }
+      if (timeline.deployHints.length) {
+        console.log('');
+        console.log(chalk.bold('  Deploy Correlation Hints'));
+        timeline.deployHints.forEach((item) => {
+          console.log(`  - ${item.sha} ${item.ts} ${item.subject}`);
+        });
+      }
+      console.log('');
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+program
+  .command('share <incidentId>')
+  .description('Export redacted incident report + fix plan (optionally as gist)')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--redact', 'Redact sensitive tokens in exported report')
+  .option('--redact-emails', 'Redact emails in exported report')
+  .option('--gist', 'Publish report via `gh gist create` if GitHub CLI is available')
+  .option('--out <file>', 'Output report path')
+  .option('--json', 'Output JSON')
+  .action((incidentId, options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const timeline = buildIncidentTimeline(incidentId, workspaceRoot);
+      const event = timeline.target;
+      const header = `# ErrPilot Incident Report\n\n- Incident ID: ${incidentId}\n- Severity: ${event.severity || 'warning'}\n- First Seen: ${timeline.firstSeen || 'n/a'}\n- Last Seen: ${timeline.lastSeen || 'n/a'}\n- Occurrences: ${timeline.occurrences}\n`;
+      const rootCause = `\n## Root Cause\n\n${timeline.rootCause || 'Unknown'}\n`;
+      const fixPlan = `\n## One-Line Fix Plan\n\n${timeline.suggestion || 'No fix suggestion available.'}\n`;
+      const blast = `\n## Blast Radius\n\n- Sources: ${timeline.blastRadius.sources}\n- Files: ${timeline.blastRadius.files}\n- Highest Severity: ${timeline.blastRadius.highestSeverity}\n`;
+      const deploy = timeline.deployHints.length
+        ? `\n## Deploy Correlation Hints\n\n${timeline.deployHints.map((item) => `- ${item.sha} ${item.ts} ${item.subject}`).join('\n')}\n`
+        : '\n## Deploy Correlation Hints\n\n- No commit hints found in the incident window.\n';
+      const snippet = `\n## Error Snippet\n\n\`\`\`\n${String(event.block || '').slice(0, 2400)}\n\`\`\`\n`;
+      let report = `${header}${rootCause}${fixPlan}${blast}${deploy}${snippet}`;
+      if (options.redact) {
+        report = redactReportText(report, { redactEmails: Boolean(options.redactEmails) });
+      }
+
+      const outFile = options.out
+        ? path.resolve(options.out)
+        : path.join(workspaceRoot, '.errpilot', 'shares', `incident-${incidentId}.md`);
+      mkdirSync(path.dirname(outFile), { recursive: true });
+      writeFileSync(outFile, report, 'utf8');
+
+      let gistUrl = '';
+      if (options.gist) {
+        const gist = spawnSync('gh', ['gist', 'create', outFile, '-d', `ErrPilot incident ${incidentId}`], { encoding: 'utf8' });
+        if (gist.status === 0) gistUrl = String(gist.stdout || '').trim();
+      }
+
+      const payload = {
+        incidentId,
+        outFile,
+        redacted: Boolean(options.redact),
+        gist: gistUrl,
+      };
+      if (jsonOut) {
+        console.log(JSON.stringify(payload, null, 2));
+        return;
+      }
+      formatSuccess(`Incident report exported: ${outFile}`);
+      if (gistUrl) formatSuccess(`Gist: ${gistUrl}`);
     } catch (error) {
       formatError(error.message);
       process.exit(1);

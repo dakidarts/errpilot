@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+import re
 from pathlib import Path
 from typing import Optional
 from urllib.request import urlopen, Request
@@ -77,6 +78,8 @@ fix_app = typer.Typer(add_completion=False, invoke_without_command=True)
 prompts_app = typer.Typer(add_completion=False)
 prompts_cache_app = typer.Typer(add_completion=False)
 pilot_app = typer.Typer(add_completion=False)
+memory_app = typer.Typer(add_completion=False)
+patch_app = typer.Typer(add_completion=False)
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
@@ -87,6 +90,8 @@ app.add_typer(fix_app, name="fix")
 app.add_typer(prompts_app, name="prompts")
 prompts_app.add_typer(prompts_cache_app, name="cache")
 app.add_typer(pilot_app, name="pilot")
+app.add_typer(memory_app, name="memory")
+app.add_typer(patch_app, name="patch")
 
 
 def read_stdin() -> str:
@@ -157,6 +162,230 @@ def summarize_confidence_delta(confidence: Optional[dict]) -> str:
         delta = now - prev
         delta_note = f" Success-rate delta: {delta:+d}% ({prev}% -> {now}%)."
     return f"Confidence={score if score is not None else 'n/a'} ({level}). {reason}{delta_note}"
+
+
+def parse_pilot_source_descriptor(value: str) -> dict:
+    text = str(value or "").strip()
+    if text.startswith("docker://"):
+        return {"kind": "adapter", "adapter": "docker", "target": text[len("docker://"):], "source": text}
+    if text.startswith("k8s://"):
+        return {"kind": "adapter", "adapter": "k8s", "target": text[len("k8s://"):], "source": text}
+    if text.startswith("journal://"):
+        return {"kind": "adapter", "adapter": "journal", "target": text[len("journal://"):], "source": text}
+    return {"kind": "file", "path": text, "source": text}
+
+
+def list_workspace_runtime_events(workspace_root: str, limit: int = 5000) -> list[dict]:
+    events = get_runtime_events(workspace_root=workspace_root, limit=max(50, int(limit or 5000)))
+    return list(reversed(events))
+
+
+def find_incident_event_by_id(incident_id: str, workspace_root: str) -> Optional[dict]:
+    pool = list_workspace_runtime_events(workspace_root=workspace_root, limit=5000)
+    return next((item for item in pool if item.get("id") == incident_id), None)
+
+
+def summarize_spike_windows(events: list[dict]) -> list[dict]:
+    buckets: dict[str, int] = {}
+    for event in events:
+        ts = str(event.get("ts") or "")
+        hour = f"{ts[:13]}:00:00Z" if len(ts) >= 13 else "unknown"
+        buckets[hour] = buckets.get(hour, 0) + 1
+    windows = [{"hour": key, "count": val} for key, val in buckets.items()]
+    windows.sort(key=lambda item: item.get("count", 0), reverse=True)
+    if not windows:
+        return []
+    avg = sum(item.get("count", 0) for item in windows) / max(1, len(windows))
+    return [item for item in windows if int(item.get("count", 0)) >= max(2, int(round(avg * 1.8)))][:5]
+
+
+def collect_deploy_hints(first_seen: str, last_seen: str) -> list[dict]:
+    args = ["git", "log", "--pretty=format:%h|%ad|%s", "--date=iso"]
+    if first_seen:
+        args.append(f"--since={first_seen}")
+    if last_seen:
+        args.append(f"--until={last_seen}")
+    args.extend(["-n", "6"])
+    run = subprocess.run(args, capture_output=True, text=True)
+    if run.returncode != 0 or not (run.stdout or "").strip():
+        return []
+    hints = []
+    for line in (run.stdout or "").splitlines():
+        parts = line.split("|")
+        if len(parts) < 3:
+            continue
+        sha = parts[0].strip()
+        ts = parts[1].strip()
+        subject = "|".join(parts[2:]).strip()
+        if sha and subject:
+            hints.append({"sha": sha, "ts": ts, "subject": subject})
+    return hints
+
+
+def build_incident_timeline(incident_id: str, workspace_root: str) -> dict:
+    target = find_incident_event_by_id(incident_id, workspace_root=workspace_root)
+    if not target:
+        raise typer.BadParameter(f"Incident id not found: {incident_id}")
+    all_events = list_workspace_runtime_events(workspace_root=workspace_root, limit=5000)
+    semantic_key = build_semantic_cluster_key(str(target.get("rootCause") or target.get("message") or target.get("block") or ""))
+    related = []
+    for event in all_events:
+        event_sem_key = build_semantic_cluster_key(str(event.get("rootCause") or event.get("message") or event.get("block") or ""))
+        if event.get("id") == target.get("id") or event.get("fingerprint") == target.get("fingerprint") or event_sem_key == semantic_key:
+            related.append(event)
+    related.sort(key=lambda item: str(item.get("ts") or ""))
+    first_seen = str((related[0] if related else target).get("ts") or "")
+    last_seen = str((related[-1] if related else target).get("ts") or "")
+    spikes = summarize_spike_windows(related)
+    unique_sources = sorted({str(item.get("source") or "unknown") for item in related})
+    touched_files = sorted({str((item.get("location") or {}).get("file") or "") for item in related if (item.get("location") or {}).get("file")})
+    rank = {"warning": 1, "error": 2, "critical": 3}
+    highest = "warning"
+    for item in related:
+        sev = str(item.get("severity") or "warning")
+        if rank.get(sev, 0) > rank.get(highest, 0):
+            highest = sev
+    return {
+        "incidentId": incident_id,
+        "firstSeen": first_seen,
+        "lastSeen": last_seen,
+        "occurrences": len(related),
+        "spikes": spikes,
+        "deployHints": collect_deploy_hints(first_seen, last_seen),
+        "blastRadius": {
+            "sources": len(unique_sources),
+            "files": len(touched_files),
+            "highestSeverity": highest,
+            "uniqueSources": unique_sources[:20],
+            "touchedFiles": touched_files[:20],
+        },
+        "rootCause": str(target.get("rootCause") or ""),
+        "suggestion": str(target.get("suggestion") or ""),
+        "target": target,
+    }
+
+
+def build_rollback_plan(diff_body: str) -> dict:
+    files = extract_diff_paths(diff_body or "")
+    return {
+        "files": files,
+        "steps": [
+            "Save patch artifact from preview output before applying.",
+            "Apply patch in feature branch and run validation gates.",
+            "Rollback with `git apply -R <patch-file>` if validation fails.",
+            "Restore only touched files from snapshot backup if worktree is dirty.",
+        ],
+    }
+
+
+def redact_report_text(text: str, redact_emails: bool = False) -> str:
+    out = str(text or "")
+    out = re.sub(r"\b(?:sk|rk|pk|ghp|xoxb|xoxp|AKIA|AIza)[A-Za-z0-9_\-]{8,}\b", "[REDACTED_SECRET]", out)
+    out = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[REDACTED_IP]", out)
+    if redact_emails:
+        out = re.sub(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", "[REDACTED_EMAIL]", out, flags=re.I)
+    return out
+
+
+def team_memory_path(root_dir: Optional[Path] = None) -> Path:
+    base = (root_dir or Path.cwd()).resolve()
+    return base / ".errpilot" / "team-memory.json"
+
+
+def load_team_memory(root_dir: Optional[Path] = None) -> dict:
+    file = team_memory_path(root_dir)
+    if not file.exists():
+        return {"entries": []}
+    try:
+        data = json.loads(file.read_text())
+    except Exception:
+        return {"entries": []}
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
+        return {"entries": []}
+    return data
+
+
+def normalize_memory_text(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]+", " ", str(text or "").lower())).strip()
+
+
+def memory_similarity(a: str, b: str) -> float:
+    aset = {tok for tok in normalize_memory_text(a).split(" ") if tok}
+    bset = {tok for tok in normalize_memory_text(b).split(" ") if tok}
+    if not aset or not bset:
+        return 0.0
+    common = len(aset.intersection(bset))
+    return round(common / max(len(aset), len(bset)), 4)
+
+
+def search_similar_fixes(query: str, root_dir: Optional[Path] = None, top_k: int = 5) -> list[dict]:
+    data = load_team_memory(root_dir)
+    ranked = []
+    for entry in data.get("entries") or []:
+        merged = f"{entry.get('signature', '')}\n{entry.get('summary', '')}\n{entry.get('diffPreview', '')}"
+        score = memory_similarity(query, merged)
+        if score > 0:
+            ranked.append({"entry": entry, "score": score})
+    ranked.sort(key=lambda item: item.get("score", 0), reverse=True)
+    out = []
+    for item in ranked[: max(1, int(top_k or 5))]:
+        entry = dict(item.get("entry") or {})
+        entry["score"] = item.get("score", 0)
+        out.append(entry)
+    return out
+
+
+def team_memory_stats(root_dir: Optional[Path] = None) -> dict:
+    data = load_team_memory(root_dir)
+    entries = list(data.get("entries") or [])
+    total = len(entries)
+    accepted = sum(1 for item in entries if str(item.get("outcome") or "") == "accepted")
+    rejected = sum(1 for item in entries if str(item.get("outcome") or "") == "rejected")
+    rate = round((accepted / total), 2) if total else 0.0
+    return {"total": total, "accepted": accepted, "rejected": rejected, "acceptanceRate": rate}
+
+
+def build_diff_intelligence(diff_body: str) -> dict:
+    lines = str(diff_body or "").splitlines()
+    hunks = []
+    hotspots = []
+    current_file = "unknown"
+    current_line = 1
+    for line in lines:
+        if line.startswith("+++ "):
+            current_file = line[4:].replace("b/", "").strip() or current_file
+        if line.startswith("@@"):
+            m = re.search(r"\+(\d+)", line)
+            current_line = int(m.group(1)) if m else current_line
+        if line.startswith("+") and not line.startswith("+++"):
+            lower = line.lower()
+            risk = "low"
+            summary = "Code addition"
+            if any(key in lower for key in ["auth", "token", "secret", "password", "permission"]):
+                risk = "high"
+                summary = "Touches security/auth logic"
+            elif any(key in lower for key in ["delete", "drop", "truncate", "remove", "kill"]):
+                risk = "medium"
+                summary = "Potentially destructive behavior"
+            elif any(key in lower for key in ["retry", "timeout", "fallback", "guard", "if "]):
+                summary = "Adds resilience/guarding"
+            hotspots.append({
+                "risk": risk,
+                "file": current_file,
+                "line": current_line,
+                "summary": summary,
+            })
+            hunks.append({"file": current_file, "line": current_line, "risk": risk, "commentary": summary})
+            current_line += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            current_line += 1
+    summary = {
+        "totalHunks": len(hunks),
+        "highRisk": sum(1 for h in hunks if h.get("risk") == "high"),
+        "mediumRisk": sum(1 for h in hunks if h.get("risk") == "medium"),
+        "lowRisk": sum(1 for h in hunks if h.get("risk") == "low"),
+    }
+    return {"summary": summary, "hunks": hunks[:120], "hotspots": hotspots[:120]}
 
 
 def build_adapter_command(adapter: str, target: Optional[str], tail_lines: int = 500, follow: bool = False) -> list[str]:
@@ -2409,11 +2638,13 @@ def check(
 @pilot_app.command("start")
 def pilot_start(
     sources: Optional[list[Path]] = typer.Argument(None),
+    source: Optional[list[str]] = typer.Option(None, "--source"),
     workspace: Path = typer.Option(Path.cwd(), "--workspace"),
     daemon: bool = typer.Option(False, "--daemon"),
     follow: bool = typer.Option(False, "--follow"),
     from_start: bool = typer.Option(False, "--from-start"),
     poll_interval: float = typer.Option(1.5, "--poll-interval"),
+    tail_lines: int = typer.Option(500, "--tail-lines"),
     max_blocks: int = typer.Option(25, "--max-blocks"),
     ai_group: bool = typer.Option(False, "--ai-group"),
     semantic_merge_threshold: float = typer.Option(0.74, "--semantic-merge-threshold"),
@@ -2427,8 +2658,13 @@ def pilot_start(
 ):
     workspace_root = str(workspace.resolve())
     source_list = [str(item) for item in (sources or [])]
+    source_list.extend([str(item) for item in (source or []) if str(item).strip()])
+    parsed_sources = [parse_pilot_source_descriptor(item) for item in source_list]
+    has_adapter_sources = any(item.get("kind") == "adapter" for item in parsed_sources)
 
     if daemon:
+        if has_adapter_sources:
+            raise typer.BadParameter("Daemon mode with adapter URIs is not supported via `pilot start`. Use `errpilot pilot stream <adapter> <target>`.")
         args = [sys.executable, "-m", "errpilot.cli", "pilot", "watch", *source_list, "--workspace", workspace_root]
         if poll_interval:
             args.extend(["--poll-interval", str(poll_interval)])
@@ -2469,11 +2705,24 @@ def pilot_start(
 
     ingested_events = []
     if source_list:
-        for source in source_list:
-            text = Path(source).read_text()
+        for desc in parsed_sources:
+            text = ""
+            source_label = str(desc.get("source") or "")
+            if desc.get("kind") == "adapter":
+                cmd = build_adapter_command(str(desc.get("adapter") or ""), str(desc.get("target") or ""), tail_lines=tail_lines, follow=False)
+                run = subprocess.run(cmd, capture_output=True, text=True)
+                if run.returncode != 0:
+                    raise typer.BadParameter((run.stderr or run.stdout or f"{cmd[0]} exited {run.returncode}").strip())
+                text = f"{run.stdout or ''}\n{run.stderr or ''}".strip()
+                source_label = f"{desc.get('adapter')}:{desc.get('target') or 'default'}"
+            else:
+                text = Path(str(desc.get("path") or "")).read_text()
+                source_label = str(desc.get("path") or "")
+            if not text.strip():
+                continue
             result = ingest_runtime_text(
                 text,
-                source=source,
+                source=source_label,
                 workspace_root=workspace_root,
                 max_blocks=max_blocks,
                 grouping_mode="semantic" if ai_group else "signature",
@@ -2504,6 +2753,8 @@ def pilot_start(
     }, workspace_root=workspace_root)
 
     if follow:
+        if has_adapter_sources:
+            raise typer.BadParameter("Follow mode with adapter URIs is not supported via `pilot start`. Use `errpilot pilot stream <adapter> <target>`.")
         cursors: dict[str, int] = {}
         for source in source_list:
             try:
@@ -2987,6 +3238,186 @@ def incident(
     typer.echo("\n🚨 Incident-to-Fix")
     typer.echo(f"Source: {source}")
     typer.echo(result.get("formatted") or result.get("raw") or "")
+
+
+@app.command()
+def timeline(
+    incident_id: str = typer.Argument(...),
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    payload = build_incident_timeline(incident_id, workspace_root=workspace_root)
+    if json_out:
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    typer.echo("\n🕒 Incident Timeline")
+    typer.echo(f"Incident: {incident_id}")
+    typer.echo(f"First Seen: {payload.get('firstSeen') or 'n/a'}")
+    typer.echo(f"Last Seen: {payload.get('lastSeen') or 'n/a'}")
+    typer.echo(f"Occurrences: {payload.get('occurrences', 0)}")
+    blast = payload.get("blastRadius") or {}
+    typer.echo(f"Blast Radius: {blast.get('sources', 0)} source(s), {blast.get('files', 0)} file(s), highest={blast.get('highestSeverity', 'warning')}")
+    spikes = payload.get("spikes") or []
+    if spikes:
+        typer.echo("\nFrequency Spikes")
+        for item in spikes:
+            typer.echo(f"- {item.get('hour')}: {item.get('count')} events")
+    deploy = payload.get("deployHints") or []
+    if deploy:
+        typer.echo("\nDeploy Correlation Hints")
+        for item in deploy:
+            typer.echo(f"- {item.get('sha')} {item.get('ts')} {item.get('subject')}")
+
+
+@app.command()
+def share(
+    incident_id: str = typer.Argument(...),
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    redact: bool = typer.Option(False, "--redact"),
+    redact_emails: bool = typer.Option(False, "--redact-emails"),
+    gist: bool = typer.Option(False, "--gist"),
+    out: Optional[Path] = typer.Option(None, "--out"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    payload = build_incident_timeline(incident_id, workspace_root=workspace_root)
+    event = payload.get("target") or {}
+    header = (
+        "# ErrPilot Incident Report\n\n"
+        f"- Incident ID: {incident_id}\n"
+        f"- Severity: {event.get('severity', 'warning')}\n"
+        f"- First Seen: {payload.get('firstSeen') or 'n/a'}\n"
+        f"- Last Seen: {payload.get('lastSeen') or 'n/a'}\n"
+        f"- Occurrences: {payload.get('occurrences', 0)}\n"
+    )
+    root_cause = f"\n## Root Cause\n\n{payload.get('rootCause') or 'Unknown'}\n"
+    fix_plan = f"\n## One-Line Fix Plan\n\n{payload.get('suggestion') or 'No fix suggestion available.'}\n"
+    blast = payload.get("blastRadius") or {}
+    blast_md = (
+        "\n## Blast Radius\n\n"
+        f"- Sources: {blast.get('sources', 0)}\n"
+        f"- Files: {blast.get('files', 0)}\n"
+        f"- Highest Severity: {blast.get('highestSeverity', 'warning')}\n"
+    )
+    deploy_hints = payload.get("deployHints") or []
+    deploy_md = "\n## Deploy Correlation Hints\n\n"
+    if deploy_hints:
+        deploy_md += "\n".join([f"- {item.get('sha')} {item.get('ts')} {item.get('subject')}" for item in deploy_hints]) + "\n"
+    else:
+        deploy_md += "- No commit hints found in the incident window.\n"
+    snippet = f"\n## Error Snippet\n\n```\n{str(event.get('block') or '')[:2400]}\n```\n"
+    report = f"{header}{root_cause}{fix_plan}{blast_md}{deploy_md}{snippet}"
+    if redact:
+        report = redact_report_text(report, redact_emails=bool(redact_emails))
+    out_file = out.resolve() if out else (Path(workspace_root) / ".errpilot" / "shares" / f"incident-{incident_id}.md")
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_text(report)
+    gist_url = ""
+    if gist:
+        run = subprocess.run(["gh", "gist", "create", str(out_file), "-d", f"ErrPilot incident {incident_id}"], capture_output=True, text=True)
+        if run.returncode == 0:
+            gist_url = (run.stdout or "").strip()
+    result = {"incidentId": incident_id, "outFile": str(out_file), "redacted": bool(redact), "gist": gist_url}
+    if json_out:
+        typer.echo(json.dumps(result, indent=2))
+        return
+    typer.echo(f"Incident report exported: {out_file}")
+    if gist_url:
+        typer.echo(f"Gist: {gist_url}")
+
+
+@patch_app.command("preview")
+def patch_preview(
+    incident_id: str = typer.Argument(...),
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    risk: bool = typer.Option(False, "--risk"),
+    rollback_plan: bool = typer.Option(False, "--rollback-plan"),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    event = find_incident_event_by_id(incident_id, workspace_root=workspace_root)
+    if not event or not event.get("block"):
+        raise typer.BadParameter(f"Incident id not found: {incident_id}")
+    result = analyze_fix_detailed(str(event.get("block") or ""), {
+        "provider": provider,
+        "model": model,
+        "api_key": api_key,
+        "base_url": base_url,
+        "no_spinner": True,
+    })
+    raw = str(result.get("raw") or "")
+    diff = ""
+    if "```diff" in raw:
+        after = raw.split("```diff", 1)[1]
+        diff = after.split("```", 1)[0].strip()
+        if diff and not diff.startswith("diff --git"):
+            diff = "diff --git a/file b/file\n" + diff
+    diff_body = "\n".join(diff.splitlines()[1:]).strip() if diff else ""
+    risk_payload = build_diff_intelligence(diff_body) if risk and diff_body else None
+    rollback_payload = build_rollback_plan(diff_body) if rollback_plan else None
+    payload = {
+        "incidentId": incident_id,
+        "message": event.get("message"),
+        "rootCause": event.get("rootCause"),
+        "suggestion": event.get("suggestion"),
+        "diff": diff,
+        "risk": risk_payload,
+        "rollbackPlan": rollback_payload,
+    }
+    if json_out:
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    typer.echo("\n🧩 Patch Preview")
+    typer.echo(f"Incident: {incident_id}")
+    typer.echo(f"Message: {event.get('message', '')}")
+    if event.get("rootCause"):
+        typer.echo(f"Root Cause: {event.get('rootCause')}")
+    if event.get("suggestion"):
+        typer.echo(f"One-line Fix: {event.get('suggestion')}")
+    if diff:
+        typer.echo("")
+        typer.echo(diff)
+    else:
+        typer.echo("\nNo diff section produced by provider output.")
+    if risk_payload:
+        summary = (risk_payload.get("summary") or {})
+        typer.echo("\n⚠️ Risk Hotspots")
+        typer.echo(f"Hunks: {summary.get('totalHunks', 0)} • high: {summary.get('highRisk', 0)} • medium: {summary.get('mediumRisk', 0)} • low: {summary.get('lowRisk', 0)}")
+        for hotspot in (risk_payload.get("hotspots") or [])[:8]:
+            typer.echo(f"- [{hotspot.get('risk')}] {hotspot.get('file') or 'unknown'}:{hotspot.get('line') or '?'} {hotspot.get('summary') or ''}")
+    if rollback_payload:
+        typer.echo("\n↩ Rollback Plan")
+        for idx, step in enumerate(rollback_payload.get("steps") or []):
+            typer.echo(f"{idx + 1}. {step}")
+
+
+@memory_app.command("suggest")
+def memory_suggest(
+    query: str = typer.Option(..., "--for"),
+    top_k: int = typer.Option(5, "--top-k"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    hits = search_similar_fixes(query, root_dir=Path.cwd(), top_k=top_k)
+    stats = team_memory_stats(root_dir=Path.cwd())
+    payload = {"query": query, "stats": stats, "hits": hits}
+    if json_out:
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    if not hits:
+        typer.echo("No similar past fixes found.")
+        return
+    typer.echo("\n🧠 Memory Suggestions")
+    typer.echo(f"Query: {query}")
+    typer.echo(f"Team acceptance: {int(round(float(stats.get('acceptanceRate', 0)) * 100))}% ({stats.get('accepted', 0)}/{stats.get('total', 0)})")
+    for idx, item in enumerate(hits):
+        typer.echo(f"{idx + 1}. [{item.get('outcome', 'accepted')}] score={item.get('score', 0)} {item.get('signature') or '(no signature)'}")
+        if item.get("summary"):
+            typer.echo(f"   {str(item.get('summary'))[:180]}")
 
 
 @app.command("ci-check")

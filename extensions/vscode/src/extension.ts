@@ -29,6 +29,7 @@ import {
   getRuntimeClusterStats,
   getKnownFingerprintSet,
   buildRuntimeFingerprint,
+  buildSemanticClusterKey,
 } from '../../../packages/cli-node/src/pilot.js';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
@@ -1175,6 +1176,226 @@ async function runPilotExplainLastError(options: { ai?: boolean; whyConfidence?:
   setStatus('Pilot explain ready');
 }
 
+function listRuntimeEventsChrono(workspaceRoot: string, limit = 5000): any[] {
+  const events = getRuntimeEvents({ workspaceRoot, limit: Math.max(50, Number(limit) || 5000) });
+  return [...events].reverse();
+}
+
+function findRuntimeEventById(workspaceRoot: string, incidentId: string): any | null {
+  const events = listRuntimeEventsChrono(workspaceRoot, 5000);
+  return events.find((item: any) => item?.id === incidentId) || null;
+}
+
+function summarizeRuntimeSpikes(events: any[]): Array<{ hour: string; count: number }> {
+  const buckets = new Map<string, number>();
+  for (const event of events) {
+    const ts = String(event?.ts || '');
+    const bucket = ts.length >= 13 ? `${ts.slice(0, 13)}:00:00Z` : 'unknown';
+    buckets.set(bucket, (buckets.get(bucket) || 0) + 1);
+  }
+  const windows = [...buckets.entries()].map(([hour, count]) => ({ hour, count })).sort((a, b) => b.count - a.count);
+  if (!windows.length) return [];
+  const avg = windows.reduce((acc, item) => acc + item.count, 0) / windows.length;
+  return windows.filter((item) => item.count >= Math.max(2, Math.ceil(avg * 1.8))).slice(0, 5);
+}
+
+function collectDeployHints(firstSeen: string, lastSeen: string): Array<{ sha: string; ts: string; subject: string }> {
+  const args = ['log', '--pretty=format:%h|%ad|%s', '--date=iso'];
+  if (firstSeen) args.push(`--since=${firstSeen}`);
+  if (lastSeen) args.push(`--until=${lastSeen}`);
+  args.push('-n', '6');
+  const run = spawnSync('git', args, { encoding: 'utf8' });
+  if (Number(run.status) !== 0 || !(run.stdout || '').trim()) return [];
+  return String(run.stdout || '')
+    .split('\n')
+    .map((line) => {
+      const [sha = '', ts = '', ...rest] = line.split('|');
+      return { sha: sha.trim(), ts: ts.trim(), subject: rest.join('|').trim() };
+    })
+    .filter((item) => item.sha && item.subject);
+}
+
+function buildIncidentTimelinePayload(incidentId: string, workspaceRoot: string) {
+  const target = findRuntimeEventById(workspaceRoot, incidentId);
+  if (!target) throw new Error(`Incident id not found: ${incidentId}`);
+  const events = listRuntimeEventsChrono(workspaceRoot, 5000);
+  const semanticKey = buildSemanticClusterKey(target.rootCause || target.message || target.block || '');
+  const related = events.filter((item: any) => (
+    item.id === target.id
+    || item.fingerprint === target.fingerprint
+    || buildSemanticClusterKey(item.rootCause || item.message || item.block || '') === semanticKey
+  )).sort((a: any, b: any) => String(a.ts || '').localeCompare(String(b.ts || '')));
+  const firstSeen = related[0]?.ts || target.ts || '';
+  const lastSeen = related[related.length - 1]?.ts || target.ts || '';
+  const spikes = summarizeRuntimeSpikes(related);
+  const sourceSet = new Set<string>();
+  const fileSet = new Set<string>();
+  const severityRank: Record<string, number> = { warning: 1, error: 2, critical: 3 };
+  let highest = 'warning';
+  for (const event of related) {
+    sourceSet.add(String(event.source || 'unknown'));
+    if (event.location?.file) fileSet.add(String(event.location.file));
+    if ((severityRank[event.severity] || 0) > (severityRank[highest] || 0)) highest = event.severity;
+  }
+  return {
+    incidentId,
+    firstSeen,
+    lastSeen,
+    occurrences: related.length,
+    spikes,
+    deployHints: collectDeployHints(firstSeen, lastSeen),
+    blastRadius: {
+      sources: sourceSet.size,
+      files: fileSet.size,
+      highestSeverity: highest,
+      uniqueSources: [...sourceSet].slice(0, 20),
+      touchedFiles: [...fileSet].slice(0, 20),
+    },
+    rootCause: target.rootCause || '',
+    suggestion: target.suggestion || '',
+    target,
+  };
+}
+
+async function runRuntimeTimelineFromWorkspace() {
+  const incidentId = await vscode.window.showInputBox({
+    prompt: 'Incident ID for timeline',
+    placeHolder: '1761234567890-ab12cd',
+  });
+  if (!incidentId) return;
+  const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
+  const timeline = buildIncidentTimelinePayload(incidentId, workspaceRoot);
+  const lines = [
+    `Incident Timeline: ${incidentId}`,
+    `First Seen: ${timeline.firstSeen || 'n/a'}`,
+    `Last Seen: ${timeline.lastSeen || 'n/a'}`,
+    `Occurrences: ${timeline.occurrences}`,
+    `Blast Radius: ${timeline.blastRadius.sources} source(s), ${timeline.blastRadius.files} file(s), highest=${timeline.blastRadius.highestSeverity}`,
+    '',
+    'Frequency Spikes:',
+    ...(timeline.spikes.length ? timeline.spikes.map((item: any) => `- ${item.hour}: ${item.count}`) : ['- none detected']),
+    '',
+    'Deploy Correlation Hints:',
+    ...(timeline.deployHints.length ? timeline.deployHints.map((item: any) => `- ${item.sha} ${item.ts} ${item.subject}`) : ['- none found']),
+  ];
+  postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  setStatus('Timeline ready');
+}
+
+async function runPatchPreviewFromIncident() {
+  const incidentId = await vscode.window.showInputBox({
+    prompt: 'Incident ID for patch preview',
+    placeHolder: '1761234567890-ab12cd',
+  });
+  if (!incidentId) return;
+  const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
+  const event = findRuntimeEventById(workspaceRoot, incidentId);
+  if (!event?.block) {
+    void vscode.window.showWarningMessage(`Incident id not found: ${incidentId}`);
+    return;
+  }
+  const result = await analyzeFixDetailed(event.block, { ...buildEngineOptions(), noSpinner: true, highlight: false });
+  const diff = extractDiff(result.raw || '');
+  const diffBody = diff ? diff.split('\n').slice(1).join('\n').trim() : '';
+  const intel = diffBody ? buildDiffIntelligence(diffBody) : { summary: { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0 }, hotspots: [] };
+  const touchedFiles = diffBody ? getTouchedDiffPaths(diffBody) : [];
+  const rollbackLines = [
+    '1. Save patch artifact from this preview output.',
+    '2. Apply patch in feature branch and run validate command.',
+    '3. Rollback with `git apply -R <patch-file>` if validation fails.',
+    '4. Restore only touched files if worktree has unrelated edits.',
+  ];
+  const text = [
+    `Patch Preview: ${incidentId}`,
+    `Message: ${event.message || ''}`,
+    `Root Cause: ${event.rootCause || 'Unknown'}`,
+    '',
+    `Risk Summary: hunks=${intel.summary.totalHunks}, high=${intel.summary.highRisk}, medium=${intel.summary.mediumRisk}, low=${intel.summary.lowRisk}`,
+    ...(intel.hotspots || []).slice(0, 8).map((item: any) => `- [${item.risk}] ${item.file || 'unknown'}:${item.line || '?'} ${item.summary || ''}`),
+    '',
+    'Rollback Plan:',
+    ...rollbackLines,
+    ...(touchedFiles.length ? [`Touched files: ${touchedFiles.join(', ')}`] : []),
+  ].join('\n');
+  postToOpenViews({
+    ...withFixSafety({ type: 'result', text, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
+    ...buildInsightsPayload(result.meta),
+  });
+  setStatus('Patch preview ready');
+}
+
+async function runMemorySuggestFromWorkspace() {
+  const query = await vscode.window.showInputBox({
+    prompt: 'Error text for memory suggestions',
+    placeHolder: 'TypeError: undefined is not a function',
+  });
+  if (!query) return;
+  const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
+  const hits = searchSimilarFixes(query, { rootDir: workspaceRoot, topK: 5 });
+  const stats = getTeamMemoryStats({ rootDir: workspaceRoot });
+  const lines = [
+    `Memory Suggestions`,
+    `Query: ${query}`,
+    `Team acceptance: ${Math.round((stats.acceptanceRate || 0) * 100)}% (${stats.accepted}/${stats.total || 0})`,
+    '',
+    ...(hits.length
+      ? hits.map((item: any, idx: number) => `${idx + 1}. [${item.outcome}] score=${item.score} ${item.signature || '(no signature)'}${item.summary ? `\n   ${String(item.summary).slice(0, 180)}` : ''}`)
+      : ['No similar past fixes found.']),
+  ];
+  postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  setStatus('Memory suggestions ready');
+}
+
+async function runShareIncidentReportFromWorkspace() {
+  const incidentId = await vscode.window.showInputBox({
+    prompt: 'Incident ID to export report',
+    placeHolder: '1761234567890-ab12cd',
+  });
+  if (!incidentId) return;
+  const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
+  const timeline = buildIncidentTimelinePayload(incidentId, workspaceRoot);
+  const event = timeline.target || {};
+  let report = [
+    '# ErrPilot Incident Report',
+    '',
+    `- Incident ID: ${incidentId}`,
+    `- Severity: ${event.severity || 'warning'}`,
+    `- First Seen: ${timeline.firstSeen || 'n/a'}`,
+    `- Last Seen: ${timeline.lastSeen || 'n/a'}`,
+    `- Occurrences: ${timeline.occurrences}`,
+    '',
+    '## Root Cause',
+    '',
+    timeline.rootCause || 'Unknown',
+    '',
+    '## One-Line Fix Plan',
+    '',
+    timeline.suggestion || 'No fix suggestion available.',
+    '',
+    '## Blast Radius',
+    '',
+    `- Sources: ${timeline.blastRadius.sources}`,
+    `- Files: ${timeline.blastRadius.files}`,
+    `- Highest Severity: ${timeline.blastRadius.highestSeverity}`,
+    '',
+    '## Error Snippet',
+    '',
+    '```',
+    String(event.block || '').slice(0, 2400),
+    '```',
+    '',
+  ].join('\n');
+  report = report
+    .replace(/\b(?:sk|rk|pk|ghp|xoxb|xoxp|AKIA|AIza)[A-Za-z0-9_\-]{8,}\b/g, '[REDACTED_SECRET]')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[REDACTED_IP]');
+  const outFile = path.join(workspaceRoot, '.errpilot', 'shares', `incident-${incidentId}.md`);
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile, report, 'utf8');
+  await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(outFile));
+  postToOpenViews({ type: 'result', text: `Incident report exported:\n${outFile}`, diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  setStatus('Incident report exported');
+}
+
 async function runPilotCiCheckFromLogs() {
   const picks = await vscode.window.showOpenDialog({
     canSelectMany: true,
@@ -1524,6 +1745,18 @@ class ErrPilotPanel {
       if (message?.type === 'action:incident') {
         void runFromIncidentUrl();
       }
+      if (message?.type === 'action:timeline') {
+        void runRuntimeTimelineFromWorkspace();
+      }
+      if (message?.type === 'action:patchPreview') {
+        void runPatchPreviewFromIncident();
+      }
+      if (message?.type === 'action:memorySuggest') {
+        void runMemorySuggestFromWorkspace();
+      }
+      if (message?.type === 'action:shareIncident') {
+        void runShareIncidentReportFromWorkspace();
+      }
       if (message?.type === 'action:evalBench') {
         void runEvalBenchFromWorkspace();
       }
@@ -1648,6 +1881,18 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:incident') {
         void runFromIncidentUrl();
+      }
+      if (message?.type === 'action:timeline') {
+        void runRuntimeTimelineFromWorkspace();
+      }
+      if (message?.type === 'action:patchPreview') {
+        void runPatchPreviewFromIncident();
+      }
+      if (message?.type === 'action:memorySuggest') {
+        void runMemorySuggestFromWorkspace();
+      }
+      if (message?.type === 'action:shareIncident') {
+        void runShareIncidentReportFromWorkspace();
       }
       if (message?.type === 'action:evalBench') {
         void runEvalBenchFromWorkspace();
@@ -2116,6 +2361,18 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:applyValidate') {
         void runSelfHealFromEditor();
+      }
+      if (message?.type === 'action:timeline') {
+        void runRuntimeTimelineFromWorkspace();
+      }
+      if (message?.type === 'action:patchPreview') {
+        void runPatchPreviewFromIncident();
+      }
+      if (message?.type === 'action:memorySuggest') {
+        void runMemorySuggestFromWorkspace();
+      }
+      if (message?.type === 'action:shareIncident') {
+        void runShareIncidentReportFromWorkspace();
       }
       if (message?.type === 'action:pilotTail') {
         void vscode.commands.executeCommand('errpilot.pilotTail');
@@ -3544,6 +3801,30 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.pilotCiCheck', async () => {
       await runPilotCiCheckFromLogs();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.timeline', async () => {
+      await runRuntimeTimelineFromWorkspace();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.patchPreview', async () => {
+      await runPatchPreviewFromIncident();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.memorySuggest', async () => {
+      await runMemorySuggestFromWorkspace();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.shareIncident', async () => {
+      await runShareIncidentReportFromWorkspace();
     })
   );
 

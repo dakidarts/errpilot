@@ -59,6 +59,8 @@ errpilot fix error.log
 | [`errpilot heal`](commands/heal.md) | Self-healing patch loops with validation |
 | [`errpilot pilot`](commands/pilot.md) | Runtime ingestion + grouping for production-style failures |
 | [`errpilot tail`](commands/tail.md) | View recent runtime events from pilot store |
+| [`errpilot timeline`](commands/timeline.md) | Build incident timelines with spikes and deploy hints |
+| [`errpilot share`](commands/share.md) | Export redacted incident reports for teams |
 | [`errpilot explain`](commands/explain.md) | Explain last runtime event with actionable fixes |
 | [`errpilot batch`](commands/batch.md) | Analyze multiple error logs |
 | [`errpilot check`](commands/check.md) | CI guardrails for logs |
@@ -71,6 +73,7 @@ errpilot fix error.log
 | [`errpilot mcp`](commands/mcp.md) | Manage MCP server integration |
 | [`errpilot rag`](commands/rag.md) | Build and query RAG index |
 | [`errpilot incident`](commands/incident.md) | Analyze incident payloads |
+| [`errpilot patch`](commands/patch.md) | Preview incident patches with risk + rollback guidance |
 | [`errpilot memory`](commands/memory.md) | Team knowledge memory |
 | [`errpilot skills`](commands/skills.md) | Discover configured skills |
 | [`errpilot eval`](commands/eval.md) | Run regression benchmarks |

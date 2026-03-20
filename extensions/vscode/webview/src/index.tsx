@@ -369,6 +369,10 @@ const updateSetting = (key: string, value: any) => {
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotCiCheck' })}>Pilot CI</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:liveFix' })}>Live Fix</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:applyValidate' })}>Apply + Validate</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:timeline' })}>Timeline</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:patchPreview' })}>Patch Preview</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:memorySuggest' })}>Memory Suggest</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:shareIncident' })}>Share Incident</button>
           <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })}>Batch Summary</button>
           {state.liveFixActive && (
             <span className="status-pill" title={state.liveFixPath ? `Watching ${state.liveFixPath}` : 'Live Fix active'}>Live Fix ON</span>
@@ -765,6 +769,10 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTailLive' })}>Live Feed</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:incident' })}>Incident From URL</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:applyValidate' })}>Apply + Validate</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:timeline' })}>Timeline</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:patchPreview' })}>Patch Preview</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:memorySuggest' })}>Memory Suggest</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:shareIncident' })}>Share Incident</button>
               <button onClick={() => vscode.postMessage({ type: 'action:pilotCiCheck' })}>Pilot CI Check</button>
             </div>
             <div className="runtime-filters">
