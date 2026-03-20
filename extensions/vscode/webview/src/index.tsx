@@ -120,6 +120,10 @@ function App() {
   const [pulse, setPulse] = useState('');
   const viewMode = (window as any).__ERRPILOT_VIEW__ || 'panel';
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [runtimeSeverity, setRuntimeSeverity] = useState<'all' | 'critical' | 'error' | 'warning'>('all');
+  const [runtimeQuery, setRuntimeQuery] = useState('');
+  const [runtimeGrouping, setRuntimeGrouping] = useState<'all' | 'semantic' | 'signature'>('all');
+  const [runtimeSelectedCluster, setRuntimeSelectedCluster] = useState<string>('');
 
 const updateSetting = (key: string, value: any) => {
   setState((prev) => ({
@@ -286,6 +290,9 @@ const updateSetting = (key: string, value: any) => {
     if ((window as any).__ERRPILOT_VIEW__ === 'diagnostics') {
       vscode.postMessage({ type: 'diagnostics:request' });
     }
+    if ((window as any).__ERRPILOT_VIEW__ === 'runtime') {
+      vscode.postMessage({ type: 'runtime:request' });
+    }
     vscode.postMessage({ type: 'workspace:request' });
     if ((window as any).__ERRPILOT_VIEW__ === 'sidebar' || (window as any).__ERRPILOT_VIEW__ === 'panel' || (window as any).__ERRPILOT_VIEW__ === 'prompts') {
       vscode.postMessage({ type: 'prompts:request' });
@@ -316,6 +323,27 @@ const updateSetting = (key: string, value: any) => {
   const safeMedium = Number.isFinite(mediumThreshold) ? mediumThreshold : 50;
   const safetyClass = safetyScore === null ? 'unknown' : safetyScore >= safeHigh ? 'high' : safetyScore >= safeMedium ? 'medium' : 'low';
   const safetyLabel = safetyScore === null ? 'No signal' : safetyScore >= safeHigh ? 'High' : safetyScore >= safeMedium ? 'Medium' : 'Low';
+  const runtimeClustersFiltered = useMemo(() => {
+    const query = runtimeQuery.trim().toLowerCase();
+    return state.pilotClusters.filter((cluster) => {
+      if (runtimeSeverity !== 'all' && (cluster.severity || 'warning') !== runtimeSeverity) return false;
+      if (runtimeGrouping !== 'all' && (cluster.groupingMode || 'signature') !== runtimeGrouping) return false;
+      if (!query) return true;
+      const haystack = `${cluster.message || ''} ${cluster.rootCause || ''} ${cluster.suggestion || ''}`.toLowerCase();
+      return haystack.includes(query);
+    });
+  }, [state.pilotClusters, runtimeSeverity, runtimeQuery, runtimeGrouping]);
+  const runtimeSelected = useMemo(() => {
+    if (!runtimeClustersFiltered.length) return null;
+    if (!runtimeSelectedCluster) return runtimeClustersFiltered[0];
+    return runtimeClustersFiltered.find((cluster) => (cluster.clusterId || '') === runtimeSelectedCluster) || runtimeClustersFiltered[0];
+  }, [runtimeClustersFiltered, runtimeSelectedCluster]);
+  const runtimeEventsForSelection = useMemo(() => {
+    if (!runtimeSelected) return state.pilotEvents;
+    const fingerprint = (runtimeSelected.clusterId || '').split(':').slice(1).join(':');
+    if (!fingerprint) return state.pilotEvents;
+    return state.pilotEvents.filter((event) => ((event.id || '').includes(fingerprint) || (event.message || '').toLowerCase().includes((runtimeSelected.message || '').toLowerCase())));
+  }, [state.pilotEvents, runtimeSelected]);
 
   return (
     <div className={`app ${viewMode}`}>
@@ -710,6 +738,93 @@ const updateSetting = (key: string, value: any) => {
                 <button className="secondary" onClick={() => vscode.postMessage({ type: 'prompts:apply', name: '' })}>Clear</button>
               </div>
             </div>
+          </div>
+        </section>
+      )}
+
+      {viewMode === 'runtime' && (
+        <section className="settings">
+          <div className="card">
+            <div className="card-title">Runtime Incidents</div>
+            <div className="card-desc">Live runtime clusters with drilldown and quick actions.</div>
+            <div className="settings-actions">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'runtime:refresh' })}>Refresh</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'runtime:explain' })}>Explain Last Error</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTail' })}>Pilot Tail</button>
+              <button onClick={() => vscode.postMessage({ type: 'action:pilotCiCheck' })}>Pilot CI Check</button>
+            </div>
+            <div className="runtime-filters">
+              <input
+                className="input"
+                placeholder="Search message/root cause..."
+                value={runtimeQuery}
+                onChange={(event) => setRuntimeQuery(event.target.value)}
+              />
+              <select value={runtimeSeverity} onChange={(event) => setRuntimeSeverity(event.target.value as any)}>
+                <option value="all">All severities</option>
+                <option value="critical">Critical</option>
+                <option value="error">Error</option>
+                <option value="warning">Warning</option>
+              </select>
+              <select value={runtimeGrouping} onChange={(event) => setRuntimeGrouping(event.target.value as any)}>
+                <option value="all">All grouping modes</option>
+                <option value="semantic">Semantic</option>
+                <option value="signature">Signature</option>
+              </select>
+            </div>
+            <div className="runtime-layout">
+              <div className="runtime-list">
+                {runtimeClustersFiltered.length === 0 && <div className="muted">No incidents match current filters.</div>}
+                {runtimeClustersFiltered.map((cluster, idx) => {
+                  const id = cluster.clusterId || `cluster-${idx}`;
+                  const active = (runtimeSelected?.clusterId || `cluster-${idx}`) === id;
+                  return (
+                    <button
+                      key={id}
+                      className={`runtime-cluster ${active ? 'active' : ''}`}
+                      onClick={() => setRuntimeSelectedCluster(id)}
+                    >
+                      <div className="runtime-cluster-head">
+                        <span className={`risk risk-${cluster.severity || 'warning'}`}>{(cluster.severity || 'warning').toUpperCase()}</span>
+                        <span className="muted">x{cluster.count || 0}</span>
+                      </div>
+                      <div className="runtime-cluster-title">{cluster.message || 'Unknown incident'}</div>
+                      <div className="runtime-cluster-meta">mode: {cluster.groupingMode || 'signature'}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="runtime-detail">
+                {!runtimeSelected && <div className="muted">Select an incident cluster.</div>}
+                {runtimeSelected && (
+                  <>
+                    <div className="runtime-detail-title">{runtimeSelected.message || 'Unknown incident'}</div>
+                    <pre className="mono">
+                      {`Severity: ${runtimeSelected.severity || 'warning'}\nCount: ${runtimeSelected.count || 0}\nGrouping: ${runtimeSelected.groupingMode || 'signature'}\nLast Seen: ${runtimeSelected.lastSeen || 'n/a'}\n\nRoot Cause:\n${runtimeSelected.rootCause || 'Unknown'}\n\nSuggested Fix:\n${runtimeSelected.suggestion || 'No suggestion.'}`}
+                    </pre>
+                    <div className="runtime-events">
+                      <div className="card-title">Events</div>
+                      {runtimeEventsForSelection.length === 0 && <div className="muted">No matching events in memory.</div>}
+                      {runtimeEventsForSelection.slice(0, 20).map((event, idx) => (
+                        <div key={`${event.id || idx}`} className="runtime-event">
+                          <div className="runtime-event-head">
+                            <span className={`risk risk-${event.severity || 'warning'}`}>{(event.severity || 'warning').toUpperCase()}</span>
+                            <span className="muted">{event.source || 'unknown'} · {event.ts || ''}</span>
+                          </div>
+                          <div>{event.message || 'Runtime error'}</div>
+                          {event.location?.file && (
+                            <button className="secondary" onClick={() => vscode.postMessage({ type: 'runtime:openFile', filePath: event.location?.file, line: event.location?.line })}>
+                              Open {event.location.file}:{event.location.line || '?'}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+            {state.pilotWorkspace && <div className="provider-output-meta">Workspace: {state.pilotWorkspace}</div>}
           </div>
         </section>
       )}

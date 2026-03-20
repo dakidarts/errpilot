@@ -369,6 +369,105 @@ body {
   min-width: 160px;
 }
 
+.input {
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.runtime-filters {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.runtime-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(280px, 1.4fr);
+  gap: 10px;
+}
+
+.runtime-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 420px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.runtime-cluster {
+  text-align: left;
+  border: 1px solid var(--vscode-panel-border);
+  background: rgba(0, 0, 0, 0.12);
+  color: var(--vscode-foreground);
+  border-radius: 8px;
+  padding: 8px;
+  cursor: pointer;
+}
+
+.runtime-cluster.active {
+  border-color: var(--vscode-button-background);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vscode-button-background) 65%, transparent);
+}
+
+.runtime-cluster-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.runtime-cluster-title {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.runtime-cluster-meta {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.runtime-detail {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  padding: 10px;
+  background: rgba(0, 0, 0, 0.1);
+}
+
+.runtime-detail-title {
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.runtime-events {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.runtime-event {
+  border: 1px dashed var(--vscode-panel-border);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.runtime-event-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .prompt-list {
   display: flex;
   flex-direction: column;
@@ -969,5 +1068,14 @@ button:focus-visible {
   }
   .new-dot {
     animation: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .runtime-filters {
+    grid-template-columns: 1fr;
+  }
+  .runtime-layout {
+    grid-template-columns: 1fr;
   }
 }

@@ -14,6 +14,7 @@
     "onView:errpilot.settings",
     "onView:errpilot.providers",
     "onView:errpilot.diagnostics",
+    "onView:errpilot.runtime",
     "onView:errpilot.prompts",
     "onCommand:errpilot.openPanel",
     "onCommand:errpilot.analyzeSelection",
@@ -298,6 +299,11 @@
           "type": "webview"
         },
         {
+          "id": "errpilot.runtime",
+          "name": "Runtime Incidents",
+          "type": "webview"
+        },
+        {
           "id": "errpilot.prompts",
           "name": "Prompt Templates",
           "type": "webview"
@@ -344,6 +350,10 @@
       {
         "command": "errpilot.openDiagnostics",
         "title": "ErrPilot: Diagnostics"
+      },
+      {
+        "command": "errpilot.openRuntime",
+        "title": "ErrPilot: Runtime Incidents"
       },
       {
         "command": "errpilot.openPrompts",

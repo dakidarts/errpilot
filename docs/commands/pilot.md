@@ -60,3 +60,13 @@ errpilot pilot import docker my-container --tail-lines 800
 errpilot pilot import journal nginx.service
 errpilot pilot import k8s my-namespace/my-pod
 ```
+
+### `stream <adapter> [target]`
+
+Live-stream adapter logs into the pilot store (`docker logs -f`, `journalctl -f`, `kubectl logs -f`).
+
+```bash
+errpilot pilot stream docker my-container
+errpilot pilot stream journal nginx.service
+errpilot pilot stream k8s my-namespace/my-pod --ai-group
+```

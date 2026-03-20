@@ -40,6 +40,7 @@ let settingsProvider: ErrPilotSettingsProvider | null = null;
 let providersProvider: ErrPilotProvidersProvider | null = null;
 let lastProviderMetricsHash = '';
 let diagnosticsProvider: ErrPilotDiagnosticsProvider | null = null;
+let runtimeProvider: ErrPilotRuntimeProvider | null = null;
 let promptsProvider: ErrPilotPromptsProvider | null = null;
 let extensionContext: vscode.ExtensionContext | null = null;
 let outputChannel: vscode.OutputChannel | null = null;
@@ -232,6 +233,7 @@ function postAll(panel: ErrPilotPanel, payload: unknown) {
 function postToOpenViews(payload: unknown) {
   ErrPilotPanel.getCurrent()?.postMessage(payload);
   sidebarProvider?.postMessage(payload);
+  runtimeProvider?.postMessage(payload);
   if (payload && typeof payload === 'object' && (payload as any).type === 'result') {
     const metrics = getProviderMetrics();
     const hash = createHash('sha1').update(JSON.stringify(metrics)).digest('hex');
@@ -1727,7 +1729,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     const result = await this.probeProvider(cfg);
     logDebug(`doctor probe result: provider=${cfg.provider} ok=${result.ok} message=${result.message}`);
     void this.view.webview.postMessage({ type: 'providers:doctor', provider: cfg.provider, ok: result.ok, message: result.message, baseUrl: result.baseUrl });
-    return ok;
+    return result.ok;
   }
 
   async postDoctorAll() {
@@ -1869,6 +1871,39 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
     const report = await buildDiagnosticsReport(force);
     this.lastReport = report;
     void this.view.webview.postMessage({ type: 'diagnostics:data', report });
+  }
+}
+
+class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
+  private view?: vscode.WebviewView;
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  resolveWebviewView(webviewView: vscode.WebviewView) {
+    this.view = webviewView;
+    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'runtime');
+    webviewView.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'runtime:request' || message?.type === 'runtime:refresh' || message?.type === 'ready') {
+        postPilotSnapshot();
+      }
+      if (message?.type === 'runtime:openFile') {
+        void openSignatureFile(message.filePath, message.line);
+      }
+      if (message?.type === 'runtime:explain') {
+        void vscode.commands.executeCommand('errpilot.pilotExplainLastError');
+      }
+      if (message?.type === 'action:pilotTail') {
+        void vscode.commands.executeCommand('errpilot.pilotTail');
+      }
+      if (message?.type === 'action:pilotCiCheck') {
+        void vscode.commands.executeCommand('errpilot.pilotCiCheck');
+      }
+    });
+  }
+
+  postMessage(payload: unknown) {
+    if (!this.view) return;
+    void this.view.webview.postMessage(payload);
   }
 }
 
@@ -2193,7 +2228,7 @@ async function probeMcpServers() {
   }
 }
 
-function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar' | 'settings' | 'providers' | 'diagnostics'): string {
+function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar' | 'settings' | 'providers' | 'diagnostics' | 'runtime' | 'prompts'): string {
   const nonce = String(Date.now());
   const scriptUri = webview.asWebviewUri(
     vscode.Uri.joinPath(context.extensionUri, 'media', 'webview.js')
@@ -3087,6 +3122,10 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('errpilot.diagnostics', diagnosticsProvider)
   );
+  runtimeProvider = new ErrPilotRuntimeProvider(context);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider('errpilot.runtime', runtimeProvider)
+  );
   promptsProvider = new ErrPilotPromptsProvider(context);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('errpilot.prompts', promptsProvider)
@@ -3165,6 +3204,12 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.openDiagnostics', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       diagnosticsProvider?.postDiagnostics();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.openRuntime', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      postPilotSnapshot();
     })
   );
   context.subscriptions.push(

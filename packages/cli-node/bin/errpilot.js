@@ -292,14 +292,18 @@ async function applyAiSemanticGrouping(events = [], options = {}) {
   return out;
 }
 
-function buildAdapterCommand(adapter, target, tailLines = 500) {
+function buildAdapterCommand(adapter, target, tailLines = 500, follow = false) {
   const lines = Math.max(1, Number(tailLines || 500));
   if (adapter === 'docker') {
     if (!target) throw new Error('docker adapter requires target container name/id.');
-    return { cmd: 'docker', args: ['logs', '--tail', String(lines), target] };
+    const args = ['logs', '--tail', String(lines)];
+    if (follow) args.push('-f');
+    args.push(target);
+    return { cmd: 'docker', args };
   }
   if (adapter === 'journal') {
     const args = ['-n', String(lines), '--no-pager'];
+    if (follow) args.push('-f');
     if (target) args.push('-u', target);
     return { cmd: 'journalctl', args };
   }
@@ -308,7 +312,9 @@ function buildAdapterCommand(adapter, target, tailLines = 500) {
     const [nsMaybe, podMaybe] = String(target).split('/');
     const pod = podMaybe ? podMaybe : nsMaybe;
     const namespace = podMaybe ? nsMaybe : '';
-    const args = ['logs', '--tail', String(lines), pod];
+    const args = ['logs', '--tail', String(lines)];
+    if (follow) args.push('-f');
+    args.push(pod);
     if (namespace) args.push('-n', namespace);
     return { cmd: 'kubectl', args };
   }
@@ -3892,6 +3898,91 @@ pilotCmd
       } else {
         formatSuccess(`Pilot imported ${result.ingested} event(s) from ${adapter}${target ? `:${target}` : ''}.`);
       }
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+pilotCmd
+  .command('stream <adapter> [target]')
+  .description('Live-stream adapter logs into pilot store (docker/journal/k8s follow mode)')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--tail-lines <n>', 'Initial adapter log lines before follow mode', parseInt, 200)
+  .option('--max-blocks <n>', 'Max error blocks detected per ingest chunk', parseInt, 25)
+  .option('--ai-group', 'Use provider-assisted semantic root-cause grouping')
+  .option('--ai-group-max-events <n>', 'Max events per chunk to enrich via provider', parseInt, 4)
+  .option('--json', 'Output structured JSON')
+  .action(async (adapter, target, options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const resolved = buildAdapterCommand(String(adapter || '').toLowerCase(), target, options.tailLines, true);
+      setPilotState({
+        running: true,
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+        sources: [`${adapter}:${target || 'default'}`],
+        mode: 'adapter-stream',
+      }, { workspaceRoot });
+
+      const child = spawn(resolved.cmd, resolved.args, {
+        cwd: workspaceRoot,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+
+      let buffer = '';
+      let alive = true;
+      const stop = () => {
+        alive = false;
+        try { child.kill('SIGTERM'); } catch { /* ignore */ }
+        setPilotState({ running: false, pid: null }, { workspaceRoot });
+      };
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+
+      const consumeChunk = async (chunk) => {
+        if (!alive) return;
+        buffer += chunk.toString('utf8');
+        const parts = buffer.split('\n');
+        buffer = parts.pop() || '';
+        const text = parts.join('\n').trim();
+        if (!text) return;
+        let events = analyzeRuntimeText(text, {
+          source: `${adapter}:${target || 'default'}`,
+          maxBlocks: options.maxBlocks,
+        });
+        if (options.aiGroup) {
+          events = await applyAiSemanticGrouping(events, options);
+        }
+        const result = ingestRuntimeEvents(events, {
+          workspaceRoot,
+          groupingMode: options.aiGroup ? 'semantic' : 'signature',
+        });
+        if (!jsonOut) {
+          for (const event of result.events) {
+            console.log(`${runtimeSeverityIcon(event.severity)} [${event.severity}] ${event.message}`);
+          }
+        }
+      };
+
+      child.stdout.on('data', (chunk) => {
+        void consumeChunk(chunk);
+      });
+      child.stderr.on('data', (chunk) => {
+        void consumeChunk(chunk);
+      });
+
+      await new Promise((resolve, reject) => {
+        child.on('error', reject);
+        child.on('close', (code) => {
+          if (alive && code !== 0) {
+            reject(new Error(`${resolved.cmd} exited with code ${code}`));
+            return;
+          }
+          resolve();
+        });
+      });
     } catch (error) {
       formatError(error.message);
       process.exit(1);
