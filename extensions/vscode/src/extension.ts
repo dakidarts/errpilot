@@ -242,6 +242,18 @@ function postToOpenViews(payload: unknown) {
   }
 }
 
+function postPilotSnapshot(workspaceRoot?: string) {
+  const root = workspaceRoot || getRunCwd() || getWorkspaceRoot() || process.cwd();
+  const events = getRuntimeEvents({ workspaceRoot: root, limit: 12 });
+  const clusters = getRuntimeClusterStats({ workspaceRoot: root, limit: 8 });
+  postToOpenViews({
+    type: 'pilot:data',
+    workspaceRoot: root,
+    events,
+    clusters,
+  });
+}
+
 function postLiveFixStatus(active: boolean, filePath?: string | null) {
   postToOpenViews({ type: 'liveFix', active, path: filePath || '' });
 }
@@ -949,6 +961,7 @@ async function runPilotStartFromLog() {
       : ['No clusters yet.']),
   ];
   postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  postPilotSnapshot(workspaceRoot);
   setStatus('Pilot ingest complete');
   recordRun(panel, `Pilot Start (${path.basename(logPath)})`, 'Done');
 }
@@ -971,6 +984,7 @@ async function runPilotTailFromWorkspace() {
     }),
   ];
   postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  postPilotSnapshot(workspaceRoot);
   setStatus('Pilot tail ready');
   recordRun(panel, 'Pilot Tail', 'Done');
 }
@@ -992,6 +1006,7 @@ async function runPilotExplainLastError() {
     lines.push('', `Location: ${event.location.file}:${event.location.line || '?'}${event.location.col ? `:${event.location.col}` : ''}`);
   }
   postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  postPilotSnapshot(workspaceRoot);
   setStatus('Pilot explain ready');
 }
 
@@ -1041,6 +1056,7 @@ async function runPilotCiCheckFromLogs() {
     ...failing.slice(0, 10).map((item, idx) => `${idx + 1}. [${item.severity}] ${item.block.split('\n')[0]}${item.recurring ? ' [KNOWN-PATTERN]' : ''}`),
   ];
   postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  postPilotSnapshot(workspaceRoot);
   setStatus(failing.length ? 'Pilot ci-check failed' : 'Pilot ci-check passed');
   if (failing.length) {
     void vscode.window.showWarningMessage(`Pilot ci-check found ${failing.length} failing issue(s).`);
@@ -1308,6 +1324,9 @@ class ErrPilotPanel {
       if (message?.type === 'action:selfHeal') {
         void runSelfHealFromEditor();
       }
+      if (message?.type === 'action:applyValidate') {
+        void runSelfHealFromEditor();
+      }
       if (message?.type === 'action:batchSummary') {
         void runBatchSummary();
       }
@@ -1338,6 +1357,7 @@ class ErrPilotPanel {
         this.panel.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
         this.panel.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
         postPromptTemplates(this.panel.webview);
+        postPilotSnapshot();
       }
     });
   }
@@ -1426,6 +1446,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'action:selfHeal') {
         void runSelfHealFromEditor();
       }
+      if (message?.type === 'action:applyValidate') {
+        void runSelfHealFromEditor();
+      }
       if (message?.type === 'action:batchSummary') {
         void runBatchSummary();
       }
@@ -1456,6 +1479,7 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
         webviewView.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
         webviewView.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
         postPromptTemplates(webviewView.webview);
+        postPilotSnapshot();
       }
     });
   }

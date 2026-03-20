@@ -43,11 +43,14 @@ import {
   getPilotState,
   setPilotState,
   ingestRuntimeText,
+  ingestRuntimeEvents,
+  analyzeRuntimeText,
   getRuntimeEvents,
   getLastRuntimeEvent,
   getRuntimeClusterStats,
   getKnownFingerprintSet,
   buildRuntimeFingerprint,
+  buildSemanticClusterKey,
 } from '../src/pilot.js';
 
 const require = createRequire(import.meta.url);
@@ -262,6 +265,54 @@ function runtimeSeverityIcon(severity = 'warning') {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function applyAiSemanticGrouping(events = [], options = {}) {
+  const max = Math.max(1, Number(options.aiGroupMaxEvents || 6));
+  const out = [];
+  for (let i = 0; i < events.length; i += 1) {
+    const event = { ...events[i] };
+    if (i < max) {
+      try {
+        const analysis = await analyzeErrorDetailed(event.block || event.message || '', {
+          ...options,
+          noSpinner: true,
+        });
+        const sections = parseStructuredResponse(analysis.raw || '');
+        const root = (sections.why_happened || sections.what_happened || '').split('\n')[0].trim();
+        const fix = (sections.how_to_fix || '').split('\n')[0].trim();
+        if (root) event.rootCause = root;
+        if (fix) event.suggestion = fix;
+      } catch {
+        // Keep heuristic fallback when provider enrichment fails.
+      }
+    }
+    out.push(event);
+  }
+  return out;
+}
+
+function buildAdapterCommand(adapter, target, tailLines = 500) {
+  const lines = Math.max(1, Number(tailLines || 500));
+  if (adapter === 'docker') {
+    if (!target) throw new Error('docker adapter requires target container name/id.');
+    return { cmd: 'docker', args: ['logs', '--tail', String(lines), target] };
+  }
+  if (adapter === 'journal') {
+    const args = ['-n', String(lines), '--no-pager'];
+    if (target) args.push('-u', target);
+    return { cmd: 'journalctl', args };
+  }
+  if (adapter === 'k8s') {
+    if (!target) throw new Error('k8s adapter requires target pod or namespace/pod.');
+    const [nsMaybe, podMaybe] = String(target).split('/');
+    const pod = podMaybe ? podMaybe : nsMaybe;
+    const namespace = podMaybe ? nsMaybe : '';
+    const args = ['logs', '--tail', String(lines), pod];
+    if (namespace) args.push('-n', namespace);
+    return { cmd: 'kubectl', args };
+  }
+  throw new Error(`Unknown adapter: ${adapter}`);
 }
 
 function parseUnifiedDiff(diffBody) {
@@ -3482,6 +3533,8 @@ pilotCmd
   .option('--from-start', 'Read full files before tailing (default starts from end)')
   .option('--poll-interval <ms>', 'Polling interval for followed files', parseInt, 1500)
   .option('--max-blocks <n>', 'Max error blocks detected per ingest chunk', parseInt, 25)
+  .option('--ai-group', 'Use provider-assisted semantic root-cause grouping for ingested events')
+  .option('--ai-group-max-events <n>', 'Max ingested events per run to enrich via provider', parseInt, 6)
   .option('--json', 'Output structured JSON')
   .action(async (sources, options) => {
     try {
@@ -3495,6 +3548,8 @@ pilotCmd
         if (options.pollInterval) args.push('--poll-interval', String(options.pollInterval));
         if (options.maxBlocks) args.push('--max-blocks', String(options.maxBlocks));
         if (options.fromStart) args.push('--from-start');
+        if (options.aiGroup) args.push('--ai-group');
+        if (options.aiGroupMaxEvents) args.push('--ai-group-max-events', String(options.aiGroupMaxEvents));
         const child = spawn(process.execPath, args, {
           cwd: workspaceRoot,
           detached: true,
@@ -3520,20 +3575,32 @@ pilotCmd
       if (sourceList.length > 0) {
         for (const source of sourceList) {
           const data = await readFile(source, 'utf8');
-          const result = ingestRuntimeText(data, {
+          let events = analyzeRuntimeText(data, {
             source,
-            workspaceRoot,
             maxBlocks: options.maxBlocks,
+          });
+          if (options.aiGroup) {
+            events = await applyAiSemanticGrouping(events, options);
+          }
+          const result = ingestRuntimeEvents(events, {
+            workspaceRoot,
+            groupingMode: options.aiGroup ? 'semantic' : 'signature',
           });
           ingestedEvents.push(...result.events);
         }
       } else {
         const stdin = await readStdin();
         if (stdin.trim()) {
-          const result = ingestRuntimeText(stdin, {
+          let events = analyzeRuntimeText(stdin, {
             source: 'stdin',
-            workspaceRoot,
             maxBlocks: options.maxBlocks,
+          });
+          if (options.aiGroup) {
+            events = await applyAiSemanticGrouping(events, options);
+          }
+          const result = ingestRuntimeEvents(events, {
+            workspaceRoot,
+            groupingMode: options.aiGroup ? 'semantic' : 'signature',
           });
           ingestedEvents.push(...result.events);
         }
@@ -3575,10 +3642,16 @@ pilotCmd
               const chunk = data.slice(start);
               cursors[source] = data.length;
               if (!chunk.trim()) continue;
-              const result = ingestRuntimeText(chunk, {
+              let events = analyzeRuntimeText(chunk, {
                 source,
-                workspaceRoot,
                 maxBlocks: options.maxBlocks,
+              });
+              if (options.aiGroup) {
+                events = await applyAiSemanticGrouping(events, options);
+              }
+              const result = ingestRuntimeEvents(events, {
+                workspaceRoot,
+                groupingMode: options.aiGroup ? 'semantic' : 'signature',
               });
               if (result.ingested > 0 && !jsonOut) {
                 for (const event of result.events) {
@@ -3619,6 +3692,8 @@ pilotCmd
   .option('--poll-interval <ms>', 'Polling interval for watched files', parseInt, 1500)
   .option('--max-blocks <n>', 'Max error blocks detected per ingest chunk', parseInt, 25)
   .option('--from-start', 'Read full files before tailing (default starts from end)')
+  .option('--ai-group', 'Use provider-assisted semantic root-cause grouping for ingested events')
+  .option('--ai-group-max-events <n>', 'Max ingested events per cycle to enrich via provider', parseInt, 3)
   .option('--quiet', 'Suppress console output')
   .action(async (sources, options) => {
     const workspaceRoot = path.resolve(options.workspace || process.cwd());
@@ -3659,10 +3734,16 @@ pilotCmd
           const chunk = data.slice(start);
           cursors[source] = data.length;
           if (!chunk.trim()) continue;
-          const result = ingestRuntimeText(chunk, {
+          let events = analyzeRuntimeText(chunk, {
             source,
-            workspaceRoot,
             maxBlocks: options.maxBlocks,
+          });
+          if (options.aiGroup) {
+            events = await applyAiSemanticGrouping(events, options);
+          }
+          const result = ingestRuntimeEvents(events, {
+            workspaceRoot,
+            groupingMode: options.aiGroup ? 'semantic' : 'signature',
           });
           if (!options.quiet && result.ingested > 0) {
             for (const event of result.events) {
@@ -3755,6 +3836,62 @@ pilotCmd
         });
       }
       console.log('');
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+pilotCmd
+  .command('import <adapter> [target]')
+  .description('Ingest runtime logs from adapters: docker | journal | k8s')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--tail-lines <n>', 'How many adapter log lines to ingest', parseInt, 500)
+  .option('--max-blocks <n>', 'Max error blocks detected per ingest run', parseInt, 50)
+  .option('--ai-group', 'Use provider-assisted semantic root-cause grouping')
+  .option('--ai-group-max-events <n>', 'Max ingested events to enrich', parseInt, 6)
+  .option('--json', 'Output structured JSON')
+  .action(async (adapter, target, options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const resolved = buildAdapterCommand(String(adapter || '').toLowerCase(), target, options.tailLines);
+      const run = spawnSync(resolved.cmd, resolved.args, { encoding: 'utf8' });
+      if (run.status !== 0) {
+        const detail = run.stderr || run.stdout || `${resolved.cmd} exited ${run.status}`;
+        throw new Error(detail.trim());
+      }
+      const text = `${run.stdout || ''}${run.stderr || ''}`.trim();
+      if (!text) {
+        if (jsonOut) {
+          console.log(JSON.stringify({ adapter, target: target || '', ingested: 0, message: 'No logs returned.' }, null, 2));
+        } else {
+          formatWarning('Adapter returned no logs to ingest.');
+        }
+        return;
+      }
+      let events = analyzeRuntimeText(text, {
+        source: `${adapter}:${target || 'default'}`,
+        maxBlocks: options.maxBlocks,
+      });
+      if (options.aiGroup) {
+        events = await applyAiSemanticGrouping(events, options);
+      }
+      const result = ingestRuntimeEvents(events, {
+        workspaceRoot,
+        groupingMode: options.aiGroup ? 'semantic' : 'signature',
+      });
+      if (jsonOut) {
+        console.log(JSON.stringify({
+          adapter,
+          target: target || '',
+          workspaceRoot,
+          ingested: result.ingested,
+          topClusters: getRuntimeClusterStats({ workspaceRoot, limit: 5 }),
+        }, null, 2));
+      } else {
+        formatSuccess(`Pilot imported ${result.ingested} event(s) from ${adapter}${target ? `:${target}` : ''}.`);
+      }
     } catch (error) {
       formatError(error.message);
       process.exit(1);
@@ -3902,6 +4039,8 @@ program
   .option('--max-errors <n>', 'Max errors to scan', parseInt, 100)
   .option('--fail-known', 'Fail when known fingerprints reappear', true)
   .option('--no-fail-known', 'Do not fail on recurring known fingerprints')
+  .option('--ai-group', 'Use provider-assisted semantic root-cause grouping for recurring detection')
+  .option('--ai-group-max-events <n>', 'Max failing blocks to enrich via provider', parseInt, 8)
   .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
   .option('--json', 'Output JSON summary')
   .option('--ci', 'Emit GitHub Actions annotations')
@@ -3920,20 +4059,47 @@ program
       const threshold = options.severity || 'critical';
       const thresholdRank = levelOrder[threshold] ?? 2;
       const known = getKnownFingerprintSet({ workspaceRoot });
+      let events = blocks.map((block) => ({
+        block,
+        severity: classifySeverity(block),
+        fingerprint: buildRuntimeFingerprint(block),
+        location: extractLocation(block),
+      }));
+      if (options.aiGroup) {
+        const enriched = await applyAiSemanticGrouping(
+          events.map((event) => ({
+            block: event.block,
+            message: event.block.split('\n')[0] || 'Runtime error',
+            severity: event.severity,
+            fingerprint: event.fingerprint,
+            location: event.location,
+            rootCause: '',
+            suggestion: '',
+          })),
+          options,
+        );
+        events = events.map((event, idx) => {
+          const rootCause = enriched[idx]?.rootCause || '';
+          const semanticKey = rootCause ? buildSemanticClusterKey(rootCause) : event.fingerprint;
+          return {
+            ...event,
+            rootCause,
+            semanticKey,
+          };
+        });
+      }
 
-      const findings = blocks.map((block) => {
-        const severity = classifySeverity(block);
-        const fingerprint = buildRuntimeFingerprint(block);
-        const recurring = known.has(fingerprint);
-        const location = extractLocation(block);
-        const failBySeverity = (levelOrder[severity] ?? 0) >= thresholdRank;
+      const findings = events.map((event) => {
+        const key = options.aiGroup ? (event.semanticKey || event.fingerprint) : event.fingerprint;
+        const recurring = known.has(key);
+        const failBySeverity = (levelOrder[event.severity] ?? 0) >= thresholdRank;
         const failByKnown = Boolean(options.failKnown) && recurring;
         return {
-          severity,
-          block,
-          fingerprint,
+          severity: event.severity,
+          block: event.block,
+          fingerprint: key,
           recurring,
-          location,
+          location: event.location,
           fail: failBySeverity || failByKnown,
         };
       });
@@ -3950,11 +4116,30 @@ program
       };
       summary.message = `failing=${summary.failing}/${summary.total}, recurring=${summary.recurring}`;
 
-      ingestRuntimeText(texts.join('\n\n'), {
-        source: 'ci-check',
-        workspaceRoot,
-        maxBlocks: options.maxErrors,
-      });
+      if (options.aiGroup) {
+        const runtimeEvents = events.map((event) => ({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          ts: new Date().toISOString(),
+          source: 'ci-check',
+          severity: event.severity,
+          message: String(event.block || '').split('\n')[0] || 'Runtime error',
+          block: event.block,
+          fingerprint: event.fingerprint,
+          location: event.location,
+          rootCause: event.rootCause || '',
+          suggestion: '',
+        }));
+        ingestRuntimeEvents(runtimeEvents, {
+          workspaceRoot,
+          groupingMode: 'semantic',
+        });
+      } else {
+        ingestRuntimeText(texts.join('\n\n'), {
+          source: 'ci-check',
+          workspaceRoot,
+          maxBlocks: options.maxErrors,
+        });
+      }
 
       if (jsonOut) {
         console.log(JSON.stringify({ summary, failing }, null, 2));

@@ -91,6 +91,17 @@ export function buildRuntimeFingerprint(text = '') {
   return `fp_${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+export function buildSemanticClusterKey(text = '') {
+  const base = String(text || '').trim();
+  if (!base) return 'sem_unknown';
+  const normalized = base
+    .toLowerCase()
+    .replace(/\b\d+\b/g, '#')
+    .replace(/\s+/g, ' ')
+    .slice(0, 220);
+  return `sem_${buildRuntimeFingerprint(normalized).slice(3)}`;
+}
+
 export function inferRuntimeInsight(text = '') {
   const rules = [
     {
@@ -155,6 +166,14 @@ export function analyzeRuntimeText(text, { source = 'stdin', maxBlocks = 25 } = 
 
 export function ingestRuntimeText(text, { source = 'stdin', workspaceRoot = process.cwd(), maxBlocks = 25, maxEvents = MAX_EVENTS_DEFAULT } = {}) {
   const events = analyzeRuntimeText(text, { source, maxBlocks });
+  return ingestRuntimeEvents(events, { workspaceRoot, maxEvents });
+}
+
+export function ingestRuntimeEvents(events, { workspaceRoot = process.cwd(), maxEvents = MAX_EVENTS_DEFAULT, groupingMode = 'signature' } = {}) {
+  if (!Array.isArray(events) || events.length === 0) {
+    return { ingested: 0, events: [], clusters: getWorkspaceData(workspaceRoot).clusters };
+  }
+
   if (events.length === 0) {
     return { ingested: 0, events: [], clusters: getWorkspaceData(workspaceRoot).clusters };
   }
@@ -164,8 +183,14 @@ export function ingestRuntimeText(text, { source = 'stdin', workspaceRoot = proc
   data.clusters = data.clusters || {};
 
   for (const event of events) {
-    const cluster = data.clusters[event.fingerprint] || {
+    const semanticText = event.rootCause || event.message || event.block || '';
+    const clusterId = groupingMode === 'semantic'
+      ? buildSemanticClusterKey(semanticText)
+      : event.fingerprint;
+    const cluster = data.clusters[clusterId] || {
       fingerprint: event.fingerprint,
+      clusterId,
+      groupingMode,
       count: 0,
       firstSeen: event.ts,
       lastSeen: event.ts,
@@ -186,7 +211,7 @@ export function ingestRuntimeText(text, { source = 'stdin', workspaceRoot = proc
     cluster.suggestion = event.suggestion;
     const srcKey = event.source || 'unknown';
     cluster.sources[srcKey] = (cluster.sources[srcKey] || 0) + 1;
-    data.clusters[event.fingerprint] = cluster;
+    data.clusters[clusterId] = cluster;
   }
 
   data.pilot = {

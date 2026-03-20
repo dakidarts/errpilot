@@ -22,3 +22,10 @@ Turn ErrPilot from a reactive error CLI into a production runtime companion with
 
 - Stream pilot events into VS Code diagnostics panel
 - One-click incident drilldown from runtime event id
+
+## Phase 2 (in progress)
+
+- Adapter ingestion: `errpilot pilot import docker|journal|k8s`
+- Optional provider-assisted semantic grouping (`--ai-group`)
+- VS Code runtime pilot cards (live stream + grouped incidents)
+- Sidebar one-click `Apply + Validate` action

@@ -241,6 +241,12 @@ Runs runtime-aware CI checks against selected logs and flags recurring known pat
 
 ---
 
+### `Apply + Validate` (Sidebar Quick Action)
+
+Runs the self-heal loop directly from sidebar: generate patch, apply, run validation command, rollback/retry when needed.
+
+---
+
 ## Panel Commands
 
 ### `ErrPilot: Open Panel`

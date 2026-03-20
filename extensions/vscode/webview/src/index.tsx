@@ -27,6 +27,9 @@ type State = {
   similarFixes: Array<{ signature?: string; summary?: string; score?: number; outcome?: string }>;
   memoryStats: { total?: number; accepted?: number; rejected?: number; acceptanceRate?: number } | null;
   incident: { source?: string } | null;
+  pilotWorkspace: string;
+  pilotEvents: Array<{ id?: string; ts?: string; source?: string; severity?: string; message?: string; location?: { file?: string; line?: number; col?: number } }>;
+  pilotClusters: Array<{ clusterId?: string; groupingMode?: string; count?: number; severity?: string; message?: string; rootCause?: string; suggestion?: string; lastSeen?: string }>;
   settings: Record<string, any> | null;
   promptTemplates: Array<{ name: string; title?: string; tags?: string[]; summary?: string }>;
   promptPreview: string;
@@ -79,6 +82,9 @@ const initialState: State = {
   similarFixes: [],
   memoryStats: null,
   incident: null,
+  pilotWorkspace: '',
+  pilotEvents: [],
+  pilotClusters: [],
   settings: null,
   promptTemplates: [],
   promptPreview: 'Select a template to preview.',
@@ -165,6 +171,11 @@ const updateSetting = (key: string, value: any) => {
               selected: true,
             }));
           }
+        }
+        if (message.type === 'pilot:data') {
+          next.pilotWorkspace = message.workspaceRoot || '';
+          next.pilotEvents = Array.isArray(message.events) ? message.events : [];
+          next.pilotClusters = Array.isArray(message.clusters) ? message.clusters : [];
         }
         const pulse = (key: string) => {
           setTimeout(() => {
@@ -327,6 +338,7 @@ const updateSetting = (key: string, value: any) => {
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotExplain' })}>Pilot Explain</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotCiCheck' })}>Pilot CI</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:liveFix' })}>Live Fix</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:applyValidate' })}>Apply + Validate</button>
           <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })}>Batch Summary</button>
           {state.liveFixActive && (
             <span className="status-pill" title={state.liveFixPath ? `Watching ${state.liveFixPath}` : 'Live Fix active'}>Live Fix ON</span>
@@ -776,6 +788,28 @@ const updateSetting = (key: string, value: any) => {
               Memory: {state.memoryStats.total || 0} entries · accepted {state.memoryStats.accepted || 0} · rejected {state.memoryStats.rejected || 0}
             </div>
           )}
+        </div>
+        <div className="card">
+          <div className="card-title">Runtime Pilot Stream</div>
+          <pre className="mono">
+            {state.pilotEvents.length
+              ? state.pilotEvents.slice(0, 8).map((event, idx) => {
+                const loc = event.location?.file ? ` (${event.location.file}:${event.location.line || '?'})` : '';
+                return `${idx + 1}. [${event.severity || 'warning'}] ${event.message || 'Runtime error'}${loc}\n   ${event.source || 'unknown'} • ${event.ts || ''}`;
+              }).join('\n\n')
+              : 'No pilot events yet.'}
+          </pre>
+          {state.pilotWorkspace && (
+            <div className="provider-output-meta">Workspace: {state.pilotWorkspace}</div>
+          )}
+        </div>
+        <div className="card">
+          <div className="card-title">Grouped Incidents</div>
+          <pre className="mono">
+            {state.pilotClusters.length
+              ? state.pilotClusters.slice(0, 8).map((cluster, idx) => `${idx + 1}. [${cluster.severity || 'warning'}] ${cluster.message || 'Unknown'} (${cluster.count || 0})\nmode=${cluster.groupingMode || 'signature'}\n${cluster.rootCause || ''}`).join('\n\n')
+              : 'No incident clusters yet.'}
+          </pre>
         </div>
         <div className="card">
           <div className="card-title">Steps</div>

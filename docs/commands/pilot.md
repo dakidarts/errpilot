@@ -18,6 +18,7 @@ Start runtime ingestion from one or more log files or stdin.
 errpilot pilot start app.log worker.log
 errpilot pilot start app.log --follow --poll-interval 1000
 errpilot pilot start app.log --daemon
+errpilot pilot start app.log --ai-group
 ```
 
 Key options:
@@ -26,6 +27,8 @@ Key options:
 - `--from-start`: read full file before tailing.
 - `--workspace <path>`: workspace scope for runtime state.
 - `--max-blocks <n>`: max error blocks per ingest chunk.
+- `--ai-group`: use provider-assisted semantic root-cause grouping.
+- `--ai-group-max-events <n>`: cap provider enrichment workload.
 
 ### `watch [sources...]`
 
@@ -46,4 +49,14 @@ Show pilot process status and top grouped runtime clusters.
 ```bash
 errpilot pilot status
 errpilot pilot status --json
+```
+
+### `import <adapter> [target]`
+
+Ingest runtime logs directly from production adapters.
+
+```bash
+errpilot pilot import docker my-container --tail-lines 800
+errpilot pilot import journal nginx.service
+errpilot pilot import k8s my-namespace/my-pod
 ```

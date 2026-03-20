@@ -4,8 +4,10 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   buildRuntimeFingerprint,
+  buildSemanticClusterKey,
   classifyRuntimeSeverity,
   inferRuntimeInsight,
+  ingestRuntimeEvents,
   ingestRuntimeText,
   getRuntimeEvents,
   getLastRuntimeEvent,
@@ -19,6 +21,12 @@ test('runtime fingerprint is stable for similar traces', () => {
   const a = 'TypeError: Cannot read properties of undefined\n at src/app.js:42:10';
   const b = 'TypeError: Cannot read properties of undefined\n at src/app.js:99:12';
   assert.equal(buildRuntimeFingerprint(a), buildRuntimeFingerprint(b));
+});
+
+test('semantic cluster key is stable for similar root causes', () => {
+  const a = 'API payload schema mismatch causes undefined property access in 12 services';
+  const b = 'API payload schema mismatch causes undefined property access in 99 services';
+  assert.equal(buildSemanticClusterKey(a), buildSemanticClusterKey(b));
 });
 
 test('classifyRuntimeSeverity detects critical patterns', () => {
@@ -60,4 +68,40 @@ test('ingestRuntimeText stores events and grouped clusters', () => {
   const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 5 });
   assert.ok(clusters.length >= 1);
   assert.ok(clusters[0].count >= 1);
+});
+
+test('ingestRuntimeEvents supports semantic grouping mode', () => {
+  clearRuntimeWorkspace({ workspaceRoot });
+  const events = [
+    {
+      id: 'evt1',
+      ts: new Date().toISOString(),
+      source: 'test.log',
+      severity: 'error',
+      message: 'TypeError: undefined is not a function',
+      block: 'TypeError: undefined is not a function',
+      fingerprint: buildRuntimeFingerprint('TypeError: undefined is not a function'),
+      location: {},
+      rootCause: 'Nullable object was accessed without guard',
+      suggestion: 'Add a guard',
+    },
+    {
+      id: 'evt2',
+      ts: new Date().toISOString(),
+      source: 'test.log',
+      severity: 'error',
+      message: 'TypeError: cannot read properties of undefined',
+      block: 'TypeError: cannot read properties of undefined',
+      fingerprint: buildRuntimeFingerprint('TypeError: cannot read properties of undefined'),
+      location: {},
+      rootCause: 'Nullable object was accessed without guard',
+      suggestion: 'Add a guard',
+    },
+  ];
+
+  ingestRuntimeEvents(events, { workspaceRoot, groupingMode: 'semantic' });
+  const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 5 });
+  assert.equal(clusters.length, 1);
+  assert.equal(clusters[0].groupingMode, 'semantic');
+  assert.equal(clusters[0].count, 2);
 });
