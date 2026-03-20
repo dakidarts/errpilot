@@ -20,6 +20,9 @@ import { runEvalBench } from '../../../packages/cli-node/src/eval-bench.js';
 import { searchSimilarFixes, getTeamMemoryStats } from '../../../packages/cli-node/src/team-memory.js';
 import {
   ingestRuntimeText,
+  ingestRuntimeEvents,
+  analyzeRuntimeText,
+  enrichRuntimeEventsEmbeddings,
   getRuntimeEvents,
   getLastRuntimeEvent,
   getRuntimeClusterStats,
@@ -944,10 +947,32 @@ async function runPilotStartFromLog() {
   const logPath = pick[0].fsPath;
   const workspaceRoot = getRunCwd(logPath) || getWorkspaceRoot() || process.cwd();
   const text = fs.readFileSync(logPath, 'utf8');
-  const result = ingestRuntimeText(text, {
+  const semantic = getPilotSemanticOptions();
+  let events = analyzeRuntimeText(text, {
     source: logPath,
-    workspaceRoot,
     maxBlocks: 50,
+  });
+  if (semantic.enabled) {
+    events = await enrichRuntimeEventsEmbeddings(events, {
+      workspaceRoot,
+      providerConfig: resolveProviderConfig(buildEngineOptions()),
+      embeddingModel: semantic.embeddingModel,
+      cacheTtlHours: semantic.cacheTtlHours,
+      cacheMax: semantic.cacheMax,
+      providerEmbeddings: semantic.providerEmbeddings,
+      semanticMergeThreshold: semantic.semanticMergeThreshold,
+      lexicalMergeThreshold: semantic.lexicalMergeThreshold,
+      embeddingMergeThreshold: semantic.embeddingMergeThreshold,
+    });
+  }
+  const result = ingestRuntimeEvents(events, {
+    workspaceRoot,
+    groupingMode: semantic.enabled ? 'semantic' : 'signature',
+    semantic: {
+      semanticMergeThreshold: semantic.semanticMergeThreshold,
+      lexicalMergeThreshold: semantic.lexicalMergeThreshold,
+      embeddingMergeThreshold: semantic.embeddingMergeThreshold,
+    },
   });
   const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 5 });
 
@@ -1023,6 +1048,7 @@ async function runPilotCiCheckFromLogs() {
   if (!picks || picks.length === 0) return;
 
   const workspaceRoot = getRunCwd(picks[0].fsPath) || getWorkspaceRoot() || process.cwd();
+  const semantic = getPilotSemanticOptions();
   const thresholdPick = await vscode.window.showQuickPick(['critical', 'error', 'warning'], {
     placeHolder: 'Severity threshold',
   });
@@ -1044,7 +1070,32 @@ async function runPilotCiCheckFromLogs() {
       findings.push({ severity, recurring, fail, block });
     }
   }
-  ingestRuntimeText(blocksByFile.join('\n\n'), { source: 'vscode-ci-check', workspaceRoot, maxBlocks: 100 });
+  let runtimeEvents = analyzeRuntimeText(blocksByFile.join('\n\n'), {
+    source: 'vscode-ci-check',
+    maxBlocks: 100,
+  });
+  if (semantic.enabled) {
+    runtimeEvents = await enrichRuntimeEventsEmbeddings(runtimeEvents, {
+      workspaceRoot,
+      providerConfig: resolveProviderConfig(buildEngineOptions()),
+      embeddingModel: semantic.embeddingModel,
+      cacheTtlHours: semantic.cacheTtlHours,
+      cacheMax: semantic.cacheMax,
+      providerEmbeddings: semantic.providerEmbeddings,
+      semanticMergeThreshold: semantic.semanticMergeThreshold,
+      lexicalMergeThreshold: semantic.lexicalMergeThreshold,
+      embeddingMergeThreshold: semantic.embeddingMergeThreshold,
+    });
+  }
+  ingestRuntimeEvents(runtimeEvents, {
+    workspaceRoot,
+    groupingMode: semantic.enabled ? 'semantic' : 'signature',
+    semantic: {
+      semanticMergeThreshold: semantic.semanticMergeThreshold,
+      lexicalMergeThreshold: semantic.lexicalMergeThreshold,
+      embeddingMergeThreshold: semantic.embeddingMergeThreshold,
+    },
+  });
   const failing = findings.filter((item) => item.fail);
   const recurring = findings.filter((item) => item.recurring);
 
@@ -1581,56 +1632,68 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
 
   postSettings() {
     if (!this.view) return;
-    const cfg = vscode.workspace.getConfiguration('errpilot');
-    const settings = {
-      provider: cfg.get('provider', ''),
-      model: cfg.get('model', ''),
-      apiKey: cfg.get('apiKey', ''),
-      prompt: cfg.get('prompt', ''),
-      baseUrl: cfg.get('baseUrl', ''),
-      mcpEnabled: cfg.get('mcpEnabled', false),
-      mcpServerConfigs: JSON.stringify(cfg.get('mcpServerConfigs', [])),
-      ragEnabled: cfg.get('ragEnabled', false),
-      ragTopK: cfg.get('ragTopK', 4),
-      triageEnabled: cfg.get('triageEnabled', false),
-      selfHealEnabled: cfg.get('selfHealEnabled', false),
-      selfHealMaxAttempts: cfg.get('selfHealMaxAttempts', 3),
-      selfHealValidateCommand: cfg.get('selfHealValidateCommand', ''),
-      confidenceCalibrate: cfg.get('confidenceCalibrate', true),
-      skillsEnabled: cfg.get('skillsEnabled', true),
-      skillsCustomPaths: (cfg.get<string[]>('skillsCustomPaths', []) || []).join(', '),
-      policyEnabled: cfg.get('policyEnabled', true),
-      policyMaxLineLength: cfg.get('policyMaxLineLength', 140),
-      streamDiffIntelligence: cfg.get('streamDiffIntelligence', false),
-      teamMemoryEnabled: cfg.get('teamMemoryEnabled', true),
-      cache: cfg.get('cache', true),
-      cacheTtlHours: cfg.get('cacheTtlHours', 48),
-      signatureCachePersist: cfg.get('signatureCachePersist', true),
-      signatureCacheMax: cfg.get('signatureCacheMax', 50),
-      signatureHistoryMax: cfg.get('signatureHistoryMax', 20),
-      redact: cfg.get('redact', true),
-      redactEmails: cfg.get('redactEmails', false),
-      theme: cfg.get('theme', ''),
-      compact: cfg.get('compact', false),
-      highlight: cfg.get('highlight', true),
-      security: cfg.get('security', false),
-      debug: cfg.get('debug', false),
-      terminalCapture: cfg.get('terminalCapture', true),
-      terminalCaptureMaxChars: cfg.get('terminalCaptureMaxChars', 12000),
-      terminalAutoSummary: cfg.get('terminalAutoSummary', true),
-      terminalAutoCooldownMs: cfg.get('terminalAutoCooldownMs', 15000),
-      terminalAutoNotify: cfg.get('terminalAutoNotify', true),
-      statusAnimationMs: cfg.get('statusAnimationMs', 1000),
-      statusAnimationEnabled: cfg.get('statusAnimationEnabled', true),
-      updateDotFadeMs: cfg.get('updateDotFadeMs', 4000),
-      updateDotPulseEnabled: cfg.get('updateDotPulseEnabled', true),
-      updateDotColors: cfg.get('updateDotColors', {}),
-      fixSafetyHighThreshold: cfg.get('fixSafetyHighThreshold', 75),
-      fixSafetyMediumThreshold: cfg.get('fixSafetyMediumThreshold', 50),
-    };
+    const settings = getSettingsSnapshot();
     const profiles = (extensionContext?.workspaceState.get('errpilot.profiles') as Array<{ name: string; settings: Record<string, any> }> | undefined) || [];
     void this.view.webview.postMessage({ type: 'settings:data', data: settings, profiles });
   }
+}
+
+function getSettingsSnapshot() {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  return {
+    provider: cfg.get('provider', ''),
+    model: cfg.get('model', ''),
+    apiKey: cfg.get('apiKey', ''),
+    prompt: cfg.get('prompt', ''),
+    baseUrl: cfg.get('baseUrl', ''),
+    mcpEnabled: cfg.get('mcpEnabled', false),
+    mcpServerConfigs: JSON.stringify(cfg.get('mcpServerConfigs', [])),
+    ragEnabled: cfg.get('ragEnabled', false),
+    ragTopK: cfg.get('ragTopK', 4),
+    triageEnabled: cfg.get('triageEnabled', false),
+    selfHealEnabled: cfg.get('selfHealEnabled', false),
+    selfHealMaxAttempts: cfg.get('selfHealMaxAttempts', 3),
+    selfHealValidateCommand: cfg.get('selfHealValidateCommand', ''),
+    confidenceCalibrate: cfg.get('confidenceCalibrate', true),
+    skillsEnabled: cfg.get('skillsEnabled', true),
+    skillsCustomPaths: (cfg.get<string[]>('skillsCustomPaths', []) || []).join(', '),
+    policyEnabled: cfg.get('policyEnabled', true),
+    policyMaxLineLength: cfg.get('policyMaxLineLength', 140),
+    streamDiffIntelligence: cfg.get('streamDiffIntelligence', false),
+    teamMemoryEnabled: cfg.get('teamMemoryEnabled', true),
+    pilotAiGroupEnabled: cfg.get('pilotAiGroupEnabled', true),
+    pilotSemanticMergeThreshold: cfg.get('pilotSemanticMergeThreshold', 0.74),
+    pilotSemanticLexicalThreshold: cfg.get('pilotSemanticLexicalThreshold', 0.62),
+    pilotSemanticEmbeddingThreshold: cfg.get('pilotSemanticEmbeddingThreshold', 0.84),
+    pilotProviderEmbeddings: cfg.get('pilotProviderEmbeddings', true),
+    pilotEmbeddingModel: cfg.get('pilotEmbeddingModel', ''),
+    pilotEmbeddingCacheTtlHours: cfg.get('pilotEmbeddingCacheTtlHours', 24),
+    pilotEmbeddingCacheMax: cfg.get('pilotEmbeddingCacheMax', 400),
+    cache: cfg.get('cache', true),
+    cacheTtlHours: cfg.get('cacheTtlHours', 48),
+    signatureCachePersist: cfg.get('signatureCachePersist', true),
+    signatureCacheMax: cfg.get('signatureCacheMax', 50),
+    signatureHistoryMax: cfg.get('signatureHistoryMax', 20),
+    redact: cfg.get('redact', true),
+    redactEmails: cfg.get('redactEmails', false),
+    theme: cfg.get('theme', ''),
+    compact: cfg.get('compact', false),
+    highlight: cfg.get('highlight', true),
+    security: cfg.get('security', false),
+    debug: cfg.get('debug', false),
+    terminalCapture: cfg.get('terminalCapture', true),
+    terminalCaptureMaxChars: cfg.get('terminalCaptureMaxChars', 12000),
+    terminalAutoSummary: cfg.get('terminalAutoSummary', true),
+    terminalAutoCooldownMs: cfg.get('terminalAutoCooldownMs', 15000),
+    terminalAutoNotify: cfg.get('terminalAutoNotify', true),
+    statusAnimationMs: cfg.get('statusAnimationMs', 1000),
+    statusAnimationEnabled: cfg.get('statusAnimationEnabled', true),
+    updateDotFadeMs: cfg.get('updateDotFadeMs', 4000),
+    updateDotPulseEnabled: cfg.get('updateDotPulseEnabled', true),
+    updateDotColors: cfg.get('updateDotColors', {}),
+    fixSafetyHighThreshold: cfg.get('fixSafetyHighThreshold', 75),
+    fixSafetyMediumThreshold: cfg.get('fixSafetyMediumThreshold', 50),
+  };
 }
 
 class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
@@ -1889,6 +1952,15 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'runtime:openFile') {
         void openSignatureFile(message.filePath, message.line);
       }
+      if (message?.type === 'runtime:settings:request') {
+        void webviewView.webview.postMessage({ type: 'settings:data', data: getSettingsSnapshot(), profiles: [] });
+      }
+      if (message?.type === 'runtime:settings:update') {
+        const cfg = vscode.workspace.getConfiguration('errpilot');
+        void cfg.update(message.key, message.value, vscode.ConfigurationTarget.Workspace);
+        void webviewView.webview.postMessage({ type: 'settings:data', data: getSettingsSnapshot(), profiles: [] });
+        settingsProvider?.postSettings();
+      }
       if (message?.type === 'runtime:explain') {
         void vscode.commands.executeCommand('errpilot.pilotExplainLastError');
       }
@@ -2011,6 +2083,14 @@ const SETTINGS_KEYS = [
   'terminalAutoSummary',
   'terminalAutoCooldownMs',
   'terminalAutoNotify',
+  'pilotAiGroupEnabled',
+  'pilotSemanticMergeThreshold',
+  'pilotSemanticLexicalThreshold',
+  'pilotSemanticEmbeddingThreshold',
+  'pilotProviderEmbeddings',
+  'pilotEmbeddingModel',
+  'pilotEmbeddingCacheTtlHours',
+  'pilotEmbeddingCacheMax',
   'statusAnimationMs',
   'statusAnimationEnabled',
   'updateDotFadeMs',
@@ -2264,6 +2344,20 @@ function getRunCwd(fallbackPath?: string): string | undefined {
   if (fallbackPath) return path.dirname(fallbackPath);
   const editorPath = vscode.window.activeTextEditor?.document?.uri?.fsPath;
   return editorPath ? path.dirname(editorPath) : undefined;
+}
+
+function getPilotSemanticOptions() {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  return {
+    enabled: cfg.get<boolean>('pilotAiGroupEnabled', true),
+    semanticMergeThreshold: Number(cfg.get<number>('pilotSemanticMergeThreshold', 0.74)),
+    lexicalMergeThreshold: Number(cfg.get<number>('pilotSemanticLexicalThreshold', 0.62)),
+    embeddingMergeThreshold: Number(cfg.get<number>('pilotSemanticEmbeddingThreshold', 0.84)),
+    providerEmbeddings: cfg.get<boolean>('pilotProviderEmbeddings', true),
+    embeddingModel: cfg.get<string>('pilotEmbeddingModel', ''),
+    cacheTtlHours: Number(cfg.get<number>('pilotEmbeddingCacheTtlHours', 24)),
+    cacheMax: Number(cfg.get<number>('pilotEmbeddingCacheMax', 400)),
+  };
 }
 
 async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; meta: any; signature?: string; location?: { file?: string; line?: number } }> {

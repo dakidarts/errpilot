@@ -390,6 +390,13 @@ body {
   gap: 10px;
 }
 
+.runtime-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
 .runtime-list {
   display: flex;
   flex-direction: column;

@@ -14,10 +14,13 @@ pip install -e .
 errpilot "TypeError: x is not a function"
 ```
 
-## Runtime Pilot (Phase 1 Parity)
+## Runtime Pilot (Phase 2 Parity)
 
 ```bash
 errpilot pilot start app.log
+errpilot pilot start app.log --ai-group --semantic-merge-threshold 0.74
+errpilot pilot import docker my-container --ai-group
+errpilot pilot stream k8s my-namespace/my-pod --ai-group
 errpilot pilot status
 errpilot tail --limit 20
 errpilot explain last-error --simple

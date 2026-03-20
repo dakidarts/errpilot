@@ -292,6 +292,7 @@ const updateSetting = (key: string, value: any) => {
     }
     if ((window as any).__ERRPILOT_VIEW__ === 'runtime') {
       vscode.postMessage({ type: 'runtime:request' });
+      vscode.postMessage({ type: 'runtime:settings:request' });
     }
     vscode.postMessage({ type: 'workspace:request' });
     if ((window as any).__ERRPILOT_VIEW__ === 'sidebar' || (window as any).__ERRPILOT_VIEW__ === 'panel' || (window as any).__ERRPILOT_VIEW__ === 'prompts') {
@@ -473,6 +474,14 @@ const updateSetting = (key: string, value: any) => {
               {renderInput('policyMaxLineLength', 'Policy Max Line', state.settings, updateSetting, 'number', 'Max allowed line length for style policy.')}
               {renderToggle('streamDiffIntelligence', 'Stream Diff Intel', state.settings, updateSetting, 'Stream hunk risk commentary while patch is generated.')}
               {renderToggle('teamMemoryEnabled', 'Team Memory', state.settings, updateSetting, 'Learn from accepted/rejected fixes and suggest similar patterns.')}
+              {renderToggle('pilotAiGroupEnabled', 'Pilot AI Grouping', state.settings, updateSetting, 'Use semantic runtime clustering in pilot workflows.')}
+              {renderInput('pilotSemanticMergeThreshold', 'Pilot Merge Threshold', state.settings, updateSetting, 'number', 'Semantic merge threshold (0-1).')}
+              {renderInput('pilotSemanticLexicalThreshold', 'Pilot Lexical Threshold', state.settings, updateSetting, 'number', 'Lexical fallback threshold (0-1).')}
+              {renderInput('pilotSemanticEmbeddingThreshold', 'Pilot Embedding Threshold', state.settings, updateSetting, 'number', 'Embedding similarity floor (0-1).')}
+              {renderToggle('pilotProviderEmbeddings', 'Pilot Provider Embeddings', state.settings, updateSetting, 'Enable provider-backed embeddings for runtime clustering.')}
+              {renderInput('pilotEmbeddingModel', 'Pilot Embedding Model', state.settings, updateSetting, 'text', 'Optional embedding model override.')}
+              {renderInput('pilotEmbeddingCacheTtlHours', 'Pilot Embedding TTL (h)', state.settings, updateSetting, 'number')}
+              {renderInput('pilotEmbeddingCacheMax', 'Pilot Embedding Cache Max', state.settings, updateSetting, 'number')}
             </div>
             <div className="settings-actions">
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'mcp:quickAdd' })}>Add MCP Server</button>
@@ -771,6 +780,67 @@ const updateSetting = (key: string, value: any) => {
                 <option value="semantic">Semantic</option>
                 <option value="signature">Signature</option>
               </select>
+            </div>
+            <div className="runtime-controls">
+              <label className="setting">
+                <span className="setting-label">Semantic Grouping</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(state.settings?.pilotAiGroupEnabled ?? true)}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotAiGroupEnabled', value: event.target.checked })}
+                />
+              </label>
+              <label className="setting">
+                <span className="setting-label">Merge Threshold</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="1"
+                  value={state.settings?.pilotSemanticMergeThreshold ?? 0.74}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotSemanticMergeThreshold', value: Number(event.target.value) })}
+                />
+              </label>
+              <label className="setting">
+                <span className="setting-label">Lexical Threshold</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="1"
+                  value={state.settings?.pilotSemanticLexicalThreshold ?? 0.62}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotSemanticLexicalThreshold', value: Number(event.target.value) })}
+                />
+              </label>
+              <label className="setting">
+                <span className="setting-label">Embedding Threshold</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="1"
+                  value={state.settings?.pilotSemanticEmbeddingThreshold ?? 0.84}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotSemanticEmbeddingThreshold', value: Number(event.target.value) })}
+                />
+              </label>
+              <label className="setting">
+                <span className="setting-label">Embedding Cache TTL (h)</span>
+                <input
+                  type="number"
+                  min="1"
+                  value={state.settings?.pilotEmbeddingCacheTtlHours ?? 24}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotEmbeddingCacheTtlHours', value: Number(event.target.value) })}
+                />
+              </label>
+              <label className="setting">
+                <span className="setting-label">Embedding Cache Max</span>
+                <input
+                  type="number"
+                  min="20"
+                  value={state.settings?.pilotEmbeddingCacheMax ?? 400}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotEmbeddingCacheMax', value: Number(event.target.value) })}
+                />
+              </label>
             </div>
             <div className="runtime-layout">
               <div className="runtime-list">

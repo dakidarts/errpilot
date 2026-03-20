@@ -261,6 +261,46 @@
           "type": "number",
           "default": 50,
           "description": "Safety score threshold for Medium rating (0-100)."
+        },
+        "errpilot.pilotAiGroupEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable semantic grouping mode for runtime pilot ingestion in the extension."
+        },
+        "errpilot.pilotSemanticMergeThreshold": {
+          "type": "number",
+          "default": 0.74,
+          "description": "Semantic merge threshold (0-1) for runtime incident clustering."
+        },
+        "errpilot.pilotSemanticLexicalThreshold": {
+          "type": "number",
+          "default": 0.62,
+          "description": "Lexical fallback merge threshold (0-1) when embeddings are weak/unavailable."
+        },
+        "errpilot.pilotSemanticEmbeddingThreshold": {
+          "type": "number",
+          "default": 0.84,
+          "description": "Embedding similarity floor (0-1) for semantic merges."
+        },
+        "errpilot.pilotProviderEmbeddings": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use provider-backed embeddings for runtime semantic clustering."
+        },
+        "errpilot.pilotEmbeddingModel": {
+          "type": "string",
+          "default": "",
+          "description": "Optional embedding model override for runtime semantic clustering."
+        },
+        "errpilot.pilotEmbeddingCacheTtlHours": {
+          "type": "number",
+          "default": 24,
+          "description": "Runtime embedding cache TTL in hours."
+        },
+        "errpilot.pilotEmbeddingCacheMax": {
+          "type": "number",
+          "default": 400,
+          "description": "Maximum number of cached runtime embeddings."
         }
       }
     },

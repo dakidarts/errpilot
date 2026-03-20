@@ -50,11 +50,15 @@ from .pilot import (
     get_pilot_state,
     set_pilot_state,
     ingest_runtime_text,
+    ingest_runtime_events,
+    analyze_runtime_text,
     get_runtime_events,
     get_last_runtime_event,
     get_runtime_cluster_stats,
     get_known_fingerprint_set,
     build_runtime_fingerprint,
+    build_semantic_cluster_key,
+    infer_runtime_insight,
     stop_pid,
 )
 
@@ -134,6 +138,40 @@ def runtime_severity_icon(severity: str) -> str:
     if severity == "error":
         return "⚠"
     return "•"
+
+
+def build_adapter_command(adapter: str, target: Optional[str], tail_lines: int = 500, follow: bool = False) -> list[str]:
+    lines = max(1, int(tail_lines or 500))
+    adapter = (adapter or "").lower()
+    if adapter == "docker":
+        if not target:
+            raise typer.BadParameter("docker adapter requires target container name/id")
+        args = ["docker", "logs", "--tail", str(lines)]
+        if follow:
+            args.append("-f")
+        args.append(str(target))
+        return args
+    if adapter == "journal":
+        args = ["journalctl", "-n", str(lines), "--no-pager"]
+        if follow:
+            args.append("-f")
+        if target:
+            args.extend(["-u", str(target)])
+        return args
+    if adapter == "k8s":
+        if not target:
+            raise typer.BadParameter("k8s adapter requires target pod or namespace/pod")
+        ns, pod = ("", str(target))
+        if "/" in str(target):
+            ns, pod = str(target).split("/", 1)
+        args = ["kubectl", "logs", "--tail", str(lines)]
+        if follow:
+            args.append("-f")
+        args.append(pod)
+        if ns:
+            args.extend(["-n", ns])
+        return args
+    raise typer.BadParameter(f"Unknown adapter: {adapter}")
 
 
 def get_theme_config():
@@ -2313,6 +2351,14 @@ def pilot_start(
     from_start: bool = typer.Option(False, "--from-start"),
     poll_interval: float = typer.Option(1.5, "--poll-interval"),
     max_blocks: int = typer.Option(25, "--max-blocks"),
+    ai_group: bool = typer.Option(False, "--ai-group"),
+    semantic_merge_threshold: float = typer.Option(0.74, "--semantic-merge-threshold"),
+    semantic_lexical_threshold: float = typer.Option(0.62, "--semantic-lexical-threshold"),
+    semantic_embedding_threshold: float = typer.Option(0.84, "--semantic-embedding-threshold"),
+    provider_embeddings: bool = typer.Option(True, "--provider-embeddings/--no-provider-embeddings"),
+    embedding_model: Optional[str] = typer.Option(None, "--embedding-model"),
+    embedding_cache_ttl_hours: float = typer.Option(24.0, "--embedding-cache-ttl-hours"),
+    embedding_cache_max: int = typer.Option(400, "--embedding-cache-max"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     workspace_root = str(workspace.resolve())
@@ -2326,6 +2372,17 @@ def pilot_start(
             args.extend(["--max-blocks", str(max_blocks)])
         if from_start:
             args.append("--from-start")
+        if ai_group:
+            args.append("--ai-group")
+            args.extend(["--semantic-merge-threshold", str(semantic_merge_threshold)])
+            args.extend(["--semantic-lexical-threshold", str(semantic_lexical_threshold)])
+            args.extend(["--semantic-embedding-threshold", str(semantic_embedding_threshold)])
+            if not provider_embeddings:
+                args.append("--no-provider-embeddings")
+            if embedding_model:
+                args.extend(["--embedding-model", str(embedding_model)])
+            args.extend(["--embedding-cache-ttl-hours", str(embedding_cache_ttl_hours)])
+            args.extend(["--embedding-cache-max", str(embedding_cache_max)])
         proc = subprocess.Popen(
             args,
             cwd=workspace_root,
@@ -2355,6 +2412,9 @@ def pilot_start(
                 source=source,
                 workspace_root=workspace_root,
                 max_blocks=max_blocks,
+                grouping_mode="semantic" if ai_group else "signature",
+                semantic_merge_threshold=semantic_merge_threshold,
+                semantic_lexical_threshold=semantic_lexical_threshold,
             )
             ingested_events.extend(result.get("events") or [])
     else:
@@ -2365,6 +2425,9 @@ def pilot_start(
                 source="stdin",
                 workspace_root=workspace_root,
                 max_blocks=max_blocks,
+                grouping_mode="semantic" if ai_group else "signature",
+                semantic_merge_threshold=semantic_merge_threshold,
+                semantic_lexical_threshold=semantic_lexical_threshold,
             )
             ingested_events.extend(result.get("events") or [])
 
@@ -2402,6 +2465,9 @@ def pilot_start(
                         source=source,
                         workspace_root=workspace_root,
                         max_blocks=max_blocks,
+                        grouping_mode="semantic" if ai_group else "signature",
+                        semantic_merge_threshold=semantic_merge_threshold,
+                        semantic_lexical_threshold=semantic_lexical_threshold,
                     )
                     if not json_out:
                         for event in result.get("events") or []:
@@ -2431,6 +2497,14 @@ def pilot_watch(
     poll_interval: float = typer.Option(1.5, "--poll-interval"),
     max_blocks: int = typer.Option(25, "--max-blocks"),
     from_start: bool = typer.Option(False, "--from-start"),
+    ai_group: bool = typer.Option(False, "--ai-group"),
+    semantic_merge_threshold: float = typer.Option(0.74, "--semantic-merge-threshold"),
+    semantic_lexical_threshold: float = typer.Option(0.62, "--semantic-lexical-threshold"),
+    semantic_embedding_threshold: float = typer.Option(0.84, "--semantic-embedding-threshold"),
+    provider_embeddings: bool = typer.Option(True, "--provider-embeddings/--no-provider-embeddings"),
+    embedding_model: Optional[str] = typer.Option(None, "--embedding-model"),
+    embedding_cache_ttl_hours: float = typer.Option(24.0, "--embedding-cache-ttl-hours"),
+    embedding_cache_max: int = typer.Option(400, "--embedding-cache-max"),
     quiet: bool = typer.Option(True, "--quiet/--no-quiet"),
 ):
     workspace_root = str(workspace.resolve())
@@ -2469,6 +2543,9 @@ def pilot_watch(
                     source=source,
                     workspace_root=workspace_root,
                     max_blocks=max_blocks,
+                    grouping_mode="semantic" if ai_group else "signature",
+                    semantic_merge_threshold=semantic_merge_threshold,
+                    semantic_lexical_threshold=semantic_lexical_threshold,
                 )
                 if not quiet:
                     for event in result.get("events") or []:
@@ -2530,6 +2607,111 @@ def pilot_status(
         for cluster in clusters:
             severity = cluster.get("severity", "warning")
             typer.echo(f"{runtime_severity_icon(severity)} {cluster.get('message', '')} ({cluster.get('count', 0)})")
+
+
+@pilot_app.command("import")
+def pilot_import_adapter(
+    adapter: str = typer.Argument(..., help="docker|journal|k8s"),
+    target: Optional[str] = typer.Argument(None),
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    tail_lines: int = typer.Option(500, "--tail-lines"),
+    max_blocks: int = typer.Option(50, "--max-blocks"),
+    ai_group: bool = typer.Option(False, "--ai-group"),
+    semantic_merge_threshold: float = typer.Option(0.74, "--semantic-merge-threshold"),
+    semantic_lexical_threshold: float = typer.Option(0.62, "--semantic-lexical-threshold"),
+    semantic_embedding_threshold: float = typer.Option(0.84, "--semantic-embedding-threshold"),
+    provider_embeddings: bool = typer.Option(True, "--provider-embeddings/--no-provider-embeddings"),
+    embedding_model: Optional[str] = typer.Option(None, "--embedding-model"),
+    embedding_cache_ttl_hours: float = typer.Option(24.0, "--embedding-cache-ttl-hours"),
+    embedding_cache_max: int = typer.Option(400, "--embedding-cache-max"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    cmd = build_adapter_command(adapter, target, tail_lines=tail_lines, follow=False)
+    run = subprocess.run(cmd, capture_output=True, text=True)
+    if run.returncode != 0:
+        raise typer.BadParameter((run.stderr or run.stdout or f"{cmd[0]} exited {run.returncode}").strip())
+    text = f"{run.stdout or ''}\n{run.stderr or ''}".strip()
+    if not text:
+        if json_out:
+            typer.echo(json.dumps({"adapter": adapter, "target": target or "", "ingested": 0, "message": "No logs returned."}, indent=2))
+        else:
+            typer.echo("Adapter returned no logs to ingest.")
+        return
+    events = analyze_runtime_text(text, source=f"{adapter}:{target or 'default'}", max_blocks=max_blocks)
+    result = ingest_runtime_events(
+        events,
+        workspace_root=workspace_root,
+        grouping_mode="semantic" if ai_group else "signature",
+        semantic_merge_threshold=semantic_merge_threshold,
+        semantic_lexical_threshold=semantic_lexical_threshold,
+    )
+    if json_out:
+        typer.echo(json.dumps({
+            "adapter": adapter,
+            "target": target or "",
+            "workspaceRoot": workspace_root,
+            "ingested": result.get("ingested", 0),
+            "topClusters": get_runtime_cluster_stats(workspace_root=workspace_root, limit=5),
+        }, indent=2))
+    else:
+        typer.echo(f"Pilot imported {result.get('ingested', 0)} event(s) from {adapter}{':' + target if target else ''}.")
+
+
+@pilot_app.command("stream")
+def pilot_stream_adapter(
+    adapter: str = typer.Argument(..., help="docker|journal|k8s"),
+    target: Optional[str] = typer.Argument(None),
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    tail_lines: int = typer.Option(200, "--tail-lines"),
+    max_blocks: int = typer.Option(25, "--max-blocks"),
+    ai_group: bool = typer.Option(False, "--ai-group"),
+    semantic_merge_threshold: float = typer.Option(0.74, "--semantic-merge-threshold"),
+    semantic_lexical_threshold: float = typer.Option(0.62, "--semantic-lexical-threshold"),
+    semantic_embedding_threshold: float = typer.Option(0.84, "--semantic-embedding-threshold"),
+    provider_embeddings: bool = typer.Option(True, "--provider-embeddings/--no-provider-embeddings"),
+    embedding_model: Optional[str] = typer.Option(None, "--embedding-model"),
+    embedding_cache_ttl_hours: float = typer.Option(24.0, "--embedding-cache-ttl-hours"),
+    embedding_cache_max: int = typer.Option(400, "--embedding-cache-max"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    cmd = build_adapter_command(adapter, target, tail_lines=tail_lines, follow=True)
+    set_pilot_state({
+        "running": True,
+        "pid": os.getpid(),
+        "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "sources": [f"{adapter}:{target or 'default'}"],
+        "mode": "adapter-stream",
+    }, workspace_root=workspace_root)
+    proc = subprocess.Popen(cmd, cwd=workspace_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        while True:
+            line = proc.stdout.readline() if proc.stdout else ""
+            if not line:
+                if proc.poll() is not None:
+                    break
+                continue
+            text = line.strip()
+            if not text:
+                continue
+            events = analyze_runtime_text(text, source=f"{adapter}:{target or 'default'}", max_blocks=max_blocks)
+            result = ingest_runtime_events(
+                events,
+                workspace_root=workspace_root,
+                grouping_mode="semantic" if ai_group else "signature",
+                semantic_merge_threshold=semantic_merge_threshold,
+                semantic_lexical_threshold=semantic_lexical_threshold,
+            )
+            if not json_out:
+                for event in result.get("events") or []:
+                    typer.echo(f"{runtime_severity_icon(event.get('severity', 'warning'))} [{event.get('severity', 'warning')}] {event.get('message', '')}")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+        set_pilot_state({"running": False, "pid": None}, workspace_root=workspace_root)
 
 
 @app.command()
@@ -2644,6 +2826,14 @@ def ci_check(
     severity: str = typer.Option("critical", "--severity"),
     max_errors: int = typer.Option(100, "--max-errors"),
     fail_known: bool = typer.Option(True, "--fail-known/--no-fail-known"),
+    ai_group: bool = typer.Option(False, "--ai-group"),
+    semantic_merge_threshold: float = typer.Option(0.74, "--semantic-merge-threshold"),
+    semantic_lexical_threshold: float = typer.Option(0.62, "--semantic-lexical-threshold"),
+    semantic_embedding_threshold: float = typer.Option(0.84, "--semantic-embedding-threshold"),
+    provider_embeddings: bool = typer.Option(True, "--provider-embeddings/--no-provider-embeddings"),
+    embedding_model: Optional[str] = typer.Option(None, "--embedding-model"),
+    embedding_cache_ttl_hours: float = typer.Option(24.0, "--embedding-cache-ttl-hours"),
+    embedding_cache_max: int = typer.Option(400, "--embedding-cache-max"),
     json_out: bool = typer.Option(False, "--json"),
     ci: bool = typer.Option(False, "--ci"),
 ):
@@ -2662,14 +2852,18 @@ def ci_check(
     for block in blocks:
         sev = classify_severity(block)
         fp = build_runtime_fingerprint(block)
-        recurring = fp in known
+        root_cause = infer_runtime_insight(block).get("rootCause", "")
+        semantic_key = build_semantic_cluster_key(root_cause or block)
+        key = semantic_key if ai_group else fp
+        recurring = key in known
         fail_by_sev = level_order.get(sev, 0) >= threshold_rank
         fail_by_known = bool(fail_known and recurring)
         findings.append({
             "severity": sev,
             "block": block,
-            "fingerprint": fp,
+            "fingerprint": key,
             "recurring": recurring,
+            "rootCause": root_cause,
             "location": extract_location(block),
             "fail": bool(fail_by_sev or fail_by_known),
         })
@@ -2684,12 +2878,36 @@ def ci_check(
     }
     summary["message"] = f"failing={summary['failing']}/{summary['total']}, recurring={summary['recurring']}"
 
-    ingest_runtime_text(
-        "\n\n".join(texts),
-        source="ci-check",
-        workspace_root=workspace_root,
-        max_blocks=max_errors,
-    )
+    if ai_group:
+        runtime_events = []
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        for item in findings:
+            runtime_events.append({
+                "id": f"{int(time.time() * 1000)}-{os.urandom(3).hex()}",
+                "ts": now,
+                "source": "ci-check",
+                "severity": item["severity"],
+                "message": item["block"].splitlines()[0] if item["block"] else "Runtime error",
+                "block": item["block"],
+                "fingerprint": build_runtime_fingerprint(item["block"]),
+                "location": item["location"],
+                "rootCause": item.get("rootCause") or "",
+                "suggestion": "",
+            })
+        ingest_runtime_events(
+            runtime_events,
+            workspace_root=workspace_root,
+            grouping_mode="semantic",
+            semantic_merge_threshold=semantic_merge_threshold,
+            semantic_lexical_threshold=semantic_lexical_threshold,
+        )
+    else:
+        ingest_runtime_text(
+            "\n\n".join(texts),
+            source="ci-check",
+            workspace_root=workspace_root,
+            max_blocks=max_errors,
+        )
 
     if json_out:
         typer.echo(json.dumps({"summary": summary, "failing": failing}, indent=2))

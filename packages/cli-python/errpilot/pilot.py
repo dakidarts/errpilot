@@ -12,6 +12,8 @@ from .batch import extract_error_blocks
 from .ci import extract_location
 
 MAX_EVENTS_DEFAULT = 500
+SEMANTIC_MERGE_THRESHOLD_DEFAULT = 0.74
+SEMANTIC_LEXICAL_THRESHOLD_DEFAULT = 0.62
 
 
 def runtime_store_path(workspace_root: str | Path | None = None) -> Path:
@@ -31,6 +33,7 @@ def _default_data() -> dict[str, Any]:
         },
         "events": [],
         "clusters": {},
+        "embeddingCache": {},
     }
 
 
@@ -110,6 +113,66 @@ def build_runtime_fingerprint(text: str) -> str:
     return f"fp_{h:08x}"
 
 
+def build_semantic_cluster_key(text: str) -> str:
+    base = (text or "").strip()
+    if not base:
+        return "sem_unknown"
+    normalized = re.sub(r"\b\d+\b", "#", base.lower())
+    normalized = re.sub(r"\s+", " ", normalized).strip()[:220]
+    return f"sem_{build_runtime_fingerprint(normalized)[3:]}"
+
+
+def _semantic_tokens(text: str) -> set[str]:
+    normalized = re.sub(r"[^a-z0-9_#\s]", " ", (text or "").lower())
+    return {part for part in normalized.split() if part}
+
+
+def _semantic_trigrams(text: str) -> set[str]:
+    value = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    if not value:
+        return set()
+    if len(value) < 3:
+        return {value}
+    return {value[i:i + 3] for i in range(0, len(value) - 2)}
+
+
+def _jaccard(a: set[str], b: set[str]) -> float:
+    if not a and not b:
+        return 1.0
+    if not a or not b:
+        return 0.0
+    inter = len(a.intersection(b))
+    union = len(a.union(b))
+    return float(inter / union) if union else 0.0
+
+
+def lexical_similarity(a: str, b: str) -> float:
+    token_score = _jaccard(_semantic_tokens(a), _semantic_tokens(b))
+    trigram_score = _jaccard(_semantic_trigrams(a), _semantic_trigrams(b))
+    return round((token_score * 0.65) + (trigram_score * 0.35), 4)
+
+
+def _select_semantic_cluster(
+    clusters: dict[str, Any],
+    semantic_text: str,
+    merge_threshold: float,
+    lexical_threshold: float,
+) -> str | None:
+    best_id = None
+    best_score = -1.0
+    for cluster_id, cluster in (clusters or {}).items():
+        if (cluster or {}).get("groupingMode") != "semantic":
+            continue
+        cluster_text = (cluster or {}).get("semanticText") or (cluster or {}).get("rootCause") or (cluster or {}).get("message") or ""
+        score = lexical_similarity(semantic_text, cluster_text)
+        if score < merge_threshold and score < lexical_threshold:
+            continue
+        if score > best_score:
+            best_score = score
+            best_id = cluster_id
+    return best_id
+
+
 def infer_runtime_insight(text: str) -> dict[str, str]:
     rules = [
         {
@@ -176,8 +239,29 @@ def ingest_runtime_text(
     workspace_root: str | Path | None = None,
     max_blocks: int = 25,
     max_events: int = MAX_EVENTS_DEFAULT,
+    grouping_mode: str = "signature",
+    semantic_merge_threshold: float = SEMANTIC_MERGE_THRESHOLD_DEFAULT,
+    semantic_lexical_threshold: float = SEMANTIC_LEXICAL_THRESHOLD_DEFAULT,
 ) -> dict[str, Any]:
     events = analyze_runtime_text(text, source=source, max_blocks=max_blocks)
+    return ingest_runtime_events(
+        events,
+        workspace_root=workspace_root,
+        max_events=max_events,
+        grouping_mode=grouping_mode,
+        semantic_merge_threshold=semantic_merge_threshold,
+        semantic_lexical_threshold=semantic_lexical_threshold,
+    )
+
+
+def ingest_runtime_events(
+    events: list[dict[str, Any]],
+    workspace_root: str | Path | None = None,
+    max_events: int = MAX_EVENTS_DEFAULT,
+    grouping_mode: str = "signature",
+    semantic_merge_threshold: float = SEMANTIC_MERGE_THRESHOLD_DEFAULT,
+    semantic_lexical_threshold: float = SEMANTIC_LEXICAL_THRESHOLD_DEFAULT,
+) -> dict[str, Any]:
     data = load_runtime_data(workspace_root)
 
     if not events:
@@ -187,9 +271,28 @@ def ingest_runtime_text(
     clusters: dict[str, Any] = data.get("clusters") or {}
 
     for event in events:
-        fp = event["fingerprint"]
-        cluster = clusters.get(fp) or {
-            "fingerprint": fp,
+        semantic_text = (event.get("rootCause") or event.get("message") or event.get("block") or "").strip()
+        cluster_id = event["fingerprint"]
+        if grouping_mode == "semantic":
+            matched = _select_semantic_cluster(
+                clusters,
+                semantic_text,
+                merge_threshold=float(semantic_merge_threshold),
+                lexical_threshold=float(semantic_lexical_threshold),
+            )
+            if matched:
+                cluster_id = matched
+            else:
+                base = build_semantic_cluster_key(semantic_text)
+                cluster_id = base
+                suffix = 2
+                while cluster_id in clusters:
+                    cluster_id = f"{base}_{suffix}"
+                    suffix += 1
+        cluster = clusters.get(cluster_id) or {
+            "fingerprint": event["fingerprint"],
+            "clusterId": cluster_id,
+            "groupingMode": grouping_mode,
             "count": 0,
             "firstSeen": event["ts"],
             "lastSeen": event["ts"],
@@ -198,6 +301,7 @@ def ingest_runtime_text(
             "location": event.get("location") or {},
             "rootCause": event.get("rootCause") or "",
             "suggestion": event.get("suggestion") or "",
+            "semanticText": semantic_text,
             "sources": {},
         }
         cluster["count"] = int(cluster.get("count") or 0) + 1
@@ -207,11 +311,12 @@ def ingest_runtime_text(
         cluster["location"] = event.get("location") or {}
         cluster["rootCause"] = event.get("rootCause") or cluster.get("rootCause") or ""
         cluster["suggestion"] = event.get("suggestion") or cluster.get("suggestion") or ""
+        cluster["semanticText"] = semantic_text or cluster.get("semanticText") or cluster.get("message") or ""
         src = event.get("source") or "unknown"
         src_counts = cluster.get("sources") or {}
         src_counts[src] = int(src_counts.get(src, 0)) + 1
         cluster["sources"] = src_counts
-        clusters[fp] = cluster
+        clusters[cluster_id] = cluster
 
     data["clusters"] = clusters
     pilot = data.get("pilot") or {}
