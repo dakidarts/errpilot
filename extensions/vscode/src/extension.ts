@@ -1400,6 +1400,40 @@ async function runShareIncidentReportFromWorkspace() {
 }
 
 function listAttachableWorkspaceProcesses(workspaceRoot: string, limit = 30): Array<{ pid: number; command: string }> {
+  if (process.platform === 'win32') {
+    const whichPwsh = spawnSync('where', ['pwsh'], { encoding: 'utf8' });
+    const whichPowershell = spawnSync('where', ['powershell'], { encoding: 'utf8' });
+    const shell = Number(whichPwsh.status) === 0 ? 'pwsh' : (Number(whichPowershell.status) === 0 ? 'powershell' : '');
+    if (!shell) return [];
+    const script = [
+      'Get-CimInstance Win32_Process |',
+      'Select-Object ProcessId,CommandLine |',
+      'ForEach-Object {',
+      '$cmd=$_.CommandLine;',
+      'if($null -eq $cmd){$cmd=""};',
+      'Write-Output ("{0}|{1}" -f $_.ProcessId, $cmd)',
+      '}',
+    ].join(' ');
+    const run = spawnSync(shell, ['-NoProfile', '-Command', script], { encoding: 'utf8' });
+    if (Number(run.status) !== 0) return [];
+    const root = path.resolve(workspaceRoot).replace(/\//g, '\\').toLowerCase();
+    return String(run.stdout || '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const idx = line.indexOf('|');
+        if (idx <= 0) return null;
+        const pid = Number(line.slice(0, idx).trim());
+        const command = line.slice(idx + 1).trim();
+        return { pid, command };
+      })
+      .filter((item): item is { pid: number; command: string } => Boolean(item && item.pid && item.command))
+      .filter((item) => item.command.replace(/\//g, '\\').toLowerCase().includes(root))
+      .filter((item) => !/errpilot(\.js)?\b/i.test(item.command))
+      .sort((a, b) => b.pid - a.pid)
+      .slice(0, Math.max(1, limit));
+  }
   const run = spawnSync('ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' });
   if (Number(run.status) !== 0) return [];
   const root = path.resolve(workspaceRoot);
@@ -1420,8 +1454,9 @@ function listAttachableWorkspaceProcesses(workspaceRoot: string, limit = 30): Ar
 }
 
 function buildAttachCommandForPid(pid: number, tailLines = 200): { cmd: string; args: string[]; label: string } | null {
-  const whichJournal = spawnSync('which', ['journalctl'], { encoding: 'utf8' });
-  const whichLog = spawnSync('which', ['log'], { encoding: 'utf8' });
+  const lookup = process.platform === 'win32' ? 'where' : 'which';
+  const whichJournal = spawnSync(lookup, ['journalctl'], { encoding: 'utf8' });
+  const whichLog = spawnSync(lookup, ['log'], { encoding: 'utf8' });
   if (process.platform === 'linux' && Number(whichJournal.status) === 0) {
     return {
       cmd: 'journalctl',
@@ -1437,6 +1472,10 @@ function buildAttachCommandForPid(pid: number, tailLines = 200): { cmd: string; 
     };
   }
   if (process.platform === 'win32') {
+    const whichPwsh = spawnSync('where', ['pwsh'], { encoding: 'utf8' });
+    const whichPowershell = spawnSync('where', ['powershell'], { encoding: 'utf8' });
+    const shell = Number(whichPwsh.status) === 0 ? 'pwsh' : (Number(whichPowershell.status) === 0 ? 'powershell' : '');
+    if (!shell) return null;
     const script = [
       `$pidTarget=${Number(pid)};`,
       '$last=0;',
@@ -1453,7 +1492,7 @@ function buildAttachCommandForPid(pid: number, tailLines = 200): { cmd: string; 
       '}',
     ].join('');
     return {
-      cmd: 'powershell',
+      cmd: shell,
       args: ['-NoProfile', '-Command', script],
       label: 'windows-eventlog',
     };

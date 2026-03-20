@@ -494,11 +494,47 @@ def build_adapter_command(adapter: str, target: Optional[str], tail_lines: int =
 
 
 def command_exists(cmd: str) -> bool:
-    run = subprocess.run(["which", cmd], capture_output=True, text=True)
+    lookup = "where" if platform.system().lower() == "windows" else "which"
+    run = subprocess.run([lookup, cmd], capture_output=True, text=True)
     return run.returncode == 0 and bool((run.stdout or "").strip())
 
 
 def list_workspace_process_candidates(workspace_root: str, limit: int = 30) -> list[dict]:
+    if platform.system().lower() == "windows":
+        shell = "pwsh" if command_exists("pwsh") else ("powershell" if command_exists("powershell") else "")
+        if not shell:
+            return []
+        script = (
+            "Get-CimInstance Win32_Process | "
+            "Select-Object ProcessId,CommandLine | "
+            "ForEach-Object { "
+            "$cmd=$_.CommandLine; if($null -eq $cmd){$cmd=\"\"}; "
+            "Write-Output (\"{0}|{1}\" -f $_.ProcessId, $cmd) "
+            "}"
+        )
+        run = subprocess.run([shell, "-NoProfile", "-Command", script], capture_output=True, text=True)
+        if run.returncode != 0:
+            return []
+        root = str(Path(workspace_root).resolve()).replace("/", "\\").lower()
+        out = []
+        for line in (run.stdout or "").splitlines():
+            line = line.strip()
+            if not line or "|" not in line:
+                continue
+            pid_txt, command = line.split("|", 1)
+            try:
+                pid = int(pid_txt.strip())
+            except Exception:
+                continue
+            cmd_norm = str(command or "").replace("/", "\\").lower()
+            if root not in cmd_norm:
+                continue
+            if re.search(r"errpilot(\.py)?\b", str(command or ""), re.I):
+                continue
+            out.append({"pid": pid, "command": str(command or "").strip()})
+        out.sort(key=lambda item: item.get("pid", 0), reverse=True)
+        return out[: max(1, int(limit or 30))]
+
     run = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True)
     if run.returncode != 0:
         return []

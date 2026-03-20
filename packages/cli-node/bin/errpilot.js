@@ -467,12 +467,46 @@ function buildAdapterCommand(adapter, target, tailLines = 500, follow = false) {
 }
 
 function commandExists(cmd) {
-  const run = spawnSync('which', [cmd], { encoding: 'utf8' });
+  const lookup = process.platform === 'win32' ? 'where' : 'which';
+  const run = spawnSync(lookup, [cmd], { encoding: 'utf8' });
   return run.status === 0 && Boolean(String(run.stdout || '').trim());
 }
 
 function listWorkspaceProcessCandidates(workspaceRoot = process.cwd(), limit = 30) {
   const root = path.resolve(workspaceRoot || process.cwd());
+  if (process.platform === 'win32') {
+    const shell = commandExists('pwsh') ? 'pwsh' : (commandExists('powershell') ? 'powershell' : '');
+    if (!shell) return [];
+    const script = [
+      'Get-CimInstance Win32_Process |',
+      'Select-Object ProcessId,CommandLine |',
+      'ForEach-Object {',
+      '$cmd=$_.CommandLine;',
+      'if($null -eq $cmd){$cmd=""};',
+      'Write-Output ("{0}|{1}" -f $_.ProcessId, $cmd)',
+      '}',
+    ].join(' ');
+    const run = spawnSync(shell, ['-NoProfile', '-Command', script], { encoding: 'utf8' });
+    if (run.status !== 0) return [];
+    const rootNorm = root.replace(/\//g, '\\').toLowerCase();
+    return String(run.stdout || '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const idx = line.indexOf('|');
+        if (idx <= 0) return null;
+        const pid = Number(line.slice(0, idx).trim());
+        const command = line.slice(idx + 1).trim();
+        return { pid, command };
+      })
+      .filter(Boolean)
+      .filter((item) => item.pid && item.command)
+      .filter((item) => String(item.command || '').replace(/\//g, '\\').toLowerCase().includes(rootNorm))
+      .filter((item) => !/errpilot(\.js)?\b/i.test(item.command))
+      .sort((a, b) => b.pid - a.pid)
+      .slice(0, Math.max(1, Number(limit) || 30));
+  }
   const run = spawnSync('ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' });
   if (run.status !== 0) return [];
   const rows = String(run.stdout || '')
