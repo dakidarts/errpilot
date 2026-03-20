@@ -459,6 +459,33 @@ def try_guarded_autopatch(
     }
 
 
+def resolve_autopatch_policy(profile: str = "balanced", overrides: Optional[dict] = None) -> dict:
+    normalized = str(profile or "balanced").strip().lower()
+    presets = {
+        "strict": {"maxLines": 4, "maxAttempts": 1, "minConfidence": 0.8},
+        "balanced": {"maxLines": 8, "maxAttempts": 2, "minConfidence": 0.65},
+        "aggressive": {"maxLines": 20, "maxAttempts": 4, "minConfidence": 0.5},
+    }
+    base = presets.get(normalized) or presets["balanced"]
+    values = overrides or {}
+
+    def take_number(key: str, fallback: float) -> float:
+        raw = values.get(key)
+        if raw is None:
+            return float(fallback)
+        try:
+            return float(raw)
+        except Exception:
+            return float(fallback)
+
+    return {
+        "profile": normalized if normalized in presets else "balanced",
+        "maxLines": int(max(1, take_number("maxLines", base["maxLines"]))),
+        "maxAttempts": int(max(1, take_number("maxAttempts", base["maxAttempts"]))),
+        "minConfidence": float(max(0.0, min(1.0, take_number("minConfidence", base["minConfidence"])))),
+    }
+
+
 def build_adapter_command(adapter: str, target: Optional[str], tail_lines: int = 500, follow: bool = False) -> list[str]:
     lines = max(1, int(tail_lines or 500))
     adapter = (adapter or "").lower()
@@ -3213,8 +3240,10 @@ def attach(
     auto_analyze: bool = typer.Option(True, "--auto-analyze/--no-auto-analyze"),
     autopatch: bool = typer.Option(False, "--autopatch"),
     validate: Optional[str] = typer.Option(None, "--validate"),
-    autopatch_max_lines: int = typer.Option(8, "--autopatch-max-lines"),
-    autopatch_max_attempts: int = typer.Option(2, "--autopatch-max-attempts"),
+    autopatch_policy: str = typer.Option("balanced", "--autopatch-policy"),
+    autopatch_max_lines: Optional[int] = typer.Option(None, "--autopatch-max-lines"),
+    autopatch_max_attempts: Optional[int] = typer.Option(None, "--autopatch-max-attempts"),
+    autopatch_min_confidence: Optional[float] = typer.Option(None, "--autopatch-min-confidence"),
     group: str = typer.Option("root-cause", "--group"),
     provider: Optional[str] = typer.Option(None, "--provider", "-p"),
     model: Optional[str] = typer.Option(None, "--model", "-m"),
@@ -3243,6 +3272,14 @@ def attach(
         raise typer.BadParameter("No process selected. Use `errpilot attach --list` then `--pid <n>`.")
     if autopatch and not validate:
         raise typer.BadParameter("`--autopatch` requires `--validate <command>` for guarded apply.")
+    autopatch_policy_values = resolve_autopatch_policy(
+        autopatch_policy,
+        {
+            "maxLines": autopatch_max_lines,
+            "maxAttempts": autopatch_max_attempts,
+            "minConfidence": autopatch_min_confidence,
+        },
+    )
     attach_spec = build_attach_command(chosen_pid, tail_lines=tail_lines)
     if not attach_spec:
         raise typer.BadParameter("No supported process-log attach backend found on this OS. Supported: Linux(journalctl), macOS(log stream).")
@@ -3262,6 +3299,14 @@ def attach(
 
     if not json_out:
         typer.echo(f"Attached to pid {chosen_pid} via {attach_spec.get('label')}. Listening for runtime incidents...")
+        if autopatch:
+            typer.echo(
+                "Autopatch policy="
+                f"{autopatch_policy_values.get('profile')} "
+                f"maxLines={autopatch_policy_values.get('maxLines')} "
+                f"maxAttempts={autopatch_policy_values.get('maxAttempts')} "
+                f"minConfidence={autopatch_policy_values.get('minConfidence')}"
+            )
 
     proc = subprocess.Popen(attach_spec.get("cmd") or [], cwd=workspace_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     autopatch_attempts: dict[str, int] = {}
@@ -3310,7 +3355,7 @@ def attach(
                 grouping_mode="semantic" if ai else "signature",
             )
             if autopatch:
-                max_attempts = max(1, int(autopatch_max_attempts or 2))
+                max_attempts = max(1, int(autopatch_policy_values.get("maxAttempts") or 1))
                 for event in result.get("events") or []:
                     key = str(event.get("fingerprint") or event.get("id") or "")
                     used = int(autopatch_attempts.get(key, 0))
@@ -3325,12 +3370,24 @@ def attach(
                             "base_url": base_url,
                             "no_spinner": True,
                         })
+                        confidence_score = fix_result.get("meta", {}).get("analysisConfidence", {}).get("score")
+                        try:
+                            confidence_value = float(confidence_score)
+                        except Exception:
+                            confidence_value = None
+                        min_confidence = float(autopatch_policy_values.get("minConfidence") or 0.0)
+                        if confidence_value is not None and confidence_value < min_confidence:
+                            if not json_out:
+                                typer.echo(
+                                    f"Autopatch skipped for {key}: confidence {confidence_value:.2f} below {min_confidence:.2f}."
+                                )
+                            continue
                         diff_section = extract_diff(str(fix_result.get("raw") or ""))
                         guarded = try_guarded_autopatch(
                             diff_section,
                             workspace_root=workspace_path,
                             validate_command=str(validate or ""),
-                            max_changed_lines=autopatch_max_lines,
+                            max_changed_lines=int(autopatch_policy_values.get("maxLines") or 8),
                         )
                         if not json_out:
                             if guarded.get("ok"):

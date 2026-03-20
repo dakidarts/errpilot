@@ -1551,10 +1551,16 @@ async function runPilotAttachProcessFromWorkspace(options: { autoPatch?: boolean
   const autoPatchSeen = new Map<string, number>();
   const cfg = vscode.workspace.getConfiguration('errpilot');
   const validateCommand = String(cfg.get<string>('selfHealValidateCommand', '') || '').trim();
-  const autoPatchMaxLines = 8;
+  const autoPatchPolicy = getAttachAutopatchPolicy();
   const autoPatchEnabled = Boolean(options.autoPatch);
   if (autoPatchEnabled && !validateCommand) {
     void vscode.window.showWarningMessage('Attach autopatch requires errpilot.selfHealValidateCommand.');
+  }
+  if (autoPatchEnabled) {
+    postToOpenViews({
+      type: 'status',
+      text: `Attach autopatch policy=${autoPatchPolicy.profile} maxLines=${autoPatchPolicy.maxLines} maxAttempts=${autoPatchPolicy.maxAttempts} minConfidence=${autoPatchPolicy.minConfidence.toFixed(2)}`,
+    });
   }
   liveAttachProcess = spawn(attachSpec.cmd, attachSpec.args, {
     cwd: workspaceRoot,
@@ -1619,15 +1625,23 @@ async function runPilotAttachProcessFromWorkspace(options: { autoPatch?: boolean
       for (const event of events.slice(0, 2)) {
         const key = String(event.fingerprint || event.id || '');
         const used = Number(autoPatchSeen.get(key) || 0);
-        if (used >= 2) continue;
+        if (used >= autoPatchPolicy.maxAttempts) continue;
         autoPatchSeen.set(key, used + 1);
         try {
           const fixResult = await runErrpilotFix(event.block || event.message || '', workspaceRoot);
+          const confidenceScore = Number(fixResult?.meta?.analysisConfidence?.score);
+          if (Number.isFinite(confidenceScore) && confidenceScore < autoPatchPolicy.minConfidence) {
+            postToOpenViews({
+              type: 'status',
+              text: `Attach autopatch skipped (${key}): confidence ${confidenceScore.toFixed(2)} below ${autoPatchPolicy.minConfidence.toFixed(2)}.`,
+            });
+            continue;
+          }
           const diff = extractDiff(fixResult.raw || '');
           if (!diff) continue;
           const changed = countDiffChangedLines(diff);
-          if (changed > autoPatchMaxLines) {
-            postToOpenViews({ type: 'status', text: `Attach autopatch skipped (${key}): ${changed} lines exceeds cap ${autoPatchMaxLines}.` });
+          if (changed > autoPatchPolicy.maxLines) {
+            postToOpenViews({ type: 'status', text: `Attach autopatch skipped (${key}): ${changed} lines exceeds cap ${autoPatchPolicy.maxLines}.` });
             continue;
           }
           const { applied, snapshots } = applyDiffWithSnapshots(diff, workspaceRoot);
@@ -2335,6 +2349,10 @@ function getSettingsSnapshot() {
     selfHealEnabled: cfg.get('selfHealEnabled', false),
     selfHealMaxAttempts: cfg.get('selfHealMaxAttempts', 3),
     selfHealValidateCommand: cfg.get('selfHealValidateCommand', ''),
+    autopatchPolicy: cfg.get('autopatchPolicy', 'balanced'),
+    autopatchMaxLines: cfg.get('autopatchMaxLines', 0),
+    autopatchMaxAttempts: cfg.get('autopatchMaxAttempts', 0),
+    autopatchMinConfidence: cfg.get('autopatchMinConfidence', -1),
     confidenceCalibrate: cfg.get('confidenceCalibrate', true),
     skillsEnabled: cfg.get('skillsEnabled', true),
     skillsCustomPaths: (cfg.get<string[]>('skillsCustomPaths', []) || []).join(', '),
@@ -2794,6 +2812,10 @@ const SETTINGS_KEYS = [
   'terminalAutoSummary',
   'terminalAutoCooldownMs',
   'terminalAutoNotify',
+  'autopatchPolicy',
+  'autopatchMaxLines',
+  'autopatchMaxAttempts',
+  'autopatchMinConfidence',
   'pilotAiGroupEnabled',
   'pilotSemanticMergeThreshold',
   'pilotSemanticLexicalThreshold',
@@ -3069,6 +3091,38 @@ function getPilotSemanticOptions() {
     cacheTtlHours: Number(cfg.get<number>('pilotEmbeddingCacheTtlHours', 24)),
     cacheMax: Number(cfg.get<number>('pilotEmbeddingCacheMax', 400)),
   };
+}
+
+function resolveAutopatchPolicy(profile: string, overrides: { maxLines?: number; maxAttempts?: number; minConfidence?: number } = {}) {
+  const normalized = String(profile || 'balanced').trim().toLowerCase();
+  const presets: Record<string, { maxLines: number; maxAttempts: number; minConfidence: number }> = {
+    strict: { maxLines: 4, maxAttempts: 1, minConfidence: 0.8 },
+    balanced: { maxLines: 8, maxAttempts: 2, minConfidence: 0.65 },
+    aggressive: { maxLines: 20, maxAttempts: 4, minConfidence: 0.5 },
+  };
+  const base = presets[normalized] || presets.balanced;
+  const pickNumber = (value: unknown, fallback: number) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  return {
+    profile: presets[normalized] ? normalized : 'balanced',
+    maxLines: Math.max(1, Math.round(pickNumber(overrides.maxLines, base.maxLines))),
+    maxAttempts: Math.max(1, Math.round(pickNumber(overrides.maxAttempts, base.maxAttempts))),
+    minConfidence: Math.min(1, Math.max(0, pickNumber(overrides.minConfidence, base.minConfidence))),
+  };
+}
+
+function getAttachAutopatchPolicy() {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const maxLinesOverride = Number(cfg.get<number>('autopatchMaxLines', 0));
+  const maxAttemptsOverride = Number(cfg.get<number>('autopatchMaxAttempts', 0));
+  const minConfidenceOverride = Number(cfg.get<number>('autopatchMinConfidence', -1));
+  return resolveAutopatchPolicy(String(cfg.get<string>('autopatchPolicy', 'balanced') || 'balanced'), {
+    maxLines: maxLinesOverride > 0 ? maxLinesOverride : undefined,
+    maxAttempts: maxAttemptsOverride > 0 ? maxAttemptsOverride : undefined,
+    minConfidence: minConfidenceOverride >= 0 ? minConfidenceOverride : undefined,
+  });
 }
 
 async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; meta: any; signature?: string; location?: { file?: string; line?: number } }> {

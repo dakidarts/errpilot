@@ -71,15 +71,25 @@ errpilot attach --pid 12345 --ai
 # Enable guarded auto-apply self-heal
 errpilot attach --autopatch --validate "npm test"
 
-# With max lines guardrail
+# Use strict policy profile
+errpilot attach --autopatch \
+  --validate "npm test" \
+  --autopatch-policy strict
+
+# Override max lines guardrail
 errpilot attach --autopatch \
   --validate "npm test" \
   --autopatch-max-lines 8
 
-# With max attempts limit
+# Override max attempts limit
 errpilot attach --autopatch \
   --validate "npm test" \
   --autopatch-max-attempts 2
+
+# Override minimum confidence gate
+errpilot attach --autopatch \
+  --validate "npm test" \
+  --autopatch-min-confidence 0.75
 ```
 
 ---
@@ -98,8 +108,10 @@ errpilot attach --autopatch \
 | `--no-auto-analyze` | Disable per-incident provider analysis | — |
 | `--autopatch` | Guarded auto-apply patch loop for fresh incidents | Disabled |
 | `--validate <command>` | Validation command for `--autopatch` (required with autopatch) | — |
-| `--autopatch-max-lines <n>` | Max changed lines for guarded autopatch | `8` |
-| `--autopatch-max-attempts <n>` | Max autopatch attempts per fingerprint | `2` |
+| `--autopatch-policy <mode>` | Autopatch policy profile: `strict`, `balanced`, `aggressive` | `balanced` |
+| `--autopatch-max-lines <n>` | Override max changed lines for guarded autopatch | Profile default |
+| `--autopatch-max-attempts <n>` | Override max autopatch attempts per fingerprint | Profile default |
+| `--autopatch-min-confidence <n>` | Override min confidence gate (0-1) for autopatch | Profile default |
 | `--group <mode>` | Output mode: `none` or `root-cause` | `root-cause` |
 | `--json` | Structured JSON output | Disabled |
 
@@ -431,8 +443,10 @@ errpilot attach --pid 12345 --json
   "autopatch": {
     "enabled": true,
     "validateCommand": "npm test",
+    "policy": "balanced",
     "maxLines": 8,
     "maxAttempts": 2,
+    "minConfidence": 0.65,
     "applied": 1,
     "skipped": 0,
     "failed": 0
@@ -461,8 +475,10 @@ errpilot attach --pid 12345 --json
 | `attachTailLines` | Default tail lines | `200` |
 | `attachMaxBlocks` | Default max error blocks | `25` |
 | `attachAutoAnalyze` | Default AI analysis | `true` |
-| `attachAutopatchMaxLines` | Default autopatch max lines | `8` |
-| `attachAutopatchMaxAttempts` | Default autopatch max attempts | `2` |
+| `attachAutopatchPolicy` | Default autopatch policy profile | `balanced` |
+| `attachAutopatchMaxLines` | Autopatch max lines override | Profile default |
+| `attachAutopatchMaxAttempts` | Autopatch max attempts override | Profile default |
+| `attachAutopatchMinConfidence` | Autopatch min confidence override | Profile default |
 
 ### Environment Variables
 
@@ -514,8 +530,7 @@ errpilot attach --pid 12345 --no-auto-analyze
 errpilot attach --pid 12345 \
   --autopatch \
   --validate "npm test" \
-  --autopatch-max-lines 4 \
-  --autopatch-max-attempts 1
+  --autopatch-policy strict
 ```
 
 **Balanced settings:**
@@ -523,8 +538,16 @@ errpilot attach --pid 12345 \
 errpilot attach --pid 12345 \
   --autopatch \
   --validate "npm test" \
-  --autopatch-max-lines 8 \
-  --autopatch-max-attempts 2
+  --autopatch-policy balanced
+```
+
+**Aggressive settings (high velocity teams):**
+```bash
+errpilot attach --pid 12345 \
+  --autopatch \
+  --validate "npm test" \
+  --autopatch-policy aggressive \
+  --autopatch-min-confidence 0.55
 ```
 
 ---

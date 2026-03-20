@@ -354,6 +354,22 @@ function tryGuardedAutoPatch(diffSection = '', {
   };
 }
 
+function resolveAutopatchPolicy(profile = 'balanced', overrides = {}) {
+  const normalized = String(profile || 'balanced').trim().toLowerCase();
+  const presets = {
+    strict: { maxLines: 4, maxAttempts: 1, minConfidence: 0.8 },
+    balanced: { maxLines: 8, maxAttempts: 2, minConfidence: 0.65 },
+    aggressive: { maxLines: 20, maxAttempts: 4, minConfidence: 0.5 },
+  };
+  const base = presets[normalized] || presets.balanced;
+  return {
+    profile: presets[normalized] ? normalized : 'balanced',
+    maxLines: Number.isFinite(Number(overrides.maxLines)) ? Number(overrides.maxLines) : base.maxLines,
+    maxAttempts: Number.isFinite(Number(overrides.maxAttempts)) ? Number(overrides.maxAttempts) : base.maxAttempts,
+    minConfidence: Number.isFinite(Number(overrides.minConfidence)) ? Number(overrides.minConfidence) : base.minConfidence,
+  };
+}
+
 function loadKnownFromBaselineRef(baselineRef) {
   if (!baselineRef) return new Set();
   const result = spawnSync('git', ['show', `${baselineRef}:.errpilot/runtime-store.json`], { encoding: 'utf8' });
@@ -4574,8 +4590,10 @@ program
   .option('--no-auto-analyze', 'Disable per-incident provider analysis')
   .option('--autopatch', 'Guarded auto-apply patch loop for fresh incidents')
   .option('--validate <command>', 'Validation command required for --autopatch (example: npm test)')
-  .option('--autopatch-max-lines <n>', 'Guardrail for max changed lines per autopatch', parseInt, 8)
-  .option('--autopatch-max-attempts <n>', 'Max autopatch attempts per incident fingerprint', parseInt, 2)
+  .option('--autopatch-policy <mode>', 'Autopatch policy profile: strict|balanced|aggressive', 'balanced')
+  .option('--autopatch-max-lines <n>', 'Guardrail override for max changed lines per autopatch', parseInt)
+  .option('--autopatch-max-attempts <n>', 'Override max autopatch attempts per incident fingerprint', parseInt)
+  .option('--autopatch-min-confidence <n>', 'Override minimum confidence threshold (0-1) for autopatch', parseFloat)
   .option('--group <mode>', 'Display mode: none|root-cause', 'root-cause')
   .option('--json', 'Output JSON')
   .action(async (options) => {
@@ -4610,6 +4628,11 @@ program
       if (options.autopatch && !options.validate) {
         throw new Error('`--autopatch` requires `--validate <command>` for guarded apply.');
       }
+      const autopatchPolicy = resolveAutopatchPolicy(options.autopatchPolicy, {
+        maxLines: options.autopatchMaxLines,
+        maxAttempts: options.autopatchMaxAttempts,
+        minConfidence: options.autopatchMinConfidence,
+      });
       const attachSpec = buildAttachCommand(chosenPid, { tailLines: options.tailLines });
       if (!attachSpec) {
         throw new Error('No supported process-log attach backend found on this OS. Supported: Linux(journalctl), macOS(log stream).');
@@ -4630,6 +4653,9 @@ program
 
       if (!jsonOut) {
         formatSuccess(`Attached to pid ${chosenPid} via ${attachSpec.label}. Listening for runtime incidents...`);
+        if (options.autopatch) {
+          formatSuccess(`Autopatch policy=${autopatchPolicy.profile} maxLines=${autopatchPolicy.maxLines} maxAttempts=${autopatchPolicy.maxAttempts} minConfidence=${autopatchPolicy.minConfidence}`);
+        }
       }
 
       const child = spawn(attachSpec.cmd, attachSpec.args, {
@@ -4692,7 +4718,7 @@ program
         });
 
         if (options.autopatch) {
-          const maxAttempts = Math.max(1, Number(options.autopatchMaxAttempts || 2));
+          const maxAttempts = Math.max(1, Number(autopatchPolicy.maxAttempts || 2));
           for (const event of result.events) {
             const key = String(event.fingerprint || event.id || '');
             const used = Number(autopatchAttempts.get(key) || 0);
@@ -4703,11 +4729,18 @@ program
                 ...options,
                 noSpinner: true,
               });
+              const confidenceScore = Number(fixResult?.meta?.analysisConfidence?.score);
+              if (Number.isFinite(confidenceScore) && confidenceScore < Number(autopatchPolicy.minConfidence || 0)) {
+                if (!jsonOut) {
+                  formatWarning(`Autopatch skipped for ${key}: confidence ${confidenceScore.toFixed(2)} below ${autopatchPolicy.minConfidence}.`);
+                }
+                continue;
+              }
               const diffSection = extractDiff(fixResult.raw || '');
               const guarded = tryGuardedAutoPatch(diffSection, {
                 workspaceRoot,
                 validateCommand: String(options.validate || ''),
-                maxChangedLines: Number(options.autopatchMaxLines || 8),
+                maxChangedLines: Number(autopatchPolicy.maxLines || 8),
               });
               if (!jsonOut) {
                 if (guarded.ok) formatSuccess(`Autopatch applied for ${key}: ${guarded.message}`);

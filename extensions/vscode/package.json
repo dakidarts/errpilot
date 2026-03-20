@@ -111,6 +111,27 @@
           "default": "",
           "description": "Validation command used by self-heal (for example: npm test)."
         },
+        "errpilot.autopatchPolicy": {
+          "type": "string",
+          "enum": ["strict", "balanced", "aggressive"],
+          "default": "balanced",
+          "description": "Attach autopatch policy profile used for guarded runtime fixes."
+        },
+        "errpilot.autopatchMaxLines": {
+          "type": "number",
+          "default": 0,
+          "description": "Override max changed lines for attach autopatch. Set 0 to use profile defaults."
+        },
+        "errpilot.autopatchMaxAttempts": {
+          "type": "number",
+          "default": 0,
+          "description": "Override max attach autopatch attempts per incident fingerprint. Set 0 to use profile defaults."
+        },
+        "errpilot.autopatchMinConfidence": {
+          "type": "number",
+          "default": -1,
+          "description": "Override minimum confidence (0-1) for attach autopatch. Set -1 to use profile defaults."
+        },
         "errpilot.confidenceCalibrate": {
           "type": "boolean",
           "default": true,

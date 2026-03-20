@@ -474,6 +474,21 @@ const updateSetting = (key: string, value: any) => {
               {renderToggle('selfHealEnabled', 'Self-Heal Enabled', state.settings, updateSetting, 'Enable one-click Apply + Validate loop.')}
               {renderInput('selfHealMaxAttempts', 'Self-Heal Attempts', state.settings, updateSetting, 'number')}
               {renderInput('selfHealValidateCommand', 'Validate Command', state.settings, updateSetting, 'text', 'Validation command (example: npm test).')}
+              <label className="setting">
+                <span className="setting-label">Attach Autopatch Policy</span>
+                <select
+                  className="input"
+                  value={String(state.settings?.autopatchPolicy || 'balanced')}
+                  onChange={(event) => updateSetting('autopatchPolicy', event.target.value)}
+                >
+                  <option value="strict">strict</option>
+                  <option value="balanced">balanced</option>
+                  <option value="aggressive">aggressive</option>
+                </select>
+              </label>
+              {renderInput('autopatchMaxLines', 'Autopatch Max Lines Override', state.settings, updateSetting, 'number', 'Set 0 to use policy defaults.')}
+              {renderInput('autopatchMaxAttempts', 'Autopatch Max Attempts Override', state.settings, updateSetting, 'number', 'Set 0 to use policy defaults.')}
+              {renderInput('autopatchMinConfidence', 'Autopatch Min Confidence Override', state.settings, updateSetting, 'number', 'Set -1 to use policy defaults.')}
               {renderToggle('confidenceCalibrate', 'Confidence Calibration', state.settings, updateSetting, 'Adjust confidence from historical fix outcomes.')}
               {renderToggle('skillsEnabled', 'Skills Detection', state.settings, updateSetting, 'Detect Codex/Claude/VS Code skills and include signals.')}
               {renderInput('skillsCustomPaths', 'Skills Custom Paths (CSV)', state.settings, updateSetting, 'text', 'Comma-separated absolute paths for custom skills.')}
@@ -799,6 +814,46 @@ const updateSetting = (key: string, value: any) => {
               </select>
             </div>
             <div className="runtime-controls">
+              <label className="setting">
+                <span className="setting-label">Autopatch Policy</span>
+                <select
+                  value={String(state.settings?.autopatchPolicy || 'balanced')}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchPolicy', value: event.target.value })}
+                >
+                  <option value="strict">strict</option>
+                  <option value="balanced">balanced</option>
+                  <option value="aggressive">aggressive</option>
+                </select>
+              </label>
+              <label className="setting">
+                <span className="setting-label">Autopatch Max Lines Override</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={state.settings?.autopatchMaxLines ?? 0}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchMaxLines', value: Number(event.target.value) })}
+                />
+              </label>
+              <label className="setting">
+                <span className="setting-label">Autopatch Max Attempts Override</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={state.settings?.autopatchMaxAttempts ?? 0}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchMaxAttempts', value: Number(event.target.value) })}
+                />
+              </label>
+              <label className="setting">
+                <span className="setting-label">Autopatch Min Confidence Override</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="-1"
+                  max="1"
+                  value={state.settings?.autopatchMinConfidence ?? -1}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchMinConfidence', value: Number(event.target.value) })}
+                />
+              </label>
               <label className="setting">
                 <span className="setting-label">Semantic Grouping</span>
                 <input
