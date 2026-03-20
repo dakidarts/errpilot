@@ -528,7 +528,7 @@ const updateSetting = (key: string, value: any) => {
             <strong>Workspace Untrusted</strong>
             <div className="muted">
               ErrPilot won’t apply patches until you trust this workspace.
-              <span className="hint" tabIndex={0} title="VS Code blocks file edits in untrusted workspaces to keep you safe.">Why?</span>
+              {renderHint('VS Code blocks file edits in untrusted workspaces to keep you safe.')}
             </div>
           </div>
           <button onClick={() => vscode.postMessage({ type: 'workspace:trust' })}>Manage Trust</button>
@@ -1326,7 +1326,7 @@ const updateSetting = (key: string, value: any) => {
           <div className={`safety-score ${safetyClass}`}>
             <div className="safety-label">
               Safety score
-              <span className="hint" tabIndex={0} title="Estimated safety based on the fix rationale. Higher means smaller, well-tested, low-impact changes.">?</span>
+              {renderHint('Estimated safety based on the fix rationale. Higher means smaller, well-tested, low-impact changes.')}
             </div>
             <div className="safety-bar">
               <div className="safety-bar-fill" style={{ width: `${safetyScore ?? 0}%` }} />
@@ -1335,8 +1335,8 @@ const updateSetting = (key: string, value: any) => {
           <div className="safety-meta">{safetyLabel} · High ≥ {safeHigh} · Medium ≥ {safeMedium}</div>
           <button className="secondary small" onClick={() => vscode.postMessage({ type: 'settings:resetSafetyThresholds' })}>Reset safety thresholds</button>
           <div className="safety-sliders">
-              <label className="safety-slider" title="Set the threshold for High safety.">
-                High
+              <label className="safety-slider">
+                <span className="slider-label">High {renderHint('Set the threshold for High safety.')}</span>
                 <input
                   type="range"
                   min={0}
@@ -1347,8 +1347,8 @@ const updateSetting = (key: string, value: any) => {
                 />
                 <span>{safeHigh}</span>
               </label>
-              <label className="safety-slider" title="Set the threshold for Medium safety.">
-                Medium
+              <label className="safety-slider">
+                <span className="slider-label">Medium {renderHint('Set the threshold for Medium safety.')}</span>
                 <input
                   type="range"
                   min={0}
@@ -1456,6 +1456,15 @@ const updateSetting = (key: string, value: any) => {
 const root = createRoot(document.getElementById('root')!);
 root.render(<App />);
 
+function renderHint(help: string, label = '?') {
+  return (
+    <span className="hint-wrap">
+      <span className="hint" tabIndex={0} aria-label={help}>{label}</span>
+      <span className="hint-card" role="tooltip">{help}</span>
+    </span>
+  );
+}
+
 function renderInput(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void, type = 'text', help?: string) {
   const value = settings ? getSettingValue(settings, key) ?? '' : '';
   return (
@@ -1463,7 +1472,7 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
       <span className="setting-label">
         {label}
         {help && (
-          <span className="hint" tabIndex={0} title={help}>?</span>
+          renderHint(help)
         )}
       </span>
       <input
@@ -1509,7 +1518,7 @@ function renderToggle(
         <span className="setting-title">
           {label}
           {help && (
-            <span className="hint" tabIndex={0} title={help}>?</span>
+            renderHint(help)
           )}
         </span>
         {link && (
@@ -1545,7 +1554,7 @@ function renderSlider(
       <span className="setting-label">
         {label}{disabled ? '' : ` (${value}ms)`}
         {help && (
-          <span className="hint" tabIndex={0} title={help}>?</span>
+          renderHint(help)
         )}
       </span>
       <input

@@ -78,6 +78,47 @@ let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
 let lastAutoSummaryAt = 0;
 const terminalErrorPattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError|UnhandledPromiseRejection|EADDRINUSE|ECONNREFUSED)/i;
+const runtimeLogLikeLanguageIds = new Set([
+  'log',
+  'plaintext',
+  'shellscript',
+  'powershell',
+  'dockerfile',
+]);
+const runtimeLogLikeExtensions = new Set([
+  '.log',
+  '.out',
+  '.err',
+  '.trace',
+  '.stacktrace',
+  '.stderr',
+  '.stdout',
+  '.journal',
+]);
+const runtimeSourceLikeExtensions = new Set([
+  '.py',
+  '.md',
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.java',
+  '.kt',
+  '.go',
+  '.rs',
+  '.php',
+  '.rb',
+  '.cs',
+  '.cpp',
+  '.c',
+  '.h',
+  '.json',
+  '.yml',
+  '.yaml',
+]);
+const runtimeStrongErrorLinePattern = /(?:Traceback \(most recent call last\):|UnhandledPromiseRejection|panic:\s+\S|Segmentation fault|core dumped|assertion failed|out of memory|\b[A-Z][A-Za-z0-9_.]*(?:Exception|Error):\s+\S|^(?:\[[^\]]+\]\s*)?(?:ERROR|FATAL|CRITICAL)\b[:\s-]|^\d{4}-\d{2}-\d{2}[T ][\d:.+-]+.*\b(?:ERROR|FATAL|CRITICAL)\b)/i;
+const runtimeWarningLinePattern = /(?:^(?:\[[^\]]+\]\s*)?(?:WARN|WARNING)\b[:\s-]|\b(?:DeprecationWarning|UserWarning):\s+\S)/i;
+const runtimeAnchorLinePattern = /(?:Traceback \(most recent call last\):|^\s*File ".*", line \d+, in |^\s*at\s+.+:\d+:\d+|^\s*at\s+\S+\(\S+:\d+\)|^\s*#\d+\s+.+|panic:\s+\S|Segmentation fault|core dumped|^(?:\[[^\]]+\]\s*)?(?:ERROR|FATAL|CRITICAL)\b[:\s-]|\b(?:UnhandledPromiseRejection|NullPointerException|TypeError|ReferenceError|RuntimeError):\s+\S)/i;
 let liveTerminalText = '';
 const signatureDiffCache = new Map<string, { diff: string; baseDir?: string; createdAt: number; lastAccessed: number }>();
 let signaturePersistTimer: NodeJS.Timeout | null = null;
@@ -756,20 +797,43 @@ function updateTrustStatus(trusted: boolean) {
 
 function scanForErrors(document: vscode.TextDocument) {
   if (document.uri.scheme !== 'file') return;
+  const extension = path.extname(document.fileName || '').toLowerCase();
+  const languageId = (document.languageId || '').toLowerCase();
+  const baseName = path.basename(document.fileName || '').toLowerCase();
+  const isLogLikeDocument = runtimeLogLikeLanguageIds.has(languageId)
+    || runtimeLogLikeExtensions.has(extension)
+    || /\b(log|logs|runtime|trace|stacktrace|incident|crash|stderr|stdout|journal)\b/.test(baseName);
+  const requiresStrongRuntimeProof = !isLogLikeDocument && runtimeSourceLikeExtensions.has(extension);
   const maxLines = Math.min(document.lineCount, 5000);
   const diagnosticsList: vscode.Diagnostic[] = [];
-  const errorPattern = /(Exception|Traceback|panic:|Segmentation fault|NullPointerException|UnhandledPromiseRejection|FATAL|ERROR:)/i;
-  const warningPattern = /(Warning|WARN|Deprecated|DeprecationWarning|UserWarning)/i;
+  let runtimeAnchors = 0;
+  let errorLikeCount = 0;
+  let warningLikeCount = 0;
   for (let i = 0; i < maxLines; i += 1) {
     const line = document.lineAt(i);
-    if (errorPattern.test(line.text) || warningPattern.test(line.text)) {
-      const range = new vscode.Range(i, 0, i, Math.min(line.text.length, 200));
-      const severity = errorPattern.test(line.text)
-        ? vscode.DiagnosticSeverity.Error
-        : vscode.DiagnosticSeverity.Warning;
-      const label = severity === vscode.DiagnosticSeverity.Error ? 'error' : 'warning';
-      const diag = new vscode.Diagnostic(range, `ErrPilot detected a ${label}-like line. Run ErrPilot to analyze.`, severity);
-      diagnosticsList.push(diag);
+    const lineText = line.text;
+    if (runtimeAnchorLinePattern.test(lineText)) runtimeAnchors += 1;
+    const isErrorLike = runtimeStrongErrorLinePattern.test(lineText);
+    const isWarningLike = runtimeWarningLinePattern.test(lineText);
+    if (!isErrorLike && !isWarningLike) continue;
+    if (isErrorLike) errorLikeCount += 1;
+    if (isWarningLike) warningLikeCount += 1;
+    const severity = isErrorLike ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning;
+    const label = severity === vscode.DiagnosticSeverity.Error ? 'runtime error' : 'runtime warning';
+    const range = new vscode.Range(i, 0, i, Math.min(lineText.length, 220));
+    diagnosticsList.push(
+      new vscode.Diagnostic(range, `ErrPilot detected a probable ${label}. Run ErrPilot to analyze.`, severity)
+    );
+  }
+  if (!diagnosticsList.length) {
+    diagnostics.set(document.uri, diagnosticsList);
+    return;
+  }
+  if (requiresStrongRuntimeProof) {
+    const strongSignals = runtimeAnchors + (errorLikeCount >= 2 ? 1 : 0) + (warningLikeCount >= 2 ? 1 : 0);
+    if (strongSignals < 2) {
+      diagnostics.set(document.uri, []);
+      return;
     }
   }
   diagnostics.set(document.uri, diagnosticsList);
@@ -4260,17 +4324,32 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
 async function waitForWorkspaceTrust(timeoutMs: number): Promise<boolean> {
   if (vscode.workspace.isTrusted) return true;
   return new Promise((resolve) => {
+    const workspaceAny = vscode.workspace as any;
     const timer = setTimeout(() => {
-      disposable.dispose();
+      trustDisposable?.dispose();
       resolve(vscode.workspace.isTrusted);
     }, timeoutMs);
-    const disposable = vscode.workspace.onDidChangeWorkspaceTrust((trusted) => {
-      if (trusted) {
+    let trustDisposable: vscode.Disposable | undefined;
+    if (typeof workspaceAny.onDidChangeWorkspaceTrust === 'function') {
+      trustDisposable = workspaceAny.onDidChangeWorkspaceTrust((trusted: boolean) => {
+        if (trusted) {
+          clearTimeout(timer);
+          trustDisposable?.dispose();
+          resolve(true);
+        }
+      });
+      return;
+    }
+    if (typeof workspaceAny.onDidGrantWorkspaceTrust === 'function') {
+      trustDisposable = workspaceAny.onDidGrantWorkspaceTrust(() => {
         clearTimeout(timer);
-        disposable.dispose();
+        trustDisposable?.dispose();
         resolve(true);
-      }
-    });
+      });
+      return;
+    }
+    clearTimeout(timer);
+    resolve(false);
   });
 }
 
@@ -4409,19 +4488,33 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.workspace.onDidChangeTextDocument((event) => scanForErrors(event.document))
     );
     registerTerminalCapture(context);
-    context.subscriptions.push(
-      vscode.workspace.onDidChangeWorkspaceTrust((trusted) => {
-        postToOpenViews({ type: 'workspace:trust', trusted, pendingApply: Boolean(pendingApplyDiff) });
-        promptsProvider?.postPrompts();
-        updateTrustStatus(trusted);
-        if (trusted && pendingApplyDiff) {
-          const payload = pendingApplyDiff;
-          pendingApplyDiff = null;
-          void applyPatchToWorkspace(payload.diff, payload.files, payload.hunkPatch);
-          void vscode.window.showInformationMessage('ErrPilot applied the pending patch after trust.');
-        }
-      })
-    );
+    const handleTrustChange = (trusted: boolean) => {
+      postToOpenViews({ type: 'workspace:trust', trusted, pendingApply: Boolean(pendingApplyDiff) });
+      promptsProvider?.postPrompts();
+      updateTrustStatus(trusted);
+      if (trusted && pendingApplyDiff) {
+        const payload = pendingApplyDiff;
+        pendingApplyDiff = null;
+        void applyPatchToWorkspace(payload.diff, payload.files, payload.hunkPatch);
+        void vscode.window.showInformationMessage('ErrPilot applied the pending patch after trust.');
+      }
+    };
+    const workspaceAny = vscode.workspace as any;
+    if (typeof workspaceAny.onDidChangeWorkspaceTrust === 'function') {
+      context.subscriptions.push(
+        workspaceAny.onDidChangeWorkspaceTrust((trusted: boolean) => {
+          handleTrustChange(Boolean(trusted));
+        })
+      );
+    } else if (typeof workspaceAny.onDidGrantWorkspaceTrust === 'function') {
+      context.subscriptions.push(
+        workspaceAny.onDidGrantWorkspaceTrust(() => {
+          handleTrustChange(true);
+        })
+      );
+    } else {
+      logInfo('[ErrPilot] Workspace trust change events are unavailable in this VS Code version.');
+    }
     context.subscriptions.push(
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (!event.affectsConfiguration('errpilot')) return;
