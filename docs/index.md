@@ -58,6 +58,7 @@ errpilot fix error.log
 | [`errpilot fix`](commands/fix.md) | Generate patches and diffs from error logs |
 | [`errpilot heal`](commands/heal.md) | Self-healing patch loops with validation |
 | [`errpilot pilot`](commands/pilot.md) | Runtime ingestion + grouping for production-style failures |
+| [`errpilot attach`](commands/attach.md) | Auto-attach to a running process and stream analyzed incidents |
 | [`errpilot tail`](commands/tail.md) | View recent runtime events from pilot store |
 | [`errpilot timeline`](commands/timeline.md) | Build incident timelines with spikes and deploy hints |
 | [`errpilot share`](commands/share.md) | Export redacted incident reports for teams |

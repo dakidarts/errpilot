@@ -365,6 +365,7 @@ const updateSetting = (key: string, value: any) => {
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotStart' })}>Pilot Start</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTail' })}>Pilot Tail</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTailLive' })}>Live Feed</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:attachProcess' })}>Attach Process</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotExplain' })}>Pilot Explain</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotCiCheck' })}>Pilot CI</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:liveFix' })}>Live Fix</button>
@@ -767,6 +768,7 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'runtime:explainConfidence' })}>Why Confidence</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTail' })}>Pilot Tail</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTailLive' })}>Live Feed</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:attachProcess' })}>Attach Process</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:incident' })}>Incident From URL</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:applyValidate' })}>Apply + Validate</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:timeline' })}>Timeline</button>

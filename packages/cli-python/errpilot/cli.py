@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import hashlib
 import os
+import platform
 import subprocess
 import sys
 import threading
@@ -449,6 +450,51 @@ def build_adapter_command(adapter: str, target: Optional[str], tail_lines: int =
             args.extend(["-n", ns])
         return args
     raise typer.BadParameter(f"Unknown adapter: {adapter}")
+
+
+def command_exists(cmd: str) -> bool:
+    run = subprocess.run(["which", cmd], capture_output=True, text=True)
+    return run.returncode == 0 and bool((run.stdout or "").strip())
+
+
+def list_workspace_process_candidates(workspace_root: str, limit: int = 30) -> list[dict]:
+    run = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True)
+    if run.returncode != 0:
+        return []
+    root = str(Path(workspace_root).resolve())
+    out = []
+    for line in (run.stdout or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = re.match(r"^(\d+)\s+(.+)$", line)
+        if not parts:
+            continue
+        pid = int(parts.group(1))
+        command = parts.group(2)
+        if root not in command:
+            continue
+        if re.search(r"errpilot(\.py)?\b", command):
+            continue
+        out.append({"pid": pid, "command": command})
+    out.sort(key=lambda item: item.get("pid", 0), reverse=True)
+    return out[: max(1, int(limit or 30))]
+
+
+def build_attach_command(pid: int, tail_lines: int = 200) -> Optional[dict]:
+    system = platform.system().lower()
+    lines = max(1, int(tail_lines or 200))
+    if system == "linux" and command_exists("journalctl"):
+        return {
+            "cmd": ["journalctl", "-n", str(lines), "-f", "--no-pager", f"_PID={pid}"],
+            "label": "journald",
+        }
+    if system == "darwin" and command_exists("log"):
+        return {
+            "cmd": ["log", "stream", "--style", "compact", "--process", str(pid), "--level", "debug"],
+            "label": "macos-log",
+        }
+    return None
 
 
 def get_theme_config():
@@ -3050,6 +3096,128 @@ def pilot_stream_adapter(
             if not json_out:
                 for event in result.get("events") or []:
                     typer.echo(f"{runtime_severity_icon(event.get('severity', 'warning'))} [{event.get('severity', 'warning')}] {event.get('message', '')}")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+        set_pilot_state({"running": False, "pid": None}, workspace_root=workspace_root)
+
+
+@app.command()
+def attach(
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    pid: Optional[int] = typer.Option(None, "--pid"),
+    list_only: bool = typer.Option(False, "--list"),
+    tail_lines: int = typer.Option(200, "--tail-lines"),
+    max_blocks: int = typer.Option(25, "--max-blocks"),
+    ai: bool = typer.Option(False, "--ai"),
+    auto_analyze: bool = typer.Option(True, "--auto-analyze/--no-auto-analyze"),
+    group: str = typer.Option("root-cause", "--group"),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    candidates = list_workspace_process_candidates(workspace_root, limit=40)
+    if list_only:
+        payload = {"workspaceRoot": workspace_root, "candidates": candidates}
+        if json_out:
+            typer.echo(json.dumps(payload, indent=2))
+            return
+        if not candidates:
+            typer.echo("No running workspace processes detected for attach.")
+            return
+        typer.echo("\n🔗 Attachable Processes")
+        for item in candidates:
+            typer.echo(f"- pid={item.get('pid')} {str(item.get('command') or '')[:160]}")
+        return
+
+    chosen_pid = int(pid or (candidates[0].get("pid") if candidates else 0) or 0)
+    if not chosen_pid:
+        raise typer.BadParameter("No process selected. Use `errpilot attach --list` then `--pid <n>`.")
+    attach_spec = build_attach_command(chosen_pid, tail_lines=tail_lines)
+    if not attach_spec:
+        raise typer.BadParameter("No supported process-log attach backend found on this OS. Supported: Linux(journalctl), macOS(log stream).")
+
+    set_pilot_state({
+        "running": True,
+        "pid": os.getpid(),
+        "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "sources": [f"attach:pid:{chosen_pid}"],
+        "mode": "process-attach",
+        "attachment": {
+            "targetPid": chosen_pid,
+            "backend": attach_spec.get("label"),
+            "workspaceRoot": workspace_root,
+        },
+    }, workspace_root=workspace_root)
+
+    if not json_out:
+        typer.echo(f"Attached to pid {chosen_pid} via {attach_spec.get('label')}. Listening for runtime incidents...")
+
+    proc = subprocess.Popen(attach_spec.get("cmd") or [], cwd=workspace_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        while True:
+            line = proc.stdout.readline() if proc.stdout else ""
+            if not line:
+                if proc.poll() is not None:
+                    break
+                continue
+            text = line.strip()
+            if not text:
+                continue
+            events = analyze_runtime_text(text, source=f"attach:pid:{chosen_pid}", max_blocks=max_blocks)
+            if not events:
+                continue
+            if auto_analyze and ai:
+                enriched = []
+                for event in events:
+                    next_event = dict(event)
+                    block = str(event.get("block") or "")
+                    if block:
+                        try:
+                            analysis = analyze_error_detailed(block, {
+                                "provider": provider,
+                                "model": model,
+                                "api_key": api_key,
+                                "base_url": base_url,
+                                "no_spinner": True,
+                            })
+                            sections = parse_structured_response(str(analysis.get("raw") or ""))
+                            root = str(sections.get("why_happened") or sections.get("what_happened") or next_event.get("rootCause") or "").split("\n")[0]
+                            fix = str(sections.get("how_to_fix") or sections.get("suggested_fix") or next_event.get("suggestion") or "").split("\n")[0]
+                            if root:
+                                next_event["rootCause"] = root
+                            if fix:
+                                next_event["suggestion"] = fix
+                        except Exception:
+                            pass
+                    enriched.append(next_event)
+                events = enriched
+
+            result = ingest_runtime_events(
+                events,
+                workspace_root=workspace_root,
+                grouping_mode="semantic" if ai else "signature",
+            )
+            if json_out:
+                typer.echo(json.dumps({"ingested": result.get("ingested", 0), "events": result.get("events") or []}, indent=2))
+                continue
+            if group == "root-cause":
+                clusters = get_runtime_cluster_stats(workspace_root=workspace_root, limit=8)
+                typer.echo("\n🔴 Live Root-Cause Feed")
+                for cluster in clusters:
+                    hint = (cluster.get("suggestion") or "").split("\n")[0] if cluster.get("suggestion") else "No fix hint yet"
+                    typer.echo(f"{runtime_severity_icon(cluster.get('severity', 'warning'))} [{cluster.get('severity', 'warning')}] {cluster.get('rootCause') or cluster.get('message')} ({cluster.get('count', 0)})")
+                    typer.echo(f"  fix: {hint}")
+            else:
+                for event in result.get("events") or []:
+                    hint = (event.get("suggestion") or "").split("\n")[0] if event.get("suggestion") else "No fix hint yet"
+                    typer.echo(f"{runtime_severity_icon(event.get('severity', 'warning'))} [{event.get('severity', 'warning')}] {event.get('message', '')}")
+                    typer.echo(f"  fix: {hint}")
     except KeyboardInterrupt:
         pass
     finally:

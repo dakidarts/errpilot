@@ -60,6 +60,9 @@ let livePilotWatcher: fs.FSWatcher | null = null;
 let livePilotPath: string | null = null;
 let livePilotDebounce: NodeJS.Timeout | null = null;
 let livePilotCursor = 0;
+let liveAttachProcess: ReturnType<typeof spawn> | null = null;
+let liveAttachBuffer = '';
+let liveAttachTargetPid: number | null = null;
 let pendingApplyDiff: { diff: string; files?: string[]; hunkPatch?: string } | null = null;
 let lastApplyStatusText = '';
 let applyStatusTimer: NodeJS.Timeout | null = null;
@@ -1396,6 +1399,180 @@ async function runShareIncidentReportFromWorkspace() {
   setStatus('Incident report exported');
 }
 
+function listAttachableWorkspaceProcesses(workspaceRoot: string, limit = 30): Array<{ pid: number; command: string }> {
+  const run = spawnSync('ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' });
+  if (Number(run.status) !== 0) return [];
+  const root = path.resolve(workspaceRoot);
+  return String(run.stdout || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.match(/^(\d+)\s+(.+)$/);
+      if (!parts) return null;
+      return { pid: Number(parts[1]), command: parts[2] };
+    })
+    .filter((item): item is { pid: number; command: string } => Boolean(item && item.pid && item.command))
+    .filter((item) => item.command.includes(root))
+    .filter((item) => !/errpilot(\.js)?\b/.test(item.command))
+    .sort((a, b) => b.pid - a.pid)
+    .slice(0, Math.max(1, limit));
+}
+
+function buildAttachCommandForPid(pid: number, tailLines = 200): { cmd: string; args: string[]; label: string } | null {
+  const whichJournal = spawnSync('which', ['journalctl'], { encoding: 'utf8' });
+  const whichLog = spawnSync('which', ['log'], { encoding: 'utf8' });
+  if (process.platform === 'linux' && Number(whichJournal.status) === 0) {
+    return {
+      cmd: 'journalctl',
+      args: ['-n', String(Math.max(1, Number(tailLines) || 200)), '-f', '--no-pager', `_PID=${pid}`],
+      label: 'journald',
+    };
+  }
+  if (process.platform === 'darwin' && Number(whichLog.status) === 0) {
+    return {
+      cmd: 'log',
+      args: ['stream', '--style', 'compact', '--process', String(pid), '--level', 'debug'],
+      label: 'macos-log',
+    };
+  }
+  return null;
+}
+
+function stopPilotAttachProcess() {
+  if (liveAttachProcess) {
+    try { liveAttachProcess.kill('SIGTERM'); } catch { /* ignore */ }
+    liveAttachProcess = null;
+  }
+  liveAttachBuffer = '';
+  liveAttachTargetPid = null;
+}
+
+async function runPilotAttachProcessFromWorkspace() {
+  const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
+  const candidates = listAttachableWorkspaceProcesses(workspaceRoot, 40);
+  if (!candidates.length) {
+    void vscode.window.showWarningMessage('No running workspace processes detected for attach.');
+    return;
+  }
+  const pick = await vscode.window.showQuickPick(
+    candidates.map((item) => ({
+      label: `pid ${item.pid}`,
+      description: item.command.slice(0, 140),
+      pid: item.pid,
+    })),
+    { placeHolder: 'Select a running process to attach' },
+  );
+  if (!pick) return;
+  const attachSpec = buildAttachCommandForPid(pick.pid, 200);
+  if (!attachSpec) {
+    void vscode.window.showErrorMessage('No supported process-log attach backend found on this OS.');
+    return;
+  }
+
+  stopPilotAttachProcess();
+  liveAttachTargetPid = pick.pid;
+  setPilotState({
+    running: true,
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+    sources: [`attach:pid:${pick.pid}`],
+    mode: 'process-attach',
+    attachment: {
+      targetPid: pick.pid,
+      backend: attachSpec.label,
+      workspaceRoot,
+    },
+  }, { workspaceRoot });
+  setStatus(`Attach: pid ${pick.pid} (${attachSpec.label})`);
+
+  const semantic = getPilotSemanticOptions();
+  liveAttachProcess = spawn(attachSpec.cmd, attachSpec.args, {
+    cwd: workspaceRoot,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  const consumeChunk = async (chunk: Buffer | string) => {
+    if (!liveAttachProcess || !liveAttachTargetPid) return;
+    liveAttachBuffer += String(chunk || '');
+    const parts = liveAttachBuffer.split('\n');
+    liveAttachBuffer = parts.pop() || '';
+    const text = parts.join('\n').trim();
+    if (!text) return;
+    let events = analyzeRuntimeText(text, {
+      source: `attach:pid:${liveAttachTargetPid}`,
+      maxBlocks: 25,
+    });
+    if (!events.length) return;
+    const options = buildEngineOptions();
+    const enriched = [];
+    for (const event of events.slice(0, 3)) {
+      let next = { ...event };
+      try {
+        const analysis = await analyzeErrorDetailed(event.block, { ...options, noSpinner: true, highlight: false });
+        const sections = parseStructuredResponse(analysis.raw || '');
+        const root = (sections.why_happened || sections.what_happened || '').split('\n')[0];
+        const fix = (sections.how_to_fix || sections.suggested_fix || '').split('\n')[0];
+        if (root) next.rootCause = root;
+        if (fix) next.suggestion = fix;
+      } catch {
+        // Keep heuristic fields on failure.
+      }
+      enriched.push(next);
+    }
+    if (events.length > enriched.length) {
+      enriched.push(...events.slice(enriched.length));
+    }
+    events = enriched;
+    if (semantic.enabled) {
+      events = await enrichRuntimeEventsEmbeddings(events, {
+        workspaceRoot,
+        providerConfig: resolveProviderConfig(buildEngineOptions()),
+        embeddingModel: semantic.embeddingModel,
+        cacheTtlHours: semantic.cacheTtlHours,
+        cacheMax: semantic.cacheMax,
+        providerEmbeddings: semantic.providerEmbeddings,
+        semanticMergeThreshold: semantic.semanticMergeThreshold,
+        lexicalMergeThreshold: semantic.lexicalMergeThreshold,
+        embeddingMergeThreshold: semantic.embeddingMergeThreshold,
+      });
+    }
+    ingestRuntimeEvents(events, {
+      workspaceRoot,
+      groupingMode: semantic.enabled ? 'semantic' : 'signature',
+      semantic: {
+        semanticMergeThreshold: semantic.semanticMergeThreshold,
+        lexicalMergeThreshold: semantic.lexicalMergeThreshold,
+        embeddingMergeThreshold: semantic.embeddingMergeThreshold,
+      },
+    });
+    const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 8 });
+    const lines = [
+      `Attach Feed: pid ${liveAttachTargetPid} (${attachSpec.label})`,
+      '',
+      ...(clusters.length
+        ? clusters.map((cluster: any) => {
+            const hint = (cluster.suggestion || '').split('\n')[0] || 'No fix hint yet';
+            const confidence = runtimeIncidentConfidence(cluster);
+            return `• [${cluster.severity || 'warning'}] ${cluster.rootCause || cluster.message || 'Runtime error'} (${cluster.count || 0}) [conf ${confidence.toFixed(2)}]\n  fix: ${hint}`;
+          })
+        : ['No grouped incidents yet.']),
+    ];
+    postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+    postPilotSnapshot(workspaceRoot);
+  };
+
+  liveAttachProcess.stdout?.on('data', (chunk: Buffer) => { void consumeChunk(chunk); });
+  liveAttachProcess.stderr?.on('data', (chunk: Buffer) => { void consumeChunk(chunk); });
+  liveAttachProcess.on('close', () => {
+    setPilotState({ running: false, pid: null }, { workspaceRoot });
+    setStatus('Attach stopped');
+    stopPilotAttachProcess();
+  });
+
+  void vscode.window.showInformationMessage(`Attached to process ${pick.pid}.`);
+}
+
 async function runPilotCiCheckFromLogs() {
   const picks = await vscode.window.showOpenDialog({
     canSelectMany: true,
@@ -1757,6 +1934,9 @@ class ErrPilotPanel {
       if (message?.type === 'action:shareIncident') {
         void runShareIncidentReportFromWorkspace();
       }
+      if (message?.type === 'action:attachProcess') {
+        void vscode.commands.executeCommand('errpilot.attachProcess');
+      }
       if (message?.type === 'action:evalBench') {
         void runEvalBenchFromWorkspace();
       }
@@ -1893,6 +2073,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:shareIncident') {
         void runShareIncidentReportFromWorkspace();
+      }
+      if (message?.type === 'action:attachProcess') {
+        void vscode.commands.executeCommand('errpilot.attachProcess');
       }
       if (message?.type === 'action:evalBench') {
         void runEvalBenchFromWorkspace();
@@ -2373,6 +2556,9 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:shareIncident') {
         void runShareIncidentReportFromWorkspace();
+      }
+      if (message?.type === 'action:attachProcess') {
+        void vscode.commands.executeCommand('errpilot.attachProcess');
       }
       if (message?.type === 'action:pilotTail') {
         void vscode.commands.executeCommand('errpilot.pilotTail');
@@ -3805,6 +3991,20 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.attachProcess', async () => {
+      await runPilotAttachProcessFromWorkspace();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.stopAttachProcess', async () => {
+      stopPilotAttachProcess();
+      setStatus('Attach stopped');
+      void vscode.window.showInformationMessage('Attach process stopped.');
+    })
+  );
+
+  context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.timeline', async () => {
       await runRuntimeTimelineFromWorkspace();
     })
@@ -4113,6 +4313,7 @@ export function activate(context: vscode.ExtensionContext) {
 export function deactivate() {
   void persistSignatureState();
   stopPilotTailLive();
+  stopPilotAttachProcess();
   if (statusItem) {
     statusItem.dispose();
     statusItem = undefined;

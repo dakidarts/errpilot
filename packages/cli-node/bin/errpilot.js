@@ -400,6 +400,52 @@ function buildAdapterCommand(adapter, target, tailLines = 500, follow = false) {
   throw new Error(`Unknown adapter: ${adapter}`);
 }
 
+function commandExists(cmd) {
+  const run = spawnSync('which', [cmd], { encoding: 'utf8' });
+  return run.status === 0 && Boolean(String(run.stdout || '').trim());
+}
+
+function listWorkspaceProcessCandidates(workspaceRoot = process.cwd(), limit = 30) {
+  const root = path.resolve(workspaceRoot || process.cwd());
+  const run = spawnSync('ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' });
+  if (run.status !== 0) return [];
+  const rows = String(run.stdout || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.match(/^(\d+)\s+(.+)$/);
+      if (!parts) return null;
+      return { pid: Number(parts[1]), command: parts[2] };
+    })
+    .filter(Boolean)
+    .filter((item) => item.pid && item.command)
+    .filter((item) => item.command.includes(root))
+    .filter((item) => !/errpilot(\.js)?\b/.test(item.command))
+    .sort((a, b) => b.pid - a.pid)
+    .slice(0, Math.max(1, Number(limit) || 30));
+  return rows;
+}
+
+function buildAttachCommand(pid, { tailLines = 200 } = {}) {
+  const platform = process.platform;
+  if (platform === 'linux' && commandExists('journalctl')) {
+    return {
+      cmd: 'journalctl',
+      args: ['-n', String(Math.max(1, Number(tailLines) || 200)), '-f', '--no-pager', `_PID=${pid}`],
+      label: 'journald',
+    };
+  }
+  if (platform === 'darwin' && commandExists('log')) {
+    return {
+      cmd: 'log',
+      args: ['stream', '--style', 'compact', '--process', String(pid), '--level', 'debug'],
+      label: 'macos-log',
+    };
+  }
+  return null;
+}
+
 function parsePilotSourceDescriptor(value = '') {
   const text = String(value || '').trim();
   if (!text) return null;
@@ -4381,6 +4427,173 @@ pilotCmd
         child.on('close', (code) => {
           if (alive && code !== 0) {
             reject(new Error(`${resolved.cmd} exited with code ${code}`));
+            return;
+          }
+          resolve();
+        });
+      });
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+program
+  .command('attach')
+  .description('Auto-attach to a running workspace process, ingest runtime logs, and auto-analyze incidents')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--pid <n>', 'Attach to a specific process id', parseInt)
+  .option('--list', 'List attachable workspace processes and exit')
+  .option('--tail-lines <n>', 'Initial line window for PID stream (when supported)', parseInt, 200)
+  .option('--max-blocks <n>', 'Max error blocks detected per ingest chunk', parseInt, 25)
+  .option('--ai', 'Enable provider-backed enrichment + root-cause grouping')
+  .option('--auto-analyze', 'Ask provider for per-incident root-cause/fix extraction', true)
+  .option('--no-auto-analyze', 'Disable per-incident provider analysis')
+  .option('--group <mode>', 'Display mode: none|root-cause', 'root-cause')
+  .option('--json', 'Output JSON')
+  .action(async (options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const candidates = listWorkspaceProcessCandidates(workspaceRoot, 40);
+
+      if (options.list) {
+        if (jsonOut) {
+          console.log(JSON.stringify({ workspaceRoot, candidates }, null, 2));
+          return;
+        }
+        if (!candidates.length) {
+          formatWarning('No running workspace processes detected for attach.');
+          return;
+        }
+        console.log('');
+        console.log(chalk.bold.white('  🔗 Attachable Processes'));
+        console.log(chalk.dim('  ─'.repeat(26)));
+        candidates.forEach((item) => {
+          console.log(`  - pid=${item.pid} ${item.command.slice(0, 160)}`);
+        });
+        console.log('');
+        return;
+      }
+
+      const chosenPid = Number(options.pid) || Number(candidates[0]?.pid || 0);
+      if (!chosenPid) {
+        throw new Error('No process selected. Use `errpilot attach --list` and retry with `--pid <n>`.');
+      }
+      const attachSpec = buildAttachCommand(chosenPid, { tailLines: options.tailLines });
+      if (!attachSpec) {
+        throw new Error('No supported process-log attach backend found on this OS. Supported: Linux(journalctl), macOS(log stream).');
+      }
+
+      setPilotState({
+        running: true,
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+        sources: [`attach:pid:${chosenPid}`],
+        mode: 'process-attach',
+        attachment: {
+          targetPid: chosenPid,
+          backend: attachSpec.label,
+          workspaceRoot,
+        },
+      }, { workspaceRoot });
+
+      if (!jsonOut) {
+        formatSuccess(`Attached to pid ${chosenPid} via ${attachSpec.label}. Listening for runtime incidents...`);
+      }
+
+      const child = spawn(attachSpec.cmd, attachSpec.args, {
+        cwd: workspaceRoot,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+
+      let alive = true;
+      let buffer = '';
+      const stop = () => {
+        alive = false;
+        try { child.kill('SIGTERM'); } catch { /* ignore */ }
+        setPilotState({ running: false, pid: null }, { workspaceRoot });
+      };
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+
+      const consumeText = async (chunk) => {
+        if (!alive) return;
+        buffer += chunk.toString('utf8');
+        const parts = buffer.split('\n');
+        buffer = parts.pop() || '';
+        const text = parts.join('\n').trim();
+        if (!text) return;
+
+        let events = analyzeRuntimeText(text, {
+          source: `attach:pid:${chosenPid}`,
+          maxBlocks: options.maxBlocks,
+        });
+        if (!events.length) return;
+
+        if (options.autoAnalyze) {
+          const enriched = [];
+          for (const event of events) {
+            let next = { ...event };
+            if (options.ai && event.block) {
+              try {
+                const analysis = await analyzeErrorDetailed(event.block, { ...options, noSpinner: true });
+                const sections = parseStructuredResponse(analysis.raw || '');
+                next.rootCause = (sections.why_happened || sections.what_happened || event.rootCause || '').split('\n')[0] || event.rootCause;
+                next.suggestion = (sections.how_to_fix || sections.suggested_fix || event.suggestion || '').split('\n')[0] || event.suggestion;
+              } catch {
+                // Keep heuristic fallback if provider analysis fails.
+              }
+            }
+            enriched.push(next);
+          }
+          events = enriched;
+        }
+
+        if (options.ai) {
+          events = await applyAiSemanticGrouping(events, options);
+          events = await enrichSemanticEvents(events, { ...options, aiGroup: true }, workspaceRoot);
+        }
+
+        const result = ingestRuntimeEvents(events, {
+          workspaceRoot,
+          ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(options.ai) }),
+        });
+
+        if (jsonOut) {
+          console.log(JSON.stringify({ ingested: result.ingested, events: result.events }, null, 2));
+          return;
+        }
+
+        if (options.group === 'root-cause') {
+          const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 8 });
+          console.log('');
+          console.log(chalk.bold.white('  🔴 Live Root-Cause Feed'));
+          console.log(chalk.dim('  ─'.repeat(26)));
+          for (const cluster of clusters) {
+            const hint = (cluster.suggestion || '').split('\n')[0] || 'No fix hint yet';
+            const confidence = runtimeIncidentConfidence(cluster);
+            console.log(`  ${runtimeSeverityIcon(cluster.severity)} [${cluster.severity}] ${cluster.rootCause || cluster.message} (${cluster.count}) [conf ${confidence.toFixed(2)}]`);
+            console.log(chalk.dim(`    fix: ${hint}`));
+          }
+        } else {
+          for (const event of result.events) {
+            const hint = (event.suggestion || '').split('\n')[0] || 'No fix hint yet';
+            const confidence = runtimeIncidentConfidence(event);
+            console.log(`  ${runtimeSeverityIcon(event.severity)} [${event.severity}] ${event.message} [conf ${confidence.toFixed(2)}]`);
+            console.log(chalk.dim(`    fix: ${hint}`));
+          }
+        }
+      };
+
+      child.stdout.on('data', (chunk) => { void consumeText(chunk); });
+      child.stderr.on('data', (chunk) => { void consumeText(chunk); });
+
+      await new Promise((resolve, reject) => {
+        child.on('error', reject);
+        child.on('close', (code) => {
+          if (alive && code !== 0) {
+            reject(new Error(`${attachSpec.cmd} exited with code ${code}`));
             return;
           }
           resolve();
