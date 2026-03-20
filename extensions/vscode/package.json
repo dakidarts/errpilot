@@ -4,6 +4,30 @@
   "description": "Your self-healing runtime incident responder inside VS Code.",
   "version": "0.1.0",
   "publisher": "dakidarts",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dakidarts/errpilot.git",
+    "directory": "extensions/vscode"
+  },
+  "homepage": "https://github.com/dakidarts/errpilot",
+  "bugs": {
+    "url": "https://github.com/dakidarts/errpilot/issues"
+  },
+  "icon": "media/img/vsc-colored-logo.png",
+  "galleryBanner": {
+    "color": "#0B1220",
+    "theme": "dark"
+  },
+  "keywords": [
+    "debugging",
+    "ai",
+    "incident-response",
+    "runtime",
+    "sre",
+    "observability",
+    "autofix",
+    "vscode"
+  ],
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -366,10 +390,7 @@
         {
           "id": "errpilot",
           "title": "ErrPilot",
-          "icon": {
-            "light": "media/img/logo-icon-black.svg",
-            "dark": "media/img/logo-icon-white.svg"
-          }
+          "icon": "media/img/logo-icon-colored.svg"
         }
       ]
     },

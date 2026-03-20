@@ -60,6 +60,12 @@ type State = {
   updateDotColors: { error?: string; warning?: string; info?: string };
 };
 
+type MenuItem = {
+  key: string;
+  label: string;
+  icon: string;
+};
+
 const initialState: State = {
   status: 'Ready',
   steps: 'Idle',
@@ -115,15 +121,77 @@ const initialState: State = {
   updateDotColors: {},
 };
 
+function getDefaultSection(view: string): string {
+  switch (view) {
+    case 'settings':
+      return 'provider';
+    case 'providers':
+      return 'catalog';
+    case 'diagnostics':
+      return 'health';
+    case 'prompts':
+      return 'library';
+    case 'runtime':
+      return 'incidents';
+    case 'sidebar':
+    case 'panel':
+      return 'overview';
+    default:
+      return 'overview';
+  }
+}
+
+function getMenuItems(view: string): MenuItem[] {
+  switch (view) {
+    case 'settings':
+      return [
+        { key: 'provider', label: 'Provider', icon: '☁' },
+        { key: 'behavior', label: 'Behavior', icon: '⚙' },
+        { key: 'intelligence', label: 'AI', icon: '◍' },
+        { key: 'output', label: 'Output', icon: '▤' },
+        { key: 'terminal', label: 'Terminal', icon: '⌨' },
+      ];
+    case 'providers':
+      return [{ key: 'catalog', label: 'Catalog', icon: '☰' }];
+    case 'diagnostics':
+      return [{ key: 'health', label: 'Health', icon: '✚' }];
+    case 'prompts':
+      return [{ key: 'library', label: 'Prompts', icon: '✎' }];
+    case 'runtime':
+      return [{ key: 'incidents', label: 'Incidents', icon: '◎' }];
+    case 'sidebar':
+    case 'panel':
+      return [
+        { key: 'actions', label: 'Actions', icon: '▶' },
+        { key: 'overview', label: 'Overview', icon: '◈' },
+        { key: 'analysis', label: 'Analysis', icon: '⌕' },
+        { key: 'runtime', label: 'Runtime', icon: '◎' },
+        { key: 'fix', label: 'Fix', icon: 'Δ' },
+        { key: 'signatures', label: 'Sigs', icon: '#' },
+      ];
+    default:
+      return [{ key: 'overview', label: 'Overview', icon: '◈' }];
+  }
+}
+
 function App() {
   const [state, setState] = useState<State>(initialState);
   const [pulse, setPulse] = useState('');
   const viewMode = (window as any).__ERRPILOT_VIEW__ || 'panel';
+  const brandIcon = (window as any).__ERRPILOT_BRAND_ICON__ as string | undefined;
+  const [activeSection, setActiveSection] = useState<string>(() => getDefaultSection(viewMode));
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [runtimeSeverity, setRuntimeSeverity] = useState<'all' | 'critical' | 'error' | 'warning'>('all');
   const [runtimeQuery, setRuntimeQuery] = useState('');
   const [runtimeGrouping, setRuntimeGrouping] = useState<'all' | 'semantic' | 'signature'>('all');
   const [runtimeSelectedCluster, setRuntimeSelectedCluster] = useState<string>('');
+  const navItems = useMemo(() => getMenuItems(viewMode), [viewMode]);
+
+  useEffect(() => {
+    if (!navItems.some((item) => item.key === activeSection)) {
+      setActiveSection(getDefaultSection(viewMode));
+    }
+  }, [activeSection, navItems, viewMode]);
 
 const updateSetting = (key: string, value: any) => {
   setState((prev) => ({
@@ -350,12 +418,29 @@ const updateSetting = (key: string, value: any) => {
     <div className={`app ${viewMode}`}>
       <header className="header">
         <div>
-          <div className="title">ErrPilot</div>
+          <div className="title-row">
+            {brandIcon && <img className="brand-icon" src={brandIcon} alt="ErrPilot" />}
+            <div className="title">ErrPilot</div>
+          </div>
           <div className="subtitle">Enterprise debugging, right inside VS Code</div>
         </div>
         <div className="status">{statusText}</div>
       </header>
-      {viewMode === 'sidebar' && (
+      <div className="workspace-shell">
+        <aside className="side-nav" aria-label="ErrPilot navigation">
+          {navItems.map((item) => (
+            <button
+              key={item.key}
+              className={`nav-item ${activeSection === item.key ? 'active' : ''}`}
+              onClick={() => setActiveSection(item.key)}
+            >
+              <span className="nav-icon" aria-hidden>{item.icon}</span>
+              <span className="nav-label">{item.label}</span>
+            </button>
+          ))}
+        </aside>
+        <main className="workspace-main">
+      {(viewMode === 'panel' || viewMode === 'sidebar') && activeSection === 'actions' && (
         <div className="header-actions">
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixProject' })}>Fix Project</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixPwd' })}>Fix PWD</button>
@@ -388,7 +473,7 @@ const updateSetting = (key: string, value: any) => {
             <strong>Workspace Untrusted</strong>
             <div className="muted">
               ErrPilot won’t apply patches until you trust this workspace.
-              <span className="hint" title="VS Code blocks file edits in untrusted workspaces to keep you safe.">Why?</span>
+              <span className="hint" tabIndex={0} title="VS Code blocks file edits in untrusted workspaces to keep you safe.">Why?</span>
             </div>
           </div>
           <button onClick={() => vscode.postMessage({ type: 'workspace:trust' })}>Manage Trust</button>
@@ -396,8 +481,8 @@ const updateSetting = (key: string, value: any) => {
       )}
 
       {viewMode === 'settings' && (
-        <section className="settings">
-          <div className="card">
+        <section className="settings" data-active-section={activeSection}>
+          <div className="card" data-section="provider">
             <div className="card-title">Provider</div>
             <div className="card-desc">Choose your LLM provider and defaults used by the extension.</div>
             <div className="settings-grid">
@@ -441,7 +526,7 @@ const updateSetting = (key: string, value: any) => {
               <button onClick={() => vscode.postMessage({ type: 'settings:exportProfiles' })}>Export Profiles</button>
             </div>
           </div>
-          <div className="card">
+          <div className="card" data-section="behavior">
             <div className="card-title">Behavior</div>
             <div className="card-desc">Control caching, redaction, and security guidance.</div>
             <div className="settings-grid">
@@ -462,7 +547,7 @@ const updateSetting = (key: string, value: any) => {
               })}
             </div>
           </div>
-          <div className="card">
+          <div className="card" data-section="intelligence">
             <div className="card-title">Intelligence</div>
             <div className="card-desc">MCP tools, multi-agent triage, RAG citations, self-heal, and skills discovery.</div>
             <div className="settings-grid">
@@ -510,7 +595,7 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'mcp:probeAll' })}>Probe MCP Servers</button>
             </div>
           </div>
-          <div className="card">
+          <div className="card" data-section="output">
             <div className="card-title">Output</div>
             <div className="card-desc">Tune formatting, theme, and compact mode.</div>
             <div className="settings-grid">
@@ -560,7 +645,7 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetAnimation' })}>Restore Animation Defaults</button>
             </div>
           </div>
-          <div className="card">
+          <div className="card" data-section="terminal">
             <div className="card-title">Terminal</div>
             <div className="card-desc">Capture terminal output and auto-summarize on errors.</div>
             <div className="settings-grid">
@@ -575,8 +660,8 @@ const updateSetting = (key: string, value: any) => {
       )}
 
       {viewMode === 'providers' && (
-        <section className="settings">
-          <div className="card">
+        <section className="settings" data-active-section={activeSection}>
+          <div className="card" data-section="catalog">
             <div className="card-title">Providers</div>
             <div className="card-desc">Full list, missing keys, models, and health checks.</div>
             <div className="provider-list">
@@ -683,8 +768,8 @@ const updateSetting = (key: string, value: any) => {
       )}
 
       {viewMode === 'diagnostics' && (
-        <section className="settings">
-          <div className="card">
+        <section className="settings" data-active-section={activeSection}>
+          <div className="card" data-section="health">
             <div className="card-title">Diagnostics</div>
             <div className="card-desc">Health checks, versions, provider status.</div>
             <div className="muted">CLI bonus: try `errpilot check build.log --severity critical` or `errpilot fix error.log --tui`.</div>
@@ -711,8 +796,8 @@ const updateSetting = (key: string, value: any) => {
       )}
 
       {viewMode === 'prompts' && (
-        <section className="settings">
-          <div className="card">
+        <section className="settings" data-active-section={activeSection}>
+          <div className="card" data-section="library">
             <div className="card-title">Prompt Templates</div>
             <div className="card-desc">Search, preview, and force-apply templates.</div>
             <div className="settings-actions">
@@ -774,8 +859,8 @@ const updateSetting = (key: string, value: any) => {
       )}
 
       {viewMode === 'runtime' && (
-        <section className="settings">
-          <div className="card">
+        <section className="settings" data-active-section={activeSection}>
+          <div className="card" data-section="incidents">
             <div className="card-title">Runtime Incidents</div>
             <div className="card-desc">Live runtime clusters with drilldown and quick actions.</div>
             <div className="settings-actions">
@@ -1008,9 +1093,9 @@ const updateSetting = (key: string, value: any) => {
         </section>
       )}
 
-      {(viewMode === 'panel' || viewMode === 'sidebar') && (
-      <section className="grid">
-        <div className="card">
+      {(viewMode === 'panel' || viewMode === 'sidebar') && activeSection !== 'actions' && (
+      <section className="grid panel-grid" data-active-section={activeSection}>
+        <div className="card" data-section="overview">
           <div className="card-title">Prompt Templates</div>
           <div className="card-desc">Pick a template to force-apply and preview its content.</div>
           <div className="prompt-picker">
@@ -1036,25 +1121,25 @@ const updateSetting = (key: string, value: any) => {
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'prompts:apply', name: '' })}>Clear</button>
           </div>
         </div>
-        <div className="card interactive" data-pulse="result">
+        <div className="card interactive" data-section="analysis" data-pulse="result">
           <div className="card-title">Result {renderNewDot(state.recentUpdates, 'result', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
           <pre className="mono">{state.result}</pre>
         </div>
-        <div className="card">
+        <div className="card" data-section="overview">
           <div className="card-title">Confidence</div>
           <pre className="mono">
             {state.confidence ? `Level: ${state.confidence.level || 'unknown'}\nScore: ${state.confidence.score ?? 'n/a'}\n${state.confidenceReason || ''}` : 'No confidence metadata yet.'}
           </pre>
         </div>
-        <div className="card">
+        <div className="card" data-section="analysis">
           <div className="card-title">Triage Lanes</div>
           <pre className="mono">{state.triage?.lanes ? Object.entries(state.triage.lanes).map(([k, v]) => `${k}\n${String(v).slice(0, 500)}`).join('\n\n') : 'No triage lanes yet.'}</pre>
         </div>
-        <div className="card">
+        <div className="card" data-section="analysis">
           <div className="card-title">RAG Citations</div>
           <pre className="mono">{state.citations.length ? state.citations.map((c) => `${c.filePath}:${c.startLine}-${c.endLine} (score ${c.score})\n${c.excerpt}`).join('\n\n') : 'No citations yet.'}</pre>
         </div>
-        <div className="card">
+        <div className="card" data-section="analysis">
           <div className="card-title">Policy Violations</div>
           <pre className="mono">
             {state.policy?.summary?.total
@@ -1062,7 +1147,7 @@ const updateSetting = (key: string, value: any) => {
               : 'No policy violations.'}
           </pre>
         </div>
-        <div className="card">
+        <div className="card" data-section="analysis">
           <div className="card-title">Diff Intelligence</div>
           <pre className="mono">
             {state.diffIntelligence?.summary?.totalHunks
@@ -1070,7 +1155,7 @@ const updateSetting = (key: string, value: any) => {
               : 'No diff intelligence yet.'}
           </pre>
         </div>
-        <div className="card">
+        <div className="card" data-section="analysis">
           <div className="card-title">Similar Past Fixes</div>
           <pre className="mono">
             {state.similarFixes.length
@@ -1083,7 +1168,7 @@ const updateSetting = (key: string, value: any) => {
             </div>
           )}
         </div>
-        <div className="card">
+        <div className="card" data-section="runtime">
           <div className="card-title">Runtime Pilot Stream</div>
           <pre className="mono">
             {state.pilotEvents.length
@@ -1097,7 +1182,7 @@ const updateSetting = (key: string, value: any) => {
             <div className="provider-output-meta">Workspace: {state.pilotWorkspace}</div>
           )}
         </div>
-        <div className="card">
+        <div className="card" data-section="runtime">
           <div className="card-title">Grouped Incidents</div>
           <pre className="mono">
             {state.pilotClusters.length
@@ -1105,15 +1190,15 @@ const updateSetting = (key: string, value: any) => {
               : 'No incident clusters yet.'}
           </pre>
         </div>
-        <div className="card">
+        <div className="card" data-section="overview">
           <div className="card-title">Steps</div>
           <pre className="mono">{state.steps}</pre>
         </div>
-        <div className="card">
+        <div className="card" data-section="overview">
           <div className="card-title">Recent Runs</div>
           <pre className="mono">{state.recent}</pre>
         </div>
-        <div className="card interactive" data-pulse="signatures">
+        <div className="card interactive" data-section="signatures" data-pulse="signatures">
           <div className="card-title">Error Signatures {renderNewDot(state.recentUpdates, 'signatures', state.updateDotFadeMs, state.updateDotPulseEnabled, 'error', state.updateDotColors)}</div>
           <div className="toggle-row">
             <label>
@@ -1131,7 +1216,7 @@ const updateSetting = (key: string, value: any) => {
           </div>
           {renderSignatures(state.signatureItems, state.signatureGroupBy, vscode)}
         </div>
-        <div className="card">
+        <div className="card" data-section="signatures">
           <div className="card-title">Signature Trends</div>
           <div className="toggle-row">
             <label>
@@ -1145,7 +1230,7 @@ const updateSetting = (key: string, value: any) => {
           </div>
           {renderSignatureChart(state.signatureItems, state.trendWindow)}
         </div>
-        <div className="card interactive" data-pulse="terminal">
+        <div className="card interactive" data-section="runtime" data-pulse="terminal">
           <div className="card-title">Terminal Summary {renderNewDot(state.recentUpdates, 'terminal', state.updateDotFadeMs, state.updateDotPulseEnabled, 'warning', state.updateDotColors)}</div>
           <pre className="mono">{state.terminal}</pre>
           {state.terminalLastSummaryAt && (
@@ -1155,7 +1240,7 @@ const updateSetting = (key: string, value: any) => {
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'summarizeTerminal' })}>Summarize</button>
           </div>
         </div>
-        <div className="card">
+        <div className="card" data-section="runtime">
           <div className="card-title">Terminal Live Feed</div>
           <div className="toggle-row">
             <label>
@@ -1169,7 +1254,7 @@ const updateSetting = (key: string, value: any) => {
           </div>
           <pre className="mono terminal-live">{filterTerminal(state.terminalLive, state.terminalErrorsOnly)}</pre>
         </div>
-        <div className="card interactive" data-pulse="diff">
+        <div className="card interactive" data-section="fix" data-pulse="diff">
           <div className="card-title">Diff {renderNewDot(state.recentUpdates, 'diff', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
           <pre className="mono">{state.diff}</pre>
           <div className="actions">
@@ -1177,16 +1262,16 @@ const updateSetting = (key: string, value: any) => {
             <button className="secondary" onClick={() => vscode.postMessage({ type: 'copyDiff', diff: state.diff })}>Copy</button>
           </div>
         </div>
-        <div className="card">
+        <div className="card" data-section="fix">
           <div className="card-title">Fix Safety</div>
           <pre className="mono">{state.fixSafety || 'No safety notes yet.'}</pre>
         </div>
-        <div className="card interactive" data-pulse="fix">
+        <div className="card interactive" data-section="fix" data-pulse="fix">
           <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
           <div className={`safety-score ${safetyClass}`}>
             <div className="safety-label">
               Safety score
-              <span className="hint" title="Estimated safety based on the fix rationale. Higher means smaller, well-tested, low-impact changes.">?</span>
+              <span className="hint" tabIndex={0} title="Estimated safety based on the fix rationale. Higher means smaller, well-tested, low-impact changes.">?</span>
             </div>
             <div className="safety-bar">
               <div className="safety-bar-fill" style={{ width: `${safetyScore ?? 0}%` }} />
@@ -1307,6 +1392,8 @@ const updateSetting = (key: string, value: any) => {
         </div>
       </section>
       )}
+        </main>
+      </div>
     </div>
   );
 }
@@ -1321,7 +1408,7 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
       <span className="setting-label">
         {label}
         {help && (
-          <span className="hint" title={help}>?</span>
+          <span className="hint" tabIndex={0} title={help}>?</span>
         )}
       </span>
       {help && (
@@ -1370,7 +1457,7 @@ function renderToggle(
         <span className="setting-title">
           {label}
           {help && (
-            <span className="hint" title={help}>?</span>
+            <span className="hint" tabIndex={0} title={help}>?</span>
           )}
         </span>
         {link && (
@@ -1409,7 +1496,7 @@ function renderSlider(
       <span className="setting-label">
         {label}{disabled ? '' : ` (${value}ms)`}
         {help && (
-          <span className="hint" title={help}>?</span>
+          <span className="hint" tabIndex={0} title={help}>?</span>
         )}
       </span>
       {help && (

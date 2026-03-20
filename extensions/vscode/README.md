@@ -1,28 +1,93 @@
-# ErrPilot VS Code Extension
+# ErrPilot
 
-This is the VS Code extension for ErrPilot. It provides in-editor analysis and fix previews.
+![ErrPilot Runtime Hero](https://res.cloudinary.com/ds64xs2lp/image/upload/v1774021013/vsc-banner_ppjbns.jpg)
 
-## Development
+**Your self-healing runtime incident responder inside VS Code.**
 
-1. Open the repo root in VS Code.
-2. Open the Run and Debug panel.
-3. Launch the "Extension" debug target (configure if needed).
-4. Run commands from the Command Palette:
-   - ErrPilot: Open Panel
-   - ErrPilot: Analyze Selection
-   - ErrPilot: Analyze File
-   - ErrPilot: Analyze Log File
-   - ErrPilot: Providers Doctor
-   - ErrPilot: Quickstart
-   - ErrPilot: Fix with ErrPilot
-   - ErrPilot: Live Fix (Watch Log)
-   - ErrPilot: Stop Live Fix
+ErrPilot turns runtime failures into an autonomous, developer-first workflow:
+- detect incidents from terminal and logs
+- explain root cause with confidence signals
+- generate guarded patches with rollback strategy
+- run validation loops before shipping fixes
 
-## Notes
+## Why teams install ErrPilot
 
-- The extension bundles ErrPilot core logic, so no CLI install is required.
-- Prompt templates are synced from the repo `prompts/` folder during build.
-- Run `npm install` inside `extensions/vscode` before building.
-- Build with `npm run build` (or `npm run watch`).
-- The UI is rendered by a React webview bundle in `extensions/vscode/webview`.
-- The sidebar view is registered under the ErrPilot activity bar icon.
+- Runtime-aware AI triage in-editor, not in disconnected dashboards
+- Incident-first workflow: logs, traces, and payloads to reproducible fixes
+- Guarded automation with policy checks, confidence calibration, and validation
+- Cross-workspace memory of past accepted and rejected fixes
+- Production-ready controls for providers, prompts, MCP, RAG, and clustering
+
+## SOTA workflows
+
+### 1) Analyze errors from code, file, or logs
+- `ErrPilot: Analyze Selection`
+- `ErrPilot: Analyze File`
+- `ErrPilot: Analyze Log File`
+
+### 2) Runtime incident operations
+- `ErrPilot: Pilot Start (Ingest Log)`
+- `ErrPilot: Pilot Tail`
+- `ErrPilot: Pilot Tail Live Feed`
+- `ErrPilot: Pilot Explain Last Error`
+- `ErrPilot: Incident Timeline`
+- `ErrPilot: Share Incident Report`
+
+### 3) Autonomous fixing and validation
+- `ErrPilot: Fix with ErrPilot`
+- `ErrPilot: Self Heal`
+- `ErrPilot: Patch Preview`
+- `ErrPilot: Attach + Autopatch`
+
+### 4) Team intelligence and governance
+- `ErrPilot: Memory Suggest`
+- `ErrPilot: Run Eval Bench`
+- `ErrPilot: Pilot CI Check`
+- `ErrPilot: Providers Doctor`
+
+## Extension surfaces
+
+- **Activity Bar**: dedicated ErrPilot workspace with diagnostics, runtime, providers, settings, and prompts.
+- **Status Bar**: one-click open panel, live work-state signals, trust/apply hints.
+- **Webview Panels**: richer diagnostics, runtime clustering, and workflow controls.
+- **Command Palette**: full incident-to-fix command set for day-to-day engineering.
+
+## Key capabilities
+
+- **Unified runtime ingestion**: stream and inspect incidents from logs and live feeds.
+- **Multi-agent triage lanes**: root cause, fix strategy, and risk review with consensus.
+- **Codebase-aware context**: prompt templates + optional RAG + MCP tool calling.
+- **Self-healing loops**: propose patch -> apply -> validate -> retry with caps and rollback.
+- **Confidence-calibrated output**: explain uncertainty and why confidence changed.
+- **Policy guardrails**: security, license, and style checks before patch application.
+
+## Quick start
+
+1. Install the extension.
+2. Open Command Palette and run `ErrPilot: Quickstart`.
+3. Run your app and trigger an error.
+4. Open `ErrPilot: Runtime Incidents` or click the ErrPilot status bar item.
+5. Use `ErrPilot: Self Heal` or `ErrPilot: Patch Preview` to move from incident to validated fix.
+
+## Configuration highlights
+
+Configure from VS Code Settings (`errpilot.*`):
+- model/provider routing and auth
+- MCP server configs per workspace
+- RAG and prompt-template behavior
+- runtime semantic clustering thresholds
+- self-heal limits and validation command
+- autopatch policy profile and confidence controls
+- policy and redaction safeguards
+
+## Build from source
+
+```bash
+cd extensions/vscode
+npm install
+npm run build
+```
+
+## Mission
+
+ErrPilot brings production-grade runtime intelligence directly into the editor so teams can resolve critical failures faster, safer, and with less guesswork.

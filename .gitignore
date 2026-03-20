@@ -12,5 +12,8 @@ extensions/vscode/prompts/.errpilot-prompt-index.json
 extensions/vscode/media/webview.css
 extensions/vscode/media/webview.js
 extensions/vscode/media/webview.js.map
+extensions/vscode/dist/
+extensions/vscode/*.vsix
+extensions/vscode/prompts/
 docs/tasks/
 docs/initiatives/

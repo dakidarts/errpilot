@@ -82,6 +82,7 @@ let liveTerminalText = '';
 const signatureDiffCache = new Map<string, { diff: string; baseDir?: string; createdAt: number; lastAccessed: number }>();
 let signaturePersistTimer: NodeJS.Timeout | null = null;
 const SIGNATURE_STATE_KEY = 'errpilot.signatureState';
+const STATUS_BAR_BRAND = '$(shield) ErrPilot';
 
 function getSignatureCacheConfig() {
   const cfg = vscode.workspace.getConfiguration('errpilot');
@@ -491,16 +492,16 @@ function startWorkStatusTicker() {
   if (!statusItem || workStatusTimer) return;
   const cfg = vscode.workspace.getConfiguration('errpilot');
   if (!cfg.get<boolean>('statusAnimationEnabled', true)) {
-    statusItem.text = `ErrPilot: ${currentWorkStatus}`;
+    statusItem.text = `${STATUS_BAR_BRAND}: ${currentWorkStatus}`;
     statusItem.tooltip = currentWorkStatus;
     return;
   }
-  statusItem.text = `ErrPilot: ${getWorkStatusText(currentWorkStatus, currentWorkMode)}`;
+  statusItem.text = `${STATUS_BAR_BRAND}: ${getWorkStatusText(currentWorkStatus, currentWorkMode)}`;
   statusItem.tooltip = currentWorkStatus;
   const interval = Math.max(300, Number(cfg.get('statusAnimationMs', 1000)) || 1000);
   workStatusTimer = setInterval(() => {
     if (!statusItem) return;
-    statusItem.text = `ErrPilot: ${getWorkStatusText(currentWorkStatus, currentWorkMode)}`;
+    statusItem.text = `${STATUS_BAR_BRAND}: ${getWorkStatusText(currentWorkStatus, currentWorkMode)}`;
     statusItem.tooltip = currentWorkStatus;
   }, interval);
 }
@@ -511,7 +512,7 @@ function stopWorkStatusTicker() {
     workStatusTimer = null;
   }
   if (statusItem) {
-    statusItem.text = 'ErrPilot';
+    statusItem.text = STATUS_BAR_BRAND;
     statusItem.tooltip = '';
   }
 }
@@ -618,6 +619,36 @@ function appendTerminalData(terminal: vscode.Terminal, data: string) {
       lastAutoSummaryAt = Date.now();
       await summarizeTerminal(true);
     }, 1200);
+  }
+}
+
+function registerTerminalCapture(context: vscode.ExtensionContext) {
+  context.subscriptions.push(
+    vscode.window.onDidCloseTerminal((terminal) => {
+      terminalBuffers.delete(getTerminalKey(terminal));
+    })
+  );
+
+  const enableProposed = process.env.ERRPILOT_ENABLE_PROPOSED_TERMINAL_STREAM === '1';
+  if (!enableProposed) {
+    outputChannel?.appendLine('[ErrPilot] Terminal live capture disabled (proposed API terminalDataWriteEvent not enabled).');
+    return;
+  }
+
+  try {
+    const onDidWrite = (vscode.window as any).onDidWriteTerminalData;
+    if (typeof onDidWrite !== 'function') {
+      outputChannel?.appendLine('[ErrPilot] terminalDataWriteEvent not available in this VS Code build.');
+      return;
+    }
+    context.subscriptions.push(
+      onDidWrite.call(vscode.window, (event: { terminal: vscode.Terminal; data: string }) => {
+        appendTerminalData(event.terminal, event.data);
+      })
+    );
+  } catch (error: any) {
+    const message = error?.message || String(error);
+    outputChannel?.appendLine(`[ErrPilot] Terminal capture unavailable: ${message}`);
   }
 }
 
@@ -2060,18 +2091,19 @@ class ErrPilotPanel {
 
   static createOrShow(context: vscode.ExtensionContext): ErrPilotPanel {
     if (ErrPilotPanel.currentPanel) {
-      ErrPilotPanel.currentPanel.panel.reveal(vscode.ViewColumn.Beside);
+      ErrPilotPanel.currentPanel.panel.reveal(vscode.ViewColumn.One);
       return ErrPilotPanel.currentPanel;
     }
     const panel = vscode.window.createWebviewPanel(
       'errpilotPanel',
       'ErrPilot',
-      vscode.ViewColumn.Beside,
+      vscode.ViewColumn.One,
       {
         enableScripts: true,
         retainContextWhenHidden: true,
       }
     );
+    panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'img', 'vsc-colored-logo.png');
     ErrPilotPanel.currentPanel = new ErrPilotPanel(panel, context);
     return ErrPilotPanel.currentPanel;
   }
@@ -3173,18 +3205,21 @@ function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContex
   const styleUri = webview.asWebviewUri(
     vscode.Uri.joinPath(context.extensionUri, 'media', 'webview.css')
   );
+  const brandIconUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(context.extensionUri, 'media', 'img', 'vsc-colored-logo.png')
+  );
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ErrPilot</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: data:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';" />
   <link rel="stylesheet" href="${styleUri}">
 </head>
 <body>
   <div id="root" data-view="${view}"></div>
-  <script nonce="${nonce}">window.__ERRPILOT_VIEW__ = "${view}";</script>
+  <script nonce="${nonce}">window.__ERRPILOT_VIEW__ = "${view}"; window.__ERRPILOT_BRAND_ICON__ = "${brandIconUri}";</script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
@@ -4080,95 +4115,96 @@ export function activate(context: vscode.ExtensionContext) {
   loadSignatureState();
 
   statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  statusItem.text = 'ErrPilot';
+  statusItem.text = STATUS_BAR_BRAND;
   statusItem.command = 'errpilot.openPanel';
   statusItem.show();
   context.subscriptions.push(statusItem);
-
-  trustStatusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
-  context.subscriptions.push(trustStatusItem);
-  updateTrustStatus(vscode.workspace.isTrusted);
-
-  sidebarProvider = new ErrPilotSidebarProvider(context);
-  context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider('errpilot.sidebar', sidebarProvider)
-  );
-  settingsProvider = new ErrPilotSettingsProvider(context);
-  context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider('errpilot.settings', settingsProvider)
-  );
-  providersProvider = new ErrPilotProvidersProvider(context);
-  context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider('errpilot.providers', providersProvider)
-  );
-  diagnosticsProvider = new ErrPilotDiagnosticsProvider(context);
-  context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider('errpilot.diagnostics', diagnosticsProvider)
-  );
-  runtimeProvider = new ErrPilotRuntimeProvider(context);
-  context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider('errpilot.runtime', runtimeProvider)
-  );
-  promptsProvider = new ErrPilotPromptsProvider(context);
-  context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider('errpilot.prompts', promptsProvider)
-  );
-
-  vscode.workspace.textDocuments.forEach(scanForErrors);
-  context.subscriptions.push(
-    vscode.workspace.onDidOpenTextDocument(scanForErrors),
-    vscode.workspace.onDidChangeTextDocument((event) => scanForErrors(event.document))
-  );
-  context.subscriptions.push(
-    vscode.window.onDidWriteTerminalData((event) => {
-      appendTerminalData(event.terminal, event.data);
-    })
-  );
-  context.subscriptions.push(
-    vscode.workspace.onDidChangeWorkspaceTrust((trusted) => {
-      postToOpenViews({ type: 'workspace:trust', trusted, pendingApply: Boolean(pendingApplyDiff) });
-      promptsProvider?.postPrompts();
-      updateTrustStatus(trusted);
-      if (trusted && pendingApplyDiff) {
-        const payload = pendingApplyDiff;
-        pendingApplyDiff = null;
-        void applyPatchToWorkspace(payload.diff, payload.files, payload.hunkPatch);
-        void vscode.window.showInformationMessage('ErrPilot applied the pending patch after trust.');
-      }
-    })
-  );
-  context.subscriptions.push(
-    vscode.workspace.onDidChangeConfiguration((event) => {
-      if (!event.affectsConfiguration('errpilot')) return;
-      settingsProvider?.postSettings();
-      providersProvider?.postProviders();
-      if (
-        event.affectsConfiguration('errpilot.signatureCacheMax') ||
-        event.affectsConfiguration('errpilot.signatureHistoryMax')
-      ) {
-        pruneSignatureCache();
-        pruneSignatureHistory();
-        postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
-        schedulePersistSignatureState();
-      }
-      if (event.affectsConfiguration('errpilot.signatureCachePersist')) {
-        const { persist } = getSignatureCacheConfig();
-        if (!persist && extensionContext) {
-          void extensionContext.globalState.update(SIGNATURE_STATE_KEY, undefined);
-        }
-        if (persist) {
-          loadSignatureState();
-          postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
-        }
-      }
-    })
-  );
-
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openPanel', () => {
       ErrPilotPanel.createOrShow(context);
     })
   );
+
+  trustStatusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
+  context.subscriptions.push(trustStatusItem);
+  updateTrustStatus(vscode.workspace.isTrusted);
+
+  try {
+    sidebarProvider = new ErrPilotSidebarProvider(context);
+    context.subscriptions.push(
+      vscode.window.registerWebviewViewProvider('errpilot.sidebar', sidebarProvider)
+    );
+    settingsProvider = new ErrPilotSettingsProvider(context);
+    context.subscriptions.push(
+      vscode.window.registerWebviewViewProvider('errpilot.settings', settingsProvider)
+    );
+    providersProvider = new ErrPilotProvidersProvider(context);
+    context.subscriptions.push(
+      vscode.window.registerWebviewViewProvider('errpilot.providers', providersProvider)
+    );
+    diagnosticsProvider = new ErrPilotDiagnosticsProvider(context);
+    context.subscriptions.push(
+      vscode.window.registerWebviewViewProvider('errpilot.diagnostics', diagnosticsProvider)
+    );
+    runtimeProvider = new ErrPilotRuntimeProvider(context);
+    context.subscriptions.push(
+      vscode.window.registerWebviewViewProvider('errpilot.runtime', runtimeProvider)
+    );
+    promptsProvider = new ErrPilotPromptsProvider(context);
+    context.subscriptions.push(
+      vscode.window.registerWebviewViewProvider('errpilot.prompts', promptsProvider)
+    );
+
+    vscode.workspace.textDocuments.forEach(scanForErrors);
+    context.subscriptions.push(
+      vscode.workspace.onDidOpenTextDocument(scanForErrors),
+      vscode.workspace.onDidChangeTextDocument((event) => scanForErrors(event.document))
+    );
+    registerTerminalCapture(context);
+    context.subscriptions.push(
+      vscode.workspace.onDidChangeWorkspaceTrust((trusted) => {
+        postToOpenViews({ type: 'workspace:trust', trusted, pendingApply: Boolean(pendingApplyDiff) });
+        promptsProvider?.postPrompts();
+        updateTrustStatus(trusted);
+        if (trusted && pendingApplyDiff) {
+          const payload = pendingApplyDiff;
+          pendingApplyDiff = null;
+          void applyPatchToWorkspace(payload.diff, payload.files, payload.hunkPatch);
+          void vscode.window.showInformationMessage('ErrPilot applied the pending patch after trust.');
+        }
+      })
+    );
+    context.subscriptions.push(
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (!event.affectsConfiguration('errpilot')) return;
+        settingsProvider?.postSettings();
+        providersProvider?.postProviders();
+        if (
+          event.affectsConfiguration('errpilot.signatureCacheMax') ||
+          event.affectsConfiguration('errpilot.signatureHistoryMax')
+        ) {
+          pruneSignatureCache();
+          pruneSignatureHistory();
+          postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+          schedulePersistSignatureState();
+        }
+        if (event.affectsConfiguration('errpilot.signatureCachePersist')) {
+          const { persist } = getSignatureCacheConfig();
+          if (!persist && extensionContext) {
+            void extensionContext.globalState.update(SIGNATURE_STATE_KEY, undefined);
+          }
+          if (persist) {
+            loadSignatureState();
+            postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+          }
+        }
+      })
+    );
+  } catch (error: any) {
+    const message = error?.message || String(error);
+    outputChannel.appendLine(`[ErrPilot] UI provider initialization error: ${message}`);
+    void vscode.window.showErrorMessage(`ErrPilot view initialization failed: ${message}`);
+  }
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openSettings', () => {
