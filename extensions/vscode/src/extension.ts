@@ -18,6 +18,7 @@ import { buildDiffIntelligence } from '../../../packages/cli-node/src/diff-intel
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../packages/cli-node/src/incident.js';
 import { runEvalBench } from '../../../packages/cli-node/src/eval-bench.js';
 import { searchSimilarFixes, getTeamMemoryStats } from '../../../packages/cli-node/src/team-memory.js';
+import { parseStructuredResponse } from '../../../packages/cli-node/src/formatter.js';
 import {
   ingestRuntimeText,
   ingestRuntimeEvents,
@@ -54,6 +55,10 @@ let liveFixAutoApply = false;
 let liveFixMaxLines = 6;
 let liveFixLastHash = '';
 let liveFixDebounce: NodeJS.Timeout | null = null;
+let livePilotWatcher: fs.FSWatcher | null = null;
+let livePilotPath: string | null = null;
+let livePilotDebounce: NodeJS.Timeout | null = null;
+let livePilotCursor = 0;
 let pendingApplyDiff: { diff: string; files?: string[]; hunkPatch?: string } | null = null;
 let lastApplyStatusText = '';
 let applyStatusTimer: NodeJS.Timeout | null = null;
@@ -996,9 +1001,27 @@ async function runPilotStartFromLog() {
 async function runPilotTailFromWorkspace() {
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
   const events = getRuntimeEvents({ workspaceRoot, limit: 20 });
+  const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 10 });
   const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
   if (events.length === 0) {
     postToOpenViews({ type: 'result', text: 'No runtime events found. Run Pilot Start first.', diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+    return;
+  }
+  if (clusters.length > 0) {
+    const lines = [
+      `Live Incident Feed (${clusters.length} groups)`,
+      `Workspace: ${workspaceRoot}`,
+      '',
+      ...clusters.map((cluster: any) => {
+        const hint = (cluster.suggestion || '').split('\n')[0] || 'No fix hint yet';
+        const confidence = runtimeIncidentConfidence(cluster);
+        return `• [${cluster.severity || 'warning'}] ${cluster.rootCause || cluster.message || 'Runtime error'} (${cluster.count || 0}) [conf ${confidence.toFixed(2)}]\n  fix: ${hint}`;
+      }),
+    ];
+    postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+    postPilotSnapshot(workspaceRoot);
+    setStatus('Pilot tail ready');
+    recordRun(panel, 'Pilot Tail', 'Done');
     return;
   }
   const lines = [
@@ -1016,7 +1039,108 @@ async function runPilotTailFromWorkspace() {
   recordRun(panel, 'Pilot Tail', 'Done');
 }
 
-async function runPilotExplainLastError() {
+function runtimeIncidentConfidence(item: any): number {
+  const root = String(item?.rootCause || '');
+  if (!root || /not yet classified/i.test(root)) return 0.46;
+  if (item?.severity === 'critical') return 0.74;
+  if (item?.severity === 'error') return 0.82;
+  return 0.7;
+}
+
+function stopPilotTailLive() {
+  if (livePilotWatcher) {
+    livePilotWatcher.close();
+    livePilotWatcher = null;
+  }
+  if (livePilotDebounce) {
+    clearTimeout(livePilotDebounce);
+    livePilotDebounce = null;
+  }
+  livePilotPath = null;
+  livePilotCursor = 0;
+}
+
+async function startPilotTailLive(logPath: string) {
+  stopPilotTailLive();
+  livePilotPath = logPath;
+  const workspaceRoot = getRunCwd(logPath) || getWorkspaceRoot() || process.cwd();
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const semantic = getPilotSemanticOptions();
+  try {
+    const initial = fs.readFileSync(logPath, 'utf8');
+    livePilotCursor = initial.length;
+  } catch {
+    livePilotCursor = 0;
+  }
+
+  const processChunk = async () => {
+    if (!livePilotPath) return;
+    let buffer = '';
+    try {
+      buffer = fs.readFileSync(livePilotPath, 'utf8');
+    } catch {
+      return;
+    }
+    const start = buffer.length < livePilotCursor ? 0 : livePilotCursor;
+    const chunk = buffer.slice(start);
+    livePilotCursor = buffer.length;
+    if (chunk.trim()) {
+      let events = analyzeRuntimeText(chunk, {
+        source: livePilotPath,
+        maxBlocks: 25,
+      });
+      if (semantic.enabled) {
+        events = await enrichRuntimeEventsEmbeddings(events, {
+          workspaceRoot,
+          providerConfig: resolveProviderConfig(buildEngineOptions()),
+          embeddingModel: semantic.embeddingModel,
+          cacheTtlHours: semantic.cacheTtlHours,
+          cacheMax: semantic.cacheMax,
+          providerEmbeddings: semantic.providerEmbeddings,
+          semanticMergeThreshold: semantic.semanticMergeThreshold,
+          lexicalMergeThreshold: semantic.lexicalMergeThreshold,
+          embeddingMergeThreshold: semantic.embeddingMergeThreshold,
+        });
+      }
+      ingestRuntimeEvents(events, {
+        workspaceRoot,
+        groupingMode: semantic.enabled ? 'semantic' : 'signature',
+        semantic: {
+          semanticMergeThreshold: semantic.semanticMergeThreshold,
+          lexicalMergeThreshold: semantic.lexicalMergeThreshold,
+          embeddingMergeThreshold: semantic.embeddingMergeThreshold,
+        },
+      });
+    }
+    const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 10 });
+    const lines = [
+      `Live Incident Feed (${clusters.length} groups)`,
+      `Source: ${path.basename(logPath)}`,
+      '',
+      ...(clusters.length > 0
+        ? clusters.map((cluster: any) => {
+            const hint = (cluster.suggestion || '').split('\n')[0] || 'No fix hint yet';
+            const confidence = runtimeIncidentConfidence(cluster);
+            return `• [${cluster.severity || 'warning'}] ${cluster.rootCause || cluster.message || 'Runtime error'} (${cluster.count || 0}) [conf ${confidence.toFixed(2)}]\n  fix: ${hint}`;
+          })
+        : ['No grouped incidents yet.']),
+    ];
+    postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+    postPilotSnapshot(workspaceRoot);
+    recordRun(panel, `Pilot Tail Live (${path.basename(logPath)})`, 'Running');
+  };
+
+  await processChunk();
+  livePilotWatcher = fs.watch(logPath, () => {
+    if (livePilotDebounce) clearTimeout(livePilotDebounce);
+    livePilotDebounce = setTimeout(() => {
+      void processChunk();
+    }, 250);
+  });
+  setStatus(`Pilot tail live: watching ${path.basename(logPath)}`);
+}
+
+async function runPilotExplainLastError(options: { ai?: boolean; whyConfidence?: boolean } = {}) {
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
   const event = getLastRuntimeEvent({ workspaceRoot });
   if (!event) {
@@ -1029,6 +1153,20 @@ async function runPilotExplainLastError() {
     `Root Cause: ${event.rootCause || 'Unknown'}`,
     `Suggested Fix: ${event.suggestion || 'No suggestion available.'}`,
   ];
+  if (options.ai && event.block) {
+    try {
+      const analysis = await analyzeErrorDetailed(event.block, { ...buildEngineOptions(), noSpinner: true, highlight: false });
+      const sections = parseStructuredResponse(analysis.raw || '');
+      lines.push('', `AI Root Cause: ${(sections.why_happened || sections.what_happened || '').split('\n')[0] || 'Unknown'}`);
+      if (options.whyConfidence && analysis.meta?.analysisConfidence) {
+        const reason = analysis.meta.analysisConfidence?.calibration?.reason || 'No calibration reason captured.';
+        lines.push(`Confidence: ${analysis.meta.analysisConfidence?.score ?? 'n/a'} (${analysis.meta.analysisConfidence?.level || 'unknown'})`);
+        lines.push(`Why confidence changed: ${reason}`);
+      }
+    } catch {
+      // Best effort; keep heuristic explanation.
+    }
+  }
   if (event.location?.file) {
     lines.push('', `Location: ${event.location.file}:${event.location.line || '?'}${event.location.col ? `:${event.location.col}` : ''}`);
   }
@@ -1398,6 +1536,9 @@ class ErrPilotPanel {
       if (message?.type === 'action:pilotTail') {
         void vscode.commands.executeCommand('errpilot.pilotTail');
       }
+      if (message?.type === 'action:pilotTailLive') {
+        void vscode.commands.executeCommand('errpilot.pilotTailLive');
+      }
       if (message?.type === 'action:pilotExplain') {
         void vscode.commands.executeCommand('errpilot.pilotExplainLastError');
       }
@@ -1519,6 +1660,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:pilotTail') {
         void vscode.commands.executeCommand('errpilot.pilotTail');
+      }
+      if (message?.type === 'action:pilotTailLive') {
+        void vscode.commands.executeCommand('errpilot.pilotTailLive');
       }
       if (message?.type === 'action:pilotExplain') {
         void vscode.commands.executeCommand('errpilot.pilotExplainLastError');
@@ -1964,8 +2108,20 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'runtime:explain') {
         void vscode.commands.executeCommand('errpilot.pilotExplainLastError');
       }
+      if (message?.type === 'runtime:explainConfidence') {
+        void runPilotExplainLastError({ ai: true, whyConfidence: true });
+      }
+      if (message?.type === 'action:incident') {
+        void runFromIncidentUrl();
+      }
+      if (message?.type === 'action:applyValidate') {
+        void runSelfHealFromEditor();
+      }
       if (message?.type === 'action:pilotTail') {
         void vscode.commands.executeCommand('errpilot.pilotTail');
+      }
+      if (message?.type === 'action:pilotTailLive') {
+        void vscode.commands.executeCommand('errpilot.pilotTailLive');
       }
       if (message?.type === 'action:pilotCiCheck') {
         void vscode.commands.executeCommand('errpilot.pilotCiCheck');
@@ -3367,6 +3523,19 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.pilotTailLive', async () => {
+      const pick = await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        openLabel: 'Watch runtime log for live grouped feed',
+        filters: { 'Log files': ['log', 'txt'], 'All files': ['*'] },
+      });
+      if (!pick || pick.length === 0) return;
+      await startPilotTailLive(pick[0].fsPath);
+      void vscode.window.showInformationMessage(`Pilot live feed started for ${path.basename(pick[0].fsPath)}`);
+    })
+  );
+
+  context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.pilotExplainLastError', async () => {
       await runPilotExplainLastError();
     })
@@ -3662,6 +3831,7 @@ export function activate(context: vscode.ExtensionContext) {
 
 export function deactivate() {
   void persistSignatureState();
+  stopPilotTailLive();
   if (statusItem) {
     statusItem.dispose();
     statusItem = undefined;

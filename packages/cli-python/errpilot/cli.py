@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Optional
+from urllib.request import urlopen, Request
 
 import typer
 from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
@@ -138,6 +139,24 @@ def runtime_severity_icon(severity: str) -> str:
     if severity == "error":
         return "⚠"
     return "•"
+
+
+def summarize_confidence_delta(confidence: Optional[dict]) -> str:
+    if not confidence:
+        return "No confidence signal available."
+    score = confidence.get("score")
+    level = confidence.get("level", "unknown")
+    calibration = confidence.get("calibration") or {}
+    reason = calibration.get("reason") or "No calibration reason captured."
+    last = calibration.get("lastSuccessRate")
+    current = calibration.get("currentSuccessRate")
+    delta_note = ""
+    if isinstance(last, (int, float)) and isinstance(current, (int, float)):
+        prev = int(round(last * 100))
+        now = int(round(current * 100))
+        delta = now - prev
+        delta_note = f" Success-rate delta: {delta:+d}% ({prev}% -> {now}%)."
+    return f"Confidence={score if score is not None else 'n/a'} ({level}). {reason}{delta_note}"
 
 
 def build_adapter_command(adapter: str, target: Optional[str], tail_lines: int = 500, follow: bool = False) -> list[str]:
@@ -417,6 +436,7 @@ def fix(
     ctx: typer.Context,
     log_file: Optional[Path] = typer.Argument(None, exists=False),
     log: Optional[Path] = typer.Option(None, "--log"),
+    incident_id: Optional[str] = typer.Option(None, "--incident-id"),
     stdin: bool = typer.Option(False, "--stdin"),
     block: int = typer.Option(0, "--block"),
     max_blocks: int = typer.Option(20, "--max-blocks"),
@@ -445,6 +465,9 @@ def fix(
     watch_interval: float = typer.Option(1.0, "--watch-interval"),
     auto_apply_safe: bool = typer.Option(False, "--auto-apply-safe"),
     auto_apply_max_lines: int = typer.Option(6, "--auto-apply-max-lines"),
+    auto_iterate: bool = typer.Option(False, "--auto-iterate"),
+    max_attempts: int = typer.Option(3, "--max-attempts"),
+    validate: Optional[str] = typer.Option(None, "--validate"),
     dry_run: bool = typer.Option(False, "--dry-run"),
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
@@ -473,11 +496,31 @@ def fix(
         task = progress.add_task("Reading error log...", total=None)
     apply_color_setting(no_color)
     custom_themes, custom_only = get_theme_config()
+    effective_test = validate or test
+    effective_apply_rollback = bool(apply_rollback or auto_iterate)
     if stdin:
         log_text = read_stdin()
     else:
         target = log or log_file
-        log_text = read_stdin() if target is None else target.read_text()
+        if incident_id:
+            pool = get_runtime_events(workspace_root=Path.cwd(), limit=1000)
+            event = next((item for item in pool if item.get("id") == incident_id), None)
+            if not event or not event.get("block"):
+                render_error(f"Incident id not found: {incident_id}", theme or get_config("theme"))
+                raise typer.Exit(1)
+            log_text = str(event.get("block") or "")
+        else:
+            if target is None:
+                log_text = read_stdin()
+            else:
+                try:
+                    log_text = target.read_text()
+                except Exception:
+                    pool = get_runtime_events(workspace_root=Path.cwd(), limit=1000)
+                    event = next((item for item in pool if item.get("id") == str(target)), None)
+                    if not event or not event.get("block"):
+                        raise
+                    log_text = str(event.get("block") or "")
     if progress:
         progress.update(task, description="Collecting context...")
     if not log_text.strip():
@@ -721,17 +764,20 @@ def fix(
             else:
                 typer.echo(f"Auto-apply safe skipped: {changed} changed lines exceeds limit ({auto_apply_max_lines}).")
 
-        if test:
+        validation_ok = True
+        if effective_test:
             if not applied:
-                typer.echo("Skipping tests: --test requires --apply or --auto-apply-safe.")
+                typer.echo("Skipping tests: --validate/--test requires --apply or --auto-apply-safe.")
             else:
-                res = subprocess.run(test, shell=True)
-                if res.returncode != 0 and apply_rollback:
+                res = subprocess.run(effective_test, shell=True)
+                if res.returncode != 0:
+                    validation_ok = False
+                if res.returncode != 0 and effective_apply_rollback:
                     if rollback_state:
                         restore_snapshot(rollback_state, unstage=bool(apply_stage))
                     typer.echo("Tests failed; changes rolled back.")
 
-        return diff_body
+        return {"diff_body": diff_body, "validation_ok": validation_ok}
 
     if watch:
         if stdin:
@@ -750,7 +796,8 @@ def fix(
                 if stat.st_mtime > last_mtime:
                     last_mtime = stat.st_mtime
                     text = target.read_text()
-                    diff_body = run_fix_once(text, tag="watch")
+                    run_out = run_fix_once(text, tag="watch")
+                    diff_body = run_out.get("diff_body") or ""
                     if diff_body:
                         h = hashlib.sha1(diff_body.encode("utf-8")).hexdigest()
                         if h == last_hash:
@@ -761,6 +808,23 @@ def fix(
             except KeyboardInterrupt:
                 break
         return
+
+    if auto_iterate:
+        if not validate:
+            render_error("Auto-iterate requires --validate '<command>'.", theme or get_config("theme"))
+            raise typer.Exit(1)
+        if not apply:
+            apply = True
+        iterative_log = log_text
+        for attempt in range(1, max(1, int(max_attempts)) + 1):
+            typer.echo(f"Self-heal attempt {attempt}/{max(1, int(max_attempts))}")
+            out = run_fix_once(iterative_log, tag=f"self-heal-{attempt}")
+            if out.get("validation_ok"):
+                typer.echo(f"Self-heal succeeded on attempt {attempt}.")
+                return
+            iterative_log = f"{log_text}\n\nPrevious attempt failed validation command: {validate}\nRetry with a safer and more targeted patch."
+        render_error(f"Self-heal exhausted {max_attempts} attempts without passing validation.", theme or get_config("theme"))
+        raise typer.Exit(1)
 
     run_fix_once(log_text)
 
@@ -2721,12 +2785,64 @@ def tail(
     limit: int = typer.Option(20, "--limit"),
     severity: Optional[str] = typer.Option(None, "--severity"),
     max_blocks: int = typer.Option(25, "--max-blocks"),
+    live: bool = typer.Option(False, "--live"),
+    from_start: bool = typer.Option(False, "--from-start"),
+    poll_interval: float = typer.Option(1.2, "--poll-interval"),
+    ai: bool = typer.Option(False, "--ai"),
+    group: str = typer.Option("none", "--group"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     workspace_root = str(workspace.resolve())
-    if source:
+    if live and source is None:
+        raise typer.BadParameter("Live mode requires a source file path.")
+    if live and json_out:
+        raise typer.BadParameter("Live mode does not support --json.")
+    if source and not live:
         text = source.read_text()
-        ingest_runtime_text(text, source=str(source), workspace_root=workspace_root, max_blocks=max_blocks)
+        ingest_runtime_text(text, source=str(source), workspace_root=workspace_root, max_blocks=max_blocks, grouping_mode="semantic" if ai else "signature")
+
+    if source and live:
+        try:
+            data = source.read_text()
+            cursor = 0 if from_start else len(data)
+        except Exception:
+            cursor = 0
+        typer.echo(f"Live incident feed started for {source}")
+        try:
+            while True:
+                try:
+                    data = source.read_text()
+                except Exception:
+                    time.sleep(max(0.2, poll_interval))
+                    continue
+                start = 0 if len(data) < cursor else cursor
+                chunk = data[start:]
+                cursor = len(data)
+                if chunk.strip():
+                    result = ingest_runtime_text(
+                        chunk,
+                        source=str(source),
+                        workspace_root=workspace_root,
+                        max_blocks=max_blocks,
+                        grouping_mode="semantic" if ai else "signature",
+                    )
+                    if group == "root-cause":
+                        clusters = get_runtime_cluster_stats(workspace_root=workspace_root, limit=max(1, limit))
+                        typer.echo("\n🔴 Live Root-Cause Feed")
+                        for cluster in clusters:
+                            hint = (cluster.get("suggestion") or "").split("\n")[0] if cluster.get("suggestion") else "No fix hint yet"
+                            typer.echo(f"{runtime_severity_icon(cluster.get('severity', 'warning'))} [{cluster.get('severity', 'warning')}] {cluster.get('rootCause') or cluster.get('message')} ({cluster.get('count', 0)})")
+                            typer.echo(f"  fix: {hint}")
+                    else:
+                        for event in result.get("events") or []:
+                            loc = event.get("location") or {}
+                            suffix = f" ({loc.get('file')}:{loc.get('line', '?')})" if loc.get("file") else ""
+                            hint = (event.get("suggestion") or "").split("\n")[0] if event.get("suggestion") else "No fix hint yet"
+                            typer.echo(f"{runtime_severity_icon(event.get('severity', 'warning'))} [{event.get('severity', 'warning')}] {event.get('message', '')}{suffix}")
+                            typer.echo(f"  fix: {hint}")
+                time.sleep(max(0.2, poll_interval))
+        except KeyboardInterrupt:
+            return
 
     events = get_runtime_events(workspace_root=workspace_root, limit=limit, severity=severity)
     if json_out:
@@ -2749,6 +2865,7 @@ def explain(
     workspace: Path = typer.Option(Path.cwd(), "--workspace"),
     simple: bool = typer.Option(False, "--simple"),
     ai: bool = typer.Option(False, "--ai"),
+    why_confidence: bool = typer.Option(False, "--why-confidence"),
     provider: Optional[str] = typer.Option(None, "--provider", "-p"),
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
@@ -2799,6 +2916,7 @@ def explain(
                 "suggestion": event.get("suggestion"),
             },
             "ai": ai_result,
+            "confidenceReason": summarize_confidence_delta((ai_result or {}).get("meta", {}).get("analysisConfidence")) if ai_result else "",
         }, indent=2))
         return
 
@@ -2813,10 +2931,62 @@ def explain(
         theme_name = theme or str(get_config("theme", "neon"))
         formatted = format_response(ai_result["raw"], ai_result["meta"], theme_name)
         render_output(formatted, theme_name, compact=compact, custom_themes={}, custom_only=False, highlight=not no_highlight)
+        if why_confidence:
+            typer.echo("\n🎯 Confidence Delta")
+            typer.echo(summarize_confidence_delta((ai_result or {}).get("meta", {}).get("analysisConfidence")))
     loc = event.get("location") or {}
     if loc.get("file"):
         suffix = f":{loc.get('col')}" if loc.get("col") else ""
         typer.echo(f"\n📍 {loc.get('file')}:{loc.get('line', '?')}{suffix}")
+
+
+@app.command()
+def incident(
+    input: str = typer.Argument(...),
+    maybe_input: Optional[str] = typer.Argument(None),
+    repro: bool = typer.Option(False, "--repro"),
+    test_first: bool = typer.Option(False, "--test-first"),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    source_input = maybe_input if input == "from" else input
+    if not source_input:
+        raise typer.BadParameter("Missing incident source. Use `errpilot incident from <url|json>`.")
+    raw = ""
+    source = source_input
+    source_path = Path(source_input)
+    if source_path.exists():
+        raw = source_path.read_text()
+    elif source_input.startswith("http://") or source_input.startswith("https://"):
+        req = Request(source_input, headers={"User-Agent": "errpilot-python-cli"})
+        with urlopen(req, timeout=20) as response:
+            raw = response.read().decode("utf-8", errors="replace")
+    else:
+        raw = source_input
+
+    prompt = (
+        "You are in Incident-to-Fix mode. Generate a failing test first, then the minimal safe patch.\n"
+        "Return root cause, test, and unified diff.\n"
+    )
+    if repro or test_first:
+        prompt += "Prioritize a minimal reproducible failing test before patch.\n"
+    result = analyze_fix_detailed(raw, {
+        "provider": provider,
+        "model": model,
+        "api_key": api_key,
+        "base_url": base_url,
+        "extra_context": prompt,
+        "no_spinner": True,
+    })
+    if json_out:
+        typer.echo(json.dumps({"source": source, "raw": result.get("raw", ""), "meta": result.get("meta", {})}, indent=2))
+        return
+    typer.echo("\n🚨 Incident-to-Fix")
+    typer.echo(f"Source: {source}")
+    typer.echo(result.get("formatted") or result.get("raw") or "")
 
 
 @app.command("ci-check")
@@ -2826,6 +2996,7 @@ def ci_check(
     severity: str = typer.Option("critical", "--severity"),
     max_errors: int = typer.Option(100, "--max-errors"),
     fail_known: bool = typer.Option(True, "--fail-known/--no-fail-known"),
+    baseline: Optional[str] = typer.Option(None, "--baseline"),
     ai_group: bool = typer.Option(False, "--ai-group"),
     semantic_merge_threshold: float = typer.Option(0.74, "--semantic-merge-threshold"),
     semantic_lexical_threshold: float = typer.Option(0.62, "--semantic-lexical-threshold"),
@@ -2847,6 +3018,19 @@ def ci_check(
     level_order = {"warning": 0, "error": 1, "critical": 2}
     threshold_rank = level_order.get(severity, 2)
     known = get_known_fingerprint_set(workspace_root=workspace_root)
+    if baseline:
+        show = subprocess.run(
+            ["git", "show", f"{baseline}:.errpilot/runtime-store.json"],
+            capture_output=True,
+            text=True,
+        )
+        if show.returncode == 0 and show.stdout.strip():
+            try:
+                baseline_data = json.loads(show.stdout)
+                for key in (baseline_data.get("clusters") or {}).keys():
+                    known.add(key)
+            except Exception:
+                pass
 
     findings = []
     for block in blocks:
@@ -2875,6 +3059,7 @@ def ci_check(
         "failing": len(failing),
         "recurring": len(recurring),
         "failKnown": bool(fail_known),
+        "baseline": baseline or "",
     }
     summary["message"] = f"failing={summary['failing']}/{summary['total']}, recurring={summary['recurring']}"
 

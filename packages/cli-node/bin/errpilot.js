@@ -264,6 +264,43 @@ function runtimeSeverityIcon(severity = 'warning') {
   return '•';
 }
 
+function summarizeConfidenceDelta(confidence = null) {
+  if (!confidence) return 'No confidence signal available.';
+  const score = typeof confidence.score === 'number' ? confidence.score : null;
+  const level = confidence.level || 'unknown';
+  const calibration = confidence.calibration || {};
+  const reason = calibration.reason || 'No calibration reason captured.';
+  const last = typeof calibration.lastSuccessRate === 'number'
+    ? Math.round(calibration.lastSuccessRate * 100)
+    : null;
+  const current = typeof calibration.currentSuccessRate === 'number'
+    ? Math.round(calibration.currentSuccessRate * 100)
+    : null;
+  const delta = (last !== null && current !== null) ? current - last : null;
+  return `Confidence=${score ?? 'n/a'} (${level}). ${reason}${delta === null ? '' : ` Success-rate delta: ${delta >= 0 ? '+' : ''}${delta}% (${last}% -> ${current}%).`}`;
+}
+
+function runtimeIncidentConfidence(item = {}) {
+  const root = String(item.rootCause || '');
+  if (!root || /not yet classified/i.test(root)) return 0.46;
+  if (item.severity === 'critical') return 0.74;
+  if (item.severity === 'error') return 0.82;
+  return 0.7;
+}
+
+function loadKnownFromBaselineRef(baselineRef) {
+  if (!baselineRef) return new Set();
+  const result = spawnSync('git', ['show', `${baselineRef}:.errpilot/runtime-store.json`], { encoding: 'utf8' });
+  if (result.status !== 0 || !result.stdout) return new Set();
+  try {
+    const parsed = JSON.parse(result.stdout);
+    const keys = Object.keys(parsed?.clusters || {});
+    return new Set(keys);
+  } catch {
+    return new Set();
+  }
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -947,6 +984,7 @@ const fixCmd = program
   .description('Generate patched code and diff from an error log or project context')
   .argument('[logFile]', 'Error log file')
   .option('--log <file>', 'Error log file (defaults to positional logFile)')
+  .option('--incident-id <id>', 'Use runtime incident/event id from pilot store as fix input')
   .option('--stdin', 'Read error log from stdin')
   .option('--block <index>', 'Which error block to use (0-based)', parseInt)
   .option('--max-blocks <n>', 'Max error blocks to detect', parseInt)
@@ -978,6 +1016,7 @@ const fixCmd = program
   .option('--auto-apply-safe', 'Auto-apply tiny diffs safely')
   .option('--auto-apply-max-lines <n>', 'Max changed lines for safe auto-apply', parseInt, 6)
   .option('--self-heal', 'Run iterative apply+validate loop with rollback between attempts')
+  .option('--auto-iterate', 'Alias for --self-heal')
   .option('--max-attempts <n>', 'Max self-heal attempts', parseInt)
   .option('--validate <command>', 'Validation command for self-heal (example: npm test)')
   .option('--policy', 'Run governance policy checks on generated diff before apply')
@@ -1015,6 +1054,10 @@ const fixCmd = program
       }
       if (shouldRenderBanner(options)) {
         renderBanner({ theme: options.theme, customThemes, customThemesOnly });
+      }
+      const selfHealEnabled = Boolean(options.selfHeal || options.autoIterate);
+      if (selfHealEnabled) {
+        options.selfHeal = true;
       }
       if (options.tui && (options.json || options.raw)) {
         formatWarning('TUI review is disabled with --json/--raw output.');
@@ -1381,12 +1424,28 @@ const fixCmd = program
       let logText = '';
       if (options.stdin) {
         logText = await readStdin();
+      } else if (options.incidentId) {
+        const workspaceRoot = process.cwd();
+        const pool = getRuntimeEvents({ workspaceRoot, limit: 1000 });
+        const incidentEvent = pool.find((item) => item.id === options.incidentId);
+        if (!incidentEvent?.block) {
+          throw new Error(`Incident id not found: ${options.incidentId}`);
+        }
+        logText = incidentEvent.block;
       } else {
         const logFile = options.log || logFileArg;
         if (!logFile) {
           throw new Error('No log file provided. Use errpilot fix <error.log> or --stdin.');
         }
-        logText = await readFile(logFile, 'utf8');
+        try {
+          logText = await readFile(logFile, 'utf8');
+        } catch {
+          const workspaceRoot = process.cwd();
+          const pool = getRuntimeEvents({ workspaceRoot, limit: 1000 });
+          const incidentEvent = pool.find((item) => item.id === logFile);
+          if (!incidentEvent?.block) throw new Error(`Unable to read log file: ${logFile}`);
+          logText = incidentEvent.block;
+        }
       }
 
       if (selfHealEnabled) {
@@ -1823,8 +1882,10 @@ skillsCmd
 // ─── Incident Command ────────────────────────────────────
 
 program
-  .command('incident <input>')
+  .command('incident <input> [maybeInput]')
   .description('Ingest incident payload/log (file or URL) and generate failing-test-first fix plan')
+  .option('--repro', 'Prioritize reproducible failing test output')
+  .option('--test-first', 'Force failing-test-first framing in prompt')
   .option('--provider <provider>', 'LLM provider')
   .option('--model <model>', 'LLM model')
   .option('--api-key <key>', 'Override API key')
@@ -1833,9 +1894,16 @@ program
   .option('--mcp', 'Enable MCP context')
   .option('--rag', 'Enable RAG context')
   .option('--multi-agent', 'Enable multi-agent triage')
-  .action(async (input, options) => {
-    const incident = await loadIncidentInput(input);
-    const prompt = buildFailingTestFirstPrompt(incident);
+  .action(async (input, maybeInput, options) => {
+    const sourceInput = input === 'from' ? maybeInput : input;
+    if (!sourceInput) {
+      throw new Error('Missing incident source. Use `errpilot incident from <url|json>` or `errpilot incident <url|json>`.');
+    }
+    const incident = await loadIncidentInput(sourceInput);
+    let prompt = buildFailingTestFirstPrompt(incident);
+    if (options.repro || options.testFirst) {
+      prompt += '\n\nPriority:\n- Output a minimal reproducible failing test first.\n- Then provide the smallest safe patch.\n';
+    }
     const result = await analyzeFixDetailed(incident.errorText || incident.raw, {
       ...options,
       extraContext: prompt,
@@ -4079,18 +4147,91 @@ program
   .option('--limit <n>', 'Number of events to show', parseInt, 20)
   .option('--severity <level>', 'critical|error|warning')
   .option('--max-blocks <n>', 'Max error blocks to ingest from provided source', parseInt, 25)
+  .option('--live', 'Follow a source file continuously and stream incident feed')
+  .option('--from-start', 'When --live, start from file beginning')
+  .option('--poll-interval <ms>', 'Polling interval for --live mode', parseInt, 1200)
+  .option('--ai', 'Enrich streamed events with AI root-cause + one-line fix')
+  .option('--group <mode>', 'Grouping mode: none|root-cause', 'none')
   .option('--json', 'Output structured JSON')
   .action(async (source, options) => {
     try {
       const jsonOut = Boolean(options.json || program.opts().json);
       const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      if (options.live && !source) {
+        throw new Error('Live mode requires a source file path.');
+      }
+      if (options.live && jsonOut) {
+        throw new Error('Live mode does not support --json.');
+      }
       if (source) {
-        const data = await readFile(source, 'utf8');
-        ingestRuntimeText(data, {
-          source,
-          workspaceRoot,
-          maxBlocks: options.maxBlocks,
-        });
+        if (!options.live) {
+          const data = await readFile(source, 'utf8');
+          let events = analyzeRuntimeText(data, { source, maxBlocks: options.maxBlocks });
+          if (options.ai) {
+            events = await applyAiSemanticGrouping(events, options);
+            events = await enrichSemanticEvents(events, { ...options, aiGroup: true }, workspaceRoot);
+          }
+          ingestRuntimeEvents(events, {
+            workspaceRoot,
+            ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(options.ai) }),
+          });
+        } else {
+          let cursor = 0;
+          try {
+            const initial = await readFile(source, 'utf8');
+            cursor = options.fromStart ? 0 : initial.length;
+          } catch {
+            cursor = 0;
+          }
+          let alive = true;
+          const stop = () => { alive = false; };
+          process.on('SIGINT', stop);
+          process.on('SIGTERM', stop);
+          formatSuccess(`Live incident feed started for ${source}`);
+          while (alive) {
+            try {
+              const data = await readFile(source, 'utf8');
+              const start = data.length < cursor ? 0 : cursor;
+              const chunk = data.slice(start);
+              cursor = data.length;
+              if (chunk.trim()) {
+                let events = analyzeRuntimeText(chunk, { source, maxBlocks: options.maxBlocks });
+                if (options.ai) {
+                  events = await applyAiSemanticGrouping(events, options);
+                  events = await enrichSemanticEvents(events, { ...options, aiGroup: true }, workspaceRoot);
+                }
+                const result = ingestRuntimeEvents(events, {
+                  workspaceRoot,
+                  ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(options.ai) }),
+                });
+                if (options.group === 'root-cause') {
+                  const clusters = getRuntimeClusterStats({ workspaceRoot, limit: Math.max(1, options.limit || 8) });
+                  console.log('');
+                  console.log(chalk.bold.white('  🔴 Live Root-Cause Feed'));
+                  console.log(chalk.dim('  ─'.repeat(26)));
+                  for (const cluster of clusters) {
+                    const hint = (cluster.suggestion || '').split('\n')[0] || 'No fix hint yet';
+                    const confidence = runtimeIncidentConfidence(cluster);
+                    console.log(`  ${runtimeSeverityIcon(cluster.severity)} [${cluster.severity}] ${cluster.rootCause || cluster.message} (${cluster.count}) [conf ${confidence.toFixed(2)}]`);
+                    console.log(chalk.dim(`    fix: ${hint}`));
+                  }
+                } else {
+                  for (const event of result.events) {
+                    const loc = event.location?.file ? ` (${event.location.file}:${event.location.line || '?'})` : '';
+                    const hint = (event.suggestion || '').split('\n')[0] || 'No fix hint yet';
+                    const confidence = runtimeIncidentConfidence(event);
+                    console.log(`  ${runtimeSeverityIcon(event.severity)} [${event.severity}] ${event.message}${loc} [conf ${confidence.toFixed(2)}]`);
+                    console.log(chalk.dim(`    fix: ${hint}`));
+                  }
+                }
+              }
+            } catch {
+              // Ignore transient source read errors in live mode.
+            }
+            await sleep(Math.max(200, Number(options.pollInterval || 1200)));
+          }
+          return;
+        }
       }
       const events = getRuntimeEvents({
         workspaceRoot,
@@ -4126,6 +4267,7 @@ program
   .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
   .option('--simple', 'Concise 2AM mode explanation')
   .option('--ai', 'Ask provider for expanded explanation based on stored event block')
+  .option('--why-confidence', 'Explain why confidence moved up/down in AI mode')
   .option('--json', 'Output structured JSON')
   .option('--provider <provider>', 'LLM provider override')
   .option('--model <model>', 'LLM model override')
@@ -4167,6 +4309,7 @@ program
             suggestion: event.suggestion,
           },
           ai,
+          confidenceReason: ai?.meta?.analysisConfidence ? summarizeConfidenceDelta(ai.meta.analysisConfidence) : '',
         }, null, 2));
         return;
       }
@@ -4194,6 +4337,11 @@ program
           confidence: ai.meta?.analysisConfidence || null,
           searchSuggestion: ai.meta?.searchSuggestion || null,
         }));
+        if (options.whyConfidence) {
+          console.log('');
+          console.log(chalk.bold('  🎯 Confidence Delta'));
+          console.log(`  ${summarizeConfidenceDelta(ai.meta?.analysisConfidence || null)}`);
+        }
       }
       if (event.location?.file) {
         console.log('');
@@ -4222,6 +4370,7 @@ program
   .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
   .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
   .option('--embedding-cache-max <n>', 'Embedding cache max entries', parseInt, 400)
+  .option('--baseline <ref>', 'Git ref to load known runtime fingerprints from baseline (example: main)')
   .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
   .option('--json', 'Output JSON summary')
   .option('--ci', 'Emit GitHub Actions annotations')
@@ -4240,6 +4389,8 @@ program
       const threshold = options.severity || 'critical';
       const thresholdRank = levelOrder[threshold] ?? 2;
       const known = getKnownFingerprintSet({ workspaceRoot });
+      const baselineKnown = loadKnownFromBaselineRef(options.baseline);
+      for (const key of baselineKnown) known.add(key);
       let events = blocks.map((block) => ({
         block,
         severity: classifySeverity(block),
@@ -4297,6 +4448,7 @@ program
         failing: failing.length,
         recurring: recurring.length,
         failKnown: Boolean(options.failKnown),
+        baseline: options.baseline || '',
       };
       summary.message = `failing=${summary.failing}/${summary.total}, recurring=${summary.recurring}`;
 
