@@ -57,8 +57,12 @@ errpilot fix error.log
 | [`errpilot run`](commands/run.md) | Execute a command and analyze errors |
 | [`errpilot fix`](commands/fix.md) | Generate patches and diffs from error logs |
 | [`errpilot heal`](commands/heal.md) | Self-healing patch loops with validation |
+| [`errpilot pilot`](commands/pilot.md) | Runtime ingestion + grouping for production-style failures |
+| [`errpilot tail`](commands/tail.md) | View recent runtime events from pilot store |
+| [`errpilot explain`](commands/explain.md) | Explain last runtime event with actionable fixes |
 | [`errpilot batch`](commands/batch.md) | Analyze multiple error logs |
 | [`errpilot check`](commands/check.md) | CI guardrails for logs |
+| [`errpilot ci-check`](commands/ci-check.md) | Runtime-aware CI checks with recurring-pattern detection |
 
 #### Intelligence Commands
 

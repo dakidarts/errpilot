@@ -35,6 +35,10 @@ For the full documentation with navigation, see **[index.md](index.md)**.
 | [`errpilot themes`](commands/themes.md) | Manage color themes |
 | [`errpilot batch`](commands/batch.md) | Analyze multiple error logs |
 | [`errpilot check`](commands/check.md) | CI guardrails for logs |
+| [`errpilot ci-check`](commands/ci-check.md) | Runtime-aware CI checks + known-pattern detection |
+| [`errpilot pilot`](commands/pilot.md) | Runtime ingestion and grouped failure tracking |
+| [`errpilot tail`](commands/tail.md) | View recent pilot runtime events |
+| [`errpilot explain`](commands/explain.md) | Explain latest runtime error with fix guidance |
 | [`errpilot plugins`](commands/plugins.md) | List language plugins |
 | [`errpilot prompts`](commands/prompts.md) | Manage prompt templates |
 | [`errpilot cache`](commands/cache.md) | Manage response cache |

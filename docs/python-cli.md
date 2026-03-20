@@ -47,6 +47,25 @@ errpilot fix project
 
 ## Commands
 
+### Runtime Pilot (Prod Mode)
+
+```bash
+# Ingest runtime log into workspace pilot store
+errpilot pilot start app.log
+
+# Show pilot state and top recurring clusters
+errpilot pilot status
+
+# Tail recent runtime events
+errpilot tail --limit 20
+
+# Explain latest runtime error in simple mode
+errpilot explain last-error --simple
+
+# Runtime-aware CI check (severity + recurring patterns)
+errpilot ci-check app.log --severity critical
+```
+
 ### `analyze` (default)
 
 Analyze an error message and get AI-powered explanations.

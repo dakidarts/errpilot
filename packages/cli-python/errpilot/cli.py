@@ -46,6 +46,17 @@ from .batch import extract_error_blocks
 from .plugins import list_plugins
 from .prompt import list_prompt_template_meta, get_prompt_template, get_prompts_dir, get_prompt_cache_info, clear_prompt_cache_file, rebuild_prompt_cache
 from .rollback import extract_diff_paths, capture_snapshot, restore_snapshot
+from .pilot import (
+    get_pilot_state,
+    set_pilot_state,
+    ingest_runtime_text,
+    get_runtime_events,
+    get_last_runtime_event,
+    get_runtime_cluster_stats,
+    get_known_fingerprint_set,
+    build_runtime_fingerprint,
+    stop_pid,
+)
 
 app = typer.Typer(
     add_completion=False,
@@ -60,6 +71,7 @@ plugins_app = typer.Typer(add_completion=False)
 fix_app = typer.Typer(add_completion=False, invoke_without_command=True)
 prompts_app = typer.Typer(add_completion=False)
 prompts_cache_app = typer.Typer(add_completion=False)
+pilot_app = typer.Typer(add_completion=False)
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
@@ -69,6 +81,7 @@ app.add_typer(plugins_app, name="plugins")
 app.add_typer(fix_app, name="fix")
 app.add_typer(prompts_app, name="prompts")
 prompts_app.add_typer(prompts_cache_app, name="cache")
+app.add_typer(pilot_app, name="pilot")
 
 
 def read_stdin() -> str:
@@ -113,6 +126,14 @@ def classify_severity(text: str) -> str:
     if error.search(text):
         return "error"
     return "warning"
+
+
+def runtime_severity_icon(severity: str) -> str:
+    if severity == "critical":
+        return "✖"
+    if severity == "error":
+        return "⚠"
+    return "•"
 
 
 def get_theme_config():
@@ -2279,6 +2300,411 @@ def check(
             render_output(f"No {severity}+ errors detected ({summary['total']} scanned). Threshold: {severity}.", get_config("theme"), custom_themes={}, custom_only=False)
         else:
             render_error(f"{summary['failing']} {severity}+ errors detected ({summary['total']} scanned). Threshold: {severity}.", get_config("theme"))
+    if failing:
+        raise typer.Exit(1)
+
+
+@pilot_app.command("start")
+def pilot_start(
+    sources: Optional[list[Path]] = typer.Argument(None),
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    daemon: bool = typer.Option(False, "--daemon"),
+    follow: bool = typer.Option(False, "--follow"),
+    from_start: bool = typer.Option(False, "--from-start"),
+    poll_interval: float = typer.Option(1.5, "--poll-interval"),
+    max_blocks: int = typer.Option(25, "--max-blocks"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    source_list = [str(item) for item in (sources or [])]
+
+    if daemon:
+        args = [sys.executable, "-m", "errpilot.cli", "pilot", "watch", *source_list, "--workspace", workspace_root]
+        if poll_interval:
+            args.extend(["--poll-interval", str(poll_interval)])
+        if max_blocks:
+            args.extend(["--max-blocks", str(max_blocks)])
+        if from_start:
+            args.append("--from-start")
+        proc = subprocess.Popen(
+            args,
+            cwd=workspace_root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        state = set_pilot_state({
+            "running": True,
+            "pid": proc.pid,
+            "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "sources": source_list,
+            "mode": "daemon",
+        }, workspace_root=workspace_root)
+        if json_out:
+            typer.echo(json.dumps({"status": "started", "daemon": True, "state": state}, indent=2))
+        else:
+            typer.echo(f"Pilot daemon started (pid {proc.pid}).")
+        return
+
+    ingested_events = []
+    if source_list:
+        for source in source_list:
+            text = Path(source).read_text()
+            result = ingest_runtime_text(
+                text,
+                source=source,
+                workspace_root=workspace_root,
+                max_blocks=max_blocks,
+            )
+            ingested_events.extend(result.get("events") or [])
+    else:
+        stdin_text = read_stdin()
+        if stdin_text.strip():
+            result = ingest_runtime_text(
+                stdin_text,
+                source="stdin",
+                workspace_root=workspace_root,
+                max_blocks=max_blocks,
+            )
+            ingested_events.extend(result.get("events") or [])
+
+    state = set_pilot_state({
+        "running": bool(follow),
+        "pid": os.getpid() if follow else None,
+        "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "sources": source_list,
+        "mode": "foreground" if follow else "manual",
+    }, workspace_root=workspace_root)
+
+    if follow:
+        cursors: dict[str, int] = {}
+        for source in source_list:
+            try:
+                data = Path(source).read_text()
+                cursors[source] = 0 if from_start else len(data)
+            except Exception:
+                cursors[source] = 0
+        try:
+            while True:
+                for source in source_list:
+                    try:
+                        data = Path(source).read_text()
+                    except Exception:
+                        continue
+                    prev = cursors.get(source, 0)
+                    start = 0 if len(data) < prev else prev
+                    chunk = data[start:]
+                    cursors[source] = len(data)
+                    if not chunk.strip():
+                        continue
+                    result = ingest_runtime_text(
+                        chunk,
+                        source=source,
+                        workspace_root=workspace_root,
+                        max_blocks=max_blocks,
+                    )
+                    if not json_out:
+                        for event in result.get("events") or []:
+                            typer.echo(f"{runtime_severity_icon(event.get('severity', 'warning'))} [{event.get('severity', 'warning')}] {event.get('message', '')}")
+                time.sleep(max(0.2, poll_interval))
+        except KeyboardInterrupt:
+            set_pilot_state({"running": False, "pid": None}, workspace_root=workspace_root)
+        return
+
+    if json_out:
+        typer.echo(json.dumps({
+            "status": "ready",
+            "workspaceRoot": workspace_root,
+            "ingested": len(ingested_events),
+            "state": state,
+        }, indent=2))
+    elif ingested_events:
+        typer.echo(f"Pilot ingested {len(ingested_events)} runtime event(s).")
+    else:
+        typer.echo("Pilot started with no detected runtime errors from current input.")
+
+
+@pilot_app.command("watch", hidden=True)
+def pilot_watch(
+    sources: Optional[list[Path]] = typer.Argument(None),
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    poll_interval: float = typer.Option(1.5, "--poll-interval"),
+    max_blocks: int = typer.Option(25, "--max-blocks"),
+    from_start: bool = typer.Option(False, "--from-start"),
+    quiet: bool = typer.Option(True, "--quiet/--no-quiet"),
+):
+    workspace_root = str(workspace.resolve())
+    source_list = [str(item) for item in (sources or [])]
+    cursors: dict[str, int] = {}
+    for source in source_list:
+        try:
+            data = Path(source).read_text()
+            cursors[source] = 0 if from_start else len(data)
+        except Exception:
+            cursors[source] = 0
+
+    set_pilot_state({
+        "running": True,
+        "pid": os.getpid(),
+        "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "sources": source_list,
+        "mode": "daemon",
+    }, workspace_root=workspace_root)
+
+    try:
+        while True:
+            for source in source_list:
+                try:
+                    data = Path(source).read_text()
+                except Exception:
+                    continue
+                prev = cursors.get(source, 0)
+                start = 0 if len(data) < prev else prev
+                chunk = data[start:]
+                cursors[source] = len(data)
+                if not chunk.strip():
+                    continue
+                result = ingest_runtime_text(
+                    chunk,
+                    source=source,
+                    workspace_root=workspace_root,
+                    max_blocks=max_blocks,
+                )
+                if not quiet:
+                    for event in result.get("events") or []:
+                        typer.echo(f"{runtime_severity_icon(event.get('severity', 'warning'))} [{event.get('severity', 'warning')}] {event.get('message', '')}")
+            time.sleep(max(0.2, poll_interval))
+    except KeyboardInterrupt:
+        set_pilot_state({"running": False, "pid": None}, workspace_root=workspace_root)
+
+
+@pilot_app.command("stop")
+def pilot_stop(
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    state = get_pilot_state(workspace_root=workspace_root)
+    stopped_pid = int(state.get("pid") or 0) if state.get("pid") else None
+    stopped = stop_pid(stopped_pid)
+    next_state = set_pilot_state({"running": False, "pid": None, "mode": "manual"}, workspace_root=workspace_root)
+    if json_out:
+        typer.echo(json.dumps({"status": "stopped", "stoppedPid": stopped_pid if stopped else None, "state": next_state}, indent=2))
+    elif stopped:
+        typer.echo(f"Pilot stopped (pid {stopped_pid}).")
+    else:
+        typer.echo("Pilot was not running.")
+
+
+@pilot_app.command("status")
+def pilot_status(
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    limit: int = typer.Option(5, "--limit"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    state = get_pilot_state(workspace_root=workspace_root)
+    recent = get_runtime_events(workspace_root=workspace_root, limit=1)
+    clusters = get_runtime_cluster_stats(workspace_root=workspace_root, limit=limit)
+    if json_out:
+        typer.echo(json.dumps({
+            "workspaceRoot": workspace_root,
+            "pilot": state,
+            "lastEvent": recent[0] if recent else None,
+            "topClusters": clusters,
+        }, indent=2))
+        return
+    typer.echo("\n🚦 Pilot Status")
+    typer.echo(f"Workspace: {workspace_root}")
+    typer.echo(f"Running: {'yes' if state.get('running') else 'no'}")
+    if state.get("pid"):
+        typer.echo(f"PID: {state.get('pid')}")
+    if state.get("startedAt"):
+        typer.echo(f"Started: {state.get('startedAt')}")
+    if state.get("sources"):
+        typer.echo(f"Sources: {', '.join(state.get('sources') or [])}")
+    if recent:
+        typer.echo(f"Last Event: [{recent[0].get('severity', 'warning')}] {recent[0].get('message', '')}")
+    if clusters:
+        typer.echo("\nTop Runtime Clusters")
+        for cluster in clusters:
+            severity = cluster.get("severity", "warning")
+            typer.echo(f"{runtime_severity_icon(severity)} {cluster.get('message', '')} ({cluster.get('count', 0)})")
+
+
+@app.command()
+def tail(
+    source: Optional[Path] = typer.Argument(None),
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    limit: int = typer.Option(20, "--limit"),
+    severity: Optional[str] = typer.Option(None, "--severity"),
+    max_blocks: int = typer.Option(25, "--max-blocks"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    if source:
+        text = source.read_text()
+        ingest_runtime_text(text, source=str(source), workspace_root=workspace_root, max_blocks=max_blocks)
+
+    events = get_runtime_events(workspace_root=workspace_root, limit=limit, severity=severity)
+    if json_out:
+        typer.echo(json.dumps({"workspaceRoot": workspace_root, "count": len(events), "events": events}, indent=2))
+        return
+    if not events:
+        typer.echo("No runtime events found.")
+        return
+    typer.echo("\n🛰 Runtime Tail")
+    for event in events:
+        loc = event.get("location") or {}
+        suffix = f" ({loc.get('file')}:{loc.get('line', '?')})" if loc.get("file") else ""
+        typer.echo(f"{runtime_severity_icon(event.get('severity', 'warning'))} [{event.get('severity', 'warning')}] {event.get('message', '')}{suffix}")
+        typer.echo(f"  {event.get('source', 'unknown')} • {event.get('ts', '')}")
+
+
+@app.command()
+def explain(
+    target: str = typer.Argument("last-error"),
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    simple: bool = typer.Option(False, "--simple"),
+    ai: bool = typer.Option(False, "--ai"),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    compact: bool = typer.Option(False, "--compact"),
+    no_highlight: bool = typer.Option(False, "--no-highlight"),
+    theme: Optional[str] = typer.Option(None, "--theme"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    workspace_root = str(workspace.resolve())
+    event = None
+    if target == "last-error":
+        event = get_last_runtime_event(workspace_root=workspace_root)
+    else:
+        pool = get_runtime_events(workspace_root=workspace_root, limit=500)
+        for item in pool:
+            if item.get("id") == target:
+                event = item
+                break
+    if not event:
+        raise typer.BadParameter("No runtime event available. Run `errpilot pilot start` or `errpilot tail <logfile>` first.")
+
+    ai_result = None
+    if ai:
+        ai_result = analyze_error_detailed(event.get("block") or "", {
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "cache": True,
+            "cache_ttl_hours": float(get_config("cache_ttl_hours", 48)),
+            "redact": bool(get_config("redact", True)),
+            "redact_emails": bool(get_config("redact_emails", False)),
+            "prompt": get_config("prompt"),
+            "theme": theme or get_config("theme"),
+            "highlight": not no_highlight,
+            "compact": compact,
+            "no_spinner": True,
+            "debug": False,
+            "security": False,
+        })
+
+    if json_out:
+        typer.echo(json.dumps({
+            "event": event,
+            "simple": {
+                "rootCause": event.get("rootCause"),
+                "suggestion": event.get("suggestion"),
+            },
+            "ai": ai_result,
+        }, indent=2))
+        return
+
+    typer.echo(f"\n{runtime_severity_icon(event.get('severity', 'warning'))} Runtime Error Detected")
+    typer.echo(event.get("message", "Runtime error"))
+    if simple or not ai_result:
+        typer.echo("\n🧠 Root Cause")
+        typer.echo(event.get("rootCause", "Unknown"))
+        typer.echo("\n💡 Suggested Fix")
+        typer.echo(event.get("suggestion", "No suggestion available."))
+    else:
+        theme_name = theme or str(get_config("theme", "neon"))
+        formatted = format_response(ai_result["raw"], ai_result["meta"], theme_name)
+        render_output(formatted, theme_name, compact=compact, custom_themes={}, custom_only=False, highlight=not no_highlight)
+    loc = event.get("location") or {}
+    if loc.get("file"):
+        suffix = f":{loc.get('col')}" if loc.get("col") else ""
+        typer.echo(f"\n📍 {loc.get('file')}:{loc.get('line', '?')}{suffix}")
+
+
+@app.command("ci-check")
+def ci_check(
+    inputs: list[Path],
+    workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    severity: str = typer.Option("critical", "--severity"),
+    max_errors: int = typer.Option(100, "--max-errors"),
+    fail_known: bool = typer.Option(True, "--fail-known/--no-fail-known"),
+    json_out: bool = typer.Option(False, "--json"),
+    ci: bool = typer.Option(False, "--ci"),
+):
+    workspace_root = str(workspace.resolve())
+    texts = [inp.read_text() for inp in inputs]
+    blocks = []
+    for text in texts:
+        blocks.extend(extract_error_blocks(text, max_blocks=max_errors))
+        if len(blocks) >= max_errors:
+            break
+    level_order = {"warning": 0, "error": 1, "critical": 2}
+    threshold_rank = level_order.get(severity, 2)
+    known = get_known_fingerprint_set(workspace_root=workspace_root)
+
+    findings = []
+    for block in blocks:
+        sev = classify_severity(block)
+        fp = build_runtime_fingerprint(block)
+        recurring = fp in known
+        fail_by_sev = level_order.get(sev, 0) >= threshold_rank
+        fail_by_known = bool(fail_known and recurring)
+        findings.append({
+            "severity": sev,
+            "block": block,
+            "fingerprint": fp,
+            "recurring": recurring,
+            "location": extract_location(block),
+            "fail": bool(fail_by_sev or fail_by_known),
+        })
+    failing = [f for f in findings if f.get("fail")]
+    recurring = [f for f in findings if f.get("recurring")]
+    summary = {
+        "total": len(findings),
+        "threshold": severity,
+        "failing": len(failing),
+        "recurring": len(recurring),
+        "failKnown": bool(fail_known),
+    }
+    summary["message"] = f"failing={summary['failing']}/{summary['total']}, recurring={summary['recurring']}"
+
+    ingest_runtime_text(
+        "\n\n".join(texts),
+        source="ci-check",
+        workspace_root=workspace_root,
+        max_blocks=max_errors,
+    )
+
+    if json_out:
+        typer.echo(json.dumps({"summary": summary, "failing": failing}, indent=2))
+    elif ci or os.getenv("GITHUB_ACTIONS") == "true":
+        for item in failing:
+            recurring_tag = " [KNOWN-PATTERN]" if item.get("recurring") else ""
+            message = f"{item['severity'].upper()}: {item['block'].splitlines()[0][:180]}{recurring_tag}"
+            typer.echo(build_annotation(level="error", message=message, **item["location"]))
+        notice_level = "error" if failing else "notice"
+        typer.echo(build_annotation(level=notice_level, message=f"ErrPilot ci-check: {summary['message']}, threshold={summary['threshold']}"))
+    elif failing:
+        render_error(f"ci-check failed: {summary['message']}.", get_config("theme"))
+    else:
+        render_output(f"ci-check passed: {summary['message']}.", get_config("theme"), custom_themes={}, custom_only=False)
+
     if failing:
         raise typer.Exit(1)
 

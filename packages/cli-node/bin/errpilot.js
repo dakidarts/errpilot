@@ -6,7 +6,7 @@
  */
 
 import { program } from 'commander';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import chalk from 'chalk';
 import { analyzeErrorDetailed, analyzeFixDetailed } from '../src/engine.js';
@@ -39,6 +39,16 @@ import { buildDiffIntelligence, streamDiffCommentary } from '../src/diff-intel.j
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
 import { runEvalBench } from '../src/eval-bench.js';
 import { recordTeamMemory, searchSimilarFixes, getTeamMemoryStats } from '../src/team-memory.js';
+import {
+  getPilotState,
+  setPilotState,
+  ingestRuntimeText,
+  getRuntimeEvents,
+  getLastRuntimeEvent,
+  getRuntimeClusterStats,
+  getKnownFingerprintSet,
+  buildRuntimeFingerprint,
+} from '../src/pilot.js';
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -242,6 +252,16 @@ function classifySeverity(text = '') {
   if (critical.test(text)) return 'critical';
   if (error.test(text)) return 'error';
   return 'warning';
+}
+
+function runtimeSeverityIcon(severity = 'warning') {
+  if (severity === 'critical') return '✖';
+  if (severity === 'error') return '⚠';
+  return '•';
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function parseUnifiedDiff(diffBody) {
@@ -3443,6 +3463,518 @@ themesCmd
       formatSuccess(`Theme file is valid (${validCount} theme(s)).`);
     } catch (err) {
       formatError(err.message);
+      process.exit(1);
+    }
+  });
+
+// ─── Runtime Pilot Commands ─────────────────────────────
+
+const pilotCmd = program
+  .command('pilot')
+  .description('Runtime pilot mode for production-like error ingestion and triage');
+
+pilotCmd
+  .command('start [sources...]')
+  .description('Start runtime ingestion from logs/stdin (optionally daemonized)')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--daemon', 'Run as detached background watcher')
+  .option('--follow', 'Keep following appended log data in foreground mode')
+  .option('--from-start', 'Read full files before tailing (default starts from end)')
+  .option('--poll-interval <ms>', 'Polling interval for followed files', parseInt, 1500)
+  .option('--max-blocks <n>', 'Max error blocks detected per ingest chunk', parseInt, 25)
+  .option('--json', 'Output structured JSON')
+  .action(async (sources, options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const sourceList = Array.isArray(sources) ? sources.filter(Boolean) : [];
+
+      if (options.daemon) {
+        const cliPath = process.argv[1];
+        const args = [cliPath, 'pilot', 'watch', ...sourceList, '--workspace', workspaceRoot];
+        if (options.pollInterval) args.push('--poll-interval', String(options.pollInterval));
+        if (options.maxBlocks) args.push('--max-blocks', String(options.maxBlocks));
+        if (options.fromStart) args.push('--from-start');
+        const child = spawn(process.execPath, args, {
+          cwd: workspaceRoot,
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+        const state = setPilotState({
+          running: true,
+          pid: child.pid,
+          startedAt: new Date().toISOString(),
+          sources: sourceList,
+          mode: 'daemon',
+        }, { workspaceRoot });
+        if (jsonOut) {
+          console.log(JSON.stringify({ status: 'started', daemon: true, state }, null, 2));
+        } else {
+          formatSuccess(`Pilot daemon started (pid ${child.pid || 'n/a'})`);
+        }
+        return;
+      }
+
+      const ingestedEvents = [];
+      if (sourceList.length > 0) {
+        for (const source of sourceList) {
+          const data = await readFile(source, 'utf8');
+          const result = ingestRuntimeText(data, {
+            source,
+            workspaceRoot,
+            maxBlocks: options.maxBlocks,
+          });
+          ingestedEvents.push(...result.events);
+        }
+      } else {
+        const stdin = await readStdin();
+        if (stdin.trim()) {
+          const result = ingestRuntimeText(stdin, {
+            source: 'stdin',
+            workspaceRoot,
+            maxBlocks: options.maxBlocks,
+          });
+          ingestedEvents.push(...result.events);
+        }
+      }
+
+      const state = setPilotState({
+        running: Boolean(options.follow),
+        pid: options.follow ? process.pid : null,
+        startedAt: new Date().toISOString(),
+        sources: sourceList,
+        mode: options.follow ? 'foreground' : 'manual',
+      }, { workspaceRoot });
+
+      if (options.follow) {
+        const cursors = {};
+        for (const source of sourceList) {
+          try {
+            const data = await readFile(source, 'utf8');
+            cursors[source] = options.fromStart ? 0 : data.length;
+          } catch {
+            cursors[source] = 0;
+          }
+        }
+
+        let alive = true;
+        const stop = () => {
+          alive = false;
+          setPilotState({ running: false, pid: null }, { workspaceRoot });
+        };
+        process.on('SIGINT', stop);
+        process.on('SIGTERM', stop);
+
+        while (alive) {
+          for (const source of sourceList) {
+            try {
+              const data = await readFile(source, 'utf8');
+              const prev = Number.isFinite(cursors[source]) ? cursors[source] : 0;
+              const start = data.length < prev ? 0 : prev;
+              const chunk = data.slice(start);
+              cursors[source] = data.length;
+              if (!chunk.trim()) continue;
+              const result = ingestRuntimeText(chunk, {
+                source,
+                workspaceRoot,
+                maxBlocks: options.maxBlocks,
+              });
+              if (result.ingested > 0 && !jsonOut) {
+                for (const event of result.events) {
+                  console.log(`${runtimeSeverityIcon(event.severity)} [${event.severity}] ${event.message}`);
+                }
+              }
+            } catch {
+              // Ignore transient file errors in follow mode.
+            }
+          }
+          await sleep(Math.max(200, options.pollInterval || 1500));
+        }
+        return;
+      }
+
+      if (jsonOut) {
+        console.log(JSON.stringify({
+          status: 'ready',
+          workspaceRoot,
+          ingested: ingestedEvents.length,
+          state,
+        }, null, 2));
+      } else if (ingestedEvents.length > 0) {
+        formatSuccess(`Pilot ingested ${ingestedEvents.length} runtime event(s).`);
+      } else {
+        formatWarning('Pilot started with no detected runtime errors from current input.');
+      }
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+pilotCmd
+  .command('watch [sources...]')
+  .description('Internal long-running watcher used by daemon mode')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--poll-interval <ms>', 'Polling interval for watched files', parseInt, 1500)
+  .option('--max-blocks <n>', 'Max error blocks detected per ingest chunk', parseInt, 25)
+  .option('--from-start', 'Read full files before tailing (default starts from end)')
+  .option('--quiet', 'Suppress console output')
+  .action(async (sources, options) => {
+    const workspaceRoot = path.resolve(options.workspace || process.cwd());
+    const sourceList = Array.isArray(sources) ? sources.filter(Boolean) : [];
+    const cursors = {};
+
+    for (const source of sourceList) {
+      try {
+        const data = await readFile(source, 'utf8');
+        cursors[source] = options.fromStart ? 0 : data.length;
+      } catch {
+        cursors[source] = 0;
+      }
+    }
+
+    setPilotState({
+      running: true,
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      sources: sourceList,
+      mode: 'daemon',
+    }, { workspaceRoot });
+
+    let alive = true;
+    const stop = () => {
+      alive = false;
+      setPilotState({ running: false, pid: null }, { workspaceRoot });
+    };
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+
+    while (alive) {
+      for (const source of sourceList) {
+        try {
+          const data = await readFile(source, 'utf8');
+          const prev = Number.isFinite(cursors[source]) ? cursors[source] : 0;
+          const start = data.length < prev ? 0 : prev;
+          const chunk = data.slice(start);
+          cursors[source] = data.length;
+          if (!chunk.trim()) continue;
+          const result = ingestRuntimeText(chunk, {
+            source,
+            workspaceRoot,
+            maxBlocks: options.maxBlocks,
+          });
+          if (!options.quiet && result.ingested > 0) {
+            for (const event of result.events) {
+              console.log(`${runtimeSeverityIcon(event.severity)} [${event.severity}] ${event.message}`);
+            }
+          }
+        } catch {
+          // Keep daemon alive on source read failures.
+        }
+      }
+      await sleep(Math.max(200, options.pollInterval || 1500));
+    }
+  });
+
+pilotCmd
+  .command('stop')
+  .description('Stop pilot daemon/process for this workspace')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--json', 'Output structured JSON')
+  .action((options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const state = getPilotState({ workspaceRoot });
+      let stoppedPid = null;
+      if (state?.pid) {
+        try {
+          process.kill(state.pid, 'SIGTERM');
+          stoppedPid = state.pid;
+        } catch {
+          stoppedPid = null;
+        }
+      }
+      const next = setPilotState({
+        running: false,
+        pid: null,
+        mode: 'manual',
+      }, { workspaceRoot });
+      if (jsonOut) {
+        console.log(JSON.stringify({ status: 'stopped', stoppedPid, state: next }, null, 2));
+      } else if (stoppedPid) {
+        formatSuccess(`Pilot stopped (pid ${stoppedPid}).`);
+      } else {
+        formatWarning('Pilot was not running.');
+      }
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+pilotCmd
+  .command('status')
+  .description('Show runtime pilot state and top grouped failures')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--limit <n>', 'Top cluster count', parseInt, 5)
+  .option('--json', 'Output structured JSON')
+  .action((options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const state = getPilotState({ workspaceRoot });
+      const recent = getRuntimeEvents({ workspaceRoot, limit: 1 });
+      const clusters = getRuntimeClusterStats({ workspaceRoot, limit: options.limit || 5 });
+      if (jsonOut) {
+        console.log(JSON.stringify({
+          workspaceRoot,
+          pilot: state,
+          lastEvent: recent[0] || null,
+          topClusters: clusters,
+        }, null, 2));
+        return;
+      }
+      console.log('');
+      console.log(chalk.bold.white('  🚦 Pilot Status'));
+      console.log(chalk.dim('  ─'.repeat(22)));
+      console.log(`  Workspace: ${workspaceRoot}`);
+      console.log(`  Running: ${state.running ? 'yes' : 'no'}`);
+      if (state.pid) console.log(`  PID: ${state.pid}`);
+      if (state.startedAt) console.log(`  Started: ${state.startedAt}`);
+      if (state.sources?.length) console.log(`  Sources: ${state.sources.join(', ')}`);
+      if (recent[0]) {
+        console.log(`  Last Event: [${recent[0].severity}] ${recent[0].message}`);
+      }
+      if (clusters.length) {
+        console.log('');
+        console.log(chalk.bold('  Top Runtime Clusters'));
+        clusters.forEach((cluster) => {
+          console.log(`  ${runtimeSeverityIcon(cluster.severity)} ${cluster.message} (${cluster.count})`);
+        });
+      }
+      console.log('');
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+program
+  .command('tail [source]')
+  .description('Show recent runtime failures from pilot store or ingest a log source')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--limit <n>', 'Number of events to show', parseInt, 20)
+  .option('--severity <level>', 'critical|error|warning')
+  .option('--max-blocks <n>', 'Max error blocks to ingest from provided source', parseInt, 25)
+  .option('--json', 'Output structured JSON')
+  .action(async (source, options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      if (source) {
+        const data = await readFile(source, 'utf8');
+        ingestRuntimeText(data, {
+          source,
+          workspaceRoot,
+          maxBlocks: options.maxBlocks,
+        });
+      }
+      const events = getRuntimeEvents({
+        workspaceRoot,
+        limit: options.limit || 20,
+        severity: options.severity,
+      });
+      if (jsonOut) {
+        console.log(JSON.stringify({ workspaceRoot, count: events.length, events }, null, 2));
+        return;
+      }
+      if (events.length === 0) {
+        formatWarning('No runtime events found.');
+        return;
+      }
+      console.log('');
+      console.log(chalk.bold.white('  🛰 Runtime Tail'));
+      console.log(chalk.dim('  ─'.repeat(22)));
+      for (const event of events) {
+        const loc = event.location?.file ? ` (${event.location.file}:${event.location.line || '?'})` : '';
+        console.log(`  ${runtimeSeverityIcon(event.severity)} [${event.severity}] ${event.message}${loc}`);
+        console.log(chalk.dim(`    ${event.source} • ${event.ts}`));
+      }
+      console.log('');
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+program
+  .command('explain [target]')
+  .description('Explain the last runtime error (or event id) with fix guidance')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--simple', 'Concise 2AM mode explanation')
+  .option('--ai', 'Ask provider for expanded explanation based on stored event block')
+  .option('--json', 'Output structured JSON')
+  .option('--provider <provider>', 'LLM provider override')
+  .option('--model <model>', 'LLM model override')
+  .option('--api-key <key>', 'API key override')
+  .option('--base-url <url>', 'Base URL override')
+  .action(async (target, options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const key = target || 'last-error';
+      let event = null;
+      if (key === 'last-error') {
+        event = getLastRuntimeEvent({ workspaceRoot });
+      } else {
+        const pool = getRuntimeEvents({ workspaceRoot, limit: 500 });
+        event = pool.find((item) => item.id === key) || null;
+      }
+
+      if (!event) {
+        throw new Error('No runtime event available. Run `errpilot pilot start` or `errpilot tail <logfile>` first.');
+      }
+
+      let ai = null;
+      if (options.ai) {
+        const analysis = await analyzeErrorDetailed(event.block, { ...options, noSpinner: true });
+        const sections = parseStructuredResponse(analysis.raw);
+        ai = {
+          raw: analysis.raw,
+          sections,
+          meta: analysis.meta,
+        };
+      }
+
+      if (jsonOut) {
+        console.log(JSON.stringify({
+          event,
+          simple: {
+            rootCause: event.rootCause,
+            suggestion: event.suggestion,
+          },
+          ai,
+        }, null, 2));
+        return;
+      }
+
+      console.log('');
+      console.log(chalk.bold.white(`  ${runtimeSeverityIcon(event.severity)} Runtime Error Detected`));
+      console.log(chalk.dim('  ─'.repeat(28)));
+      console.log(`  ${event.message}`);
+      console.log('');
+      if (options.simple || !ai) {
+        console.log(chalk.bold('  🧠 Root Cause'));
+        console.log(`  ${event.rootCause}`);
+        console.log('');
+        console.log(chalk.bold('  💡 Suggested Fix'));
+        console.log(`  ${event.suggestion}`);
+      } else {
+        console.log(formatResponse(ai.raw, {
+          compact: false,
+          highlight: options.highlight,
+          language: detectLanguage(event.block).language || 'javascript',
+          theme: options.theme || getConfig('theme'),
+          customThemes: getConfig('customThemes') || {},
+          customThemesOnly: getConfig('customThemesOnly') || false,
+          stats: ai.meta?.stats || null,
+          confidence: ai.meta?.analysisConfidence || null,
+          searchSuggestion: ai.meta?.searchSuggestion || null,
+        }));
+      }
+      if (event.location?.file) {
+        console.log('');
+        console.log(`  📍 ${event.location.file}:${event.location.line || '?'}${event.location.col ? `:${event.location.col}` : ''}`);
+      }
+      console.log('');
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+program
+  .command('ci-check <inputs...>')
+  .description('Runtime-aware CI check (severity threshold + recurring pattern detection)')
+  .option('--severity <level>', 'critical|error|warning', 'critical')
+  .option('--max-errors <n>', 'Max errors to scan', parseInt, 100)
+  .option('--fail-known', 'Fail when known fingerprints reappear', true)
+  .option('--no-fail-known', 'Do not fail on recurring known fingerprints')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--json', 'Output JSON summary')
+  .option('--ci', 'Emit GitHub Actions annotations')
+  .action(async (inputs, options) => {
+    try {
+      const jsonOut = Boolean(options.json || program.opts().json);
+      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const texts = [];
+      for (const input of inputs) {
+        if (input === '-') texts.push(await readStdin());
+        else texts.push(await readFile(input, 'utf8'));
+      }
+
+      const blocks = texts.flatMap((text) => extractErrorBlocks(text, { maxBlocks: options.maxErrors }));
+      const levelOrder = { warning: 0, error: 1, critical: 2 };
+      const threshold = options.severity || 'critical';
+      const thresholdRank = levelOrder[threshold] ?? 2;
+      const known = getKnownFingerprintSet({ workspaceRoot });
+
+      const findings = blocks.map((block) => {
+        const severity = classifySeverity(block);
+        const fingerprint = buildRuntimeFingerprint(block);
+        const recurring = known.has(fingerprint);
+        const location = extractLocation(block);
+        const failBySeverity = (levelOrder[severity] ?? 0) >= thresholdRank;
+        const failByKnown = Boolean(options.failKnown) && recurring;
+        return {
+          severity,
+          block,
+          fingerprint,
+          recurring,
+          location,
+          fail: failBySeverity || failByKnown,
+        };
+      });
+
+      const failing = findings.filter((item) => item.fail);
+      const recurring = findings.filter((item) => item.recurring);
+
+      const summary = {
+        total: findings.length,
+        threshold,
+        failing: failing.length,
+        recurring: recurring.length,
+        failKnown: Boolean(options.failKnown),
+      };
+      summary.message = `failing=${summary.failing}/${summary.total}, recurring=${summary.recurring}`;
+
+      ingestRuntimeText(texts.join('\n\n'), {
+        source: 'ci-check',
+        workspaceRoot,
+        maxBlocks: options.maxErrors,
+      });
+
+      if (jsonOut) {
+        console.log(JSON.stringify({ summary, failing }, null, 2));
+      } else if (options.ci || process.env.GITHUB_ACTIONS === 'true') {
+        for (const item of failing) {
+          const recurringTag = item.recurring ? ' [KNOWN-PATTERN]' : '';
+          const message = `${item.severity.toUpperCase()}: ${item.block.split('\n')[0].slice(0, 180)}${recurringTag}`;
+          console.log(buildAnnotation({ level: 'error', message, ...item.location }));
+        }
+        const notice = `ErrPilot ci-check: failing=${summary.failing}/${summary.total}, recurring=${summary.recurring}, threshold=${summary.threshold}`;
+        console.log(buildAnnotation({ level: summary.failing ? 'error' : 'notice', message: notice }));
+      } else if (summary.failing > 0) {
+        formatWarning(`ci-check failed: ${summary.message}.`);
+      } else {
+        formatSuccess(`ci-check passed: ${summary.message}.`);
+      }
+
+      if (summary.failing > 0) process.exitCode = 1;
+    } catch (error) {
+      formatError(error.message);
       process.exit(1);
     }
   });

@@ -10,6 +10,7 @@
 - [Fix Commands](#fix-commands)
 - [Panel Commands](#panel-commands)
 - [Provider Commands](#provider-commands)
+- [Runtime Pilot Commands](#runtime-pilot-commands)
 - [Utility Commands](#utility-commands)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
 
@@ -203,6 +204,40 @@ Analyzes multiple log files and provides a summary.
 3. View grouped summary by root cause
 
 **Best for:** CI/CD logs, multiple test runs, build analysis
+
+---
+
+## Runtime Pilot Commands
+
+### `ErrPilot: Pilot Start (Ingest Log)`
+
+**Command ID:** `errpilot.pilotStart`
+
+Ingests a runtime log file into the workspace pilot store and groups recurring failures.
+
+---
+
+### `ErrPilot: Pilot Tail`
+
+**Command ID:** `errpilot.pilotTail`
+
+Shows recent runtime events from the workspace pilot store.
+
+---
+
+### `ErrPilot: Pilot Explain Last Error`
+
+**Command ID:** `errpilot.pilotExplainLastError`
+
+Displays root cause and suggested fix for the latest runtime event.
+
+---
+
+### `ErrPilot: Pilot CI Check`
+
+**Command ID:** `errpilot.pilotCiCheck`
+
+Runs runtime-aware CI checks against selected logs and flags recurring known patterns.
 
 ---
 

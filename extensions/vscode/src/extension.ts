@@ -18,6 +18,14 @@ import { buildDiffIntelligence } from '../../../packages/cli-node/src/diff-intel
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../packages/cli-node/src/incident.js';
 import { runEvalBench } from '../../../packages/cli-node/src/eval-bench.js';
 import { searchSimilarFixes, getTeamMemoryStats } from '../../../packages/cli-node/src/team-memory.js';
+import {
+  ingestRuntimeText,
+  getRuntimeEvents,
+  getLastRuntimeEvent,
+  getRuntimeClusterStats,
+  getKnownFingerprintSet,
+  buildRuntimeFingerprint,
+} from '../../../packages/cli-node/src/pilot.js';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
 
@@ -909,6 +917,138 @@ async function runBatchSummary() {
   recordRun(panel, 'Batch Summary', 'Done');
 }
 
+async function runPilotStartFromLog() {
+  const pick = await vscode.window.showOpenDialog({
+    canSelectMany: false,
+    canSelectFiles: true,
+    canSelectFolders: false,
+    openLabel: 'Ingest Runtime Log',
+    filters: { Logs: ['log', 'txt'], All: ['*'] },
+  });
+  if (!pick || pick.length === 0) return;
+
+  const logPath = pick[0].fsPath;
+  const workspaceRoot = getRunCwd(logPath) || getWorkspaceRoot() || process.cwd();
+  const text = fs.readFileSync(logPath, 'utf8');
+  const result = ingestRuntimeText(text, {
+    source: logPath,
+    workspaceRoot,
+    maxBlocks: 50,
+  });
+  const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 5 });
+
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const lines = [
+    `Pilot ingest completed for ${path.basename(logPath)}`,
+    `Workspace: ${workspaceRoot}`,
+    `Ingested events: ${result.ingested || 0}`,
+    '',
+    'Top Runtime Clusters:',
+    ...(clusters.length > 0
+      ? clusters.map((cluster: any, idx: number) => `${idx + 1}. [${cluster.severity || 'warning'}] ${cluster.message || 'unknown'} (${cluster.count || 0})`)
+      : ['No clusters yet.']),
+  ];
+  postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  setStatus('Pilot ingest complete');
+  recordRun(panel, `Pilot Start (${path.basename(logPath)})`, 'Done');
+}
+
+async function runPilotTailFromWorkspace() {
+  const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
+  const events = getRuntimeEvents({ workspaceRoot, limit: 20 });
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  if (events.length === 0) {
+    postToOpenViews({ type: 'result', text: 'No runtime events found. Run Pilot Start first.', diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+    return;
+  }
+  const lines = [
+    `Runtime Tail (${events.length})`,
+    `Workspace: ${workspaceRoot}`,
+    '',
+    ...events.map((event: any) => {
+      const loc = event.location?.file ? ` (${event.location.file}:${event.location.line || '?'})` : '';
+      return `• [${event.severity || 'warning'}] ${event.message || 'Runtime error'}${loc}\n  ${event.source || 'unknown'} • ${event.ts || ''}`;
+    }),
+  ];
+  postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  setStatus('Pilot tail ready');
+  recordRun(panel, 'Pilot Tail', 'Done');
+}
+
+async function runPilotExplainLastError() {
+  const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
+  const event = getLastRuntimeEvent({ workspaceRoot });
+  if (!event) {
+    void vscode.window.showWarningMessage('No runtime event found. Run Pilot Start first.');
+    return;
+  }
+  const lines = [
+    `Runtime Error: ${event.message || 'unknown'}`,
+    '',
+    `Root Cause: ${event.rootCause || 'Unknown'}`,
+    `Suggested Fix: ${event.suggestion || 'No suggestion available.'}`,
+  ];
+  if (event.location?.file) {
+    lines.push('', `Location: ${event.location.file}:${event.location.line || '?'}${event.location.col ? `:${event.location.col}` : ''}`);
+  }
+  postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  setStatus('Pilot explain ready');
+}
+
+async function runPilotCiCheckFromLogs() {
+  const picks = await vscode.window.showOpenDialog({
+    canSelectMany: true,
+    canSelectFiles: true,
+    canSelectFolders: false,
+    openLabel: 'Select Log Files for CI Check',
+    filters: { Logs: ['log', 'txt'], All: ['*'] },
+  });
+  if (!picks || picks.length === 0) return;
+
+  const workspaceRoot = getRunCwd(picks[0].fsPath) || getWorkspaceRoot() || process.cwd();
+  const thresholdPick = await vscode.window.showQuickPick(['critical', 'error', 'warning'], {
+    placeHolder: 'Severity threshold',
+  });
+  const threshold = thresholdPick || 'critical';
+  const levelOrder: Record<string, number> = { warning: 0, error: 1, critical: 2 };
+  const thresholdRank = levelOrder[threshold] ?? 2;
+  const known = getKnownFingerprintSet({ workspaceRoot });
+
+  const findings: Array<{ severity: string; recurring: boolean; fail: boolean; block: string }> = [];
+  const blocksByFile: string[] = [];
+  for (const item of picks) {
+    const text = fs.readFileSync(item.fsPath, 'utf8');
+    blocksByFile.push(text);
+    const blocks = extractErrorBlocks(text, { maxBlocks: 100, maxLinesPerBlock: 120 });
+    for (const block of blocks) {
+      const severity = classifySeverity(block);
+      const recurring = known.has(buildRuntimeFingerprint(block));
+      const fail = (levelOrder[severity] ?? 0) >= thresholdRank || recurring;
+      findings.push({ severity, recurring, fail, block });
+    }
+  }
+  ingestRuntimeText(blocksByFile.join('\n\n'), { source: 'vscode-ci-check', workspaceRoot, maxBlocks: 100 });
+  const failing = findings.filter((item) => item.fail);
+  const recurring = findings.filter((item) => item.recurring);
+
+  const lines = [
+    'Pilot CI Check',
+    `Threshold: ${threshold}`,
+    `Findings: ${findings.length}`,
+    `Failing: ${failing.length}`,
+    `Recurring: ${recurring.length}`,
+    '',
+    ...failing.slice(0, 10).map((item, idx) => `${idx + 1}. [${item.severity}] ${item.block.split('\n')[0]}${item.recurring ? ' [KNOWN-PATTERN]' : ''}`),
+  ];
+  postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  setStatus(failing.length ? 'Pilot ci-check failed' : 'Pilot ci-check passed');
+  if (failing.length) {
+    void vscode.window.showWarningMessage(`Pilot ci-check found ${failing.length} failing issue(s).`);
+  } else {
+    void vscode.window.showInformationMessage('Pilot ci-check passed.');
+  }
+}
+
 async function runFromIncidentUrl() {
   const input = await vscode.window.showInputBox({
     prompt: 'Incident URL or local JSON/log path',
@@ -1180,6 +1320,18 @@ class ErrPilotPanel {
       if (message?.type === 'action:liveFix') {
         void vscode.commands.executeCommand('errpilot.liveFix');
       }
+      if (message?.type === 'action:pilotStart') {
+        void vscode.commands.executeCommand('errpilot.pilotStart');
+      }
+      if (message?.type === 'action:pilotTail') {
+        void vscode.commands.executeCommand('errpilot.pilotTail');
+      }
+      if (message?.type === 'action:pilotExplain') {
+        void vscode.commands.executeCommand('errpilot.pilotExplainLastError');
+      }
+      if (message?.type === 'action:pilotCiCheck') {
+        void vscode.commands.executeCommand('errpilot.pilotCiCheck');
+      }
       if (message?.type === 'ready') {
         this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
         this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
@@ -1285,6 +1437,18 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:liveFix') {
         void vscode.commands.executeCommand('errpilot.liveFix');
+      }
+      if (message?.type === 'action:pilotStart') {
+        void vscode.commands.executeCommand('errpilot.pilotStart');
+      }
+      if (message?.type === 'action:pilotTail') {
+        void vscode.commands.executeCommand('errpilot.pilotTail');
+      }
+      if (message?.type === 'action:pilotExplain') {
+        void vscode.commands.executeCommand('errpilot.pilotExplainLastError');
+      }
+      if (message?.type === 'action:pilotCiCheck') {
+        void vscode.commands.executeCommand('errpilot.pilotCiCheck');
       }
       if (message?.type === 'ready') {
         webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
@@ -3024,6 +3188,30 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.runEvalBench', async () => {
       await runEvalBenchFromWorkspace();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.pilotStart', async () => {
+      await runPilotStartFromLog();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.pilotTail', async () => {
+      await runPilotTailFromWorkspace();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.pilotExplainLastError', async () => {
+      await runPilotExplainLastError();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.pilotCiCheck', async () => {
+      await runPilotCiCheckFromLogs();
     })
   );
 

@@ -25,6 +25,10 @@
     "onCommand:errpilot.selfHeal",
     "onCommand:errpilot.fromIncidentUrl",
     "onCommand:errpilot.runEvalBench",
+    "onCommand:errpilot.pilotStart",
+    "onCommand:errpilot.pilotTail",
+    "onCommand:errpilot.pilotExplainLastError",
+    "onCommand:errpilot.pilotCiCheck",
     "onCommand:errpilot.liveFix",
     "onCommand:errpilot.stopLiveFix"
   ],
@@ -380,6 +384,22 @@
       {
         "command": "errpilot.runEvalBench",
         "title": "ErrPilot: Run Eval Bench"
+      },
+      {
+        "command": "errpilot.pilotStart",
+        "title": "ErrPilot: Pilot Start (Ingest Log)"
+      },
+      {
+        "command": "errpilot.pilotTail",
+        "title": "ErrPilot: Pilot Tail"
+      },
+      {
+        "command": "errpilot.pilotExplainLastError",
+        "title": "ErrPilot: Pilot Explain Last Error"
+      },
+      {
+        "command": "errpilot.pilotCiCheck",
+        "title": "ErrPilot: Pilot CI Check"
       }
     ]
   },
