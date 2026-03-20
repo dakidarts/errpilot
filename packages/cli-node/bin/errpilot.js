@@ -143,19 +143,98 @@ function buildUsageFromCommand(cmd, pathParts = []) {
   return usageTail ? `Usage: ${joined} ${usageTail}` : `Usage: ${joined}`;
 }
 
+const CURATED_HELP_DESCRIPTIONS = {
+  fix: 'Generate patched code and diff from an error log or project context',
+  'fix/pwd': 'Analyze a codebase and generate a fix patch from selected files',
+  heal: 'Self-healing fix loop: propose patch, apply, validate, rollback, retry',
+  mcp: 'Manage MCP server integration for context/tool calling',
+  'mcp/list': 'List configured MCP servers',
+  'mcp/add': 'Add an MCP server configuration',
+  'mcp/remove': 'Remove an MCP server configuration',
+  'mcp/probe': 'Probe an MCP server and validate connectivity',
+  rag: 'Build and query local lexical RAG index',
+  'rag/build': 'Build or refresh local RAG index',
+  'rag/query': 'Query local RAG index for contextual citations',
+  'rag/stats': 'Show local RAG index statistics',
+  skills: 'Discover configured skills across Codex/Claude/VS Code/custom paths',
+  'skills/list': 'List discovered skills from configured sources',
+  incident: 'Ingest incident payload/log (file or URL) and generate failing-test-first fix plan',
+  eval: 'Run regression bench over golden corpus',
+  'eval/run': 'Run eval harness against corpus and emit benchmark summary',
+  memory: 'Team fix memory store and retrieval',
+  'memory/stats': 'Show team memory acceptance statistics',
+  'memory/search': 'Search team memory for similar fixes',
+  'memory/suggest': 'Suggest similar fixes for an error query',
+  'memory/record': 'Record accepted/rejected fix outcome in team memory',
+  patch: 'Patch workflows for incident-driven preview and risk planning',
+  'patch/preview': 'Preview patch risk and rollback plan for incident',
+  run: 'Execute a command and analyze any errors',
+  config: 'Manage ErrPilot configuration',
+  'config/set': 'Set a configuration value',
+  'config/get': 'Get a configuration value',
+  'config/list': 'List all configuration values',
+  'config/reset': 'Reset configuration to defaults',
+  plugins: 'List available language plugins',
+  prompts: 'List and inspect prompt templates',
+  'prompts/list': 'List available prompt templates with metadata',
+  'prompts/show': 'Show a prompt template (metadata + content)',
+  'prompts/search': 'Search prompt templates by name, title, tags, or summary',
+  'prompts/tags': 'List prompt tags and counts',
+  'prompts/cache': 'Manage the prompt index cache',
+  'prompts/cache/inspect': 'Show prompt cache metadata',
+  'prompts/cache/rebuild': 'Rebuild prompt cache index',
+  'prompts/cache/clear': 'Delete prompt cache index',
+  cache: 'Manage the response cache',
+  'cache/clear': 'Clear response cache entries',
+  providers: 'List and inspect supported providers',
+  'providers/doctor': 'Run provider connectivity and model checks',
+  diagnose: 'Run a quick environment and provider diagnostic',
+  themes: 'Manage color themes',
+  'themes/list': 'List available themes',
+  'themes/export': 'Export theme palette map to JSON',
+  'themes/import': 'Import custom themes from JSON',
+  'themes/preview': 'Preview themes in terminal',
+  'themes/template': 'Generate a starter custom theme template file',
+  'themes/validate': 'Validate custom theme JSON file',
+  pilot: 'Runtime pilot mode for production-like error ingestion and triage',
+  'pilot/start': 'Start runtime ingestion from logs/stdin (optionally daemonized)',
+  'pilot/watch': 'Internal long-running watcher used by daemon mode',
+  'pilot/stop': 'Stop pilot daemon/process for this workspace',
+  'pilot/status': 'Show runtime pilot state and top grouped failures',
+  'pilot/import': 'Ingest runtime logs from adapters: docker | journal | k8s',
+  'pilot/stream': 'Live-stream adapter logs into pilot store (docker/journal/k8s follow mode)',
+  attach: 'Auto-attach to a running workspace process, ingest runtime logs, and auto-analyze incidents',
+  tail: 'Show recent runtime failures from pilot store or ingest a log source',
+  timeline: 'Show incident timeline: first seen, spikes, deploy hints, and blast radius',
+  share: 'Export redacted incident report + fix plan (optionally as gist)',
+  explain: 'Explain the last runtime error (or event id) with fix guidance',
+  'ci-check': 'Runtime-aware CI check (severity threshold + recurring pattern detection)',
+  check: 'CI guardrails: fail if critical errors remain',
+  batch: 'Analyze many errors from log files and summarize',
+  metrics: 'Show local provider/cache observability metrics',
+};
+
+function helpDescriptionFor(pathParts = [], fallback = '') {
+  const key = pathParts.join('/');
+  if (CURATED_HELP_DESCRIPTIONS[key]) return CURATED_HELP_DESCRIPTIONS[key];
+  const leaf = pathParts[pathParts.length - 1] || '';
+  if (CURATED_HELP_DESCRIPTIONS[leaf]) return CURATED_HELP_DESCRIPTIONS[leaf];
+  return fallback || (leaf ? `${leaf} command` : '');
+}
+
 function optionsRowsFromCommand(cmd) {
   return (cmd.options || [])
     .filter((opt) => !opt.hidden)
     .map((opt) => [opt.flags, opt.description || `${opt.flags} option`]);
 }
 
-function commandRowsFromCommand(cmd) {
+function commandRowsFromCommand(cmd, pathParts = []) {
   return (cmd.commands || [])
     .filter((child) => !child._hidden)
     .map((child) => {
       const name = child.name();
       const description = (child.description && child.description()) || '';
-      return [name, description || `Run ${name} command`];
+      return [name, helpDescriptionFor([...pathParts, name], description)];
     })
     .sort((a, b) => a[0].localeCompare(b[0]));
 }
@@ -163,8 +242,8 @@ function commandRowsFromCommand(cmd) {
 function renderCommandHelpView(cmd, { theme, customThemes, customThemesOnly, pathParts = [] } = {}) {
   const palette = getThemePalette(theme, customThemes, customThemesOnly);
   const optionRows = optionsRowsFromCommand(cmd);
-  const subcommandRows = commandRowsFromCommand(cmd);
-  const description = cmd.description() || (cmd === program ? '' : `Run ${(pathParts[pathParts.length - 1] || cmd.name())} command`);
+  const subcommandRows = commandRowsFromCommand(cmd, pathParts);
+  const description = helpDescriptionFor(pathParts, (cmd.description && cmd.description()) || '');
   const usage = buildUsageFromCommand(cmd, pathParts);
 
   console.log('');
@@ -224,7 +303,11 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['-h, --help', 'display help for command'],
   ];
   const commandRows = program.commands
-    .map((cmd) => [cmd.name(), cmd.description() || ''])
+    .map((cmd) => {
+      const name = cmd.name();
+      const desc = (cmd.description && cmd.description()) || '';
+      return [name, helpDescriptionFor([name], desc)];
+    })
     .sort((a, b) => a[0].localeCompare(b[0]));
 
   console.log('');
