@@ -65,6 +65,11 @@ from .pilot import (
     infer_runtime_insight,
     stop_pid,
 )
+from .runtime_intel import (
+    compute_runtime_slo_signal,
+    compute_incident_impact_score,
+    build_memory_recommendations,
+)
 
 app = typer.Typer(
     add_completion=False,
@@ -671,7 +676,12 @@ def collect_deploy_hints(first_seen: str, last_seen: str) -> list[dict]:
     return hints
 
 
-def build_incident_timeline(incident_id: str, workspace_root: str) -> dict:
+def build_incident_timeline(
+    incident_id: str,
+    workspace_root: str,
+    slo_target: float = 99.9,
+    slo_window_hours: int = 24,
+) -> dict:
     target = find_incident_event_by_id(incident_id, workspace_root=workspace_root)
     if not target:
         raise typer.BadParameter(f"Incident id not found: {incident_id}")
@@ -694,6 +704,17 @@ def build_incident_timeline(incident_id: str, workspace_root: str) -> dict:
         sev = str(item.get("severity") or "warning")
         if rank.get(sev, 0) > rank.get(highest, 0):
             highest = sev
+    impact = compute_incident_impact_score(
+        occurrences=len(related),
+        highest_severity=highest,
+        spikes=spikes,
+        blast_radius={"sources": len(unique_sources), "files": len(touched_files)},
+    )
+    slo = compute_runtime_slo_signal(
+        related,
+        target=float(slo_target or 99.9),
+        window_hours=max(1, int(slo_window_hours or 24)),
+    )
     return {
         "incidentId": incident_id,
         "firstSeen": first_seen,
@@ -710,6 +731,8 @@ def build_incident_timeline(incident_id: str, workspace_root: str) -> dict:
         },
         "rootCause": str(target.get("rootCause") or ""),
         "suggestion": str(target.get("suggestion") or ""),
+        "impact": impact,
+        "slo": slo,
         "target": target,
     }
 
@@ -725,6 +748,89 @@ def build_rollback_plan(diff_body: str) -> dict:
             "Restore only touched files from snapshot backup if worktree is dirty.",
         ],
     }
+
+
+def run_patch_preview_verification(
+    *,
+    diff_body: str,
+    verify_command: str,
+    verify_timeout_sec: int,
+    workspace_root: str,
+) -> dict:
+    command = str(verify_command or "").strip()
+    if not command:
+        return {"enabled": False, "status": "skipped", "reason": "No verification command provided."}
+    body = str(diff_body or "").strip()
+    if not body:
+        return {"enabled": True, "status": "skipped", "reason": "No diff body generated for preview."}
+    timeout_sec = max(1, int(verify_timeout_sec or 300))
+    touched_paths = extract_diff_paths(body)
+    snapshot = capture_snapshot([Path(p) for p in touched_paths], Path(workspace_root))
+    apply_check = {"ok": False, "status": "not-run", "output": ""}
+    validate = {"ok": False, "status": "not-run", "exitCode": None, "output": ""}
+    try:
+        apply_run = subprocess.run(
+            ["git", "apply", "--whitespace=nowarn", "-"],
+            input=f"{body}\n",
+            text=True,
+            capture_output=True,
+            cwd=workspace_root,
+        )
+        apply_check = {
+            "ok": apply_run.returncode == 0,
+            "status": "ok" if apply_run.returncode == 0 else "failed",
+            "output": (apply_run.stderr or apply_run.stdout or "").strip(),
+        }
+        if apply_run.returncode != 0:
+            return {
+                "enabled": True,
+                "status": "apply-failed",
+                "verifyCommand": command,
+                "timeoutSec": timeout_sec,
+                "applyCheck": apply_check,
+                "validate": validate,
+            }
+        try:
+            validation = subprocess.run(
+                command,
+                shell=True,
+                capture_output=True,
+                text=True,
+                cwd=workspace_root,
+                timeout=timeout_sec,
+            )
+            status = "passed" if validation.returncode == 0 else "failed"
+            validate = {
+                "ok": validation.returncode == 0,
+                "status": status,
+                "exitCode": validation.returncode,
+                "output": (validation.stdout or validation.stderr or "").strip(),
+            }
+            return {
+                "enabled": True,
+                "status": status,
+                "verifyCommand": command,
+                "timeoutSec": timeout_sec,
+                "applyCheck": apply_check,
+                "validate": validate,
+            }
+        except subprocess.TimeoutExpired as exc:
+            validate = {
+                "ok": False,
+                "status": "timeout",
+                "exitCode": None,
+                "output": ((exc.stdout or "") + "\n" + (exc.stderr or "")).strip(),
+            }
+            return {
+                "enabled": True,
+                "status": "timeout",
+                "verifyCommand": command,
+                "timeoutSec": timeout_sec,
+                "applyCheck": apply_check,
+                "validate": validate,
+            }
+    finally:
+        restore_snapshot(snapshot, unstage=False)
 
 
 def redact_report_text(text: str, redact_emails: bool = False) -> str:
@@ -3880,6 +3986,8 @@ def tail(
     poll_interval: float = typer.Option(1.2, "--poll-interval"),
     ai: bool = typer.Option(False, "--ai"),
     group: str = typer.Option("none", "--group"),
+    slo_target: float = typer.Option(float(get_config("runtime_slo_target") or 99.9), "--slo-target"),
+    slo_window_hours: int = typer.Option(int(get_config("runtime_slo_window_hours") or 24), "--slo-window-hours"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     workspace_root = str(workspace.resolve())
@@ -3916,9 +4024,16 @@ def tail(
                         max_blocks=max_blocks,
                         grouping_mode="semantic" if ai else "signature",
                     )
+                    window_events = get_runtime_events(workspace_root=workspace_root, limit=5000)
+                    slo_signal = compute_runtime_slo_signal(
+                        window_events,
+                        target=float(slo_target or 99.9),
+                        window_hours=max(1, int(slo_window_hours or 24)),
+                    )
                     if group == "root-cause":
                         clusters = get_runtime_cluster_stats(workspace_root=workspace_root, limit=max(1, limit))
                         typer.echo("\n🔴 Live Root-Cause Feed")
+                        typer.echo(f"SLO {slo_signal.get('targetPct')}% • burn {slo_signal.get('burnRate')} • {slo_signal.get('status')}")
                         for cluster in clusters:
                             hint = (cluster.get("suggestion") or "").split("\n")[0] if cluster.get("suggestion") else "No fix hint yet"
                             typer.echo(f"{runtime_severity_icon(cluster.get('severity', 'warning'))} [{cluster.get('severity', 'warning')}] {cluster.get('rootCause') or cluster.get('message')} ({cluster.get('count', 0)})")
@@ -3935,13 +4050,20 @@ def tail(
             return
 
     events = get_runtime_events(workspace_root=workspace_root, limit=limit, severity=severity)
+    window_events = get_runtime_events(workspace_root=workspace_root, limit=5000)
+    slo_signal = compute_runtime_slo_signal(
+        window_events,
+        target=float(slo_target or 99.9),
+        window_hours=max(1, int(slo_window_hours or 24)),
+    )
     if json_out:
-        typer.echo(json.dumps({"workspaceRoot": workspace_root, "count": len(events), "events": events}, indent=2))
+        typer.echo(json.dumps({"workspaceRoot": workspace_root, "count": len(events), "events": events, "slo": slo_signal}, indent=2))
         return
     if not events:
         typer.echo("No runtime events found.")
         return
     typer.echo("\n🛰 Runtime Tail")
+    typer.echo(f"SLO {slo_signal.get('targetPct')}% • burn {slo_signal.get('burnRate')} • {slo_signal.get('status')} • sample {slo_signal.get('sampleSize')}")
     for event in events:
         loc = event.get("location") or {}
         suffix = f" ({loc.get('file')}:{loc.get('line', '?')})" if loc.get("file") else ""
@@ -4083,10 +4205,17 @@ def incident(
 def timeline(
     incident_id: str = typer.Argument(...),
     workspace: Path = typer.Option(Path.cwd(), "--workspace"),
+    slo_target: float = typer.Option(float(get_config("runtime_slo_target") or 99.9), "--slo-target"),
+    slo_window_hours: int = typer.Option(int(get_config("runtime_slo_window_hours") or 24), "--slo-window-hours"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     workspace_root = str(workspace.resolve())
-    payload = build_incident_timeline(incident_id, workspace_root=workspace_root)
+    payload = build_incident_timeline(
+        incident_id,
+        workspace_root=workspace_root,
+        slo_target=float(slo_target or 99.9),
+        slo_window_hours=max(1, int(slo_window_hours or 24)),
+    )
     if json_out:
         typer.echo(json.dumps(payload, indent=2))
         return
@@ -4097,6 +4226,12 @@ def timeline(
     typer.echo(f"Occurrences: {payload.get('occurrences', 0)}")
     blast = payload.get("blastRadius") or {}
     typer.echo(f"Blast Radius: {blast.get('sources', 0)} source(s), {blast.get('files', 0)} file(s), highest={blast.get('highestSeverity', 'warning')}")
+    impact = payload.get("impact") or {}
+    if impact:
+        typer.echo(f"Impact Score: {impact.get('score')} ({impact.get('level')})")
+    slo = payload.get("slo") or {}
+    if slo:
+        typer.echo(f"SLO Burn: {slo.get('burnRate')} (target {slo.get('targetPct')}% • {slo.get('status')})")
     spikes = payload.get("spikes") or []
     if spikes:
         typer.echo("\nFrequency Spikes")
@@ -4177,6 +4312,8 @@ def patch_preview(
     workspace: Path = typer.Option(Path.cwd(), "--workspace"),
     risk: bool = typer.Option(False, "--risk"),
     rollback_plan: bool = typer.Option(False, "--rollback-plan"),
+    verify: str = typer.Option(str(get_config("patch_preview_verify_command") or ""), "--verify"),
+    verify_timeout: int = typer.Option(int(get_config("patch_preview_verify_timeout") or 300), "--verify-timeout"),
     provider: Optional[str] = typer.Option(None, "--provider", "-p"),
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
@@ -4204,6 +4341,12 @@ def patch_preview(
     diff_body = "\n".join(diff.splitlines()[1:]).strip() if diff else ""
     risk_payload = build_diff_intelligence(diff_body) if risk and diff_body else None
     rollback_payload = build_rollback_plan(diff_body) if rollback_plan else None
+    verify_payload = run_patch_preview_verification(
+        diff_body=diff_body,
+        verify_command=verify,
+        verify_timeout_sec=max(1, int(verify_timeout or 300)),
+        workspace_root=workspace_root,
+    )
     payload = {
         "incidentId": incident_id,
         "message": event.get("message"),
@@ -4212,6 +4355,7 @@ def patch_preview(
         "diff": diff,
         "risk": risk_payload,
         "rollbackPlan": rollback_payload,
+        "verify": verify_payload,
     }
     if json_out:
         typer.echo(json.dumps(payload, indent=2))
@@ -4238,39 +4382,63 @@ def patch_preview(
         typer.echo("\n↩ Rollback Plan")
         for idx, step in enumerate(rollback_payload.get("steps") or []):
             typer.echo(f"{idx + 1}. {step}")
+    if verify_payload.get("enabled"):
+        typer.echo("\n🧪 Verification")
+        typer.echo(f"Command: {verify_payload.get('verifyCommand')}")
+        typer.echo(f"Status: {verify_payload.get('status')}")
+        validate = verify_payload.get("validate") or {}
+        if validate.get("exitCode") is not None:
+            typer.echo(f"Exit Code: {validate.get('exitCode')}")
+        output = str(validate.get("output") or (verify_payload.get("applyCheck") or {}).get("output") or "")
+        if output:
+            typer.echo(output[:900])
 
 
 @memory_app.command("suggest")
 def memory_suggest(
     query: str = typer.Option(..., "--for"),
     top_k: int = typer.Option(5, "--top-k"),
+    recommend: bool = typer.Option(True, "--recommend/--no-recommend"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     hits = search_similar_fixes(query, root_dir=Path.cwd(), top_k=top_k)
     stats = team_memory_stats(root_dir=Path.cwd())
-    payload = {"query": query, "stats": stats, "hits": hits}
+    recommendations = build_memory_recommendations(query=query, hits=hits, stats=stats) if recommend else []
+    payload = {"query": query, "stats": stats, "hits": hits, "recommendations": recommendations}
     if json_out:
         typer.echo(json.dumps(payload, indent=2))
-        return
-    if not hits:
-        typer.echo("No similar past fixes found.")
         return
     typer.echo("\n🧠 Memory Suggestions")
     typer.echo(f"Query: {query}")
     typer.echo(f"Team acceptance: {int(round(float(stats.get('acceptanceRate', 0)) * 100))}% ({stats.get('accepted', 0)}/{stats.get('total', 0)})")
-    for idx, item in enumerate(hits):
-        typer.echo(f"{idx + 1}. [{item.get('outcome', 'accepted')}] score={item.get('score', 0)} {item.get('signature') or '(no signature)'}")
-        if item.get("summary"):
-            typer.echo(f"   {str(item.get('summary'))[:180]}")
+    if not hits:
+        typer.echo("No similar past fixes found.")
+    else:
+        for idx, item in enumerate(hits):
+            typer.echo(f"{idx + 1}. [{item.get('outcome', 'accepted')}] score={item.get('score', 0)} {item.get('signature') or '(no signature)'}")
+            if item.get("summary"):
+                typer.echo(f"   {str(item.get('summary'))[:180]}")
+    if recommendations:
+        typer.echo("\nLearning Recommendations")
+        for item in recommendations:
+            typer.echo(f"- {item}")
 
 
 @memory_app.command("stats")
-def memory_stats(json_out: bool = typer.Option(False, "--json")):
+def memory_stats(
+    recommend: bool = typer.Option(False, "--recommend"),
+    json_out: bool = typer.Option(False, "--json"),
+):
     stats = team_memory_stats(root_dir=Path.cwd())
+    recommendations = build_memory_recommendations(query="", hits=[], stats=stats) if recommend else []
     if json_out:
-        typer.echo(json.dumps(stats, indent=2))
+        typer.echo(json.dumps({**stats, "recommendations": recommendations}, indent=2))
         return
     typer.echo(f"Entries: {stats.get('total', 0)} • accepted: {stats.get('accepted', 0)} • rejected: {stats.get('rejected', 0)} • acceptance: {int(round(float(stats.get('acceptanceRate', 0)) * 100))}%")
+    if recommendations:
+        typer.echo("\nLearning Recommendations")
+        for item in recommendations:
+            typer.echo(f"- {item}")
 
 
 @memory_app.command("search")

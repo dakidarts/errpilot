@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { createHash } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
 import { analyzeErrorDetailed } from '../../../packages/cli-node/src/engine.js';
 import { analyzeFixDetailed } from '../../../packages/cli-node/src/engine.js';
 import { resolveProviderConfig, getConfig } from '../../../packages/cli-node/src/config.js';
@@ -18,7 +19,9 @@ import { buildDiffIntelligence } from '../../../packages/cli-node/src/diff-intel
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../packages/cli-node/src/incident.js';
 import { runEvalBench } from '../../../packages/cli-node/src/eval-bench.js';
 import { searchSimilarFixes, getTeamMemoryStats } from '../../../packages/cli-node/src/team-memory.js';
+import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations } from '../../../packages/cli-node/src/runtime-intel.js';
 import { parseStructuredResponse } from '../../../packages/cli-node/src/formatter.js';
+import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../../../packages/cli-node/src/rollback.js';
 import {
   ingestRuntimeText,
   ingestRuntimeEvents,
@@ -1218,7 +1221,11 @@ function collectDeployHints(firstSeen: string, lastSeen: string): Array<{ sha: s
     .filter((item) => item.sha && item.subject);
 }
 
-function buildIncidentTimelinePayload(incidentId: string, workspaceRoot: string) {
+function buildIncidentTimelinePayload(
+  incidentId: string,
+  workspaceRoot: string,
+  options: { sloTarget?: number; sloWindowHours?: number } = {},
+) {
   const target = findRuntimeEventById(workspaceRoot, incidentId);
   if (!target) throw new Error(`Incident id not found: ${incidentId}`);
   const events = listRuntimeEventsChrono(workspaceRoot, 5000);
@@ -1240,6 +1247,16 @@ function buildIncidentTimelinePayload(incidentId: string, workspaceRoot: string)
     if (event.location?.file) fileSet.add(String(event.location.file));
     if ((severityRank[event.severity] || 0) > (severityRank[highest] || 0)) highest = event.severity;
   }
+  const impact = computeIncidentImpactScore({
+    occurrences: related.length,
+    highestSeverity: highest,
+    spikes,
+    blastRadius: { sources: sourceSet.size, files: fileSet.size },
+  });
+  const slo = computeRuntimeSloSignal(related, {
+    target: Number(options.sloTarget || 99.9),
+    windowHours: Math.max(1, Number(options.sloWindowHours || 24)),
+  });
   return {
     incidentId,
     firstSeen,
@@ -1256,6 +1273,8 @@ function buildIncidentTimelinePayload(incidentId: string, workspaceRoot: string)
     },
     rootCause: target.rootCause || '',
     suggestion: target.suggestion || '',
+    impact,
+    slo,
     target,
   };
 }
@@ -1267,13 +1286,19 @@ async function runRuntimeTimelineFromWorkspace() {
   });
   if (!incidentId) return;
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
-  const timeline = buildIncidentTimelinePayload(incidentId, workspaceRoot);
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const timeline = buildIncidentTimelinePayload(incidentId, workspaceRoot, {
+    sloTarget: Number(cfg.get('runtimeSloTarget', 99.9)),
+    sloWindowHours: Number(cfg.get('runtimeSloWindowHours', 24)),
+  });
   const lines = [
     `Incident Timeline: ${incidentId}`,
     `First Seen: ${timeline.firstSeen || 'n/a'}`,
     `Last Seen: ${timeline.lastSeen || 'n/a'}`,
     `Occurrences: ${timeline.occurrences}`,
     `Blast Radius: ${timeline.blastRadius.sources} source(s), ${timeline.blastRadius.files} file(s), highest=${timeline.blastRadius.highestSeverity}`,
+    `Impact Score: ${timeline.impact?.score ?? 0} (${timeline.impact?.level || 'low'})`,
+    `SLO Burn: ${timeline.slo?.burnRate ?? 0} (target ${timeline.slo?.targetPct ?? 99.9}% • ${timeline.slo?.status || 'unknown'})`,
     '',
     'Frequency Spikes:',
     ...(timeline.spikes.length ? timeline.spikes.map((item: any) => `- ${item.hour}: ${item.count}`) : ['- none detected']),
@@ -1283,6 +1308,78 @@ async function runRuntimeTimelineFromWorkspace() {
   ];
   postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
   setStatus('Timeline ready');
+}
+
+function runPatchPreviewVerification({
+  diffBody = '',
+  verifyCommand = '',
+  verifyTimeoutSec = 300,
+  workspaceRoot = process.cwd(),
+}: {
+  diffBody: string;
+  verifyCommand: string;
+  verifyTimeoutSec: number;
+  workspaceRoot: string;
+}) {
+  const command = String(verifyCommand || '').trim();
+  if (!command) {
+    return { enabled: false, status: 'skipped', reason: 'No verification command configured.' };
+  }
+  if (!String(diffBody || '').trim()) {
+    return { enabled: true, status: 'skipped', reason: 'No diff body generated for preview.' };
+  }
+  const timeoutMs = Math.max(1, Math.floor(Number(verifyTimeoutSec) || 300)) * 1000;
+  const touched = getTouchedDiffPaths(diffBody);
+  const rollbackState = captureRollbackSnapshot(touched, { baseDir: workspaceRoot });
+  let applyCheck: any = { ok: false, status: 'not-run', output: '' };
+  let validate: any = { ok: false, status: 'not-run', exitCode: null, output: '' };
+  try {
+    const applyRun = spawnSync('git', ['apply', '--whitespace=nowarn', '-'], {
+      cwd: workspaceRoot,
+      input: `${String(diffBody || '').trim()}\n`,
+      encoding: 'utf8',
+    });
+    applyCheck = {
+      ok: Number(applyRun.status) === 0,
+      status: Number(applyRun.status) === 0 ? 'ok' : 'failed',
+      output: String(applyRun.stderr || applyRun.stdout || '').trim(),
+    };
+    if (Number(applyRun.status) !== 0) {
+      return {
+        enabled: true,
+        status: 'apply-failed',
+        verifyCommand: command,
+        timeoutSec: Math.floor(timeoutMs / 1000),
+        applyCheck,
+        validate,
+      };
+    }
+    const validateRun = spawnSync(command, {
+      shell: true,
+      cwd: workspaceRoot,
+      timeout: timeoutMs,
+      encoding: 'utf8',
+      maxBuffer: 1024 * 1024,
+    });
+    const timedOut = typeof validateRun.signal === 'string' && validateRun.signal.length > 0;
+    const status = timedOut ? 'timeout' : Number(validateRun.status) === 0 ? 'passed' : 'failed';
+    validate = {
+      ok: Number(validateRun.status) === 0 && !timedOut,
+      status,
+      exitCode: validateRun.status,
+      output: String(validateRun.stdout || validateRun.stderr || '').trim(),
+    };
+    return {
+      enabled: true,
+      status,
+      verifyCommand: command,
+      timeoutSec: Math.floor(timeoutMs / 1000),
+      applyCheck,
+      validate,
+    };
+  } finally {
+    restoreRollbackSnapshot(rollbackState, { unstage: false });
+  }
 }
 
 async function runPatchPreviewFromIncident() {
@@ -1301,6 +1398,13 @@ async function runPatchPreviewFromIncident() {
   const diff = extractDiff(result.raw || '');
   const diffBody = diff ? diff.split('\n').slice(1).join('\n').trim() : '';
   const intel = diffBody ? buildDiffIntelligence(diffBody) : { summary: { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0 }, hotspots: [] };
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const verify = runPatchPreviewVerification({
+    diffBody,
+    verifyCommand: String(cfg.get('patchPreviewVerifyCommand', '')),
+    verifyTimeoutSec: Number(cfg.get('patchPreviewVerifyTimeout', 300)),
+    workspaceRoot,
+  });
   const touchedFiles = diffBody ? getTouchedDiffPaths(diffBody) : [];
   const rollbackLines = [
     '1. Save patch artifact from this preview output.',
@@ -1319,6 +1423,16 @@ async function runPatchPreviewFromIncident() {
     'Rollback Plan:',
     ...rollbackLines,
     ...(touchedFiles.length ? [`Touched files: ${touchedFiles.join(', ')}`] : []),
+    '',
+    'Verification:',
+    ...(verify.enabled
+      ? [
+        `Command: ${verify.verifyCommand}`,
+        `Status: ${verify.status}`,
+        ...(verify.validate?.exitCode !== null && verify.validate?.exitCode !== undefined ? [`Exit Code: ${verify.validate.exitCode}`] : []),
+        ...(verify.validate?.output ? [String(verify.validate.output).slice(0, 700)] : []),
+      ]
+      : ['Disabled (set errpilot.patchPreviewVerifyCommand to enable).']),
   ].join('\n');
   postToOpenViews({
     ...withFixSafety({ type: 'result', text, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
@@ -1336,6 +1450,7 @@ async function runMemorySuggestFromWorkspace() {
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
   const hits = searchSimilarFixes(query, { rootDir: workspaceRoot, topK: 5 });
   const stats = getTeamMemoryStats({ rootDir: workspaceRoot });
+  const recommendations = buildMemoryRecommendations({ query, hits, stats });
   const lines = [
     `Memory Suggestions`,
     `Query: ${query}`,
@@ -1344,6 +1459,7 @@ async function runMemorySuggestFromWorkspace() {
     ...(hits.length
       ? hits.map((item: any, idx: number) => `${idx + 1}. [${item.outcome}] score=${item.score} ${item.signature || '(no signature)'}${item.summary ? `\n   ${String(item.summary).slice(0, 180)}` : ''}`)
       : ['No similar past fixes found.']),
+    ...(recommendations.length ? ['', 'Learning Recommendations:', ...recommendations.map((item: string) => `- ${item}`)] : []),
   ];
   postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
   setStatus('Memory suggestions ready');
@@ -1356,7 +1472,11 @@ async function runShareIncidentReportFromWorkspace() {
   });
   if (!incidentId) return;
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
-  const timeline = buildIncidentTimelinePayload(incidentId, workspaceRoot);
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const timeline = buildIncidentTimelinePayload(incidentId, workspaceRoot, {
+    sloTarget: Number(cfg.get('runtimeSloTarget', 99.9)),
+    sloWindowHours: Number(cfg.get('runtimeSloWindowHours', 24)),
+  });
   const event = timeline.target || {};
   let report = [
     '# ErrPilot Incident Report',
@@ -2368,6 +2488,10 @@ function getSettingsSnapshot() {
     pilotEmbeddingModel: cfg.get('pilotEmbeddingModel', ''),
     pilotEmbeddingCacheTtlHours: cfg.get('pilotEmbeddingCacheTtlHours', 24),
     pilotEmbeddingCacheMax: cfg.get('pilotEmbeddingCacheMax', 400),
+    runtimeSloTarget: cfg.get('runtimeSloTarget', 99.9),
+    runtimeSloWindowHours: cfg.get('runtimeSloWindowHours', 24),
+    patchPreviewVerifyCommand: cfg.get('patchPreviewVerifyCommand', ''),
+    patchPreviewVerifyTimeout: cfg.get('patchPreviewVerifyTimeout', 300),
     cache: cfg.get('cache', true),
     cacheTtlHours: cfg.get('cacheTtlHours', 48),
     signatureCachePersist: cfg.get('signatureCachePersist', true),

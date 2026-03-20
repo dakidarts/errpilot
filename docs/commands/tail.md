@@ -20,6 +20,8 @@ The `tail` command displays recent runtime errors from the pilot store:
 - **Severity filtering** — Filter by critical/error/warning
 - **Source tracking** — See which service/file produced the error
 - **Auto-ingest** — Optionally ingest a log file before showing
+- **SLO burn signal** — Show workspace incident burn-rate status
+- **Live grouped feed** — Stream root-cause groups with confidence + one-line fixes
 
 Use `tail` to:
 - Quick-view recent runtime errors
@@ -75,15 +77,31 @@ errpilot tail --severity error --json
 
 ---
 
+### Live Grouped Feed
+
+```bash
+# Stream grouped incidents with AI enrichment + SLO signal
+errpilot tail app.log --live --ai --group root-cause --slo-target 99.9 --slo-window-hours 24
+```
+
+---
+
 ## Options
 
 | Option | Description | Default |
 |--------|-------------|---------|
+| `--live` | Follow a source file continuously | Disabled |
+| `--from-start` | In live mode, start from beginning of file | Disabled |
+| `--poll-interval <ms>` | Live polling interval | `1200` |
+| `--max-blocks <n>` | Max error blocks to ingest from source | `25` |
+| `--ai` | Enrich runtime events with AI root-cause grouping | Disabled |
+| `--group <mode>` | Live grouping mode (`none`, `root-cause`) | `none` |
+| `--slo-target <pct>` | SLO target used for burn-rate signal | `99.9` |
+| `--slo-window-hours <n>` | SLO lookback window in hours | `24` |
 | `--limit <n>` | Number of events to show | `20` |
 | `--severity <level>` | Filter by severity | All |
 | `--workspace <path>` | Workspace root | Current dir |
 | `--json` | Output structured JSON | Disabled |
-| `--no-header` | Skip header in output | Disabled |
 
 ---
 

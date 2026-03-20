@@ -21,6 +21,8 @@ The `timeline` command creates comprehensive incident timelines:
 - **Deploy correlation** — Link to git history
 - **Blast radius** — Affected files and severity
 - **Spike windows** — Identify occurrence clusters
+- **Impact score** — Severity-weighted incident intensity
+- **SLO burn signal** — Incident budget pressure against workspace target
 
 Use `timeline` to:
 - Build post-mortem documentation
@@ -44,26 +46,20 @@ errpilot timeline 1761234567890-ab12cd --json
 
 ---
 
-### With Deploy Correlation
+### Deploy Correlation (automatic)
 
 ```bash
-# Correlate with git history
-errpilot timeline 1761234567890-ab12cd --correlate-deploys
-
-# Custom deploy window
-errpilot timeline 1761234567890-ab12cd --correlate-deploys --deploy-window 24h
+# Timeline includes deploy hints from git history by default
+errpilot timeline 1761234567890-ab12cd
 ```
 
 ---
 
-### Custom Time Range
+### SLO Burn Tuning
 
 ```bash
-# Show specific time range
-errpilot timeline 1761234567890-ab12cd --since 2025-03-19T10:00:00 --until 2025-03-19T15:00:00
-
-# Last N hours
-errpilot timeline 1761234567890-ab12cd --since 2h
+# Tune SLO target/window for incident pressure
+errpilot timeline 1761234567890-ab12cd --slo-target 99.95 --slo-window-hours 12
 ```
 
 ---
@@ -73,13 +69,9 @@ errpilot timeline 1761234567890-ab12cd --since 2h
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--workspace <path>` | Workspace root | Current dir |
+| `--slo-target <pct>` | SLO target used for incident burn-rate signal | `99.9` |
+| `--slo-window-hours <n>` | Incident SLO lookback window in hours | `24` |
 | `--json` | Output structured JSON | Disabled |
-| `--correlate-deploys` | Correlate with git history | Disabled |
-| `--deploy-window <duration>` | Deploy correlation window | `24h` |
-| `--since <time>` | Start time (ISO or relative) | First occurrence |
-| `--until <time>` | End time (ISO or relative) | Last occurrence |
-| `--spike-threshold <n>` | Spike detection threshold | `3x` average |
-| `--no-blast-radius` | Skip blast radius section | Disabled |
 
 ---
 

@@ -330,6 +330,26 @@
           "type": "number",
           "default": 400,
           "description": "Maximum number of cached runtime embeddings."
+        },
+        "errpilot.runtimeSloTarget": {
+          "type": "number",
+          "default": 99.9,
+          "description": "SLO target (%) used to compute runtime incident burn-rate signals."
+        },
+        "errpilot.runtimeSloWindowHours": {
+          "type": "number",
+          "default": 24,
+          "description": "Lookback window (hours) for runtime SLO burn-rate calculations."
+        },
+        "errpilot.patchPreviewVerifyCommand": {
+          "type": "string",
+          "default": "",
+          "description": "Optional command run in patch preview verification mode (applies patch, validates, then rolls back)."
+        },
+        "errpilot.patchPreviewVerifyTimeout": {
+          "type": "number",
+          "default": 300,
+          "description": "Timeout in seconds for patch preview verification command."
         }
       }
     },

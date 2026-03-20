@@ -50,6 +50,9 @@ errpilot patch preview 1761234567890-ab12cd --rollback-plan
 
 # Full analysis
 errpilot patch preview 1761234567890-ab12cd --risk --rollback-plan
+
+# Preview + temporary validation (auto rollback)
+errpilot patch preview 1761234567890-ab12cd --risk --verify "npm test" --verify-timeout 300
 ```
 
 ---
@@ -96,6 +99,8 @@ errpilot patch validate 1761234567890-ab12cd --test "npm test"
 | `--workspace <path>` | Workspace root | Current dir |
 | `--risk` | Include diff risk hotspot summary | Disabled |
 | `--rollback-plan` | Include rollback plan | Disabled |
+| `--verify <command>` | Temporarily apply preview diff, run validation command, then rollback | Disabled |
+| `--verify-timeout <sec>` | Verification timeout in seconds | `300` |
 | `--provider <provider>` | Provider override | Configured |
 | `--model <model>` | Model override | Configured |
 | `--api-key <key>` | API key override | — |
@@ -226,6 +231,21 @@ errpilot patch preview 1761234567890-ab12cd --risk
 # - src/app.js: handleNullCheck (null handling)
 # 
 # Recommendation: Safe to apply
+```
+
+---
+
+### Preview with Verification
+
+```bash
+# Validate preview in-place then auto-rollback
+errpilot patch preview 1761234567890-ab12cd --risk --verify "npm test" --verify-timeout 300
+
+# Output includes:
+# 🧪 Verification
+# Command: npm test
+# Status: passed
+# Exit Code: 0
 ```
 
 ---

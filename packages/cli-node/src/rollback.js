@@ -17,8 +17,18 @@ export function getTouchedDiffPaths(diffBody = '') {
   return paths;
 }
 
-export function captureRollbackSnapshot(diffBody, baseDir = process.cwd()) {
-  const paths = getTouchedDiffPaths(diffBody);
+function normalizeCaptureInput(input) {
+  if (Array.isArray(input)) {
+    return input.map((item) => String(item || '').trim()).filter(Boolean);
+  }
+  return getTouchedDiffPaths(String(input || ''));
+}
+
+export function captureRollbackSnapshot(diffBodyOrPaths, baseDir = process.cwd()) {
+  if (baseDir && typeof baseDir === 'object' && !Array.isArray(baseDir)) {
+    baseDir = baseDir.baseDir || process.cwd();
+  }
+  const paths = normalizeCaptureInput(diffBodyOrPaths);
   return paths.map((relPath) => {
     const absPath = path.resolve(baseDir, relPath);
     if (!existsSync(absPath)) {

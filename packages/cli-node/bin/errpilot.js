@@ -39,6 +39,7 @@ import { buildDiffIntelligence, streamDiffCommentary } from '../src/diff-intel.j
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
 import { runEvalBench } from '../src/eval-bench.js';
 import { recordTeamMemory, searchSimilarFixes, getTeamMemoryStats } from '../src/team-memory.js';
+import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations } from '../src/runtime-intel.js';
 import {
   getPilotState,
   setPilotState,
@@ -883,7 +884,10 @@ function collectDeployHints({ firstSeen, lastSeen }) {
     .filter((item) => item.sha && item.subject);
 }
 
-function buildIncidentTimeline(incidentId, workspaceRoot = process.cwd()) {
+function buildIncidentTimeline(incidentId, workspaceRoot = process.cwd(), {
+  sloTarget = 99.9,
+  sloWindowHours = 24,
+} = {}) {
   const target = findIncidentEventById(incidentId, workspaceRoot);
   if (!target) {
     throw new Error(`Incident id not found: ${incidentId}`);
@@ -909,6 +913,16 @@ function buildIncidentTimeline(incidentId, workspaceRoot = process.cwd()) {
     if ((severityRank[event.severity] || 0) > (severityRank[highest] || 0)) highest = event.severity;
   }
   const deployHints = collectDeployHints({ firstSeen, lastSeen });
+  const impact = computeIncidentImpactScore({
+    occurrences: ordered.length,
+    highestSeverity: highest,
+    spikes,
+    blastRadius: { sources: sourceSet.size, files: locationSet.size },
+  });
+  const slo = computeRuntimeSloSignal(ordered, {
+    target: sloTarget,
+    windowHours: sloWindowHours,
+  });
   return {
     incidentId,
     firstSeen,
@@ -925,6 +939,8 @@ function buildIncidentTimeline(incidentId, workspaceRoot = process.cwd()) {
     },
     rootCause: target.rootCause || '',
     suggestion: target.suggestion || '',
+    impact,
+    slo,
     target,
   };
 }
@@ -940,6 +956,80 @@ function buildRollbackPlan(diffBody = '') {
       'If branch is dirty, restore only touched files from backup/snapshot.',
     ],
   };
+}
+
+function runPatchPreviewVerification({
+  diffBody = '',
+  verifyCommand = '',
+  verifyTimeoutSec = 300,
+  workspaceRoot = process.cwd(),
+} = {}) {
+  const command = String(verifyCommand || '').trim();
+  if (!command) {
+    return { enabled: false, status: 'skipped', reason: 'No verification command provided.' };
+  }
+  if (!String(diffBody || '').trim()) {
+    return { enabled: true, status: 'skipped', reason: 'No diff body generated for preview.' };
+  }
+
+  const timeoutMs = Math.max(1, Math.floor(Number(verifyTimeoutSec) || 300)) * 1000;
+  const touched = getTouchedDiffPaths(diffBody);
+  const rollbackState = captureRollbackSnapshot(touched, { baseDir: workspaceRoot });
+
+  let applyCheck = { ok: false, output: '', status: 'not-run' };
+  let validate = { ok: false, output: '', status: 'not-run', exitCode: null };
+  try {
+    const applyRun = spawnSync('git', ['apply', '--whitespace=nowarn', '-'], {
+      cwd: workspaceRoot,
+      input: `${String(diffBody || '').trim()}\n`,
+      encoding: 'utf8',
+    });
+    applyCheck = {
+      ok: applyRun.status === 0,
+      status: applyRun.status === 0 ? 'ok' : 'failed',
+      output: String(applyRun.stderr || applyRun.stdout || '').trim(),
+    };
+    if (applyRun.status !== 0) {
+      return {
+        enabled: true,
+        status: 'apply-failed',
+        verifyCommand: command,
+        timeoutSec: Math.floor(timeoutMs / 1000),
+        applyCheck,
+        validate,
+      };
+    }
+
+    const validateRun = spawnSync(command, {
+      shell: true,
+      cwd: workspaceRoot,
+      timeout: timeoutMs,
+      encoding: 'utf8',
+      maxBuffer: 1024 * 1024,
+    });
+    const timedOut = typeof validateRun.signal === 'string' && validateRun.signal.length > 0;
+    const status = timedOut
+      ? 'timeout'
+      : validateRun.status === 0
+        ? 'passed'
+        : 'failed';
+    validate = {
+      ok: validateRun.status === 0 && !timedOut,
+      status,
+      exitCode: validateRun.status,
+      output: String(validateRun.stdout || validateRun.stderr || '').trim(),
+    };
+    return {
+      enabled: true,
+      status,
+      verifyCommand: command,
+      timeoutSec: Math.floor(timeoutMs / 1000),
+      applyCheck,
+      validate,
+    };
+  } finally {
+    restoreRollbackSnapshot(rollbackState, { unstage: false });
+  }
 }
 
 function redactReportText(text = '', { redactEmails = false } = {}) {
@@ -2531,14 +2621,23 @@ const memoryCmd = program
 memoryCmd
   .command('stats')
   .description('Show team memory stats')
+  .option('--recommend', 'Include continuous learning recommendations')
   .option('--json', 'Output JSON')
   .action((options) => {
     const stats = getTeamMemoryStats({ rootDir: process.cwd() });
-    if (options.json) {
-      console.log(JSON.stringify(stats, null, 2));
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const recommendations = options.recommend
+      ? buildMemoryRecommendations({ stats, hits: [], query: '' })
+      : [];
+    if (jsonOut) {
+      console.log(JSON.stringify({ ...stats, recommendations }, null, 2));
       return;
     }
     console.log(`Entries: ${stats.total} • accepted: ${stats.accepted} • rejected: ${stats.rejected} • acceptance: ${Math.round(stats.acceptanceRate * 100)}%`);
+    if (recommendations.length) {
+      console.log(chalk.bold('\nLearning Recommendations'));
+      recommendations.forEach((item) => console.log(`- ${item}`));
+    }
   });
 
 memoryCmd
@@ -2549,7 +2648,7 @@ memoryCmd
   .action((queryParts, options) => {
     const query = queryParts.join(' ');
     const hits = searchSimilarFixes(query, { rootDir: process.cwd(), topK: Number(options.topK) || 5 });
-    if (options.json) {
+    if (Boolean(options.json || program.opts().json)) {
       console.log(JSON.stringify({ hits }, null, 2));
       return;
     }
@@ -2568,6 +2667,7 @@ memoryCmd
   .description('Suggest similar past fixes with acceptance hints')
   .requiredOption('--for <error>', 'Error text to match against team memory')
   .option('-k, --top-k <n>', 'Top K results', parseInt, 5)
+  .option('--recommend', 'Include continuous learning recommendations', true)
   .option('--json', 'Output JSON')
   .action((options) => {
     const query = String(options.for || '').trim();
@@ -2577,21 +2677,28 @@ memoryCmd
     const topK = Number(options.topK) || 5;
     const hits = searchSimilarFixes(query, { rootDir: process.cwd(), topK });
     const stats = getTeamMemoryStats({ rootDir: process.cwd() });
-    if (options.json) {
-      console.log(JSON.stringify({ query, stats, hits }, null, 2));
-      return;
-    }
-    if (!hits.length) {
-      console.log('No similar past fixes found.');
+    const recommendations = options.recommend
+      ? buildMemoryRecommendations({ query, hits, stats })
+      : [];
+    if (Boolean(options.json || program.opts().json)) {
+      console.log(JSON.stringify({ query, stats, hits, recommendations }, null, 2));
       return;
     }
     console.log(chalk.bold('\n🧠 Memory Suggestions'));
     console.log(`Query: ${query}`);
     console.log(`Team acceptance: ${Math.round((stats.acceptanceRate || 0) * 100)}% (${stats.accepted}/${stats.total || 0})`);
-    hits.forEach((item, idx) => {
-      console.log(`${idx + 1}. [${item.outcome}] score=${item.score} ${item.signature || '(no signature)'}`);
-      if (item.summary) console.log(chalk.dim(`   ${item.summary.slice(0, 180)}`));
-    });
+    if (!hits.length) {
+      console.log('No similar past fixes found.');
+    } else {
+      hits.forEach((item, idx) => {
+        console.log(`${idx + 1}. [${item.outcome}] score=${item.score} ${item.signature || '(no signature)'}`);
+        if (item.summary) console.log(chalk.dim(`   ${item.summary.slice(0, 180)}`));
+      });
+    }
+    if (recommendations.length) {
+      console.log(chalk.bold('\nLearning Recommendations'));
+      recommendations.forEach((item) => console.log(`- ${item}`));
+    }
   });
 
 memoryCmd
@@ -2627,6 +2734,8 @@ patchCmd
   .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
   .option('--risk', 'Include risk hotspot analysis')
   .option('--rollback-plan', 'Include rollback plan')
+  .option('--verify <command>', 'Temporarily apply preview diff, run a validation command, then rollback')
+  .option('--verify-timeout <sec>', 'Verification command timeout in seconds', parseInt, Number(getConfig('patchPreviewVerifyTimeout') || 300))
   .option('--provider <provider>', 'LLM provider')
   .option('--model <model>', 'LLM model')
   .option('--api-key <key>', 'Override API key')
@@ -2646,6 +2755,12 @@ patchCmd
     const diffBody = diff ? diff.split('\n').slice(1).join('\n').trim() : '';
     const risk = options.risk ? (diffBody ? buildDiffIntelligence(diffBody) : { summary: { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0 }, hotspots: [], hunks: [] }) : null;
     const rollback = options.rollbackPlan ? buildRollbackPlan(diffBody) : null;
+    const verify = runPatchPreviewVerification({
+      diffBody,
+      verifyCommand: options.verify || String(getConfig('patchPreviewVerifyCommand') || ''),
+      verifyTimeoutSec: options.verifyTimeout,
+      workspaceRoot,
+    });
     const payload = {
       incidentId,
       message: event.message,
@@ -2654,6 +2769,7 @@ patchCmd
       diff,
       risk,
       rollbackPlan: rollback,
+      verify,
     };
     if (options.json) {
       console.log(JSON.stringify(payload, null, 2));
@@ -2684,6 +2800,19 @@ patchCmd
       });
       if (rollback.files.length) {
         console.log(chalk.dim(`Touched files: ${rollback.files.join(', ')}`));
+      }
+    }
+    if (verify.enabled) {
+      console.log(chalk.bold('\n🧪 Verification'));
+      console.log(`Command: ${verify.verifyCommand}`);
+      console.log(`Status: ${verify.status}`);
+      if (verify.validate?.exitCode !== null && verify.validate?.exitCode !== undefined) {
+        console.log(`Exit Code: ${verify.validate.exitCode}`);
+      }
+      if (verify.validate?.output) {
+        console.log(chalk.dim(String(verify.validate.output).slice(0, 900)));
+      } else if (verify.applyCheck?.output) {
+        console.log(chalk.dim(String(verify.applyCheck.output).slice(0, 900)));
       }
     }
   });
@@ -5076,6 +5205,8 @@ program
   .option('--poll-interval <ms>', 'Polling interval for --live mode', parseInt, 1200)
   .option('--ai', 'Enrich streamed events with AI root-cause + one-line fix')
   .option('--group <mode>', 'Grouping mode: none|root-cause', 'none')
+  .option('--slo-target <pct>', 'SLO target percentage used for burn-rate signal', parseFloat, Number(getConfig('runtimeSloTarget') || 99.9))
+  .option('--slo-window-hours <n>', 'Lookback window (hours) for SLO signal', parseInt, Number(getConfig('runtimeSloWindowHours') || 24))
   .option('--json', 'Output structured JSON')
   .action(async (source, options) => {
     try {
@@ -5128,11 +5259,17 @@ program
                   workspaceRoot,
                   ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(options.ai) }),
                 });
+                const windowEvents = getRuntimeEvents({ workspaceRoot, limit: 5000 });
+                const sloSignal = computeRuntimeSloSignal(windowEvents, {
+                  target: options.sloTarget,
+                  windowHours: options.sloWindowHours,
+                });
                 if (options.group === 'root-cause') {
                   const clusters = getRuntimeClusterStats({ workspaceRoot, limit: Math.max(1, options.limit || 8) });
                   console.log('');
                   console.log(chalk.bold.white('  🔴 Live Root-Cause Feed'));
                   console.log(chalk.dim('  ─'.repeat(26)));
+                  console.log(chalk.dim(`  SLO ${sloSignal.targetPct}% • burn ${sloSignal.burnRate.toFixed(2)} • ${sloSignal.status}`));
                   for (const cluster of clusters) {
                     const hint = (cluster.suggestion || '').split('\n')[0] || 'No fix hint yet';
                     const confidence = runtimeIncidentConfidence(cluster);
@@ -5162,8 +5299,13 @@ program
         limit: options.limit || 20,
         severity: options.severity,
       });
+      const windowEvents = getRuntimeEvents({ workspaceRoot, limit: 5000 });
+      const sloSignal = computeRuntimeSloSignal(windowEvents, {
+        target: options.sloTarget,
+        windowHours: options.sloWindowHours,
+      });
       if (jsonOut) {
-        console.log(JSON.stringify({ workspaceRoot, count: events.length, events }, null, 2));
+        console.log(JSON.stringify({ workspaceRoot, count: events.length, events, slo: sloSignal }, null, 2));
         return;
       }
       if (events.length === 0) {
@@ -5173,6 +5315,7 @@ program
       console.log('');
       console.log(chalk.bold.white('  🛰 Runtime Tail'));
       console.log(chalk.dim('  ─'.repeat(22)));
+      console.log(chalk.dim(`  SLO ${sloSignal.targetPct}% • burn ${sloSignal.burnRate.toFixed(2)} • ${sloSignal.status} • sample ${sloSignal.sampleSize}`));
       for (const event of events) {
         const loc = event.location?.file ? ` (${event.location.file}:${event.location.line || '?'})` : '';
         console.log(`  ${runtimeSeverityIcon(event.severity)} [${event.severity}] ${event.message}${loc}`);
@@ -5189,12 +5332,17 @@ program
   .command('timeline <incidentId>')
   .description('Show incident timeline: first seen, spikes, deploy hints, and blast radius')
   .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--slo-target <pct>', 'SLO target percentage used for incident burn-rate signal', parseFloat, Number(getConfig('runtimeSloTarget') || 99.9))
+  .option('--slo-window-hours <n>', 'Lookback window (hours) for incident SLO signal', parseInt, Number(getConfig('runtimeSloWindowHours') || 24))
   .option('--json', 'Output structured JSON')
   .action((incidentId, options) => {
     try {
       const jsonOut = Boolean(options.json || program.opts().json);
       const workspaceRoot = path.resolve(options.workspace || process.cwd());
-      const timeline = buildIncidentTimeline(incidentId, workspaceRoot);
+      const timeline = buildIncidentTimeline(incidentId, workspaceRoot, {
+        sloTarget: options.sloTarget,
+        sloWindowHours: options.sloWindowHours,
+      });
       if (jsonOut) {
         console.log(JSON.stringify(timeline, null, 2));
         return;
@@ -5208,6 +5356,12 @@ program
       console.log(`  Occurrences: ${timeline.occurrences}`);
       console.log(`  Highest Severity: ${timeline.blastRadius.highestSeverity}`);
       console.log(`  Blast Radius: ${timeline.blastRadius.sources} source(s), ${timeline.blastRadius.files} file(s)`);
+      if (timeline.impact) {
+        console.log(`  Impact Score: ${timeline.impact.score} (${timeline.impact.level})`);
+      }
+      if (timeline.slo) {
+        console.log(`  SLO Burn: ${timeline.slo.burnRate} (target ${timeline.slo.targetPct}% • ${timeline.slo.status})`);
+      }
       if (timeline.spikes.length) {
         console.log('');
         console.log(chalk.bold('  Frequency Spikes'));

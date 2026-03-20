@@ -51,6 +51,10 @@ DEFAULTS: Dict[str, Any] = {
     "request_timeout": 30,
     "request_retries": 1,
     "retry_backoff": 0.4,
+    "runtime_slo_target": 99.9,
+    "runtime_slo_window_hours": 24,
+    "patch_preview_verify_command": "",
+    "patch_preview_verify_timeout": 300,
 }
 
 CONFIG_DIR = user_config_path("errpilot")

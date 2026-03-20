@@ -9,8 +9,8 @@
 ```bash
 errpilot memory stats
 errpilot memory search "cannot read property undefined"
+errpilot memory suggest --for "TypeError: undefined is not a function"
 errpilot memory record --signature "TypeError undefined" --outcome accepted --summary "added null guard"
-errpilot memory list --limit 20
 ```
 
 ---
@@ -25,6 +25,8 @@ The `memory` command manages team knowledge memory that:
 - **Improves suggestions** — Learn from historical fix patterns
 
 Memory entries are stored in `.errpilot/team-memory.json` and automatically consulted during fix generation to suggest similar past fixes.
+
+Current CLI surfaces: `stats`, `search`, `suggest`, and `record`.
 
 ---
 
@@ -104,6 +106,23 @@ errpilot memory search "async await error" --json
      Diff Preview:
      - return value.property;
      + return value?.property;
+```
+
+---
+
+### `errpilot memory suggest`
+
+Suggest similar fixes plus continuous-learning recommendations.
+
+```bash
+# Suggest from error text
+errpilot memory suggest --for "TypeError: undefined is not a function"
+
+# More candidates
+errpilot memory suggest --for "ECONNREFUSED redis" --top-k 8
+
+# Include recommendation payload in JSON
+errpilot memory suggest --for "timeout calling payments" --json
 ```
 
 ---
@@ -206,6 +225,7 @@ errpilot memory clear --yes
 
 | Option | Description | Default |
 |--------|-------------|---------|
+| `--recommend` | Include continuous-learning recommendations | Disabled |
 | `--json` | Output structured JSON | Disabled |
 
 ### Search Options
@@ -213,6 +233,15 @@ errpilot memory clear --yes
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--top-k <n>` | Number of results to return | `5` |
+| `--json` | Output structured JSON | Disabled |
+
+### Suggest Options
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--for <error>` | Error text to match against memory | **Required** |
+| `--top-k <n>` | Number of results to return | `5` |
+| `--recommend` | Include continuous-learning recommendations | Enabled |
 | `--json` | Output structured JSON | Disabled |
 
 ### Record Options

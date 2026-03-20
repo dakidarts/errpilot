@@ -275,6 +275,22 @@ const CONFIG_SCHEMA = {
       type: 'boolean',
       default: true,
     },
+    runtimeSloTarget: {
+      type: 'number',
+      default: 99.9,
+    },
+    runtimeSloWindowHours: {
+      type: 'number',
+      default: 24,
+    },
+    patchPreviewVerifyCommand: {
+      type: 'string',
+      default: '',
+    },
+    patchPreviewVerifyTimeout: {
+      type: 'number',
+      default: 300,
+    },
 };
 
 function createFallbackConfigStore() {

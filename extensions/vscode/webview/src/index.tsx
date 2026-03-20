@@ -913,6 +913,43 @@ const updateSetting = (key: string, value: any) => {
                   onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotEmbeddingCacheMax', value: Number(event.target.value) })}
                 />
               </label>
+              <label className="setting">
+                <span className="setting-label">Runtime SLO Target (%)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="50"
+                  max="99.999"
+                  value={state.settings?.runtimeSloTarget ?? 99.9}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'runtimeSloTarget', value: Number(event.target.value) })}
+                />
+              </label>
+              <label className="setting">
+                <span className="setting-label">Runtime SLO Window (h)</span>
+                <input
+                  type="number"
+                  min="1"
+                  value={state.settings?.runtimeSloWindowHours ?? 24}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'runtimeSloWindowHours', value: Number(event.target.value) })}
+                />
+              </label>
+              <label className="setting">
+                <span className="setting-label">Patch Verify Command</span>
+                <input
+                  type="text"
+                  value={String(state.settings?.patchPreviewVerifyCommand ?? '')}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'patchPreviewVerifyCommand', value: event.target.value })}
+                />
+              </label>
+              <label className="setting">
+                <span className="setting-label">Patch Verify Timeout (s)</span>
+                <input
+                  type="number"
+                  min="10"
+                  value={state.settings?.patchPreviewVerifyTimeout ?? 300}
+                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'patchPreviewVerifyTimeout', value: Number(event.target.value) })}
+                />
+              </label>
             </div>
             <div className="runtime-layout">
               <div className="runtime-list">
