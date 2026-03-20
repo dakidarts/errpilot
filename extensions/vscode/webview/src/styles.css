@@ -323,17 +323,16 @@ body {
 }
 
 .hint-wrap {
-  position: relative;
   display: inline-flex;
   align-items: center;
   margin-left: 4px;
 }
 
 .hint-card {
-  position: absolute;
-  left: calc(100% + 8px);
-  top: 50%;
-  transform: translateY(-50%) translateX(-4px);
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform: none;
   min-width: 220px;
   max-width: 320px;
   padding: 8px 10px;
@@ -346,14 +345,14 @@ body {
   line-height: 1.35;
   opacity: 0;
   pointer-events: none;
-  z-index: 40;
-  transition: opacity 0.12s ease, transform 0.12s ease;
+  z-index: 2000;
+  visibility: hidden;
+  transition: opacity 0.12s ease;
 }
 
-.hint-wrap:hover .hint-card,
-.hint-wrap:focus-within .hint-card {
+.hint-card.open {
   opacity: 1;
-  transform: translateY(-50%) translateX(0);
+  visibility: visible;
 }
 
 .hint-wrap:focus-within .hint {
@@ -368,26 +367,40 @@ body {
   top: 50%;
   width: 8px;
   height: 8px;
-  transform: translateY(-50%) rotate(45deg);
+  transform: rotate(45deg);
   background: var(--vscode-editorHoverWidget-background, var(--ep-surface));
+}
+
+.hint-card[data-side='right']::before {
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%) rotate(45deg);
   border-left: 1px solid var(--ep-border);
   border-bottom: 1px solid var(--ep-border);
 }
 
-@media (max-width: 980px) {
-  .hint-card {
-    left: auto;
-    right: calc(100% + 8px);
-  }
+.hint-card[data-side='left']::before {
+  right: -5px;
+  top: 50%;
+  transform: translateY(-50%) rotate(45deg);
+  border-right: 1px solid var(--ep-border);
+  border-top: 1px solid var(--ep-border);
+}
 
-  .hint-card::before {
-    left: auto;
-    right: -6px;
-    border-left: none;
-    border-bottom: none;
-    border-right: 1px solid var(--ep-border);
-    border-top: 1px solid var(--ep-border);
-  }
+.hint-card[data-side='top']::before {
+  left: 50%;
+  bottom: -5px;
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 1px solid var(--ep-border);
+  border-bottom: 1px solid var(--ep-border);
+}
+
+.hint-card[data-side='bottom']::before {
+  left: 50%;
+  top: -5px;
+  transform: translateX(-50%) rotate(45deg);
+  border-left: 1px solid var(--ep-border);
+  border-top: 1px solid var(--ep-border);
 }
 
 .link-chip {

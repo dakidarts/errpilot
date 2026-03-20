@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 declare function acquireVsCodeApi(): any;
@@ -1457,10 +1457,92 @@ const root = createRoot(document.getElementById('root')!);
 root.render(<App />);
 
 function renderHint(help: string, label = '?') {
+  return <Hint help={help} label={label} />;
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function Hint({ help, label = '?' }: { help: string; label?: string }) {
+  const triggerRef = useRef<HTMLSpanElement | null>(null);
+  const cardRef = useRef<HTMLSpanElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<{ top: number; left: number; side: 'right' | 'left' | 'top' | 'bottom' }>({
+    top: 0,
+    left: 0,
+    side: 'right',
+  });
+
+  const updatePosition = () => {
+    const trigger = triggerRef.current;
+    const card = cardRef.current;
+    if (!trigger || !card) return;
+    const margin = 8;
+    const gap = 10;
+    const triggerRect = trigger.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+
+    let side: 'right' | 'left' | 'top' | 'bottom' = 'right';
+    let left = triggerRect.right + gap;
+    let top = triggerRect.top + (triggerRect.height / 2) - (cardRect.height / 2);
+
+    if (left + cardRect.width + margin > viewportWidth) {
+      const candidateLeft = triggerRect.left - gap - cardRect.width;
+      if (candidateLeft >= margin) {
+        left = candidateLeft;
+        side = 'left';
+      } else {
+        const aboveTop = triggerRect.top - gap - cardRect.height;
+        if (aboveTop >= margin) {
+          top = aboveTop;
+          left = triggerRect.left + (triggerRect.width / 2) - (cardRect.width / 2);
+          side = 'top';
+        } else {
+          top = triggerRect.bottom + gap;
+          left = triggerRect.left + (triggerRect.width / 2) - (cardRect.width / 2);
+          side = 'bottom';
+        }
+      }
+    }
+
+    left = clamp(left, margin, viewportWidth - cardRect.width - margin);
+    top = clamp(top, margin, viewportHeight - cardRect.height - margin);
+    setPosition({ top, left, side });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const onReposition = () => updatePosition();
+    window.addEventListener('resize', onReposition);
+    window.addEventListener('scroll', onReposition, true);
+    return () => {
+      window.removeEventListener('resize', onReposition);
+      window.removeEventListener('scroll', onReposition, true);
+    };
+  }, [open]);
+
   return (
-    <span className="hint-wrap">
-      <span className="hint" tabIndex={0} aria-label={help}>{label}</span>
-      <span className="hint-card" role="tooltip">{help}</span>
+    <span
+      className="hint-wrap"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+    >
+      <span ref={triggerRef} className="hint" tabIndex={0} aria-label={help}>{label}</span>
+      <span
+        ref={cardRef}
+        className={`hint-card ${open ? 'open' : ''}`}
+        data-side={position.side}
+        style={{ top: `${position.top}px`, left: `${position.left}px` }}
+        role="tooltip"
+      >
+        {help}
+      </span>
     </span>
   );
 }

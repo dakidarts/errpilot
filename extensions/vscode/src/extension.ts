@@ -96,6 +96,7 @@ const runtimeLogLikeExtensions = new Set([
   '.journal',
 ]);
 const runtimeSourceLikeExtensions = new Set([
+  '.mdx',
   '.py',
   '.md',
   '.ts',
@@ -115,6 +116,10 @@ const runtimeSourceLikeExtensions = new Set([
   '.json',
   '.yml',
   '.yaml',
+]);
+const runtimeIgnoreLanguageIds = new Set([
+  'markdown',
+  'mdx',
 ]);
 const runtimeStrongErrorLinePattern = /(?:Traceback \(most recent call last\):|UnhandledPromiseRejection|panic:\s+\S|Segmentation fault|core dumped|assertion failed|out of memory|\b[A-Z][A-Za-z0-9_.]*(?:Exception|Error):\s+\S|^(?:\[[^\]]+\]\s*)?(?:ERROR|FATAL|CRITICAL)\b[:\s-]|^\d{4}-\d{2}-\d{2}[T ][\d:.+-]+.*\b(?:ERROR|FATAL|CRITICAL)\b)/i;
 const runtimeWarningLinePattern = /(?:^(?:\[[^\]]+\]\s*)?(?:WARN|WARNING)\b[:\s-]|\b(?:DeprecationWarning|UserWarning):\s+\S)/i;
@@ -800,9 +805,14 @@ function scanForErrors(document: vscode.TextDocument) {
   const extension = path.extname(document.fileName || '').toLowerCase();
   const languageId = (document.languageId || '').toLowerCase();
   const baseName = path.basename(document.fileName || '').toLowerCase();
+  if (runtimeIgnoreLanguageIds.has(languageId) || extension === '.md' || extension === '.mdx') {
+    diagnostics.set(document.uri, []);
+    return;
+  }
+  const hasLogLikeName = /\b(log|logs|runtime|trace|stacktrace|stderr|stdout|journal)\b/.test(baseName);
   const isLogLikeDocument = runtimeLogLikeLanguageIds.has(languageId)
     || runtimeLogLikeExtensions.has(extension)
-    || /\b(log|logs|runtime|trace|stacktrace|incident|crash|stderr|stdout|journal)\b/.test(baseName);
+    || (hasLogLikeName && !runtimeSourceLikeExtensions.has(extension));
   const requiresStrongRuntimeProof = !isLogLikeDocument && runtimeSourceLikeExtensions.has(extension);
   const maxLines = Math.min(document.lineCount, 5000);
   const diagnosticsList: vscode.Diagnostic[] = [];
@@ -830,8 +840,9 @@ function scanForErrors(document: vscode.TextDocument) {
     return;
   }
   if (requiresStrongRuntimeProof) {
-    const strongSignals = runtimeAnchors + (errorLikeCount >= 2 ? 1 : 0) + (warningLikeCount >= 2 ? 1 : 0);
-    if (strongSignals < 2) {
+    const hasStackContext = runtimeAnchors >= 2;
+    const hasRepeatedSignals = errorLikeCount >= 2 || warningLikeCount >= 2;
+    if (!(hasStackContext && hasRepeatedSignals)) {
       diagnostics.set(document.uri, []);
       return;
     }
