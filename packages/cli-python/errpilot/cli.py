@@ -418,6 +418,47 @@ def build_diff_intelligence(diff_body: str) -> dict:
     return {"summary": summary, "hunks": hunks[:120], "hotspots": hotspots[:120]}
 
 
+def try_guarded_autopatch(
+    diff_section: str,
+    workspace_root: Path,
+    validate_command: str,
+    max_changed_lines: int = 8,
+    apply_stage: bool = False,
+) -> dict:
+    if not diff_section:
+        return {"ok": False, "status": "no-diff", "message": "No diff generated."}
+    lines = diff_section.splitlines()
+    diff_body = "\n".join(lines[1:]).strip() if len(lines) > 1 else ""
+    if not diff_body:
+        return {"ok": False, "status": "no-diff", "message": "No diff body generated."}
+    changed = sum(1 for line in lines if (line.startswith("+") or line.startswith("-")) and not line.startswith("+++") and not line.startswith("---"))
+    cap = max(1, int(max_changed_lines or 8))
+    if changed > cap:
+        return {"ok": False, "status": "guard-skip", "message": f"Guard blocked auto-apply: {changed} changed lines exceeds cap {cap}."}
+    touched_paths = extract_diff_paths(diff_body or "")
+    rollback_state = capture_snapshot([Path(p) for p in touched_paths], workspace_root)
+    patch_path = Path(os.getenv("TMPDIR", "/tmp")) / f"errpilot-attach-{int(time.time() * 1000)}.patch"
+    patch_path.write_text(f"{diff_body}\n")
+    apply_run = subprocess.run(["git", "apply", str(patch_path)], cwd=str(workspace_root), capture_output=True, text=True)
+    if apply_run.returncode != 0:
+        if rollback_state:
+            restore_snapshot(rollback_state, unstage=bool(apply_stage))
+        return {"ok": False, "status": "apply-failed", "message": (apply_run.stderr or apply_run.stdout or "Patch apply failed.").strip()}
+    if validate_command:
+        validate_run = subprocess.run(validate_command, shell=True, cwd=str(workspace_root))
+        if validate_run.returncode != 0:
+            if rollback_state:
+                restore_snapshot(rollback_state, unstage=bool(apply_stage))
+            return {"ok": False, "status": "validate-failed", "message": f"Validation command failed: {validate_command}"}
+    return {
+        "ok": True,
+        "status": "applied",
+        "message": f"Patch applied{' and validation passed' if validate_command else ''}.",
+        "changedLines": changed,
+        "touched": touched_paths,
+    }
+
+
 def build_adapter_command(adapter: str, target: Optional[str], tail_lines: int = 500, follow: bool = False) -> list[str]:
     lines = max(1, int(tail_lines or 500))
     adapter = (adapter or "").lower()
@@ -493,6 +534,27 @@ def build_attach_command(pid: int, tail_lines: int = 200) -> Optional[dict]:
         return {
             "cmd": ["log", "stream", "--style", "compact", "--process", str(pid), "--level", "debug"],
             "label": "macos-log",
+        }
+    if system == "windows" and (command_exists("powershell") or command_exists("pwsh")):
+        shell = "pwsh" if command_exists("pwsh") else "powershell"
+        script = (
+            f"$pidTarget={int(pid)};"
+            "$last=0;"
+            "while($true){"
+            "$events=Get-WinEvent -LogName Application -MaxEvents 200 -ErrorAction SilentlyContinue | "
+            "Where-Object { (($_.ProcessId -eq $pidTarget) -or ($_.Message -match (\"pid[:= ]*\" + $pidTarget))) -and ($_.RecordId -gt $last) } | "
+            "Sort-Object RecordId;"
+            "foreach($e in $events){"
+            "$last=[Math]::Max($last,[int64]$e.RecordId);"
+            "$msg=($e.Message -replace \"[\\r\\n]+\",\" \").Trim();"
+            "Write-Output (\"{0} [{1}] {2}\" -f $e.TimeCreated.ToString(\"o\"), $e.LevelDisplayName, $msg);"
+            "}"
+            "Start-Sleep -Seconds 2;"
+            "}"
+        )
+        return {
+            "cmd": [shell, "-NoProfile", "-Command", script],
+            "label": "windows-eventlog",
         }
     return None
 
@@ -3113,6 +3175,10 @@ def attach(
     max_blocks: int = typer.Option(25, "--max-blocks"),
     ai: bool = typer.Option(False, "--ai"),
     auto_analyze: bool = typer.Option(True, "--auto-analyze/--no-auto-analyze"),
+    autopatch: bool = typer.Option(False, "--autopatch"),
+    validate: Optional[str] = typer.Option(None, "--validate"),
+    autopatch_max_lines: int = typer.Option(8, "--autopatch-max-lines"),
+    autopatch_max_attempts: int = typer.Option(2, "--autopatch-max-attempts"),
     group: str = typer.Option("root-cause", "--group"),
     provider: Optional[str] = typer.Option(None, "--provider", "-p"),
     model: Optional[str] = typer.Option(None, "--model", "-m"),
@@ -3121,6 +3187,7 @@ def attach(
     json_out: bool = typer.Option(False, "--json"),
 ):
     workspace_root = str(workspace.resolve())
+    workspace_path = workspace.resolve()
     candidates = list_workspace_process_candidates(workspace_root, limit=40)
     if list_only:
         payload = {"workspaceRoot": workspace_root, "candidates": candidates}
@@ -3138,6 +3205,8 @@ def attach(
     chosen_pid = int(pid or (candidates[0].get("pid") if candidates else 0) or 0)
     if not chosen_pid:
         raise typer.BadParameter("No process selected. Use `errpilot attach --list` then `--pid <n>`.")
+    if autopatch and not validate:
+        raise typer.BadParameter("`--autopatch` requires `--validate <command>` for guarded apply.")
     attach_spec = build_attach_command(chosen_pid, tail_lines=tail_lines)
     if not attach_spec:
         raise typer.BadParameter("No supported process-log attach backend found on this OS. Supported: Linux(journalctl), macOS(log stream).")
@@ -3159,6 +3228,7 @@ def attach(
         typer.echo(f"Attached to pid {chosen_pid} via {attach_spec.get('label')}. Listening for runtime incidents...")
 
     proc = subprocess.Popen(attach_spec.get("cmd") or [], cwd=workspace_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    autopatch_attempts: dict[str, int] = {}
     try:
         while True:
             line = proc.stdout.readline() if proc.stdout else ""
@@ -3203,6 +3273,37 @@ def attach(
                 workspace_root=workspace_root,
                 grouping_mode="semantic" if ai else "signature",
             )
+            if autopatch:
+                max_attempts = max(1, int(autopatch_max_attempts or 2))
+                for event in result.get("events") or []:
+                    key = str(event.get("fingerprint") or event.get("id") or "")
+                    used = int(autopatch_attempts.get(key, 0))
+                    if used >= max_attempts:
+                        continue
+                    autopatch_attempts[key] = used + 1
+                    try:
+                        fix_result = analyze_fix_detailed(str(event.get("block") or event.get("message") or ""), {
+                            "provider": provider,
+                            "model": model,
+                            "api_key": api_key,
+                            "base_url": base_url,
+                            "no_spinner": True,
+                        })
+                        diff_section = extract_diff(str(fix_result.get("raw") or ""))
+                        guarded = try_guarded_autopatch(
+                            diff_section,
+                            workspace_root=workspace_path,
+                            validate_command=str(validate or ""),
+                            max_changed_lines=autopatch_max_lines,
+                        )
+                        if not json_out:
+                            if guarded.get("ok"):
+                                typer.echo(f"✓ Autopatch applied for {key}: {guarded.get('message')}")
+                            else:
+                                typer.echo(f"Autopatch skipped for {key}: {guarded.get('message')}")
+                    except Exception as err:
+                        if not json_out:
+                            typer.echo(f"Autopatch analysis failed for {key}: {err}")
             if json_out:
                 typer.echo(json.dumps({"ingested": result.get("ingested", 0), "events": result.get("events") or []}, indent=2))
                 continue

@@ -36,6 +36,7 @@
     "onCommand:errpilot.memorySuggest",
     "onCommand:errpilot.shareIncident",
     "onCommand:errpilot.attachProcess",
+    "onCommand:errpilot.attachProcessAutopatch",
     "onCommand:errpilot.stopAttachProcess",
     "onCommand:errpilot.liveFix",
     "onCommand:errpilot.stopLiveFix"
@@ -481,6 +482,10 @@
       {
         "command": "errpilot.attachProcess",
         "title": "ErrPilot: Attach to Running Process"
+      },
+      {
+        "command": "errpilot.attachProcessAutopatch",
+        "title": "ErrPilot: Attach + Autopatch"
       },
       {
         "command": "errpilot.stopAttachProcess",

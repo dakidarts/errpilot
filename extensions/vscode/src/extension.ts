@@ -1436,6 +1436,28 @@ function buildAttachCommandForPid(pid: number, tailLines = 200): { cmd: string; 
       label: 'macos-log',
     };
   }
+  if (process.platform === 'win32') {
+    const script = [
+      `$pidTarget=${Number(pid)};`,
+      '$last=0;',
+      'while($true){',
+      '$events=Get-WinEvent -LogName Application -MaxEvents 200 -ErrorAction SilentlyContinue |',
+      'Where-Object { (($_.ProcessId -eq $pidTarget) -or ($_.Message -match ("pid[:= ]*" + $pidTarget))) -and ($_.RecordId -gt $last) } |',
+      'Sort-Object RecordId;',
+      'foreach($e in $events){',
+      '$last=[Math]::Max($last,[int64]$e.RecordId);',
+      '$msg=($e.Message -replace "[\\r\\n]+"," ").Trim();',
+      'Write-Output ("{0} [{1}] {2}" -f $e.TimeCreated.ToString("o"), $e.LevelDisplayName, $msg);',
+      '}',
+      'Start-Sleep -Seconds 2;',
+      '}',
+    ].join('');
+    return {
+      cmd: 'powershell',
+      args: ['-NoProfile', '-Command', script],
+      label: 'windows-eventlog',
+    };
+  }
   return null;
 }
 
@@ -1448,7 +1470,7 @@ function stopPilotAttachProcess() {
   liveAttachTargetPid = null;
 }
 
-async function runPilotAttachProcessFromWorkspace() {
+async function runPilotAttachProcessFromWorkspace(options: { autoPatch?: boolean } = {}) {
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
   const candidates = listAttachableWorkspaceProcesses(workspaceRoot, 40);
   if (!candidates.length) {
@@ -1487,6 +1509,14 @@ async function runPilotAttachProcessFromWorkspace() {
   setStatus(`Attach: pid ${pick.pid} (${attachSpec.label})`);
 
   const semantic = getPilotSemanticOptions();
+  const autoPatchSeen = new Map<string, number>();
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const validateCommand = String(cfg.get<string>('selfHealValidateCommand', '') || '').trim();
+  const autoPatchMaxLines = 8;
+  const autoPatchEnabled = Boolean(options.autoPatch);
+  if (autoPatchEnabled && !validateCommand) {
+    void vscode.window.showWarningMessage('Attach autopatch requires errpilot.selfHealValidateCommand.');
+  }
   liveAttachProcess = spawn(attachSpec.cmd, attachSpec.args, {
     cwd: workspaceRoot,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -1546,6 +1576,40 @@ async function runPilotAttachProcessFromWorkspace() {
         embeddingMergeThreshold: semantic.embeddingMergeThreshold,
       },
     });
+    if (autoPatchEnabled && validateCommand) {
+      for (const event of events.slice(0, 2)) {
+        const key = String(event.fingerprint || event.id || '');
+        const used = Number(autoPatchSeen.get(key) || 0);
+        if (used >= 2) continue;
+        autoPatchSeen.set(key, used + 1);
+        try {
+          const fixResult = await runErrpilotFix(event.block || event.message || '', workspaceRoot);
+          const diff = extractDiff(fixResult.raw || '');
+          if (!diff) continue;
+          const changed = countDiffChangedLines(diff);
+          if (changed > autoPatchMaxLines) {
+            postToOpenViews({ type: 'status', text: `Attach autopatch skipped (${key}): ${changed} lines exceeds cap ${autoPatchMaxLines}.` });
+            continue;
+          }
+          const { applied, snapshots } = applyDiffWithSnapshots(diff, workspaceRoot);
+          if (!applied) continue;
+          const validation = spawnSync(validateCommand, {
+            shell: true,
+            cwd: workspaceRoot,
+            encoding: 'utf8',
+            stdio: 'inherit',
+          });
+          if (Number(validation.status) !== 0) {
+            restoreSnapshots(snapshots);
+            postToOpenViews({ type: 'status', text: `Attach autopatch rollback (${key}): validation failed.` });
+            continue;
+          }
+          postToOpenViews({ type: 'status', text: `Attach autopatch applied (${key}) and validated.` });
+        } catch {
+          // Best effort autopatch path.
+        }
+      }
+    }
     const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 8 });
     const lines = [
       `Attach Feed: pid ${liveAttachTargetPid} (${attachSpec.label})`,
@@ -1937,6 +2001,9 @@ class ErrPilotPanel {
       if (message?.type === 'action:attachProcess') {
         void vscode.commands.executeCommand('errpilot.attachProcess');
       }
+      if (message?.type === 'action:attachProcessAutopatch') {
+        void vscode.commands.executeCommand('errpilot.attachProcessAutopatch');
+      }
       if (message?.type === 'action:evalBench') {
         void runEvalBenchFromWorkspace();
       }
@@ -2076,6 +2143,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:attachProcess') {
         void vscode.commands.executeCommand('errpilot.attachProcess');
+      }
+      if (message?.type === 'action:attachProcessAutopatch') {
+        void vscode.commands.executeCommand('errpilot.attachProcessAutopatch');
       }
       if (message?.type === 'action:evalBench') {
         void runEvalBenchFromWorkspace();
@@ -2559,6 +2629,9 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:attachProcess') {
         void vscode.commands.executeCommand('errpilot.attachProcess');
+      }
+      if (message?.type === 'action:attachProcessAutopatch') {
+        void vscode.commands.executeCommand('errpilot.attachProcessAutopatch');
       }
       if (message?.type === 'action:pilotTail') {
         void vscode.commands.executeCommand('errpilot.pilotTail');
@@ -3993,6 +4066,12 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.attachProcess', async () => {
       await runPilotAttachProcessFromWorkspace();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.attachProcessAutopatch', async () => {
+      await runPilotAttachProcessFromWorkspace({ autoPatch: true });
     })
   );
 

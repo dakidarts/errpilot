@@ -288,6 +288,72 @@ function runtimeIncidentConfidence(item = {}) {
   return 0.7;
 }
 
+function tryGuardedAutoPatch(diffSection = '', {
+  workspaceRoot = process.cwd(),
+  validateCommand = '',
+  maxChangedLines = 8,
+  applyStage = false,
+} = {}) {
+  if (!diffSection) {
+    return { ok: false, status: 'no-diff', message: 'No diff generated.' };
+  }
+  const diffBody = diffSection.split('\n').slice(1).join('\n').trim();
+  if (!diffBody) {
+    return { ok: false, status: 'no-diff', message: 'No diff body generated.' };
+  }
+  const changed = countDiffChangedLines(diffSection);
+  if (changed > Math.max(1, Number(maxChangedLines) || 8)) {
+    return {
+      ok: false,
+      status: 'guard-skip',
+      message: `Guard blocked auto-apply: ${changed} changed lines exceeds cap ${maxChangedLines}.`,
+    };
+  }
+
+  const touched = getTouchedDiffPaths(diffBody);
+  const rollbackState = captureRollbackSnapshot(touched, { baseDir: workspaceRoot });
+  const patchPath = path.join(tmpdir(), `errpilot-attach-${Date.now()}.patch`);
+  writeFileSync(patchPath, `${diffBody}\n`, 'utf8');
+  const applyRun = spawnSync('git', ['apply', patchPath], { cwd: workspaceRoot, encoding: 'utf8' });
+  if (applyRun.status !== 0) {
+    if (rollbackState) {
+      restoreRollbackSnapshot(rollbackState, { baseDir: workspaceRoot, unstage: Boolean(applyStage) });
+    }
+    return {
+      ok: false,
+      status: 'apply-failed',
+      message: (applyRun.stderr || applyRun.stdout || 'Patch apply failed.').trim(),
+    };
+  }
+
+  if (validateCommand) {
+    const validateRun = spawnSync(validateCommand, {
+      shell: true,
+      cwd: workspaceRoot,
+      encoding: 'utf8',
+      stdio: 'inherit',
+    });
+    if (validateRun.status !== 0) {
+      if (rollbackState) {
+        restoreRollbackSnapshot(rollbackState, { baseDir: workspaceRoot, unstage: Boolean(applyStage) });
+      }
+      return {
+        ok: false,
+        status: 'validate-failed',
+        message: `Validation command failed: ${validateCommand}`,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    status: 'applied',
+    message: validateCommand ? `Patch applied and validation passed: ${validateCommand}` : 'Patch applied.',
+    changedLines: changed,
+    touched,
+  };
+}
+
 function loadKnownFromBaselineRef(baselineRef) {
   if (!baselineRef) return new Set();
   const result = spawnSync('git', ['show', `${baselineRef}:.errpilot/runtime-store.json`], { encoding: 'utf8' });
@@ -441,6 +507,29 @@ function buildAttachCommand(pid, { tailLines = 200 } = {}) {
       cmd: 'log',
       args: ['stream', '--style', 'compact', '--process', String(pid), '--level', 'debug'],
       label: 'macos-log',
+    };
+  }
+  if (platform === 'win32' && (commandExists('powershell') || commandExists('pwsh'))) {
+    const shell = commandExists('pwsh') ? 'pwsh' : 'powershell';
+    const script = [
+      `$pidTarget=${Number(pid)};`,
+      '$last=0;',
+      'while($true){',
+      '$events=Get-WinEvent -LogName Application -MaxEvents 200 -ErrorAction SilentlyContinue |',
+      'Where-Object { (($_.ProcessId -eq $pidTarget) -or ($_.Message -match ("pid[:= ]*" + $pidTarget))) -and ($_.RecordId -gt $last) } |',
+      'Sort-Object RecordId;',
+      'foreach($e in $events){',
+      '$last=[Math]::Max($last,[int64]$e.RecordId);',
+      '$msg=($e.Message -replace "[\\r\\n]+"," ").Trim();',
+      'Write-Output ("{0} [{1}] {2}" -f $e.TimeCreated.ToString("o"), $e.LevelDisplayName, $msg);',
+      '}',
+      'Start-Sleep -Seconds 2;',
+      '}',
+    ].join('');
+    return {
+      cmd: shell,
+      args: ['-NoProfile', '-Command', script],
+      label: 'windows-eventlog',
     };
   }
   return null;
@@ -4449,6 +4538,10 @@ program
   .option('--ai', 'Enable provider-backed enrichment + root-cause grouping')
   .option('--auto-analyze', 'Ask provider for per-incident root-cause/fix extraction', true)
   .option('--no-auto-analyze', 'Disable per-incident provider analysis')
+  .option('--autopatch', 'Guarded auto-apply patch loop for fresh incidents')
+  .option('--validate <command>', 'Validation command required for --autopatch (example: npm test)')
+  .option('--autopatch-max-lines <n>', 'Guardrail for max changed lines per autopatch', parseInt, 8)
+  .option('--autopatch-max-attempts <n>', 'Max autopatch attempts per incident fingerprint', parseInt, 2)
   .option('--group <mode>', 'Display mode: none|root-cause', 'root-cause')
   .option('--json', 'Output JSON')
   .action(async (options) => {
@@ -4480,6 +4573,9 @@ program
       if (!chosenPid) {
         throw new Error('No process selected. Use `errpilot attach --list` and retry with `--pid <n>`.');
       }
+      if (options.autopatch && !options.validate) {
+        throw new Error('`--autopatch` requires `--validate <command>` for guarded apply.');
+      }
       const attachSpec = buildAttachCommand(chosenPid, { tailLines: options.tailLines });
       if (!attachSpec) {
         throw new Error('No supported process-log attach backend found on this OS. Supported: Linux(journalctl), macOS(log stream).');
@@ -4509,6 +4605,7 @@ program
 
       let alive = true;
       let buffer = '';
+      const autopatchAttempts = new Map();
       const stop = () => {
         alive = false;
         try { child.kill('SIGTERM'); } catch { /* ignore */ }
@@ -4559,6 +4656,53 @@ program
           workspaceRoot,
           ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(options.ai) }),
         });
+
+        if (options.autopatch) {
+          const maxAttempts = Math.max(1, Number(options.autopatchMaxAttempts || 2));
+          for (const event of result.events) {
+            const key = String(event.fingerprint || event.id || '');
+            const used = Number(autopatchAttempts.get(key) || 0);
+            if (used >= maxAttempts) continue;
+            autopatchAttempts.set(key, used + 1);
+            try {
+              const fixResult = await analyzeFixDetailed(event.block || event.message || '', {
+                ...options,
+                noSpinner: true,
+              });
+              const diffSection = extractDiff(fixResult.raw || '');
+              const guarded = tryGuardedAutoPatch(diffSection, {
+                workspaceRoot,
+                validateCommand: String(options.validate || ''),
+                maxChangedLines: Number(options.autopatchMaxLines || 8),
+              });
+              if (!jsonOut) {
+                if (guarded.ok) formatSuccess(`Autopatch applied for ${key}: ${guarded.message}`);
+                else formatWarning(`Autopatch skipped for ${key}: ${guarded.message}`);
+              }
+              if (guarded.ok) {
+                try {
+                  recordFixOutcome(true);
+                  recordTeamMemory({
+                    signature: event.message || event.rootCause || key,
+                    outcome: 'accepted',
+                    summary: event.rootCause || '',
+                    language: detectLanguage(event.block || '').language || 'unknown',
+                    provider: options.provider || resolveProviderConfig(options).provider || 'unknown',
+                    model: options.model || resolveProviderConfig(options).model || 'unknown',
+                    diffPreview: String(diffSection || '').slice(0, 2800),
+                    tags: ['attach', 'autopatch', 'runtime'],
+                  }, { rootDir: workspaceRoot });
+                } catch {
+                  // Best effort metrics/memory capture.
+                }
+              }
+            } catch (error) {
+              if (!jsonOut) {
+                formatWarning(`Autopatch analysis failed for ${key}: ${error.message}`);
+              }
+            }
+          }
+        }
 
         if (jsonOut) {
           console.log(JSON.stringify({ ingested: result.ingested, events: result.events }, null, 2));
