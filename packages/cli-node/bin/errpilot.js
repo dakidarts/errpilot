@@ -4592,9 +4592,14 @@ program
       writeFileSync(outFile, report, 'utf8');
 
       let gistUrl = '';
+      let gistError = '';
       if (options.gist) {
         const gist = spawnSync('gh', ['gist', 'create', outFile, '-d', `ErrPilot incident ${incidentId}`], { encoding: 'utf8' });
-        if (gist.status === 0) gistUrl = String(gist.stdout || '').trim();
+        if (gist.status === 0) {
+          gistUrl = String(gist.stdout || '').trim();
+        } else {
+          gistError = String(gist.stderr || gist.stdout || 'Unable to publish gist.').trim();
+        }
       }
 
       const payload = {
@@ -4602,6 +4607,7 @@ program
         outFile,
         redacted: Boolean(options.redact),
         gist: gistUrl,
+        gistError,
       };
       if (jsonOut) {
         console.log(JSON.stringify(payload, null, 2));
@@ -4609,6 +4615,7 @@ program
       }
       formatSuccess(`Incident report exported: ${outFile}`);
       if (gistUrl) formatSuccess(`Gist: ${gistUrl}`);
+      if (options.gist && !gistUrl) formatWarning(`Gist publish failed: ${gistError || 'gh CLI not available.'}`);
     } catch (error) {
       formatError(error.message);
       process.exit(1);

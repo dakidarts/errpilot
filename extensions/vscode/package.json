@@ -28,8 +28,13 @@
     "onCommand:errpilot.runEvalBench",
     "onCommand:errpilot.pilotStart",
     "onCommand:errpilot.pilotTail",
+    "onCommand:errpilot.pilotTailLive",
     "onCommand:errpilot.pilotExplainLastError",
     "onCommand:errpilot.pilotCiCheck",
+    "onCommand:errpilot.timeline",
+    "onCommand:errpilot.patchPreview",
+    "onCommand:errpilot.memorySuggest",
+    "onCommand:errpilot.shareIncident",
     "onCommand:errpilot.liveFix",
     "onCommand:errpilot.stopLiveFix"
   ],
@@ -444,12 +449,32 @@
         "title": "ErrPilot: Pilot Tail"
       },
       {
+        "command": "errpilot.pilotTailLive",
+        "title": "ErrPilot: Pilot Tail Live Feed"
+      },
+      {
         "command": "errpilot.pilotExplainLastError",
         "title": "ErrPilot: Pilot Explain Last Error"
       },
       {
         "command": "errpilot.pilotCiCheck",
         "title": "ErrPilot: Pilot CI Check"
+      },
+      {
+        "command": "errpilot.timeline",
+        "title": "ErrPilot: Incident Timeline"
+      },
+      {
+        "command": "errpilot.patchPreview",
+        "title": "ErrPilot: Patch Preview"
+      },
+      {
+        "command": "errpilot.memorySuggest",
+        "title": "ErrPilot: Memory Suggest"
+      },
+      {
+        "command": "errpilot.shareIncident",
+        "title": "ErrPilot: Share Incident Report"
       }
     ]
   },

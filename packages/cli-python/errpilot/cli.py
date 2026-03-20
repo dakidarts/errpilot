@@ -345,6 +345,35 @@ def team_memory_stats(root_dir: Optional[Path] = None) -> dict:
     return {"total": total, "accepted": accepted, "rejected": rejected, "acceptanceRate": rate}
 
 
+def save_team_memory(data: dict, root_dir: Optional[Path] = None) -> None:
+    file = team_memory_path(root_dir)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(data, indent=2))
+
+
+def record_team_memory_entry(entry: dict, root_dir: Optional[Path] = None) -> dict:
+    data = load_team_memory(root_dir)
+    next_entry = {
+        "id": f"{int(time.time() * 1000)}-{os.urandom(3).hex()}",
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "signature": str(entry.get("signature") or ""),
+        "language": str(entry.get("language") or "unknown"),
+        "provider": str(entry.get("provider") or "unknown"),
+        "model": str(entry.get("model") or "unknown"),
+        "outcome": str(entry.get("outcome") or "accepted"),
+        "summary": str(entry.get("summary") or ""),
+        "diffPreview": str(entry.get("diffPreview") or "")[:3000],
+        "tags": [str(tag) for tag in (entry.get("tags") or [])],
+    }
+    entries = list(data.get("entries") or [])
+    entries.append(next_entry)
+    if len(entries) > 1200:
+        entries = entries[-1200:]
+    data["entries"] = entries
+    save_team_memory(data, root_dir)
+    return next_entry
+
+
 def build_diff_intelligence(diff_body: str) -> dict:
     lines = str(diff_body or "").splitlines()
     hunks = []
@@ -3314,17 +3343,22 @@ def share(
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(report)
     gist_url = ""
+    gist_error = ""
     if gist:
         run = subprocess.run(["gh", "gist", "create", str(out_file), "-d", f"ErrPilot incident {incident_id}"], capture_output=True, text=True)
         if run.returncode == 0:
             gist_url = (run.stdout or "").strip()
-    result = {"incidentId": incident_id, "outFile": str(out_file), "redacted": bool(redact), "gist": gist_url}
+        else:
+            gist_error = (run.stderr or run.stdout or "Unable to publish gist.").strip()
+    result = {"incidentId": incident_id, "outFile": str(out_file), "redacted": bool(redact), "gist": gist_url, "gistError": gist_error}
     if json_out:
         typer.echo(json.dumps(result, indent=2))
         return
     typer.echo(f"Incident report exported: {out_file}")
     if gist_url:
         typer.echo(f"Gist: {gist_url}")
+    elif gist:
+        typer.echo(f"Gist publish failed: {gist_error or 'gh CLI not available.'}")
 
 
 @patch_app.command("preview")
@@ -3418,6 +3452,55 @@ def memory_suggest(
         typer.echo(f"{idx + 1}. [{item.get('outcome', 'accepted')}] score={item.get('score', 0)} {item.get('signature') or '(no signature)'}")
         if item.get("summary"):
             typer.echo(f"   {str(item.get('summary'))[:180]}")
+
+
+@memory_app.command("stats")
+def memory_stats(json_out: bool = typer.Option(False, "--json")):
+    stats = team_memory_stats(root_dir=Path.cwd())
+    if json_out:
+        typer.echo(json.dumps(stats, indent=2))
+        return
+    typer.echo(f"Entries: {stats.get('total', 0)} • accepted: {stats.get('accepted', 0)} • rejected: {stats.get('rejected', 0)} • acceptance: {int(round(float(stats.get('acceptanceRate', 0)) * 100))}%")
+
+
+@memory_app.command("search")
+def memory_search(
+    query: list[str] = typer.Argument(...),
+    top_k: int = typer.Option(5, "--top-k", "-k"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    text = " ".join(query).strip()
+    hits = search_similar_fixes(text, root_dir=Path.cwd(), top_k=top_k)
+    if json_out:
+        typer.echo(json.dumps({"hits": hits}, indent=2))
+        return
+    if not hits:
+        typer.echo("No similar fixes found.")
+        return
+    for idx, item in enumerate(hits):
+        typer.echo(f"{idx + 1}. [{item.get('outcome', 'accepted')}] score={item.get('score', 0)} {item.get('signature') or '(no signature)'}")
+        if item.get("summary"):
+            typer.echo(f"   {str(item.get('summary'))[:140]}")
+
+
+@memory_app.command("record")
+def memory_record(
+    signature: str = typer.Option(..., "--signature"),
+    outcome: str = typer.Option(..., "--outcome"),
+    summary: str = typer.Option("", "--summary"),
+    language: str = typer.Option("unknown", "--language"),
+    provider: str = typer.Option("unknown", "--provider"),
+    model: str = typer.Option("unknown", "--model"),
+):
+    entry = record_team_memory_entry({
+        "signature": signature,
+        "outcome": outcome,
+        "summary": summary,
+        "language": language,
+        "provider": provider,
+        "model": model,
+    }, root_dir=Path.cwd())
+    typer.echo(f"Recorded memory entry {entry.get('id')}")
 
 
 @app.command("ci-check")
