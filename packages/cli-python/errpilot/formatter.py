@@ -104,18 +104,20 @@ def render_banner(theme: str = "neon", version: str = "", custom_themes: Dict[st
         ".%%%%....%%%%%...%%%%%...%%%%%.....%%....%%......%%..%%....%%...",
         ".%%......%%..%%..%%..%%..%%........%%....%%......%%..%%....%%...",
         ".%%%%%%..%%..%%..%%..%%..%%......%%%%%%..%%%%%%...%%%%.....%%...",
-        "................................................................",
+        ".....................https://errpilot.com.......................",
     ]
     line = "─" * 64
-    console.print(f"[{palette['muted']}]{line}[/]")
+    console.print("", highlight=False)
+    console.print(f"[{palette['muted']}]{line}[/]", highlight=False)
     for row in art:
-        console.print(f"[{palette['primary']}]{row}[/]")
-    console.print(f"[{palette['accent']}]  🚀 Self-healing runtime incident responder with guarded fixes[/]")
-    console.print(f"[{palette['success']}]  ✨ Most used: python app.py 2>&1 | errpilot[/]")
-    console.print(f"[{palette['accent']}]  ERRPILOT — Your Self-healing runtime incident responder.[/]")
+        console.print(f"[{palette['primary']}]{row}[/]", highlight=False)
+    console.print(f"[{palette['accent']}]  ✧ Detect, explain, and fix runtime errors — automatically.[/]", highlight=False)
+    console.print(f"[{palette['success']}]  ⚡︎Just Pilot It: python app.py 2>&1 | errpilot[/]", highlight=False)
+    console.print(f"[{palette['accent']}]  ERRPILOT — Your Self-healing runtime incident responder.[/]", highlight=False)
     suffix = f"v{version} • " if version else ""
-    console.print(f"[{palette['muted']}]  {suffix}https://github.com/dakidarts/errpilot[/]")
-    console.print(f"[{palette['muted']}]{line}[/]")
+    console.print(f"[{palette['muted']}]  {suffix}https://github.com/dakidarts/errpilot[/]", highlight=False)
+    console.print(f"[{palette['muted']}]{line}[/]", highlight=False)
+    console.print("", highlight=False)
 
 
 def format_stats(meta: dict) -> str:

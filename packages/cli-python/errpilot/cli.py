@@ -10,7 +10,7 @@ import threading
 import time
 import re
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional, get_args, get_origin
 from urllib.request import urlopen, Request
 
 import typer
@@ -18,6 +18,7 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.table import Table
 from rich.console import Console
 from rich.text import Text
+from rich import box
 
 from .cache import clear_cache
 from .config import get_config, set_config, get_all_config, reset_config
@@ -67,20 +68,21 @@ from .pilot import (
 
 app = typer.Typer(
     add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"], "allow_extra_args": True},
     help="Self-healing runtime incident responder with autonomous analysis and guarded fixes.",
     epilog="Example: errpilot check build.log --severity critical",
 )
-config_app = typer.Typer(add_completion=False)
-providers_app = typer.Typer(add_completion=False)
-cache_app = typer.Typer(add_completion=False)
-themes_app = typer.Typer(add_completion=False)
-plugins_app = typer.Typer(add_completion=False)
-fix_app = typer.Typer(add_completion=False, invoke_without_command=True)
-prompts_app = typer.Typer(add_completion=False)
-prompts_cache_app = typer.Typer(add_completion=False)
-pilot_app = typer.Typer(add_completion=False)
-memory_app = typer.Typer(add_completion=False)
-patch_app = typer.Typer(add_completion=False)
+config_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+providers_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+cache_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+themes_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+plugins_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+fix_app = typer.Typer(add_completion=False, invoke_without_command=True, context_settings={"help_option_names": ["-h", "--help"]})
+prompts_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+prompts_cache_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+pilot_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+memory_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+patch_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
@@ -119,6 +121,425 @@ def should_animate(json_out: bool, raw: bool, compact: bool) -> bool:
     if os.getenv("GITHUB_ACTIONS") == "true":
         return False
     return sys.stdout.isatty()
+
+
+def render_default_intro() -> None:
+    custom_themes, custom_only = get_theme_config()
+    render_banner(get_config("theme"), __version__, custom_themes, custom_only)
+    view = Console()
+    title = Text("  ✦ ErrPilot", style="bold white")
+    title.append(" — Self-Healing Runtime Incident Responder", style="dim")
+    view.print("")
+    view.print(title)
+    view.print("")
+    view.print("  Usage:", style="white")
+    view.print("    errpilot \"TypeError: unsupported operand type(s)\"", style="cyan")
+    view.print("    python app.py 2>&1 | errpilot", style="cyan")
+    view.print("    errpilot run python app.py", style="cyan")
+    view.print("    errpilot check build.log --severity critical", style="cyan")
+    view.print("")
+    view.print("  Run errpilot --help or errpilot -h for more options", style="dim")
+    view.print("")
+
+
+def render_root_help() -> None:
+    view = Console()
+    custom_themes, custom_only = get_theme_config()
+    palette = get_theme(get_config("theme"), custom_themes, custom_only)
+    commands = [
+        ("analyze [error]", "Analyze a runtime error message (or piped input)"),
+        ("fix [OPTIONS] [LOG_FILE]", "Generate patched code and diff from an error log or project context"),
+        ("run <command...>", "Execute a command and analyze any errors"),
+        ("diagnose", "Run a quick environment and provider diagnostic"),
+        ("quickstart", "Run self-diagnostic and sample analysis"),
+        ("batch <inputs...>", "Analyze many errors from log files and summarize"),
+        ("check <inputs...>", "CI guardrails: fail if critical errors remain"),
+        ("attach", "Auto-attach to a running workspace process and analyze incidents"),
+        ("tail [source]", "Show recent runtime failures from pilot store or ingest a log source"),
+        ("explain [target]", "Explain the last runtime error (or event id) with fix guidance"),
+        ("incident <input>", "Ingest incident payload/log and generate reproducible failing-test-first plan"),
+        ("timeline <incidentId>", "Show incident timeline with spikes and blast radius"),
+        ("share <incidentId>", "Export redacted incident report + fix plan"),
+        ("ci-check <inputs...>", "Runtime-aware CI check for recurring incident patterns"),
+        ("metrics", "Show local provider/cache observability metrics"),
+        ("config", "Manage ErrPilot configuration"),
+        ("providers", "List and inspect supported providers"),
+        ("cache", "Manage response cache"),
+        ("themes", "Manage color themes"),
+        ("plugins", "List available language plugins"),
+        ("prompts", "List and inspect prompt templates"),
+        ("pilot", "Runtime pilot mode for production-like error ingestion and triage"),
+        ("memory", "Team fix memory store and retrieval"),
+        ("patch", "Patch workflows for incident-driven preview and risk planning"),
+    ]
+    view.print("")
+    view.print(Text(" Usage: errpilot [options] [command] [error...]", style=palette["primary"]))
+    view.print("")
+    view.print(Text("  ✧ Your self-healing runtime incident responder.", style=palette["accent"]))
+    view.print(Text("  Pipe runtime signals or pass errors for autonomous triage and guarded fixes.", style=palette["muted"]))
+    view.print("")
+
+    option_table = Table(
+        show_header=False,
+        box=box.ROUNDED,
+        border_style=palette["accent"],
+        pad_edge=True,
+        expand=True,
+    )
+    option_table.add_column("option", style=palette["primary"], no_wrap=True, width=44)
+    option_table.add_column("description", style=palette["muted"])
+    option_table.add_row("-p, --provider <provider>", "LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)")
+    option_table.add_row("-m, --model <model>", "LLM model name")
+    option_table.add_row("--api-key <key>", "Override API key for the selected provider")
+    option_table.add_row("--base-url <url>", "Override API base URL for the selected provider")
+    option_table.add_row("--security", "Focus on defensive security hardening")
+    option_table.add_row("-v, --version", "output the version number")
+    option_table.add_row("--quickstart", "Run self-diagnostic and sample analysis")
+    option_table.add_row("--context <path...>", "Extra file(s) or project root for context")
+    option_table.add_row("--prompt <name>", "Force a prompt template name")
+    option_table.add_row("--mcp", "Enable MCP tool calling for extra context")
+    option_table.add_row("--rag", "Enable local RAG context from indexed docs/code")
+    option_table.add_row("--rag-top-k <n>", "Number of RAG citations to include")
+    option_table.add_row("--multi-agent", "Enable parallel triage lanes with consensus merge")
+    option_table.add_row("--no-calibrate-confidence", "Disable historical confidence calibration")
+    option_table.add_row("--no-skills", "Disable skills auto-detection context")
+    option_table.add_row("--context-lines <n>", "Max lines per snippet for context")
+    option_table.add_row("--context-max-files <n>", "Max files to include for context")
+    option_table.add_row("--context-max-bytes <bytes>", "Max file size (bytes) for full context")
+    option_table.add_row("--json", "Output structured JSON")
+    option_table.add_row("--raw", "Output raw LLM response without formatting")
+    option_table.add_row("--no-cache", "Disable response cache")
+    option_table.add_row("--cache-ttl <hours>", "Cache TTL in hours")
+    option_table.add_row("--no-redact", "Disable secret redaction")
+    option_table.add_row("--redact-emails", "Redact emails as well")
+    option_table.add_row("--no-color", "Disable color output")
+    option_table.add_row("--compact", "Compact output (minimal lines)")
+    option_table.add_row("--no-highlight", "Disable syntax highlighting")
+    option_table.add_row("--theme <name>", "Color theme (neon, mono, ocean)")
+    option_table.add_row("--ci", "Emit GitHub Actions annotations and set exit code")
+    option_table.add_row("--dry-run", "No-op (for CI smoke checks)")
+    option_table.add_row("--help, -h", "Show this message and exit.")
+
+    command_table = Table(
+        show_header=False,
+        box=box.ROUNDED,
+        border_style=palette["accent"],
+        pad_edge=True,
+        expand=True,
+    )
+    command_table.add_column("command", style=palette["primary"], no_wrap=True, width=38)
+    command_table.add_column("description", style=palette["muted"])
+    for name, desc in commands:
+        command_table.add_row(name, desc)
+
+    view.print(Text(" Options ", style=f"bold {palette['accent']}"))
+    view.print(option_table)
+    view.print(Text(" Commands ", style=f"bold {palette['accent']}"))
+    view.print(command_table)
+    view.print("")
+    view.print(Text(" Example: errpilot check build.log --severity critical", style=palette["muted"]))
+
+
+HELP_DESCRIPTIONS: dict[str, str] = {
+    "analyze": "Analyze a runtime error message (or piped input)",
+    "run": "Execute a command and analyze any errors",
+    "diagnose": "Run a quick environment and provider diagnostic",
+    "quickstart": "Run self-diagnostic and sample analysis",
+    "batch": "Analyze many errors from log files and summarize",
+    "check": "CI guardrails: fail if critical errors remain",
+    "attach": "Auto-attach to a running workspace process and analyze incidents",
+    "tail": "Show recent runtime failures from pilot store or ingest a log source",
+    "explain": "Explain the last runtime error (or event id) with fix guidance",
+    "incident": "Ingest incident payload/log and generate reproducible failing-test-first plan",
+    "timeline": "Show incident timeline with spikes and blast radius",
+    "share": "Export redacted incident report + fix plan",
+    "ci-check": "Runtime-aware CI check for recurring incident patterns",
+    "metrics": "Show local provider/cache observability metrics",
+    "config": "Manage ErrPilot configuration",
+    "providers": "List and inspect supported providers",
+    "cache": "Manage response cache",
+    "themes": "Manage color themes",
+    "plugins": "List available language plugins",
+    "fix": "Generate patched code and diff from an error log or project context",
+    "prompts": "List and inspect prompt templates",
+    "pilot": "Runtime pilot mode for production-like error ingestion and triage",
+    "memory": "Team fix memory store and retrieval",
+    "patch": "Patch workflows for incident-driven preview and risk planning",
+    "fix/pwd": "Analyze a codebase and generate a fix patch from selected files",
+    "pilot/start": "Start runtime ingestion from logs/stdin (optionally daemonized)",
+    "pilot/stop": "Stop pilot daemon/process for this workspace",
+    "pilot/status": "Show runtime pilot state and top grouped failures",
+    "pilot/import": "Ingest runtime logs from adapters: docker | journal | k8s",
+    "pilot/stream": "Live-stream adapter logs into pilot store (docker/journal/k8s follow mode)",
+    "pilot/watch": "Internal long-running watcher used by daemon mode",
+}
+
+HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
+    "provider": "LLM provider override",
+    "model": "LLM model name",
+    "api_key": "Override API key for selected provider",
+    "base_url": "Override API base URL for selected provider",
+    "security": "Focus on defensive security hardening",
+    "quickstart_flag": "Run self-diagnostic and sample analysis",
+    "context": "Extra file(s) or project root for context",
+    "prompt": "Force a prompt template name",
+    "log": "Error log file path",
+    "log_file": "Error log file path",
+    "incident_id": "Runtime incident/event id from pilot store",
+    "stdin": "Read error log from stdin",
+    "block": "Which error block to use (0-based)",
+    "max_blocks": "Max error blocks to detect",
+    "max_lines_per_block": "Max lines per error block",
+    "max_files": "Max files to include for patching",
+    "max_file_bytes": "Max file size for full context",
+    "full_file": "Always include full file content",
+    "snippet": "Always include snippets only",
+    "include": "Extra files to include as context",
+    "out": "Write output to a file",
+    "diff_only": "Only output diff section",
+    "code_only": "Only output patched code section",
+    "apply": "Apply generated diff to working tree",
+    "apply_check": "Validate diff applies cleanly without changes",
+    "apply_stage": "Auto-stage changes after applying diff",
+    "apply_backup": "Save diff to a file before apply",
+    "apply_rollback": "Revert applied changes if tests fail",
+    "tui": "Interactive full-screen fix review",
+    "test": "Run tests after patch generation",
+    "watch": "Watch and re-run on file changes",
+    "watch_interval": "Polling interval for watch mode",
+    "auto_apply_safe": "Auto-apply tiny diffs safely",
+    "auto_apply_max_lines": "Max changed lines for safe auto-apply",
+    "auto_iterate": "Enable iterative self-heal attempts",
+    "max_attempts": "Max self-heal attempts",
+    "validate": "Validation command for self-heal",
+    "timeout": "Request timeout (seconds)",
+    "retries": "Retry attempts for provider calls",
+    "retry_backoff": "Retry backoff multiplier",
+    "debug": "Show debug metadata",
+    "json_out": "Output structured JSON",
+    "raw": "Output raw LLM response without formatting",
+    "cache": "Toggle response cache",
+    "cache_ttl": "Cache TTL in hours",
+    "redact": "Toggle secret redaction",
+    "redact_emails": "Redact emails as well",
+    "no_color": "Disable color output",
+    "compact": "Compact output (minimal lines)",
+    "no_highlight": "Disable syntax highlighting",
+    "theme": "Color theme (neon, mono, ocean)",
+    "ci": "Emit CI annotations and set exit code",
+    "dry_run": "No-op (for CI smoke checks)",
+    "context_lines": "Max lines per snippet for context",
+    "context_max_files": "Max files to include for context",
+    "context_max_bytes": "Max file size (bytes) for full context",
+}
+
+def _fallback_description(name: str, path: list[str] | None = None, kind: str = "command") -> str:
+    target = "/".join((path or []) + [name]) if path else name
+    known = HELP_DESCRIPTIONS.get(target) or HELP_DESCRIPTIONS.get(name)
+    if known:
+        return known
+    label = name.replace("-", " ").strip()
+    if kind == "group":
+        return f"{label.capitalize()} command group"
+    return f"Run {label} command"
+
+
+def _command_name(info: Any) -> str:
+    if getattr(info, "name", None):
+        return str(info.name)
+    callback = getattr(info, "callback", None)
+    return str(getattr(callback, "__name__", "command")).replace("_", "-")
+
+
+def _find_group_info(typer_app: typer.Typer, name: str) -> Optional[Any]:
+    for group in typer_app.registered_groups:
+        if str(group.name) == name:
+            return group
+    return None
+
+
+def _find_command_info(typer_app: typer.Typer, name: str) -> Optional[Any]:
+    for command in typer_app.registered_commands:
+        if _command_name(command) == name:
+            return command
+    return None
+
+
+def _is_bool_annotation(annotation: Any) -> bool:
+    if isinstance(annotation, str):
+        norm = annotation.strip().lower()
+        return norm == "bool" or "bool" in norm
+    if annotation is bool:
+        return True
+    origin = get_origin(annotation)
+    if origin is None:
+        return False
+    return any(arg is bool for arg in get_args(annotation))
+
+
+def _is_list_annotation(annotation: Any) -> bool:
+    if isinstance(annotation, str):
+        norm = annotation.strip().lower()
+        return "list[" in norm or "tuple[" in norm or norm.startswith("list") or norm.startswith("tuple")
+    origin = get_origin(annotation)
+    if origin in (list, tuple):
+        return True
+    if origin is None:
+        return False
+    return any(get_origin(arg) in (list, tuple) or arg in (list, tuple) for arg in get_args(annotation))
+
+
+def _flags_label(option_info: Any, param_name: str, annotation: Any) -> str:
+    decls = list(option_info.param_decls or [])
+    if not decls:
+        decls = [f"--{param_name.replace('_', '-')}"]
+    shorts = [d for d in decls if d.startswith("-") and not d.startswith("--")]
+    longs = [d for d in decls if d.startswith("--")]
+    ordered = shorts + longs + [d for d in decls if d not in shorts and d not in longs]
+    label = ", ".join(ordered)
+    if "/" in label or _is_bool_annotation(annotation):
+        return label
+    if "<" in label and ">" in label:
+        return label
+    suffix = f"<{param_name.replace('_', '-')}{'...' if _is_list_annotation(annotation) else ''}>"
+    return f"{label} {suffix}"
+
+
+def _usage_for_path(path: list[str], callback: Optional[Any]) -> str:
+    base = "errpilot" if not path else f"errpilot {' '.join(path)}"
+    if callback is None:
+        return f"Usage: {base} [options] [command]"
+    import inspect
+    tokens = []
+    for parameter in inspect.signature(callback).parameters.values():
+        default = parameter.default
+        if type(default).__name__ != "ArgumentInfo":
+            continue
+        name = parameter.name.replace("_", "-")
+        required = getattr(default, "default", None) is ...
+        tokens.append(f"<{name}>" if required else f"<{name}>")
+    return f"Usage: {base} [options]{(' ' + ' '.join(tokens)) if tokens else ''}"
+
+
+def _rows_for_callback(callback: Optional[Any]) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    if callback is None:
+        return [], []
+    import inspect
+    option_rows: list[tuple[str, str]] = []
+    argument_rows: list[tuple[str, str]] = []
+    for parameter in inspect.signature(callback).parameters.values():
+        default = parameter.default
+        info_type = type(default).__name__
+        if info_type == "OptionInfo":
+            label = _flags_label(default, parameter.name, parameter.annotation)
+            desc = str(getattr(default, "help", "") or HELP_OPTION_DESCRIPTIONS.get(parameter.name, ""))
+            if not desc:
+                desc = f"{parameter.name.replace('_', ' ').capitalize()} option"
+            option_rows.append((label, desc))
+        elif info_type == "ArgumentInfo":
+            arg_name = parameter.name.replace("_", "-")
+            label = f"<{arg_name}>"
+            desc = str(getattr(default, "help", "") or "")
+            if not desc:
+                desc = f"{arg_name.replace('-', ' ').capitalize()} argument"
+            argument_rows.append((label, desc))
+    return option_rows, argument_rows
+
+
+def _subcommand_rows(typer_app: typer.Typer, path: list[str]) -> list[tuple[str, str]]:
+    rows: list[tuple[str, str]] = []
+    for group in typer_app.registered_groups:
+        name = str(group.name)
+        rows.append((name, _fallback_description(name, path, kind="group")))
+    for command in typer_app.registered_commands:
+        name = _command_name(command)
+        rows.append((name, _fallback_description(name, path, kind="command")))
+    rows.sort(key=lambda item: item[0])
+    return rows
+
+
+def _get_typer_callback(typer_app: typer.Typer) -> Optional[Any]:
+    registered = getattr(typer_app, "registered_callback", None)
+    if registered is None:
+        return None
+    if callable(registered):
+        return registered
+    callback = getattr(registered, "callback", None)
+    if callable(callback):
+        return callback
+    return None
+
+
+def render_command_help(path: list[str], target_app: typer.Typer, callback: Optional[Any]) -> None:
+    custom_themes, custom_only = get_theme_config()
+    palette = get_theme(get_config("theme"), custom_themes, custom_only)
+    view = Console()
+    usage = _usage_for_path(path, callback)
+    description_key = "/".join(path) if path else ""
+    description = HELP_DESCRIPTIONS.get(description_key, "")
+    if not description and path:
+        description = _fallback_description(path[-1], path[:-1], kind="group" if callback is None else "command")
+    option_rows, argument_rows = _rows_for_callback(callback)
+    option_rows.append(("--help, -h", "Show this message and exit."))
+    sub_rows = _subcommand_rows(target_app, path) if callback is None else []
+
+    view.print("")
+    view.print(Text(f" {usage}", style=palette["primary"]))
+    if description:
+        view.print("")
+        view.print(Text(f" {description}", style=palette["accent"]))
+    if option_rows:
+        view.print(Text(" Options ", style=f"bold {palette['accent']}"))
+        option_table = Table(show_header=False, box=box.ROUNDED, border_style=palette["accent"], pad_edge=True, expand=True)
+        option_table.add_column("option", style=palette["primary"], no_wrap=True, width=46)
+        option_table.add_column("description", style=palette["muted"])
+        for left, right in option_rows:
+            option_table.add_row(Text(left), right)
+        view.print(option_table)
+    if argument_rows:
+        view.print(Text(" Arguments ", style=f"bold {palette['accent']}"))
+        arg_table = Table(show_header=False, box=box.ROUNDED, border_style=palette["accent"], pad_edge=True, expand=True)
+        arg_table.add_column("argument", style=palette["primary"], no_wrap=True, width=28)
+        arg_table.add_column("description", style=palette["muted"])
+        for left, right in argument_rows:
+            arg_table.add_row(Text(left), right)
+        view.print(arg_table)
+    if sub_rows:
+        view.print(Text(" Commands ", style=f"bold {palette['accent']}"))
+        cmd_table = Table(show_header=False, box=box.ROUNDED, border_style=palette["accent"], pad_edge=True, expand=True)
+        cmd_table.add_column("command", style=palette["primary"], no_wrap=True, width=28)
+        cmd_table.add_column("description", style=palette["muted"])
+        for left, right in sub_rows:
+            cmd_table.add_row(left, right)
+        view.print(cmd_table)
+
+
+def resolve_help_target(argv: list[str]) -> tuple[list[str], typer.Typer, Optional[Any]]:
+    tokens = [token for token in argv if token not in ("-h", "--help")]
+    path: list[str] = []
+    current_app = app
+    callback: Optional[Any] = None
+    idx = 0
+    while idx < len(tokens):
+        token = tokens[idx]
+        if token.startswith("-"):
+            idx += 1
+            continue
+        group_info = _find_group_info(current_app, token)
+        if group_info is not None:
+            path.append(token)
+            current_app = group_info.typer_instance
+            callback = _get_typer_callback(current_app)
+            idx += 1
+            continue
+        command_info = _find_command_info(current_app, token)
+        if command_info is not None:
+            path.append(token)
+            callback = getattr(command_info, "callback", None)
+        break
+    if not path:
+        callback = _get_typer_callback(app)
+    return path, current_app, callback
 
 
 def apply_color_setting(no_color: bool) -> None:
@@ -4013,8 +4434,36 @@ def metrics(
         typer.echo("Metrics cleared.")
 
 
-@app.callback(invoke_without_command=True)
-def main(ctx: typer.Context, quickstart_flag: bool = typer.Option(False, "--quickstart")):
+@app.callback(
+    invoke_without_command=True,
+    context_settings={"allow_extra_args": True},
+)
+def main(
+    ctx: typer.Context,
+    quickstart_flag: bool = typer.Option(False, "--quickstart"),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    context: Optional[list[str]] = typer.Option(None, "--context"),
+    context_lines: int = typer.Option(80, "--context-lines"),
+    context_max_files: int = typer.Option(4, "--context-max-files"),
+    context_max_bytes: int = typer.Option(200000, "--context-max-bytes"),
+    json_out: bool = typer.Option(False, "--json"),
+    raw: bool = typer.Option(False, "--raw"),
+    compact: bool = typer.Option(False, "--compact"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    cache: bool = typer.Option(True, "--cache/--no-cache"),
+    cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    prompt: Optional[str] = typer.Option(None, "--prompt"),
+    redact: bool = typer.Option(True, "--redact/--no-redact"),
+    redact_emails: bool = typer.Option(False, "--redact-emails"),
+    no_color: bool = typer.Option(False, "--no-color"),
+    no_highlight: bool = typer.Option(False, "--no-highlight"),
+    security: bool = typer.Option(False, "--security"),
+    ci: bool = typer.Option(False, "--ci"),
+    theme: Optional[str] = typer.Option(None, "--theme"),
+):
     try:
         list_prompt_template_meta()
     except Exception:
@@ -4025,11 +4474,44 @@ def main(ctx: typer.Context, quickstart_flag: bool = typer.Option(False, "--quic
     if ctx.invoked_subcommand is None:
         args = ctx.args
         if args:
-            analyze(" ".join(args))
+            analyze(
+                " ".join(args),
+                provider=provider,
+                model=model,
+                api_key=api_key,
+                base_url=base_url,
+                context=context,
+                context_lines=context_lines,
+                context_max_files=context_max_files,
+                context_max_bytes=context_max_bytes,
+                json_out=json_out,
+                raw=raw,
+                compact=compact,
+                dry_run=dry_run,
+                cache=cache,
+                cache_ttl=cache_ttl,
+                prompt=prompt,
+                redact=redact,
+                redact_emails=redact_emails,
+                no_color=no_color,
+                no_highlight=no_highlight,
+                security=security,
+                ci=ci,
+                theme=theme,
+            )
         else:
-            typer.echo("Use: errpilot analyze <error> or errpilot --help")
-            typer.echo("Example: errpilot check build.log --severity critical")
+            render_default_intro()
 
 
 if __name__ == "__main__":
+    if any(flag in sys.argv[1:] for flag in ("-h", "--help")):
+        path, target_app, callback = resolve_help_target(sys.argv[1:])
+        if path:
+            render_command_help(path, target_app, callback)
+        else:
+            render_root_help()
+        raise SystemExit(0)
+    if len(sys.argv) == 2 and sys.argv[1] in {"-v", "--version"}:
+        typer.echo(__version__)
+        raise SystemExit(0)
     app()

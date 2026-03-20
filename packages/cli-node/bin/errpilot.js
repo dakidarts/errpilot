@@ -83,12 +83,177 @@ function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
   console.log('');
   console.log(line);
   art.forEach((row) => console.log(chalk.hex(palette.primary)(row)));
-  console.log(chalk.hex(palette.accent)('  ✧ Self-healing runtime incident responder with autonomous intelligence'));
+  console.log(chalk.hex(palette.accent)('  ✧ Detect, explain, and fix runtime errors — automatically.'));
   console.log(chalk.hex(palette.success)('  ⚡︎Just Pilot It: python app.py 2>&1 | errpilot'));
   console.log(chalk.hex(palette.accent)('  ERRPILOT — Your Self-healing runtime incident responder.'));
   console.log(chalk.hex(palette.muted)(`  v${version} • https://github.com/dakidarts/errpilot`));
   console.log(line);
   console.log('');
+}
+
+function wrapText(text, width) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  if (!words.length) return [''];
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length > width && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function renderHelpBox(title, rows, { palette, leftWidth = 44 } = {}) {
+  const cols = Math.max(80, Number(process.stdout.columns || 100));
+  const safeLeft = Math.max(28, Math.min(leftWidth, cols - 28));
+  const rightWidth = Math.max(22, cols - safeLeft - 7);
+  const top = `╭${'─'.repeat(safeLeft + rightWidth + 5)}╮`;
+  const bottom = `╰${'─'.repeat(safeLeft + rightWidth + 5)}╯`;
+  console.log(chalk.hex(palette.accent)(` ${title} `));
+  console.log(chalk.hex(palette.accent)(top));
+  rows.forEach(([left, right]) => {
+    const wrapped = wrapText(right, rightWidth);
+    wrapped.forEach((line, idx) => {
+      const leftText = idx === 0 ? String(left || '') : '';
+      const leftPad = leftText.padEnd(safeLeft);
+      const rightPad = String(line || '').padEnd(rightWidth);
+      const row = [
+        chalk.hex(palette.accent)('│ '),
+        chalk.hex(palette.primary)(leftPad),
+        chalk.hex(palette.accent)(' │ '),
+        chalk.hex(palette.muted)(rightPad),
+        chalk.hex(palette.accent)(' │'),
+      ].join('');
+      console.log(row);
+    });
+  });
+  console.log(chalk.hex(palette.accent)(bottom));
+}
+
+function buildUsageFromCommand(cmd, pathParts = []) {
+  const usageTail = cmd.usage();
+  if (cmd === program) return 'Usage: errpilot [options] [command] [error...]';
+  const joined = ['errpilot', ...pathParts].join(' ');
+  return usageTail ? `Usage: ${joined} ${usageTail}` : `Usage: ${joined}`;
+}
+
+function optionsRowsFromCommand(cmd) {
+  return (cmd.options || [])
+    .filter((opt) => !opt.hidden)
+    .map((opt) => [opt.flags, opt.description || `${opt.flags} option`]);
+}
+
+function commandRowsFromCommand(cmd) {
+  return (cmd.commands || [])
+    .filter((child) => !child._hidden)
+    .map((child) => {
+      const name = child.name();
+      const description = (child.description && child.description()) || '';
+      return [name, description || `Run ${name} command`];
+    })
+    .sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+function renderCommandHelpView(cmd, { theme, customThemes, customThemesOnly, pathParts = [] } = {}) {
+  const palette = getThemePalette(theme, customThemes, customThemesOnly);
+  const optionRows = optionsRowsFromCommand(cmd);
+  const subcommandRows = commandRowsFromCommand(cmd);
+  const description = cmd.description() || (cmd === program ? '' : `Run ${(pathParts[pathParts.length - 1] || cmd.name())} command`);
+  const usage = buildUsageFromCommand(cmd, pathParts);
+
+  console.log('');
+  console.log(chalk.hex(palette.primary)(` ${usage}`));
+  console.log('');
+  if (description) {
+    console.log(chalk.hex(palette.accent)(` ${description}`));
+    console.log('');
+  }
+  if (optionRows.length) {
+    renderHelpBox('Options', optionRows, { palette, leftWidth: 46 });
+  }
+  if (subcommandRows.length) {
+    renderHelpBox('Commands', subcommandRows, { palette, leftWidth: 28 });
+  }
+  const aliases = cmd.aliases && cmd.aliases().length ? cmd.aliases() : [];
+  if (aliases.length) {
+    console.log('');
+    console.log(chalk.hex(palette.muted)(` Aliases: ${aliases.join(', ')}`));
+  }
+  console.log('');
+}
+
+function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
+  const palette = getThemePalette(theme, customThemes, customThemesOnly);
+  const optionRows = [
+    ['-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)'],
+    ['-m, --model <model>', 'LLM model name'],
+    ['--api-key <key>', 'Override API key for the selected provider'],
+    ['--base-url <url>', 'Override API base URL for the selected provider'],
+    ['--security', 'Focus on defensive security hardening'],
+    ['-v, --version', 'output the version number'],
+    ['--quickstart', 'Run self-diagnostic and sample analysis'],
+    ['--context <path...>', 'Extra file(s) or project root for context'],
+    ['--prompt <name>', 'Force a prompt template name'],
+    ['--mcp', 'Enable MCP tool calling for extra context'],
+    ['--rag', 'Enable local RAG context from indexed docs/code'],
+    ['--rag-top-k <n>', 'Number of RAG citations to include'],
+    ['--multi-agent', 'Enable parallel triage lanes with consensus merge'],
+    ['--no-calibrate-confidence', 'Disable historical confidence calibration'],
+    ['--no-skills', 'Disable skills auto-detection context'],
+    ['--context-lines <n>', 'Max lines per snippet for context'],
+    ['--context-max-files <n>', 'Max files to include for context'],
+    ['--context-max-bytes <bytes>', 'Max file size (bytes) for full context'],
+    ['--json', 'Output structured JSON'],
+    ['--raw', 'Output raw LLM response without formatting'],
+    ['--no-cache', 'Disable response cache'],
+    ['--cache-ttl <hours>', 'Cache TTL in hours'],
+    ['--no-redact', 'Disable secret redaction'],
+    ['--redact-emails', 'Redact emails as well'],
+    ['--no-color', 'Disable color output'],
+    ['--compact', 'Compact output (minimal lines)'],
+    ['--no-highlight', 'Disable syntax highlighting'],
+    ['--theme <name>', 'Color theme (neon, mono, ocean)'],
+    ['--ci', 'Emit GitHub Actions annotations and set exit code'],
+    ['--dry-run', 'No-op (for CI smoke checks)'],
+    ['-h, --help', 'display help for command'],
+  ];
+  const commandRows = program.commands
+    .map((cmd) => [cmd.name(), cmd.description() || ''])
+    .sort((a, b) => a[0].localeCompare(b[0]));
+
+  console.log('');
+  console.log(chalk.hex(palette.primary)(' Usage: errpilot [options] [command] [error...]'));
+  console.log('');
+  console.log(chalk.hex(palette.accent)('  ✧ Your self-healing runtime incident responder.'));
+  console.log(chalk.hex(palette.muted)('  Pipe runtime signals or pass errors for autonomous triage and guarded fixes.'));
+  console.log('');
+  renderHelpBox('Options', optionRows, { palette, leftWidth: 46 });
+  renderHelpBox('Commands', commandRows, { palette, leftWidth: 28 });
+  console.log('');
+  console.log(chalk.hex(palette.muted)(' Example: errpilot check build.log --severity critical'));
+  console.log('');
+}
+
+function resolveHelpTarget(argv = []) {
+  const hasHelpFlag = argv.includes('-h') || argv.includes('--help');
+  if (!hasHelpFlag) return null;
+  let current = program;
+  const pathParts = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (!token || token.startsWith('-')) continue;
+    const next = (current.commands || []).find((cmd) => cmd.name() === token || (cmd.aliases && cmd.aliases().includes(token)));
+    if (!next) continue;
+    current = next;
+    pathParts.push(next.name());
+  }
+  return { command: current, pathParts };
 }
 
 function warmPromptIndex() {
@@ -5533,4 +5698,24 @@ program.on('command:*', (operands) => {
 // ─── Parse & Run ─────────────────────────────────────────
 
 warmPromptIndex();
+const rootArgs = process.argv.slice(2);
+const helpTarget = resolveHelpTarget(rootArgs);
+if (helpTarget) {
+  if (rootArgs.includes('--no-color')) chalk.level = 0;
+  const customThemes = getConfig('customThemes') || {};
+  const customThemesOnly = getConfig('customThemesOnly') || false;
+  const themeArgIndex = rootArgs.findIndex((arg) => arg === '--theme');
+  const themeArg = themeArgIndex >= 0 ? rootArgs[themeArgIndex + 1] : '';
+  if (helpTarget.command === program) {
+    renderRootHelp({ theme: themeArg || getConfig('theme'), customThemes, customThemesOnly });
+  } else {
+    renderCommandHelpView(helpTarget.command, {
+      theme: themeArg || getConfig('theme'),
+      customThemes,
+      customThemesOnly,
+      pathParts: helpTarget.pathParts,
+    });
+  }
+  process.exit(0);
+}
 program.parse();
