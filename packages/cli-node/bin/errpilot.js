@@ -44,6 +44,7 @@ import {
   setPilotState,
   ingestRuntimeText,
   ingestRuntimeEvents,
+  enrichRuntimeEventsEmbeddings,
   analyzeRuntimeText,
   getRuntimeEvents,
   getLastRuntimeEvent,
@@ -290,6 +291,47 @@ async function applyAiSemanticGrouping(events = [], options = {}) {
     out.push(event);
   }
   return out;
+}
+
+function getSemanticThresholds(options = {}) {
+  return {
+    semanticMergeThreshold: Number(options.semanticMergeThreshold ?? 0.74),
+    lexicalMergeThreshold: Number(options.semanticLexicalThreshold ?? 0.62),
+    embeddingMergeThreshold: Number(options.semanticEmbeddingThreshold ?? 0.84),
+    cacheTtlHours: Number(options.embeddingCacheTtlHours ?? 24),
+    cacheMax: Number(options.embeddingCacheMax ?? 400),
+    embeddingModel: options.embeddingModel || '',
+    providerEmbeddings: options.providerEmbeddings !== false,
+  };
+}
+
+async function enrichSemanticEvents(events = [], options = {}, workspaceRoot = process.cwd()) {
+  if (!options.aiGroup || !Array.isArray(events) || events.length === 0) return events;
+  const providerConfig = resolveProviderConfig(options);
+  const thresholds = getSemanticThresholds(options);
+  return enrichRuntimeEventsEmbeddings(events, {
+    workspaceRoot,
+    providerConfig,
+    embeddingModel: thresholds.embeddingModel,
+    cacheTtlHours: thresholds.cacheTtlHours,
+    cacheMax: thresholds.cacheMax,
+    providerEmbeddings: thresholds.providerEmbeddings,
+    semanticMergeThreshold: thresholds.semanticMergeThreshold,
+    lexicalMergeThreshold: thresholds.lexicalMergeThreshold,
+    embeddingMergeThreshold: thresholds.embeddingMergeThreshold,
+  });
+}
+
+function buildSemanticIngestOptions(options = {}) {
+  const thresholds = getSemanticThresholds(options);
+  return {
+    groupingMode: options.aiGroup ? 'semantic' : 'signature',
+    semantic: {
+      semanticMergeThreshold: thresholds.semanticMergeThreshold,
+      lexicalMergeThreshold: thresholds.lexicalMergeThreshold,
+      embeddingMergeThreshold: thresholds.embeddingMergeThreshold,
+    },
+  };
 }
 
 function buildAdapterCommand(adapter, target, tailLines = 500, follow = false) {
@@ -3541,6 +3583,13 @@ pilotCmd
   .option('--max-blocks <n>', 'Max error blocks detected per ingest chunk', parseInt, 25)
   .option('--ai-group', 'Use provider-assisted semantic root-cause grouping for ingested events')
   .option('--ai-group-max-events <n>', 'Max ingested events per run to enrich via provider', parseInt, 6)
+  .option('--semantic-merge-threshold <n>', 'Semantic merge threshold (0-1)', parseFloat, 0.74)
+  .option('--semantic-lexical-threshold <n>', 'Lexical fallback merge threshold (0-1)', parseFloat, 0.62)
+  .option('--semantic-embedding-threshold <n>', 'Embedding similarity floor for merges (0-1)', parseFloat, 0.84)
+  .option('--provider-embeddings', 'Use provider embeddings for semantic grouping', true)
+  .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
+  .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
+  .option('--embedding-cache-max <n>', 'Embedding cache max entries', parseInt, 400)
   .option('--json', 'Output structured JSON')
   .action(async (sources, options) => {
     try {
@@ -3556,6 +3605,13 @@ pilotCmd
         if (options.fromStart) args.push('--from-start');
         if (options.aiGroup) args.push('--ai-group');
         if (options.aiGroupMaxEvents) args.push('--ai-group-max-events', String(options.aiGroupMaxEvents));
+        if (options.semanticMergeThreshold !== undefined) args.push('--semantic-merge-threshold', String(options.semanticMergeThreshold));
+        if (options.semanticLexicalThreshold !== undefined) args.push('--semantic-lexical-threshold', String(options.semanticLexicalThreshold));
+        if (options.semanticEmbeddingThreshold !== undefined) args.push('--semantic-embedding-threshold', String(options.semanticEmbeddingThreshold));
+        if (options.providerEmbeddings === false) args.push('--no-provider-embeddings');
+        if (options.embeddingModel) args.push('--embedding-model', String(options.embeddingModel));
+        if (options.embeddingCacheTtlHours !== undefined) args.push('--embedding-cache-ttl-hours', String(options.embeddingCacheTtlHours));
+        if (options.embeddingCacheMax !== undefined) args.push('--embedding-cache-max', String(options.embeddingCacheMax));
         const child = spawn(process.execPath, args, {
           cwd: workspaceRoot,
           detached: true,
@@ -3587,10 +3643,11 @@ pilotCmd
           });
           if (options.aiGroup) {
             events = await applyAiSemanticGrouping(events, options);
+            events = await enrichSemanticEvents(events, options, workspaceRoot);
           }
           const result = ingestRuntimeEvents(events, {
             workspaceRoot,
-            groupingMode: options.aiGroup ? 'semantic' : 'signature',
+            ...buildSemanticIngestOptions(options),
           });
           ingestedEvents.push(...result.events);
         }
@@ -3603,10 +3660,11 @@ pilotCmd
           });
           if (options.aiGroup) {
             events = await applyAiSemanticGrouping(events, options);
+            events = await enrichSemanticEvents(events, options, workspaceRoot);
           }
           const result = ingestRuntimeEvents(events, {
             workspaceRoot,
-            groupingMode: options.aiGroup ? 'semantic' : 'signature',
+            ...buildSemanticIngestOptions(options),
           });
           ingestedEvents.push(...result.events);
         }
@@ -3654,10 +3712,11 @@ pilotCmd
               });
               if (options.aiGroup) {
                 events = await applyAiSemanticGrouping(events, options);
+                events = await enrichSemanticEvents(events, options, workspaceRoot);
               }
               const result = ingestRuntimeEvents(events, {
                 workspaceRoot,
-                groupingMode: options.aiGroup ? 'semantic' : 'signature',
+                ...buildSemanticIngestOptions(options),
               });
               if (result.ingested > 0 && !jsonOut) {
                 for (const event of result.events) {
@@ -3700,6 +3759,13 @@ pilotCmd
   .option('--from-start', 'Read full files before tailing (default starts from end)')
   .option('--ai-group', 'Use provider-assisted semantic root-cause grouping for ingested events')
   .option('--ai-group-max-events <n>', 'Max ingested events per cycle to enrich via provider', parseInt, 3)
+  .option('--semantic-merge-threshold <n>', 'Semantic merge threshold (0-1)', parseFloat, 0.74)
+  .option('--semantic-lexical-threshold <n>', 'Lexical fallback merge threshold (0-1)', parseFloat, 0.62)
+  .option('--semantic-embedding-threshold <n>', 'Embedding similarity floor for merges (0-1)', parseFloat, 0.84)
+  .option('--provider-embeddings', 'Use provider embeddings for semantic grouping', true)
+  .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
+  .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
+  .option('--embedding-cache-max <n>', 'Embedding cache max entries', parseInt, 400)
   .option('--quiet', 'Suppress console output')
   .action(async (sources, options) => {
     const workspaceRoot = path.resolve(options.workspace || process.cwd());
@@ -3746,10 +3812,11 @@ pilotCmd
           });
           if (options.aiGroup) {
             events = await applyAiSemanticGrouping(events, options);
+            events = await enrichSemanticEvents(events, options, workspaceRoot);
           }
           const result = ingestRuntimeEvents(events, {
             workspaceRoot,
-            groupingMode: options.aiGroup ? 'semantic' : 'signature',
+            ...buildSemanticIngestOptions(options),
           });
           if (!options.quiet && result.ingested > 0) {
             for (const event of result.events) {
@@ -3856,6 +3923,13 @@ pilotCmd
   .option('--max-blocks <n>', 'Max error blocks detected per ingest run', parseInt, 50)
   .option('--ai-group', 'Use provider-assisted semantic root-cause grouping')
   .option('--ai-group-max-events <n>', 'Max ingested events to enrich', parseInt, 6)
+  .option('--semantic-merge-threshold <n>', 'Semantic merge threshold (0-1)', parseFloat, 0.74)
+  .option('--semantic-lexical-threshold <n>', 'Lexical fallback merge threshold (0-1)', parseFloat, 0.62)
+  .option('--semantic-embedding-threshold <n>', 'Embedding similarity floor for merges (0-1)', parseFloat, 0.84)
+  .option('--provider-embeddings', 'Use provider embeddings for semantic grouping', true)
+  .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
+  .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
+  .option('--embedding-cache-max <n>', 'Embedding cache max entries', parseInt, 400)
   .option('--json', 'Output structured JSON')
   .action(async (adapter, target, options) => {
     try {
@@ -3882,10 +3956,11 @@ pilotCmd
       });
       if (options.aiGroup) {
         events = await applyAiSemanticGrouping(events, options);
+        events = await enrichSemanticEvents(events, options, workspaceRoot);
       }
       const result = ingestRuntimeEvents(events, {
         workspaceRoot,
-        groupingMode: options.aiGroup ? 'semantic' : 'signature',
+        ...buildSemanticIngestOptions(options),
       });
       if (jsonOut) {
         console.log(JSON.stringify({
@@ -3912,6 +3987,13 @@ pilotCmd
   .option('--max-blocks <n>', 'Max error blocks detected per ingest chunk', parseInt, 25)
   .option('--ai-group', 'Use provider-assisted semantic root-cause grouping')
   .option('--ai-group-max-events <n>', 'Max events per chunk to enrich via provider', parseInt, 4)
+  .option('--semantic-merge-threshold <n>', 'Semantic merge threshold (0-1)', parseFloat, 0.74)
+  .option('--semantic-lexical-threshold <n>', 'Lexical fallback merge threshold (0-1)', parseFloat, 0.62)
+  .option('--semantic-embedding-threshold <n>', 'Embedding similarity floor for merges (0-1)', parseFloat, 0.84)
+  .option('--provider-embeddings', 'Use provider embeddings for semantic grouping', true)
+  .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
+  .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
+  .option('--embedding-cache-max <n>', 'Embedding cache max entries', parseInt, 400)
   .option('--json', 'Output structured JSON')
   .action(async (adapter, target, options) => {
     try {
@@ -3954,10 +4036,11 @@ pilotCmd
         });
         if (options.aiGroup) {
           events = await applyAiSemanticGrouping(events, options);
+          events = await enrichSemanticEvents(events, options, workspaceRoot);
         }
         const result = ingestRuntimeEvents(events, {
           workspaceRoot,
-          groupingMode: options.aiGroup ? 'semantic' : 'signature',
+          ...buildSemanticIngestOptions(options),
         });
         if (!jsonOut) {
           for (const event of result.events) {
@@ -4132,6 +4215,13 @@ program
   .option('--no-fail-known', 'Do not fail on recurring known fingerprints')
   .option('--ai-group', 'Use provider-assisted semantic root-cause grouping for recurring detection')
   .option('--ai-group-max-events <n>', 'Max failing blocks to enrich via provider', parseInt, 8)
+  .option('--semantic-merge-threshold <n>', 'Semantic merge threshold (0-1)', parseFloat, 0.74)
+  .option('--semantic-lexical-threshold <n>', 'Lexical fallback merge threshold (0-1)', parseFloat, 0.62)
+  .option('--semantic-embedding-threshold <n>', 'Embedding similarity floor for merges (0-1)', parseFloat, 0.84)
+  .option('--provider-embeddings', 'Use provider embeddings for semantic grouping', true)
+  .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
+  .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
+  .option('--embedding-cache-max <n>', 'Embedding cache max entries', parseInt, 400)
   .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
   .option('--json', 'Output JSON summary')
   .option('--ci', 'Emit GitHub Actions annotations')
@@ -4157,7 +4247,7 @@ program
         location: extractLocation(block),
       }));
       if (options.aiGroup) {
-        const enriched = await applyAiSemanticGrouping(
+        let enriched = await applyAiSemanticGrouping(
           events.map((event) => ({
             block: event.block,
             message: event.block.split('\n')[0] || 'Runtime error',
@@ -4169,13 +4259,16 @@ program
           })),
           options,
         );
+        enriched = await enrichSemanticEvents(enriched, options, workspaceRoot);
         events = events.map((event, idx) => {
           const rootCause = enriched[idx]?.rootCause || '';
-          const semanticKey = rootCause ? buildSemanticClusterKey(rootCause) : event.fingerprint;
+          const semanticBasis = rootCause || enriched[idx]?.message || event.block;
+          const semanticKey = semanticBasis ? buildSemanticClusterKey(semanticBasis) : event.fingerprint;
           return {
             ...event,
             rootCause,
             semanticKey,
+            semanticEmbedding: Array.isArray(enriched[idx]?.semanticEmbedding) ? enriched[idx].semanticEmbedding : undefined,
           };
         });
       }
@@ -4219,10 +4312,11 @@ program
           location: event.location,
           rootCause: event.rootCause || '',
           suggestion: '',
+          semanticEmbedding: event.semanticEmbedding,
         }));
         ingestRuntimeEvents(runtimeEvents, {
           workspaceRoot,
-          groupingMode: 'semantic',
+          ...buildSemanticIngestOptions(options),
         });
       } else {
         ingestRuntimeText(texts.join('\n\n'), {

@@ -29,6 +29,12 @@ Key options:
 - `--max-blocks <n>`: max error blocks per ingest chunk.
 - `--ai-group`: use provider-assisted semantic root-cause grouping.
 - `--ai-group-max-events <n>`: cap provider enrichment workload.
+- `--semantic-merge-threshold <n>`: merge threshold (0-1) for semantic clusters.
+- `--semantic-lexical-threshold <n>`: lexical fallback threshold when embeddings are weak/unavailable.
+- `--semantic-embedding-threshold <n>`: minimum embedding similarity for confident merge.
+- `--provider-embeddings` / `--no-provider-embeddings`: toggle provider embedding calls.
+- `--embedding-model <id>`: optional dedicated embedding model.
+- `--embedding-cache-ttl-hours <n>` and `--embedding-cache-max <n>`: tune on-disk embedding cache.
 
 ### `watch [sources...]`
 

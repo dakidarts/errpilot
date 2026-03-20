@@ -4,6 +4,154 @@ import { extractErrorBlocks } from './batch.js';
 import { extractLocation } from './ci.js';
 
 const MAX_EVENTS_DEFAULT = 500;
+const EMBEDDING_CACHE_DEFAULT_TTL_HOURS = 24;
+const EMBEDDING_CACHE_DEFAULT_MAX = 400;
+const SEMANTIC_MERGE_THRESHOLD_DEFAULT = 0.74;
+const SEMANTIC_LEXICAL_THRESHOLD_DEFAULT = 0.62;
+const SEMANTIC_EMBEDDING_THRESHOLD_DEFAULT = 0.84;
+
+function toFiniteNumber(value, fallback) {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function semanticNormalize(text = '') {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/\b\d+\b/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 500);
+}
+
+function semanticTokens(text = '') {
+  return semanticNormalize(text)
+    .replace(/[^a-z0-9_#\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function semanticTrigrams(text = '') {
+  const value = semanticNormalize(text).replace(/\s+/g, ' ');
+  const grams = new Set();
+  if (!value) return grams;
+  if (value.length < 3) {
+    grams.add(value);
+    return grams;
+  }
+  for (let i = 0; i <= value.length - 3; i += 1) {
+    grams.add(value.slice(i, i + 3));
+  }
+  return grams;
+}
+
+function jaccardSet(a, b) {
+  if (!a.size && !b.size) return 1;
+  if (!a.size || !b.size) return 0;
+  let intersection = 0;
+  for (const item of a) {
+    if (b.has(item)) intersection += 1;
+  }
+  const union = new Set([...a, ...b]).size;
+  return union > 0 ? intersection / union : 0;
+}
+
+function lexicalSimilarity(a = '', b = '') {
+  const tokenScore = jaccardSet(new Set(semanticTokens(a)), new Set(semanticTokens(b)));
+  const trigramScore = jaccardSet(semanticTrigrams(a), semanticTrigrams(b));
+  return Number((tokenScore * 0.65 + trigramScore * 0.35).toFixed(4));
+}
+
+function cosineSimilarity(vecA = [], vecB = []) {
+  if (!Array.isArray(vecA) || !Array.isArray(vecB) || vecA.length === 0 || vecB.length === 0) return null;
+  if (vecA.length !== vecB.length) return null;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < vecA.length; i += 1) {
+    const a = Number(vecA[i]) || 0;
+    const b = Number(vecB[i]) || 0;
+    dot += a * b;
+    normA += a * a;
+    normB += b * b;
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  if (!denom) return null;
+  return Number((dot / denom).toFixed(4));
+}
+
+function stableHash(input = '') {
+  const text = String(input || '');
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function buildEmbeddingCacheKey(providerConfig = {}, text = '', embeddingModel = '') {
+  const provider = providerConfig.provider || 'unknown';
+  const model = embeddingModel || providerConfig.model || 'default';
+  return `${provider}:${model}:${stableHash(semanticNormalize(text))}`;
+}
+
+function pruneEmbeddingCache(cache = {}, max = EMBEDDING_CACHE_DEFAULT_MAX) {
+  const keys = Object.keys(cache);
+  if (keys.length <= max) return cache;
+  const entries = keys
+    .map((key) => ({ key, ts: Number(cache[key]?.updatedAtTs || 0) }))
+    .sort((a, b) => a.ts - b.ts);
+  const next = { ...cache };
+  while (entries.length > max) {
+    const stale = entries.shift();
+    if (!stale) break;
+    delete next[stale.key];
+  }
+  return next;
+}
+
+async function fetchProviderEmbedding(text, { providerConfig = {}, embeddingModel } = {}) {
+  const normalized = semanticNormalize(text);
+  if (!normalized) return null;
+  const model = embeddingModel || providerConfig.model;
+  const type = providerConfig.type || providerConfig.provider;
+  try {
+    if (type === 'ollama') {
+      const host = String(providerConfig.host || 'http://localhost:11434').replace(/\/+$/g, '');
+      const res = await fetch(`${host}/api/embeddings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, prompt: normalized }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return Array.isArray(data?.embedding) ? data.embedding : null;
+    }
+
+    const base = type === 'lmstudio'
+      ? String(providerConfig.host || 'http://localhost:1234')
+      : String(providerConfig.baseUrl || '');
+    if (!base) return null;
+    const endpoint = `${base.replace(/\/+$/g, '')}/embeddings`;
+    const headers = { 'Content-Type': 'application/json' };
+    if (providerConfig.apiKey) {
+      headers.Authorization = `Bearer ${providerConfig.apiKey}`;
+    }
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ model, input: normalized }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (Array.isArray(data?.data) && Array.isArray(data.data[0]?.embedding)) return data.data[0].embedding;
+    if (Array.isArray(data?.embedding)) return data.embedding;
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 function getRuntimeStorePath(workspaceRoot = process.cwd()) {
   const root = path.resolve(workspaceRoot || process.cwd());
@@ -36,6 +184,7 @@ function getWorkspaceData(workspaceRoot = process.cwd()) {
     },
     events: normalizeEvents(data?.events, MAX_EVENTS_DEFAULT),
     clusters: data?.clusters || {},
+    embeddingCache: data?.embeddingCache || {},
   };
 }
 
@@ -100,6 +249,44 @@ export function buildSemanticClusterKey(text = '') {
     .replace(/\s+/g, ' ')
     .slice(0, 220);
   return `sem_${buildRuntimeFingerprint(normalized).slice(3)}`;
+}
+
+function allocateSemanticClusterId(data, semanticText = '') {
+  const base = buildSemanticClusterKey(semanticText);
+  if (!data.clusters[base]) return base;
+  let suffix = 2;
+  while (data.clusters[`${base}_${suffix}`]) {
+    suffix += 1;
+  }
+  return `${base}_${suffix}`;
+}
+
+function selectSemanticCluster(data, event, semanticOptions = {}) {
+  const lexicalThreshold = toFiniteNumber(semanticOptions.lexicalMergeThreshold, SEMANTIC_LEXICAL_THRESHOLD_DEFAULT);
+  const embeddingThreshold = toFiniteNumber(semanticOptions.embeddingMergeThreshold, SEMANTIC_EMBEDDING_THRESHOLD_DEFAULT);
+  const mergeThreshold = toFiniteNumber(semanticOptions.semanticMergeThreshold, SEMANTIC_MERGE_THRESHOLD_DEFAULT);
+  const eventText = event.rootCause || event.message || event.block || '';
+  const eventEmbedding = Array.isArray(event.semanticEmbedding) ? event.semanticEmbedding : null;
+  const clusters = Object.values(data.clusters || {}).filter((item) => item?.groupingMode === 'semantic');
+  let best = null;
+  for (const cluster of clusters) {
+    const clusterText = cluster.semanticText || cluster.rootCause || cluster.message || '';
+    const lexicalScore = lexicalSimilarity(eventText, clusterText);
+    const embeddingScore = (eventEmbedding && Array.isArray(cluster.embedding))
+      ? cosineSimilarity(eventEmbedding, cluster.embedding)
+      : null;
+    const combinedScore = embeddingScore === null
+      ? lexicalScore
+      : Number((embeddingScore * 0.7 + lexicalScore * 0.3).toFixed(4));
+    const passes = embeddingScore === null
+      ? lexicalScore >= mergeThreshold
+      : (combinedScore >= mergeThreshold && (embeddingScore >= embeddingThreshold || lexicalScore >= lexicalThreshold));
+    if (!passes) continue;
+    if (!best || combinedScore > best.combinedScore) {
+      best = { cluster, lexicalScore, embeddingScore, combinedScore };
+    }
+  }
+  return best;
 }
 
 export function inferRuntimeInsight(text = '') {
@@ -169,7 +356,12 @@ export function ingestRuntimeText(text, { source = 'stdin', workspaceRoot = proc
   return ingestRuntimeEvents(events, { workspaceRoot, maxEvents });
 }
 
-export function ingestRuntimeEvents(events, { workspaceRoot = process.cwd(), maxEvents = MAX_EVENTS_DEFAULT, groupingMode = 'signature' } = {}) {
+export function ingestRuntimeEvents(events, {
+  workspaceRoot = process.cwd(),
+  maxEvents = MAX_EVENTS_DEFAULT,
+  groupingMode = 'signature',
+  semantic = {},
+} = {}) {
   if (!Array.isArray(events) || events.length === 0) {
     return { ingested: 0, events: [], clusters: getWorkspaceData(workspaceRoot).clusters };
   }
@@ -181,12 +373,20 @@ export function ingestRuntimeEvents(events, { workspaceRoot = process.cwd(), max
   const data = getWorkspaceData(workspaceRoot);
   data.events = normalizeEvents([...(data.events || []), ...events], maxEvents);
   data.clusters = data.clusters || {};
+  data.embeddingCache = data.embeddingCache || {};
 
   for (const event of events) {
     const semanticText = event.rootCause || event.message || event.block || '';
-    const clusterId = groupingMode === 'semantic'
-      ? buildSemanticClusterKey(semanticText)
-      : event.fingerprint;
+    let clusterId = event.fingerprint;
+    let semanticMatch = null;
+    if (groupingMode === 'semantic') {
+      semanticMatch = selectSemanticCluster(data, event, {
+        lexicalMergeThreshold: event.lexicalMergeThreshold ?? semantic.lexicalMergeThreshold,
+        embeddingMergeThreshold: event.embeddingMergeThreshold ?? semantic.embeddingMergeThreshold,
+        semanticMergeThreshold: event.semanticMergeThreshold ?? semantic.semanticMergeThreshold,
+      });
+      clusterId = semanticMatch?.cluster?.clusterId || allocateSemanticClusterId(data, semanticText);
+    }
     const cluster = data.clusters[clusterId] || {
       fingerprint: event.fingerprint,
       clusterId,
@@ -199,6 +399,8 @@ export function ingestRuntimeEvents(events, { workspaceRoot = process.cwd(), max
       location: event.location,
       rootCause: event.rootCause,
       suggestion: event.suggestion,
+      semanticText,
+      embedding: Array.isArray(event.semanticEmbedding) ? event.semanticEmbedding : undefined,
       sources: {},
     };
 
@@ -209,6 +411,16 @@ export function ingestRuntimeEvents(events, { workspaceRoot = process.cwd(), max
     cluster.location = event.location;
     cluster.rootCause = event.rootCause;
     cluster.suggestion = event.suggestion;
+    cluster.semanticText = semanticText || cluster.semanticText || cluster.message || '';
+    if (Array.isArray(event.semanticEmbedding)) {
+      if (Array.isArray(cluster.embedding) && cluster.embedding.length === event.semanticEmbedding.length) {
+        // Running mean to keep cluster embedding representative.
+        const prevCount = Math.max(1, cluster.count - 1);
+        cluster.embedding = cluster.embedding.map((value, idx) => ((Number(value) || 0) * prevCount + (Number(event.semanticEmbedding[idx]) || 0)) / cluster.count);
+      } else {
+        cluster.embedding = [...event.semanticEmbedding];
+      }
+    }
     const srcKey = event.source || 'unknown';
     cluster.sources[srcKey] = (cluster.sources[srcKey] || 0) + 1;
     data.clusters[clusterId] = cluster;
@@ -221,6 +433,58 @@ export function ingestRuntimeEvents(events, { workspaceRoot = process.cwd(), max
 
   setWorkspaceData(workspaceRoot, data);
   return { ingested: events.length, events, clusters: data.clusters };
+}
+
+export async function enrichRuntimeEventsEmbeddings(events, {
+  workspaceRoot = process.cwd(),
+  providerConfig = {},
+  embeddingModel = '',
+  cacheTtlHours = EMBEDDING_CACHE_DEFAULT_TTL_HOURS,
+  cacheMax = EMBEDDING_CACHE_DEFAULT_MAX,
+  providerEmbeddings = true,
+  semanticMergeThreshold = SEMANTIC_MERGE_THRESHOLD_DEFAULT,
+  lexicalMergeThreshold = SEMANTIC_LEXICAL_THRESHOLD_DEFAULT,
+  embeddingMergeThreshold = SEMANTIC_EMBEDDING_THRESHOLD_DEFAULT,
+} = {}) {
+  if (!Array.isArray(events) || events.length === 0) return events || [];
+  const data = getWorkspaceData(workspaceRoot);
+  const now = Date.now();
+  const ttlMs = Math.max(1, toFiniteNumber(cacheTtlHours, EMBEDDING_CACHE_DEFAULT_TTL_HOURS)) * 60 * 60 * 1000;
+  data.embeddingCache = data.embeddingCache || {};
+
+  const enriched = [];
+  for (const event of events) {
+    const semanticText = event.rootCause || event.message || event.block || '';
+    const cacheKey = buildEmbeddingCacheKey(providerConfig, semanticText, embeddingModel);
+    const cached = data.embeddingCache[cacheKey];
+    const fresh = cached && Number(cached.updatedAtTs || 0) > 0 && (now - Number(cached.updatedAtTs || 0)) <= ttlMs;
+    let vector = fresh && Array.isArray(cached.embedding) ? cached.embedding : null;
+
+    if (!vector && providerEmbeddings) {
+      vector = await fetchProviderEmbedding(semanticText, { providerConfig, embeddingModel });
+      if (Array.isArray(vector) && vector.length > 0) {
+        data.embeddingCache[cacheKey] = {
+          provider: providerConfig.provider || 'unknown',
+          model: embeddingModel || providerConfig.model || '',
+          embedding: vector,
+          updatedAt: new Date(now).toISOString(),
+          updatedAtTs: now,
+        };
+      }
+    }
+
+    enriched.push({
+      ...event,
+      semanticEmbedding: Array.isArray(vector) ? vector : undefined,
+      semanticMergeThreshold,
+      lexicalMergeThreshold,
+      embeddingMergeThreshold,
+    });
+  }
+
+  data.embeddingCache = pruneEmbeddingCache(data.embeddingCache, Math.max(20, toFiniteNumber(cacheMax, EMBEDDING_CACHE_DEFAULT_MAX)));
+  setWorkspaceData(workspaceRoot, data);
+  return enriched;
 }
 
 export function getRuntimeEvents({ workspaceRoot = process.cwd(), limit = 20, severity } = {}) {
@@ -256,6 +520,7 @@ export function clearRuntimeWorkspace({ workspaceRoot = process.cwd() } = {}) {
     },
     events: [],
     clusters: {},
+    embeddingCache: {},
   });
 }
 

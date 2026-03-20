@@ -105,3 +105,86 @@ test('ingestRuntimeEvents supports semantic grouping mode', () => {
   assert.equal(clusters[0].groupingMode, 'semantic');
   assert.equal(clusters[0].count, 2);
 });
+
+test('semantic clustering merges lexically similar root causes with offline scorer', () => {
+  clearRuntimeWorkspace({ workspaceRoot });
+  const events = [
+    {
+      id: 'evt3',
+      ts: new Date().toISOString(),
+      source: 'test.log',
+      severity: 'error',
+      message: 'request timed out',
+      block: 'Error: timeout while calling payments service',
+      fingerprint: buildRuntimeFingerprint('timeout while calling payments service'),
+      location: {},
+      rootCause: 'Downstream payments service timeout caused request failure',
+      suggestion: 'Add retry budget',
+    },
+    {
+      id: 'evt4',
+      ts: new Date().toISOString(),
+      source: 'test.log',
+      severity: 'error',
+      message: 'request timeout',
+      block: 'Error: request timed out waiting on payments API',
+      fingerprint: buildRuntimeFingerprint('request timed out waiting on payments api'),
+      location: {},
+      rootCause: 'Downstream payments service timeout caused request failures',
+      suggestion: 'Add retry budget',
+    },
+  ];
+  ingestRuntimeEvents(events, {
+    workspaceRoot,
+    groupingMode: 'semantic',
+    semantic: {
+      semanticMergeThreshold: 0.45,
+      lexicalMergeThreshold: 0.4,
+      embeddingMergeThreshold: 0.8,
+    },
+  });
+  const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 10 });
+  assert.equal(clusters.length, 1);
+  assert.equal(clusters[0].count, 2);
+});
+
+test('semantic clustering respects strict merge threshold', () => {
+  clearRuntimeWorkspace({ workspaceRoot });
+  const events = [
+    {
+      id: 'evt5',
+      ts: new Date().toISOString(),
+      source: 'test.log',
+      severity: 'error',
+      message: 'connection refused',
+      block: 'Error: connect ECONNREFUSED',
+      fingerprint: buildRuntimeFingerprint('connect ECONNREFUSED'),
+      location: {},
+      rootCause: 'Downstream service is unavailable or refusing connections',
+      suggestion: 'Add retry',
+    },
+    {
+      id: 'evt6',
+      ts: new Date().toISOString(),
+      source: 'test.log',
+      severity: 'error',
+      message: 'auth token missing',
+      block: 'Error: 401 unauthorized',
+      fingerprint: buildRuntimeFingerprint('401 unauthorized'),
+      location: {},
+      rootCause: 'Missing or invalid credentials for runtime identity',
+      suggestion: 'Verify token',
+    },
+  ];
+  ingestRuntimeEvents(events, {
+    workspaceRoot,
+    groupingMode: 'semantic',
+    semantic: {
+      semanticMergeThreshold: 0.9,
+      lexicalMergeThreshold: 0.9,
+      embeddingMergeThreshold: 0.95,
+    },
+  });
+  const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 10 });
+  assert.equal(clusters.length, 2);
+});
