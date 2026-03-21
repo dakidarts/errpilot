@@ -49,6 +49,7 @@ type State = {
   providerModels: { provider: string; count: number; text: string; list: string[]; cached: boolean } | null;
   providerModelsFilter: string;
   diagnostics: string;
+  diagnosticsCheckerStatus: string;
   diagnosticsExportNote: string;
   liveFixActive: boolean;
   liveFixPath: string;
@@ -117,6 +118,7 @@ const initialState: State = {
   providerModels: null,
   providerModelsFilter: '',
   diagnostics: 'Diagnostics will appear here.',
+  diagnosticsCheckerStatus: 'Syntax checkers: none yet.',
   diagnosticsExportNote: '',
   liveFixActive: false,
   liveFixPath: '',
@@ -342,7 +344,13 @@ const updateSetting = (key: string, value: any) => {
           next.promptActive = message.active || '';
           next.promptSelected = message.active || next.promptSelected;
         }
-        if (message.type === 'diagnostics:data') next.diagnostics = message.report || '';
+        if (message.type === 'diagnostics:data') {
+          next.diagnostics = message.report || '';
+          if (typeof message.checkerStatus === 'string') next.diagnosticsCheckerStatus = message.checkerStatus;
+        }
+        if (message.type === 'diagnostics:checkerStatus' && typeof message.checkerStatus === 'string') {
+          next.diagnosticsCheckerStatus = message.checkerStatus;
+        }
         if (message.type === 'diagnostics:exported') {
           if (message.error) {
             next.diagnosticsExportNote = `Export failed: ${message.error}`;
@@ -828,6 +836,7 @@ const updateSetting = (key: string, value: any) => {
             <div className="card-title">Diagnostics</div>
             <div className="card-desc">Health checks, versions, provider status.</div>
             <div className="muted">CLI bonus: try `errpilot check build.log --severity critical` or `errpilot fix error.log --tui`.</div>
+            <div className="provider-output-meta">{state.diagnosticsCheckerStatus}</div>
             <pre className="mono">{state.diagnostics}</pre>
             {state.diagnosticsExportNote && (
               <div className="provider-output-meta">{state.diagnosticsExportNote}</div>

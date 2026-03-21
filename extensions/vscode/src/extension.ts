@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { analyzeErrorDetailed } from '../../../packages/cli-node/src/engine.js';
@@ -78,14 +79,18 @@ let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
 let lastAutoSummaryAt = 0;
 const terminalErrorPattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError|UnhandledPromiseRejection|EADDRINUSE|ECONNREFUSED)/i;
-const runtimeLogLikeLanguageIds = new Set([
+const syntaxIgnoreLanguageIds = new Set([
+  'markdown',
+  'mdx',
+]);
+const syntaxLogLikeLanguageIds = new Set([
   'log',
   'plaintext',
   'shellscript',
   'powershell',
   'dockerfile',
 ]);
-const runtimeLogLikeExtensions = new Set([
+const syntaxLogLikeExtensions = new Set([
   '.log',
   '.out',
   '.err',
@@ -95,35 +100,41 @@ const runtimeLogLikeExtensions = new Set([
   '.stdout',
   '.journal',
 ]);
-const runtimeSourceLikeExtensions = new Set([
-  '.mdx',
+const syntaxSourceLikeExtensions = new Set([
   '.py',
-  '.md',
   '.ts',
+  '.mts',
+  '.cts',
   '.tsx',
   '.js',
+  '.mjs',
+  '.cjs',
   '.jsx',
   '.java',
   '.kt',
+  '.kts',
   '.go',
   '.rs',
   '.php',
   '.rb',
   '.cs',
+  '.dart',
+  '.swift',
   '.cpp',
+  '.cc',
+  '.cxx',
   '.c',
   '.h',
+  '.hpp',
+  '.hh',
+  '.hxx',
   '.json',
   '.yml',
   '.yaml',
 ]);
-const runtimeIgnoreLanguageIds = new Set([
-  'markdown',
-  'mdx',
-]);
-const runtimeStrongErrorLinePattern = /(?:Traceback \(most recent call last\):|UnhandledPromiseRejection|panic:\s+\S|Segmentation fault|core dumped|assertion failed|out of memory|\b[A-Z][A-Za-z0-9_.]*(?:Exception|Error):\s+\S|^(?:\[[^\]]+\]\s*)?(?:ERROR|FATAL|CRITICAL)\b[:\s-]|^\d{4}-\d{2}-\d{2}[T ][\d:.+-]+.*\b(?:ERROR|FATAL|CRITICAL)\b)/i;
-const runtimeWarningLinePattern = /(?:^(?:\[[^\]]+\]\s*)?(?:WARN|WARNING)\b[:\s-]|\b(?:DeprecationWarning|UserWarning):\s+\S)/i;
-const runtimeAnchorLinePattern = /(?:Traceback \(most recent call last\):|^\s*File ".*", line \d+, in |^\s*at\s+.+:\d+:\d+|^\s*at\s+\S+\(\S+:\d+\)|^\s*#\d+\s+.+|panic:\s+\S|Segmentation fault|core dumped|^(?:\[[^\]]+\]\s*)?(?:ERROR|FATAL|CRITICAL)\b[:\s-]|\b(?:UnhandledPromiseRejection|NullPointerException|TypeError|ReferenceError|RuntimeError):\s+\S)/i;
+const syntaxScanTimers = new Map<string, NodeJS.Timeout>();
+const syntaxScanVersions = new Map<string, number>();
+const syntaxDetectorHintPattern = /\b(syntax|parse|parsing|unexpected|unterminated|invalid syntax|invalid token|expected|missing|indentation|eof|end of file|token)\b/i;
 let liveTerminalText = '';
 const signatureDiffCache = new Map<string, { diff: string; baseDir?: string; createdAt: number; lastAccessed: number }>();
 let signaturePersistTimer: NodeJS.Timeout | null = null;
@@ -802,52 +813,710 @@ function updateTrustStatus(trusted: boolean) {
 
 function scanForErrors(document: vscode.TextDocument) {
   if (document.uri.scheme !== 'file') return;
+  const key = document.uri.toString();
+  const version = (syntaxScanVersions.get(key) || 0) + 1;
+  syntaxScanVersions.set(key, version);
+  const existing = syntaxScanTimers.get(key);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    void scanEstablishedSyntaxDiagnostics(document.uri, version);
+  }, 280);
+  syntaxScanTimers.set(key, timer);
+}
+
+function clearSyntaxScanState(uri: vscode.Uri) {
+  const key = uri.toString();
+  const timer = syntaxScanTimers.get(key);
+  if (timer) clearTimeout(timer);
+  syntaxScanTimers.delete(key);
+  syntaxScanVersions.delete(key);
+}
+
+async function scanEstablishedSyntaxDiagnostics(uri: vscode.Uri, expectedVersion: number) {
+  const key = uri.toString();
+  if ((syntaxScanVersions.get(key) || 0) !== expectedVersion) return;
+  const document = vscode.workspace.textDocuments.find((item) => item.uri.toString() === key);
+  if (!document || document.uri.scheme !== 'file') return;
+  if (shouldSkipSyntaxScan(document)) {
+    diagnostics.set(document.uri, []);
+    postSyntaxCheckerStatusToViews();
+    return;
+  }
+  const toolDiagnostics = await collectToolSyntaxDiagnostics(document);
+  if ((syntaxScanVersions.get(key) || 0) !== expectedVersion) return;
+  if (toolDiagnostics) {
+    diagnostics.set(document.uri, toolDiagnostics);
+    postSyntaxCheckerStatusToViews();
+    return;
+  }
+  diagnostics.set(document.uri, await collectLanguageServiceSyntaxDiagnostics(document));
+  postSyntaxCheckerStatusToViews();
+}
+
+function shouldSkipSyntaxScan(document: vscode.TextDocument): boolean {
   const extension = path.extname(document.fileName || '').toLowerCase();
   const languageId = (document.languageId || '').toLowerCase();
   const baseName = path.basename(document.fileName || '').toLowerCase();
-  if (runtimeIgnoreLanguageIds.has(languageId) || extension === '.md' || extension === '.mdx') {
-    diagnostics.set(document.uri, []);
-    return;
-  }
+  if (syntaxIgnoreLanguageIds.has(languageId) || extension === '.md' || extension === '.mdx') return true;
+  if (syntaxLogLikeLanguageIds.has(languageId) || syntaxLogLikeExtensions.has(extension)) return true;
   const hasLogLikeName = /\b(log|logs|runtime|trace|stacktrace|stderr|stdout|journal)\b/.test(baseName);
-  const isLogLikeDocument = runtimeLogLikeLanguageIds.has(languageId)
-    || runtimeLogLikeExtensions.has(extension)
-    || (hasLogLikeName && !runtimeSourceLikeExtensions.has(extension));
-  const requiresStrongRuntimeProof = !isLogLikeDocument && runtimeSourceLikeExtensions.has(extension);
-  const maxLines = Math.min(document.lineCount, 5000);
-  const diagnosticsList: vscode.Diagnostic[] = [];
-  let runtimeAnchors = 0;
-  let errorLikeCount = 0;
-  let warningLikeCount = 0;
-  for (let i = 0; i < maxLines; i += 1) {
-    const line = document.lineAt(i);
-    const lineText = line.text;
-    if (runtimeAnchorLinePattern.test(lineText)) runtimeAnchors += 1;
-    const isErrorLike = runtimeStrongErrorLinePattern.test(lineText);
-    const isWarningLike = runtimeWarningLinePattern.test(lineText);
-    if (!isErrorLike && !isWarningLike) continue;
-    if (isErrorLike) errorLikeCount += 1;
-    if (isWarningLike) warningLikeCount += 1;
-    const severity = isErrorLike ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning;
-    const label = severity === vscode.DiagnosticSeverity.Error ? 'runtime error' : 'runtime warning';
-    const range = new vscode.Range(i, 0, i, Math.min(lineText.length, 220));
-    diagnosticsList.push(
-      new vscode.Diagnostic(range, `ErrPilot detected a probable ${label}. Run ErrPilot to analyze.`, severity)
-    );
+  return hasLogLikeName && !syntaxSourceLikeExtensions.has(extension);
+}
+
+type ToolExecResult = {
+  command: string;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  notFound: boolean;
+  timedOut: boolean;
+};
+
+type SyntaxIssue = {
+  line: number;
+  column: number;
+  endLine?: number;
+  endColumn?: number;
+  message: string;
+  source: string;
+  code?: string;
+};
+
+type ToolCheckResult = {
+  handled: boolean;
+  issues: SyntaxIssue[];
+};
+
+type SyntaxContext = {
+  document: vscode.TextDocument;
+  languageId: string;
+  extension: string;
+  fileName: string;
+  cwd: string;
+  input: string;
+};
+
+async function collectToolSyntaxDiagnostics(document: vscode.TextDocument): Promise<vscode.Diagnostic[] | null> {
+  const context: SyntaxContext = {
+    document,
+    languageId: (document.languageId || '').toLowerCase(),
+    extension: path.extname(document.fileName || '').toLowerCase(),
+    fileName: document.fileName || document.uri.fsPath || 'stdin',
+    cwd: getRunCwd(document.fileName || document.uri.fsPath) || getWorkspaceRoot() || process.cwd(),
+    input: document.getText(),
+  };
+
+  const checks = [
+    checkPythonSyntax,
+    checkTypeScriptSyntax,
+    checkJavaScriptSyntax,
+    checkPhpSyntax,
+    checkRubySyntax,
+    checkGoSyntax,
+    checkRustSyntax,
+    checkJavaSyntax,
+    checkKotlinSyntax,
+    checkDartSyntax,
+    checkSwiftSyntax,
+    checkCSharpSyntax,
+    checkCppSyntax,
+    checkCSyntax,
+  ];
+  for (const check of checks) {
+    const result = await check(context);
+    if (!result) continue;
+    if (!result.handled) return null;
+    return toDiagnostics(document, dedupeSyntaxIssues(result.issues));
   }
-  if (!diagnosticsList.length) {
-    diagnostics.set(document.uri, diagnosticsList);
-    return;
+  return null;
+}
+
+async function checkPythonSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  if (context.languageId !== 'python' && context.extension !== '.py') return null;
+
+  const ruffRun = await runToolCommand('ruff', [
+    'check',
+    '--select',
+    'E9,F63,F7,F82',
+    '--output-format',
+    'json',
+    '--stdin-filename',
+    context.fileName,
+    '-',
+  ], { cwd: context.cwd, input: context.input, timeoutMs: 5000 });
+  if (!ruffRun.notFound && !ruffRun.timedOut) {
+    const parsed = parseRuffSyntaxIssues(ruffRun.stdout);
+    if (parsed !== null) return { handled: true, issues: parsed };
   }
-  if (requiresStrongRuntimeProof) {
-    const hasStackContext = runtimeAnchors >= 2;
-    const hasRepeatedSignals = errorLikeCount >= 2 || warningLikeCount >= 2;
-    if (!(hasStackContext && hasRepeatedSignals)) {
-      diagnostics.set(document.uri, []);
-      return;
+
+  const flakeRun = await runToolCommand('flake8', [
+    '--select=E9,F63,F7,F82',
+    '--format=%(row)d:%(col)d:%(code)s:%(text)s',
+    '--stdin-display-name',
+    context.fileName,
+    '-',
+  ], { cwd: context.cwd, input: context.input, timeoutMs: 5000 });
+  if (!flakeRun.notFound && !flakeRun.timedOut) {
+    return { handled: true, issues: parseFlake8SyntaxIssues(flakeRun.stdout) };
+  }
+
+  return { handled: false, issues: [] };
+}
+
+async function checkJavaScriptSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  const jsExts = new Set(['.js', '.jsx', '.mjs', '.cjs']);
+  if (context.languageId !== 'javascript' && !jsExts.has(context.extension)) return null;
+  return withTempDocumentFile(context.document, context.extension || '.js', async (tmpPath) => {
+    const run = await runToolCommand('node', ['--check', tmpPath], { cwd: context.cwd, timeoutMs: 5000 });
+    if (run.notFound || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const output = combineToolOutput(run);
+    const issues = parseNodeCheckIssues(output, tmpPath);
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkTypeScriptSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  const tsExts = new Set(['.ts', '.tsx', '.mts', '.cts']);
+  const isTs = context.languageId === 'typescript' || context.languageId === 'typescriptreact' || tsExts.has(context.extension);
+  if (!isTs) return null;
+  const tempExt = context.extension || (context.languageId === 'typescriptreact' ? '.tsx' : '.ts');
+  return withTempDocumentFile(context.document, tempExt, async (tmpPath) => {
+    const args = [
+      '--pretty',
+      'false',
+      '--noEmit',
+      '--allowNonTsExtensions',
+      '--skipLibCheck',
+      '--target',
+      'ESNext',
+      '--module',
+      'esnext',
+    ];
+    if (tmpPath.endsWith('.tsx')) args.push('--jsx', 'preserve');
+    args.push(tmpPath);
+    const run = await runAvailableCommand([
+      { command: 'tsc', args, cwd: context.cwd, timeoutMs: 7000 },
+      { command: 'npx', args: ['--no-install', 'tsc', ...args], cwd: context.cwd, timeoutMs: 7000 },
+    ]);
+    if (!run || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parseTypeScriptIssues(combineToolOutput(run), tmpPath);
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkPhpSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  if (context.languageId !== 'php' && context.extension !== '.php') return null;
+  return withTempDocumentFile(context.document, '.php', async (tmpPath) => {
+    const run = await runToolCommand('php', ['-l', tmpPath], { cwd: context.cwd, timeoutMs: 5000 });
+    if (run.notFound || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parsePhpIssues(combineToolOutput(run), tmpPath, run.command);
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkRubySyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  if (context.languageId !== 'ruby' && context.extension !== '.rb') return null;
+  return withTempDocumentFile(context.document, '.rb', async (tmpPath) => {
+    const run = await runToolCommand('ruby', ['-wc', tmpPath], { cwd: context.cwd, timeoutMs: 5000 });
+    if (run.notFound || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parsePathBasedIssues(combineToolOutput(run), tmpPath, 'ruby');
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkGoSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  if (context.languageId !== 'go' && context.extension !== '.go') return null;
+  return withTempDocumentFile(context.document, '.go', async (tmpPath) => {
+    const compileRun = await runToolCommand('go', ['tool', 'compile', tmpPath], { cwd: context.cwd, timeoutMs: 7000 });
+    if (!compileRun.notFound && !compileRun.timedOut) {
+      if (compileRun.exitCode === 0) return { handled: true, issues: [] };
+      const compileIssues = parsePathBasedIssues(combineToolOutput(compileRun), tmpPath, compileRun.command);
+      if (compileIssues.length) return { handled: true, issues: compileIssues };
+    }
+    const fmtRun = await runToolCommand('gofmt', ['-e', tmpPath], { cwd: context.cwd, timeoutMs: 5000 });
+    if (fmtRun.notFound || fmtRun.timedOut) return { handled: false, issues: [] };
+    if (fmtRun.exitCode === 0) return { handled: true, issues: [] };
+    const fmtIssues = parsePathBasedIssues(combineToolOutput(fmtRun), tmpPath, fmtRun.command);
+    return fmtIssues.length ? { handled: true, issues: fmtIssues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkRustSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  if (context.languageId !== 'rust' && context.extension !== '.rs') return null;
+  return withTempDocumentFile(context.document, '.rs', async (tmpPath, tmpDir) => {
+    const outPath = path.join(tmpDir, 'out.rmeta');
+    const run = await runToolCommand('rustc', [
+      '--emit=metadata',
+      '--crate-type',
+      'lib',
+      '--error-format=short',
+      tmpPath,
+      '-o',
+      outPath,
+    ], { cwd: context.cwd, timeoutMs: 7000 });
+    if (run.notFound || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parsePathBasedIssues(combineToolOutput(run), tmpPath, 'rustc');
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkJavaSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  if (context.languageId !== 'java' && context.extension !== '.java') return null;
+  return withTempDocumentFile(context.document, '.java', async (tmpPath) => {
+    const run = await runToolCommand('javac', ['-Xlint:none', tmpPath], { cwd: context.cwd, timeoutMs: 7000 });
+    if (run.notFound || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parsePathBasedIssues(combineToolOutput(run), tmpPath, 'javac');
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkKotlinSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  const kotlinExts = new Set(['.kt', '.kts']);
+  if (context.languageId !== 'kotlin' && !kotlinExts.has(context.extension)) return null;
+  return withTempDocumentFile(context.document, context.extension || '.kt', async (tmpPath, tmpDir) => {
+    const outPath = path.join(tmpDir, 'out.jar');
+    const run = await runToolCommand('kotlinc', [tmpPath, '-d', outPath], { cwd: context.cwd, timeoutMs: 7000 });
+    if (run.notFound || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parseKotlinIssues(combineToolOutput(run), tmpPath);
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkDartSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  if (context.languageId !== 'dart' && context.extension !== '.dart') return null;
+  return withTempDocumentFile(context.document, '.dart', async (tmpPath, tmpDir) => {
+    const outPath = path.join(tmpDir, 'out.dill');
+    const run = await runToolCommand('dart', ['compile', 'kernel', tmpPath, '-o', outPath], { cwd: context.cwd, timeoutMs: 10000 });
+    if (run.notFound || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parsePathBasedIssues(combineToolOutput(run), tmpPath, 'dart');
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkSwiftSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  if (context.languageId !== 'swift' && context.extension !== '.swift') return null;
+  return withTempDocumentFile(context.document, '.swift', async (tmpPath) => {
+    const run = await runToolCommand('swiftc', ['-parse', tmpPath], { cwd: context.cwd, timeoutMs: 7000 });
+    if (run.notFound || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parsePathBasedIssues(combineToolOutput(run), tmpPath, 'swiftc');
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkCSharpSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  if (context.languageId !== 'csharp' && context.extension !== '.cs') return null;
+  return withTempDocumentFile(context.document, '.cs', async (tmpPath, tmpDir) => {
+    const outPath = path.join(tmpDir, 'out.dll');
+    const run = await runAvailableCommand([
+      { command: 'csc', args: ['/nologo', '/target:library', `/out:${outPath}`, tmpPath], cwd: context.cwd, timeoutMs: 7000 },
+      { command: 'mcs', args: ['-nologo', '-target:library', `-out:${outPath}`, tmpPath], cwd: context.cwd, timeoutMs: 7000 },
+    ]);
+    if (!run || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parsePathBasedIssues(combineToolOutput(run), tmpPath, run.command);
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkCSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  const cExts = new Set(['.c', '.h']);
+  if (context.languageId !== 'c' && !cExts.has(context.extension)) return null;
+  return withTempDocumentFile(context.document, context.extension || '.c', async (tmpPath) => {
+    const args = ['-fsyntax-only'];
+    if (tmpPath.endsWith('.h')) args.push('-x', 'c-header');
+    args.push(tmpPath);
+    const run = await runAvailableCommand([
+      { command: 'clang', args, cwd: context.cwd, timeoutMs: 7000 },
+      { command: 'gcc', args, cwd: context.cwd, timeoutMs: 7000 },
+    ]);
+    if (!run || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parsePathBasedIssues(combineToolOutput(run), tmpPath, run.command);
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+async function checkCppSyntax(context: SyntaxContext): Promise<ToolCheckResult | null> {
+  const cppExts = new Set(['.cpp', '.cc', '.cxx', '.hpp', '.hh', '.hxx']);
+  if (context.languageId !== 'cpp' && context.languageId !== 'c_cpp' && !cppExts.has(context.extension)) return null;
+  return withTempDocumentFile(context.document, context.extension || '.cpp', async (tmpPath) => {
+    const args = ['-fsyntax-only', '-std=c++17'];
+    if (/\.(hpp|hh|hxx)$/.test(tmpPath) || tmpPath.endsWith('.h')) args.push('-x', 'c++-header');
+    args.push(tmpPath);
+    const run = await runAvailableCommand([
+      { command: 'clang++', args, cwd: context.cwd, timeoutMs: 7000 },
+      { command: 'g++', args, cwd: context.cwd, timeoutMs: 7000 },
+    ]);
+    if (!run || run.timedOut) return { handled: false, issues: [] };
+    if (run.exitCode === 0) return { handled: true, issues: [] };
+    const issues = parsePathBasedIssues(combineToolOutput(run), tmpPath, run.command);
+    return issues.length ? { handled: true, issues } : { handled: false, issues: [] };
+  });
+}
+
+function dedupeSyntaxIssues(issues: SyntaxIssue[]): SyntaxIssue[] {
+  const seen = new Set<string>();
+  const out: SyntaxIssue[] = [];
+  for (const issue of issues) {
+    const key = `${issue.line}:${issue.column}:${issue.code || ''}:${issue.message}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(issue);
+  }
+  return out;
+}
+
+function combineToolOutput(run: ToolExecResult): string {
+  return [run.stdout, run.stderr].filter((item) => item && item.trim()).join('\n');
+}
+
+function stripAnsi(value: string): string {
+  return value.replace(/\u001b\[[0-9;]*m/g, '');
+}
+
+function normalizeSlashes(value: string): string {
+  return value.replace(/\\/g, '/');
+}
+
+function lineReferencesFile(line: string, filePath: string): boolean {
+  const normalized = normalizeSlashes(line);
+  const target = normalizeSlashes(filePath);
+  return normalized.includes(target) || normalized.includes(path.basename(target));
+}
+
+function cleanIssueMessage(raw: string): { code?: string; message: string } {
+  const withoutPrefix = raw.replace(/^(fatal error|error|warning)\s*:?\s*/i, '').trim();
+  const withCode = withoutPrefix.match(/^([A-Z]{1,4}\d{2,5})\s*:\s*(.*)$/);
+  if (withCode) return { code: withCode[1], message: withCode[2].trim() };
+  return { message: withoutPrefix.trim() };
+}
+
+function isSyntaxLikeIssue(message: string, code?: string): boolean {
+  const details = `${code || ''} ${message}`.toLowerCase();
+  if (/^(ts1\d{3}|cs1\d{3}|e9|f63|f7|f82)$/i.test(String(code || ''))) return true;
+  return /(?:syntax|parse|unexpected|expected|unterminated|invalid token|invalid syntax|end of file|eof|unclosed|indentation|delimiter|token)/i.test(details);
+}
+
+function parsePathBasedIssues(output: string, filePath: string, source: string): SyntaxIssue[] {
+  const issues: SyntaxIssue[] = [];
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = stripAnsi(rawLine).trim();
+    if (!line || !lineReferencesFile(line, filePath)) continue;
+
+    let match = line.match(/\((\d+)\s*,\s*(\d+)\)\s*:\s*(.+)$/);
+    if (match) {
+      const parsed = cleanIssueMessage(match[3]);
+      if (!isSyntaxLikeIssue(parsed.message, parsed.code)) continue;
+      issues.push({ line: Number(match[1]), column: Number(match[2]), message: parsed.message, code: parsed.code, source });
+      continue;
+    }
+
+    match = line.match(/:(\d+):(\d+):\s*(.+)$/);
+    if (match) {
+      const parsed = cleanIssueMessage(match[3]);
+      if (!isSyntaxLikeIssue(parsed.message, parsed.code)) continue;
+      issues.push({ line: Number(match[1]), column: Number(match[2]), message: parsed.message, code: parsed.code, source });
+      continue;
+    }
+
+    match = line.match(/:(\d+):\s*(.+)$/);
+    if (match) {
+      const parsed = cleanIssueMessage(match[2]);
+      if (!isSyntaxLikeIssue(parsed.message, parsed.code)) continue;
+      issues.push({ line: Number(match[1]), column: 1, message: parsed.message, code: parsed.code, source });
     }
   }
-  diagnostics.set(document.uri, diagnosticsList);
+  return issues;
+}
+
+function parseNodeCheckIssues(output: string, filePath: string): SyntaxIssue[] {
+  const parsed = parsePathBasedIssues(output, filePath, 'node');
+  if (parsed.length) return parsed;
+  const lines = output.split(/\r?\n/);
+  let lineNo = 1;
+  for (const rawLine of lines) {
+    const line = stripAnsi(rawLine).trim();
+    if (!line || !lineReferencesFile(line, filePath)) continue;
+    const match = line.match(/:(\d+)(?::(\d+))?\s*$/);
+    if (match) {
+      lineNo = Number(match[1]) || 1;
+      break;
+    }
+  }
+  const syntaxMatch = output.match(/SyntaxError:\s*([^\n]+)/i);
+  const message = syntaxMatch ? syntaxMatch[1].trim() : 'JavaScript syntax error';
+  if (!isSyntaxLikeIssue(message)) return [];
+  return [{ line: lineNo, column: 1, message, source: 'node' }];
+}
+
+function parseTypeScriptIssues(output: string, filePath: string): SyntaxIssue[] {
+  const issues: SyntaxIssue[] = [];
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = stripAnsi(rawLine).trim();
+    if (!line || !lineReferencesFile(line, filePath)) continue;
+    let match = line.match(/\((\d+),\s*(\d+)\):\s*error\s*(TS\d+):\s*(.+)$/i);
+    if (!match) match = line.match(/:(\d+):(\d+)\s*-\s*error\s*(TS\d+):\s*(.+)$/i);
+    if (!match) continue;
+    if (!isSyntaxLikeIssue(match[4], match[3])) continue;
+    issues.push({
+      line: Number(match[1]),
+      column: Number(match[2]),
+      code: match[3],
+      message: match[4].trim(),
+      source: 'tsc',
+    });
+  }
+  return issues;
+}
+
+function parseKotlinIssues(output: string, filePath: string): SyntaxIssue[] {
+  const issues: SyntaxIssue[] = [];
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = stripAnsi(rawLine).trim();
+    if (!line || !lineReferencesFile(line, filePath)) continue;
+    const match = line.match(/\((\d+),\s*(\d+)\):\s*(.+)$/);
+    if (!match) continue;
+    const parsed = cleanIssueMessage(match[3]);
+    if (!isSyntaxLikeIssue(parsed.message, parsed.code)) continue;
+    issues.push({
+      line: Number(match[1]),
+      column: Number(match[2]),
+      code: parsed.code,
+      message: parsed.message,
+      source: 'kotlinc',
+    });
+  }
+  return issues;
+}
+
+function parsePhpIssues(output: string, _filePath: string, source = 'php'): SyntaxIssue[] {
+  const issues: SyntaxIssue[] = [];
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = stripAnsi(rawLine).trim();
+    if (!line || /No syntax errors detected/i.test(line)) continue;
+    const lineMatch = line.match(/on line (\d+)/i);
+    const lineNo = lineMatch ? Number(lineMatch[1]) : 1;
+    const message = line
+      .replace(/^PHP\s+(Parse error|Fatal error):\s*/i, '')
+      .replace(/\s+in\s+.+?\s+on line \d+$/i, '')
+      .trim();
+    if (!isSyntaxLikeIssue(message)) continue;
+    issues.push({
+      line: lineNo,
+      column: 1,
+      message: message || 'PHP syntax error',
+      source,
+    });
+  }
+  return issues;
+}
+
+function sanitizeFileName(value: string): string {
+  const cleaned = value.replace(/[^a-zA-Z0-9._-]/g, '_');
+  return cleaned || 'buffer';
+}
+
+async function withTempDocumentFile<T>(
+  document: vscode.TextDocument,
+  fallbackExtension: string,
+  callback: (tmpPath: string, tmpDir: string) => Promise<T>
+): Promise<T> {
+  const original = document.fileName || 'buffer';
+  const ext = path.extname(original) || fallbackExtension || '.txt';
+  const stem = sanitizeFileName(path.basename(original, path.extname(original)) || 'buffer');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'errpilot-syntax-'));
+  const tmpPath = path.join(tmpDir, `${stem}${ext.startsWith('.') ? ext : `.${ext}`}`);
+  fs.writeFileSync(tmpPath, document.getText(), 'utf8');
+  try {
+    return await callback(tmpPath, tmpDir);
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
+async function runAvailableCommand(commands: Array<{ command: string; args: string[]; cwd?: string; input?: string; timeoutMs?: number }>): Promise<ToolExecResult | null> {
+  for (const spec of commands) {
+    const run = await runToolCommand(spec.command, spec.args, {
+      cwd: spec.cwd,
+      input: spec.input,
+      timeoutMs: spec.timeoutMs,
+    });
+    if (run.notFound) continue;
+    return run;
+  }
+  return null;
+}
+
+function toDiagnostics(document: vscode.TextDocument, issues: SyntaxIssue[]): vscode.Diagnostic[] {
+  return issues.map((issue) => {
+    const range = toDiagnosticRange(document, issue);
+    const diagnostic = new vscode.Diagnostic(range, issue.message, vscode.DiagnosticSeverity.Error);
+    diagnostic.source = `ErrPilot/${issue.source}`;
+    if (issue.code) diagnostic.code = issue.code;
+    return diagnostic;
+  });
+}
+
+function toDiagnosticRange(document: vscode.TextDocument, issue: SyntaxIssue): vscode.Range {
+  const maxLine = Math.max(0, document.lineCount - 1);
+  const startLine = Math.min(maxLine, Math.max(0, Number(issue.line || 1) - 1));
+  const startLineText = document.lineAt(startLine).text;
+  const startChar = Math.min(startLineText.length, Math.max(0, Number(issue.column || 1) - 1));
+  const rawEndLine = Number.isFinite(issue.endLine) ? Number(issue.endLine) : issue.line;
+  const rawEndColumn = Number.isFinite(issue.endColumn) ? Number(issue.endColumn) : (issue.column || 1) + 1;
+  const endLine = Math.min(maxLine, Math.max(startLine, Number(rawEndLine || issue.line || 1) - 1));
+  const endLineText = document.lineAt(endLine).text;
+  const minEndColumn = endLine === startLine ? startChar + 1 : 1;
+  const endChar = Math.min(endLineText.length, Math.max(minEndColumn, Number(rawEndColumn || startChar + 1) - 1));
+  return new vscode.Range(startLine, startChar, endLine, endChar);
+}
+
+function parseRuffSyntaxIssues(stdout: string): SyntaxIssue[] | null {
+  const trimmed = stdout.trim();
+  if (!trimmed) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const issues: SyntaxIssue[] = [];
+  for (const item of parsed) {
+    const row = Number((item as any)?.location?.row);
+    const column = Number((item as any)?.location?.column);
+    if (!Number.isFinite(row) || !Number.isFinite(column)) continue;
+    issues.push({
+      line: row,
+      column,
+      endLine: Number((item as any)?.end_location?.row),
+      endColumn: Number((item as any)?.end_location?.column),
+      message: String((item as any)?.message || 'Python syntax error'),
+      code: String((item as any)?.code || ''),
+      source: 'ruff',
+    });
+  }
+  return issues;
+}
+
+function parseFlake8SyntaxIssues(stdout: string): SyntaxIssue[] {
+  const lines = stdout.split(/\r?\n/);
+  const issues: SyntaxIssue[] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const match = line.match(/^(\d+):(\d+):([A-Z]\d+):(.*)$/);
+    if (!match) continue;
+    issues.push({
+      line: Number(match[1]),
+      column: Number(match[2]),
+      code: match[3],
+      message: `${match[3]} ${String(match[4] || '').trim()}`.trim(),
+      source: 'flake8',
+    });
+  }
+  return issues;
+}
+
+function normalizeDiagnosticCode(code: vscode.Diagnostic['code']): string {
+  if (typeof code === 'string' || typeof code === 'number') return String(code);
+  if (!code || typeof code !== 'object') return '';
+  const value = (code as any).value;
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+}
+
+async function collectLanguageServiceSyntaxDiagnostics(document: vscode.TextDocument): Promise<vscode.Diagnostic[]> {
+  let upstream: vscode.Diagnostic[] = [];
+  try {
+    const fresh = await vscode.commands.executeCommand<vscode.Diagnostic[]>('vscode.executeDocumentDiagnostics', document.uri);
+    upstream = Array.isArray(fresh) ? fresh : [];
+  } catch {
+    upstream = vscode.languages.getDiagnostics(document.uri);
+  }
+  const syntaxLike = upstream.filter((diag) => {
+    if (diag.severity !== vscode.DiagnosticSeverity.Error) return false;
+    const source = String(diag.source || '').toLowerCase();
+    if (source.startsWith('errpilot')) return false;
+    const details = `${diag.message} ${normalizeDiagnosticCode(diag.code)}`;
+    return syntaxDetectorHintPattern.test(details);
+  });
+  return syntaxLike.map((diag) => {
+    const cloned = new vscode.Diagnostic(diag.range, diag.message, diag.severity);
+    cloned.source = `ErrPilot/${diag.source || 'language-service'}`;
+    if (diag.code !== undefined) cloned.code = diag.code;
+    if (diag.tags) cloned.tags = [...diag.tags];
+    if (diag.relatedInformation) cloned.relatedInformation = [...diag.relatedInformation];
+    return cloned;
+  });
+}
+
+async function runToolCommand(
+  command: string,
+  args: string[],
+  options: { cwd?: string; input?: string; timeoutMs?: number } = {}
+): Promise<ToolExecResult> {
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    let timedOut = false;
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: process.env,
+      stdio: 'pipe',
+    });
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, Math.max(1000, Number(options.timeoutMs || 6000)));
+
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      stdout += chunk.toString();
+    });
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+      stderr += chunk.toString();
+    });
+    child.on('error', (error: any) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve({
+        command,
+        exitCode: null,
+        stdout,
+        stderr: `${stderr}${error?.message ? `\n${error.message}` : ''}`.trim(),
+        notFound: error?.code === 'ENOENT',
+        timedOut: false,
+      });
+    });
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve({
+        command,
+        exitCode: code,
+        stdout,
+        stderr,
+        notFound: false,
+        timedOut,
+      });
+    });
+
+    if (options.input !== undefined) child.stdin?.write(options.input);
+    child.stdin?.end();
+  });
 }
 
 function getTerminalKey(terminal: vscode.Terminal): string {
@@ -2241,7 +2910,7 @@ async function runEvalBenchFromWorkspace() {
       '',
       ...report.variants.map((variant: any, idx: number) => `${idx + 1}. ${variant.name} -> ${variant.score}`),
     ];
-    postToOpenViews({ type: 'diagnostics:data', report: lines.join('\n') });
+    postToOpenViews({ type: 'diagnostics:data', report: lines.join('\n'), checkerStatus: buildSyntaxCheckerStatusLine() });
     setStatus('Eval bench complete');
     void vscode.window.showInformationMessage(`Eval complete. Winner: ${report.winner?.name || 'n/a'}`);
   } catch (err: any) {
@@ -3070,7 +3739,7 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
     if (!this.view) return;
     const report = await buildDiagnosticsReport(force);
     this.lastReport = report;
-    void this.view.webview.postMessage({ type: 'diagnostics:data', report });
+    void this.view.webview.postMessage({ type: 'diagnostics:data', report, checkerStatus: buildSyntaxCheckerStatusLine() });
   }
 
   postMessage(payload: unknown) {
@@ -4104,6 +4773,45 @@ async function applyPromptTemplate(name: string) {
   }
 }
 
+function normalizeCheckerLabel(raw: string): string {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  const stripped = value.startsWith('ErrPilot/') ? value.slice('ErrPilot/'.length) : value;
+  const normalized = stripped.toLowerCase();
+  if (normalized === 'php -l') return 'php';
+  if (normalized === 'csharp') return 'csc';
+  return stripped;
+}
+
+function collectSyntaxCheckerStats() {
+  const byChecker = new Map<string, { count: number; files: Set<string> }>();
+  diagnostics.forEach((uri, list) => {
+    for (const item of list) {
+      const source = normalizeCheckerLabel(String(item.source || ''));
+      if (!source) continue;
+      const bucket = byChecker.get(source) || { count: 0, files: new Set<string>() };
+      bucket.count += 1;
+      bucket.files.add(uri.fsPath);
+      byChecker.set(source, bucket);
+    }
+  });
+  return Array.from(byChecker.entries())
+    .map(([checker, info]) => ({ checker, count: info.count, files: info.files.size }))
+    .sort((a, b) => (b.count - a.count) || a.checker.localeCompare(b.checker));
+}
+
+function buildSyntaxCheckerStatusLine(): string {
+  const stats = collectSyntaxCheckerStats();
+  if (!stats.length) return 'Syntax checkers: none yet.';
+  const parts = stats.slice(0, 8).map((item) => `${item.checker}${item.count > 1 ? ` (${item.count})` : ''}`);
+  const suffix = stats.length > 8 ? ` +${stats.length - 8} more` : '';
+  return `Syntax checkers: ${parts.join(' · ')}${suffix}`;
+}
+
+function postSyntaxCheckerStatusToViews() {
+  postToOpenViews({ type: 'diagnostics:checkerStatus', checkerStatus: buildSyntaxCheckerStatusLine() });
+}
+
 async function buildDiagnosticsReport(force = false): Promise<string> {
   const cfg = resolveProviderConfig(buildEngineOptions());
   const settings = vscode.workspace.getConfiguration('errpilot');
@@ -4122,6 +4830,7 @@ async function buildDiagnosticsReport(force = false): Promise<string> {
   lines.push(`- Security mode: ${settings.get<boolean>('security', false) ? 'on' : 'off'}`);
   lines.push(`- Debug: ${settings.get<boolean>('debug', false) ? 'on' : 'off'}`);
   lines.push(`- Prompt template: ${settings.get<string>('prompt', '') || 'none'}`);
+  lines.push(`- ${buildSyntaxCheckerStatusLine()}`);
   lines.push('');
   lines.push(`Active provider: ${cfg.provider}`);
   if (cfg.model) lines.push(`Model: ${cfg.model}`);
@@ -4403,6 +5112,7 @@ function publishPolicyDiagnostics(policy: any, baseDir?: string) {
   for (const [abs, list] of grouped.entries()) {
     diagnostics.set(vscode.Uri.file(abs), list);
   }
+  postSyntaxCheckerStatusToViews();
 }
 
 async function showDiffPreview(diff: string, baseDir?: string, preferFile?: string, hunkPatch?: string) {
@@ -4434,6 +5144,13 @@ export function activate(context: vscode.ExtensionContext) {
   outputChannel = vscode.window.createOutputChannel('ErrPilot');
   context.subscriptions.push(outputChannel);
   context.subscriptions.push(diagnostics);
+  context.subscriptions.push({
+    dispose: () => {
+      for (const timer of syntaxScanTimers.values()) clearTimeout(timer);
+      syntaxScanTimers.clear();
+      syntaxScanVersions.clear();
+    },
+  });
   const workspacePrompts = getWorkspaceRoot()
     ? path.join(getWorkspaceRoot() as string, 'prompts')
     : null;
@@ -4496,7 +5213,12 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.textDocuments.forEach(scanForErrors);
     context.subscriptions.push(
       vscode.workspace.onDidOpenTextDocument(scanForErrors),
-      vscode.workspace.onDidChangeTextDocument((event) => scanForErrors(event.document))
+      vscode.workspace.onDidChangeTextDocument((event) => scanForErrors(event.document)),
+      vscode.workspace.onDidCloseTextDocument((document) => {
+        clearSyntaxScanState(document.uri);
+        diagnostics.delete(document.uri);
+        postSyntaxCheckerStatusToViews();
+      })
     );
     registerTerminalCapture(context);
     const handleTrustChange = (trusted: boolean) => {
