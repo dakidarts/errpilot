@@ -17,7 +17,7 @@ import { detectLanguage } from '../../../packages/cli-node/src/detector.js';
 import { extractErrorBlocks } from '../../../packages/cli-node/src/batch.js';
 import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '../../../packages/cli-node/src/ci.js';
 import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
-import { buildDiffIntelligence } from '../../../packages/cli-node/src/diff-intel.js';
+import { buildDiffIntelligence, formatDiffIntelligenceReport } from '../../../packages/cli-node/src/diff-intel.js';
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../packages/cli-node/src/incident.js';
 import { runEvalBench, loadEvalReport, listEvalReports, parseVariantSpec } from '../../../packages/cli-node/src/eval-bench.js';
 import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../../../packages/cli-node/src/team-memory.js';
@@ -2521,6 +2521,46 @@ async function runPatchPreviewVerification({
   }
 }
 
+function normalizeDiffIntelInput(raw = ''): string {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  if (text.includes('```diff')) {
+    return text.split('```diff')[1].split('```')[0].trim();
+  }
+  if (text.startsWith('```') && text.endsWith('```')) {
+    return text.slice(3, -3).trim();
+  }
+  return text;
+}
+
+async function runDiffIntelSnapshotFromEditor() {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor) {
+    void vscode.window.showWarningMessage('Open a diff or patch text before running Diff Intel.');
+    return;
+  }
+  const selected = editor.selection && !editor.selection.isEmpty ? editor.document.getText(editor.selection) : '';
+  const source = selected || editor.document.getText();
+  const normalized = normalizeDiffIntelInput(source);
+  if (!normalized) {
+    void vscode.window.showWarningMessage('No diff content found in the current editor.');
+    return;
+  }
+  const intel = buildDiffIntelligence(normalized);
+  const report = formatDiffIntelligenceReport(intel, { risk: 'all', top: 12 });
+  void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+  postToOpenViews({
+    type: 'result',
+    text: report,
+    diff: normalized,
+    diffFiles: parsePatchBlocks(normalized, getFileStats),
+    diffIntelligence: intel,
+    confidence: null,
+    confidenceReason: '',
+  });
+  setStatus('Diff intel snapshot ready');
+}
+
 async function runPatchPreviewFromIncident() {
   const incidentId = await vscode.window.showInputBox({
     prompt: 'Incident ID for patch preview',
@@ -2557,7 +2597,7 @@ async function runPatchPreviewFromIncident() {
     `Root Cause: ${event.rootCause || 'Unknown'}`,
     '',
     `Risk Summary: hunks=${intel.summary.totalHunks}, high=${intel.summary.highRisk}, medium=${intel.summary.mediumRisk}, low=${intel.summary.lowRisk}`,
-    ...(intel.hotspots || []).slice(0, 8).map((item: any) => `- [${item.risk}] ${item.file || 'unknown'}:${item.line || '?'} ${item.summary || ''}`),
+    ...(intel.hotspots || []).slice(0, 8).map((item: any) => `- [${item.risk}] ${item.filePath || item.file || 'unknown'}:${item.startLine || item.line || '?'} ${item.summary || ''}`),
     '',
     'Rollback Plan:',
     ...rollbackLines,
@@ -3429,6 +3469,9 @@ class ErrPilotPanel {
       if (message?.type === 'action:patchPreview') {
         void runPatchPreviewFromIncident();
       }
+      if (message?.type === 'action:diffIntel') {
+        void runDiffIntelSnapshotFromEditor();
+      }
       if (message?.type === 'action:memorySuggest') {
         void runMemorySuggestFromWorkspace();
       }
@@ -3579,6 +3622,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:patchPreview') {
         void runPatchPreviewFromIncident();
+      }
+      if (message?.type === 'action:diffIntel') {
+        void runDiffIntelSnapshotFromEditor();
       }
       if (message?.type === 'action:memorySuggest') {
         void runMemorySuggestFromWorkspace();
@@ -4152,6 +4198,9 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:patchPreview') {
         void runPatchPreviewFromIncident();
+      }
+      if (message?.type === 'action:diffIntel') {
+        void runDiffIntelSnapshotFromEditor();
       }
       if (message?.type === 'action:memorySuggest') {
         void runMemorySuggestFromWorkspace();
@@ -6047,6 +6096,12 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.patchPreview', async () => {
       await runPatchPreviewFromIncident();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.diffIntel', async () => {
+      await runDiffIntelSnapshotFromEditor();
     })
   );
 

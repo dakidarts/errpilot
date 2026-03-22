@@ -1,5 +1,15 @@
+function toInteger(value, fallback = 0) {
+  const num = Number(value);
+  return Number.isFinite(num) ? Math.trunc(num) : fallback;
+}
+
+function parseHunkStartLine(header = '') {
+  const match = String(header).match(/\+(\d+)(?:,\d+)?/);
+  return match ? toInteger(match[1], 1) : 1;
+}
+
 function parseHunks(diffBody = '') {
-  const lines = diffBody.split('\n');
+  const lines = String(diffBody || '').split('\n');
   const hunks = [];
   let currentFile = '';
   let current = null;
@@ -12,8 +22,9 @@ function parseHunks(diffBody = '') {
     if (line.startsWith('@@')) {
       if (current) hunks.push(current);
       current = {
-        filePath: currentFile,
+        filePath: currentFile || 'unknown',
         header: line,
+        startLine: parseHunkStartLine(line),
         added: 0,
         removed: 0,
         lines: [],
@@ -29,56 +40,159 @@ function parseHunks(diffBody = '') {
   return hunks;
 }
 
-function scoreRisk(hunk) {
-  let score = 0;
+function collectSignals(hunk) {
   const body = hunk.lines.join('\n').toLowerCase();
-  if (hunk.added + hunk.removed > 50) score += 3;
-  if (/(auth|token|password|secret|permission|role|policy|crypto|ssl|tls)/.test(body)) score += 3;
-  if (/(delete|drop|truncate|rm\s+-rf|migration|schema)/.test(body)) score += 3;
-  if (/(try\s*\{|catch\s*\(|throw\s+new)/.test(body)) score += 1;
-  if (/(test\(|describe\(|assert|expect\()/.test(body)) score -= 1;
+  const signals = [];
+  const totalChanges = (hunk.added || 0) + (hunk.removed || 0);
+  if (totalChanges > 80) signals.push('very-large-change');
+  else if (totalChanges > 40) signals.push('large-change');
+  if (/(auth|token|password|secret|permission|role|policy|crypto|ssl|tls|oauth|jwt|apikey)/.test(body)) signals.push('security-surface');
+  if (/(delete|drop|truncate|rm\s+-rf|migration|schema|destroy|removefromdb)/.test(body)) signals.push('destructive-data-op');
+  if (/(try\s*\{|catch\s*\(|throw\s+new|panic\(|raise\s+[a-z_]+)/.test(body)) signals.push('error-path-change');
+  if (/(process\.env|dotenv|config|feature[_-]?flag|timeout|retry|fallback|circuit)/.test(body)) signals.push('runtime-behavior-change');
+  if (/(test\(|describe\(|assert|expect\(|pytest|unittest|jest|vitest)/.test(body)) signals.push('test-coverage-change');
+  return signals;
+}
 
+function scoreRiskFromSignals(hunk, signals = []) {
+  let score = 0;
+  if (signals.includes('very-large-change')) score += 4;
+  else if (signals.includes('large-change')) score += 2;
+  if (signals.includes('security-surface')) score += 3;
+  if (signals.includes('destructive-data-op')) score += 3;
+  if (signals.includes('error-path-change')) score += 1;
+  if (signals.includes('runtime-behavior-change')) score += 1;
+  if (signals.includes('test-coverage-change')) score -= 1;
+  if ((hunk.added || 0) === 0 && (hunk.removed || 0) > 25) score += 1;
+  return score;
+}
+
+function riskFromScore(score) {
   if (score >= 6) return 'high';
   if (score >= 3) return 'medium';
   return 'low';
 }
 
-export function buildDiffIntelligence(diffBody = '') {
-  const hunks = parseHunks(diffBody).map((hunk, idx) => {
-    const risk = scoreRisk(hunk);
-    const commentary = [
-      `Hunk ${idx + 1} in ${hunk.filePath || 'unknown file'}`,
-      `Changes: +${hunk.added} / -${hunk.removed}`,
-      `Risk: ${risk}`,
-      risk === 'high'
-        ? 'Hotspot: security/data-integrity sensitive area. Validate with focused tests.'
-        : risk === 'medium'
-          ? 'Hotspot: moderate behavior impact possible. Run targeted regression checks.'
-          : 'Low-risk hunk based on structural signals.',
-    ].join(' | ');
+function summarizeSignals(signals = []) {
+  if (!signals.length) return 'No high-sensitivity signals detected.';
+  const labels = [];
+  if (signals.includes('security-surface')) labels.push('security-sensitive changes');
+  if (signals.includes('destructive-data-op')) labels.push('data-destructive operations');
+  if (signals.includes('runtime-behavior-change')) labels.push('runtime behavior changes');
+  if (signals.includes('error-path-change')) labels.push('error path handling changes');
+  if (signals.includes('large-change') || signals.includes('very-large-change')) labels.push('large diff surface area');
+  if (!labels.length) return 'Detected signal-bearing modifications.';
+  return labels.join(', ');
+}
 
-    return {
+function buildHunkCommentary(hunk, idx, risk, score, summary) {
+  return [
+    `Hunk ${idx + 1} in ${hunk.filePath || 'unknown file'}:${hunk.startLine || 1}`,
+    `Changes: +${hunk.added} / -${hunk.removed} (score ${score})`,
+    `Risk: ${risk}`,
+    risk === 'high'
+      ? `Hotspot: ${summary}. Validate with targeted tests and rollback readiness.`
+      : risk === 'medium'
+        ? `Moderate hotspot: ${summary}. Run regression checks around this path.`
+        : `Low-risk hunk: ${summary}`,
+  ].join(' | ');
+}
+
+export function buildDiffIntelligence(diffBody = '') {
+  const parsed = parseHunks(diffBody);
+  const hunks = parsed.map((hunk, idx) => {
+    const signals = collectSignals(hunk);
+    const score = scoreRiskFromSignals(hunk, signals);
+    const risk = riskFromScore(score);
+    const summary = summarizeSignals(signals);
+    const hunkOut = {
+      index: idx + 1,
       filePath: hunk.filePath,
       header: hunk.header,
+      startLine: hunk.startLine,
       added: hunk.added,
       removed: hunk.removed,
+      totalChanges: hunk.added + hunk.removed,
       risk,
-      commentary,
-      preview: hunk.lines.slice(0, 10).join('\n'),
+      score,
+      signals,
+      summary,
+      commentary: buildHunkCommentary(hunk, idx, risk, score, summary),
+      preview: hunk.lines.slice(0, 12).join('\n'),
     };
+    // Backward-compatible aliases used by existing patch preview renderers.
+    hunkOut.file = hunkOut.filePath;
+    hunkOut.line = hunkOut.startLine;
+    return hunkOut;
   });
 
   const hotspots = hunks.filter((h) => h.risk !== 'low');
+  const byFile = {};
+  let totalAdded = 0;
+  let totalRemoved = 0;
+  let totalRiskScore = 0;
+  for (const hunk of hunks) {
+    totalAdded += toInteger(hunk.added, 0);
+    totalRemoved += toInteger(hunk.removed, 0);
+    totalRiskScore += toInteger(hunk.score, 0);
+    const bucket = byFile[hunk.filePath] || { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0, added: 0, removed: 0 };
+    bucket.totalHunks += 1;
+    bucket.added += toInteger(hunk.added, 0);
+    bucket.removed += toInteger(hunk.removed, 0);
+    if (hunk.risk === 'high') bucket.highRisk += 1;
+    else if (hunk.risk === 'medium') bucket.mediumRisk += 1;
+    else bucket.lowRisk += 1;
+    byFile[hunk.filePath] = bucket;
+  }
+
   return {
+    generatedAt: new Date().toISOString(),
     hunks,
     hotspots,
+    byFile,
     summary: {
       totalHunks: hunks.length,
       highRisk: hunks.filter((h) => h.risk === 'high').length,
       mediumRisk: hunks.filter((h) => h.risk === 'medium').length,
       lowRisk: hunks.filter((h) => h.risk === 'low').length,
+      hotspots: hotspots.length,
+      filesChanged: Object.keys(byFile).length,
+      totalAdded,
+      totalRemoved,
+      totalRiskScore,
     },
   };
+}
+
+export function formatDiffIntelligenceReport(intel, options = {}) {
+  const payload = intel || buildDiffIntelligence('');
+  const summary = payload.summary || {};
+  const top = Math.max(1, toInteger(options.top, 8));
+  const riskFilter = String(options.risk || 'all').toLowerCase();
+  const includeRisk = new Set(['all', 'high', 'medium', 'low'].includes(riskFilter) ? [riskFilter] : ['all']);
+  const selected = (payload.hunks || []).filter((hunk) => {
+    if (includeRisk.has('all')) return true;
+    return includeRisk.has(String(hunk.risk || 'low'));
+  });
+  const lines = [];
+  lines.push('Diff Intelligence Snapshot');
+  lines.push(`Generated: ${payload.generatedAt || new Date().toISOString()}`);
+  lines.push(`Summary: hunks=${summary.totalHunks || 0}, high=${summary.highRisk || 0}, medium=${summary.mediumRisk || 0}, low=${summary.lowRisk || 0}, files=${summary.filesChanged || 0}, +${summary.totalAdded || 0}/-${summary.totalRemoved || 0}`);
+  lines.push('');
+  lines.push('Hotspots:');
+  const rows = selected
+    .slice()
+    .sort((a, b) => toInteger(b.score, 0) - toInteger(a.score, 0))
+    .slice(0, top);
+  if (!rows.length) {
+    lines.push('- none');
+  } else {
+    rows.forEach((hunk, idx) => {
+      lines.push(`${idx + 1}. [${hunk.risk}] ${hunk.filePath || 'unknown'}:${hunk.startLine || 1} +${hunk.added || 0}/-${hunk.removed || 0} score=${hunk.score || 0}`);
+      lines.push(`   ${hunk.summary || hunk.commentary || ''}`);
+    });
+  }
+  return lines.join('\n');
 }
 
 export async function streamDiffCommentary(diffBody, { onChunk, delayMs = 35 } = {}) {

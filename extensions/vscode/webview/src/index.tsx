@@ -529,6 +529,7 @@ const updateSetting = (key: string, value: any) => {
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:timeline' })}>Timeline</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:runtimeIntel' })}>Runtime Intel</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:patchPreview' })}>Patch Preview</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:diffIntel' })}>Diff Intel</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:memorySuggest' })}>Memory Suggest</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:shareIncident' })}>Share Incident</button>
           <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })}>Batch Summary</button>
@@ -1010,6 +1011,7 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:timeline' })}>Timeline</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:runtimeIntel' })}>Runtime Intel</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:patchPreview' })}>Patch Preview</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:diffIntel' })}>Diff Intel</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:memorySuggest' })}>Memory Suggest</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:shareIncident' })}>Share Incident</button>
               <button onClick={() => vscode.postMessage({ type: 'action:pilotCiCheck' })}>Pilot CI Check</button>

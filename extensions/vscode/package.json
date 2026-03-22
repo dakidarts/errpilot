@@ -69,6 +69,7 @@
     "onCommand:errpilot.pilotCiCheck",
     "onCommand:errpilot.timeline",
     "onCommand:errpilot.patchPreview",
+    "onCommand:errpilot.diffIntel",
     "onCommand:errpilot.memorySuggest",
     "onCommand:errpilot.shareIncident",
     "onCommand:errpilot.attachProcess",
@@ -650,6 +651,10 @@
       {
         "command": "errpilot.patchPreview",
         "title": "ErrPilot: Patch Preview"
+      },
+      {
+        "command": "errpilot.diffIntel",
+        "title": "ErrPilot: Diff Intel Snapshot"
       },
       {
         "command": "errpilot.memorySuggest",

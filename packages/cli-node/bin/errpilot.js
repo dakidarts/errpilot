@@ -36,7 +36,7 @@ import { detectSkillSources } from '../src/skills.js';
 import { probeSyntaxCheckerCommands } from '../src/syntax-checkers.js';
 import { recordFixOutcome, getConfidenceHistorySummary } from '../src/confidence-calibration.js';
 import { runPolicyChecks } from '../src/policy.js';
-import { buildDiffIntelligence, streamDiffCommentary } from '../src/diff-intel.js';
+import { buildDiffIntelligence, streamDiffCommentary, formatDiffIntelligenceReport } from '../src/diff-intel.js';
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
 import { runEvalBench, parseVariantSpec, listEvalReports, loadEvalReport } from '../src/eval-bench.js';
 import { recordTeamMemory, searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../src/team-memory.js';
@@ -243,6 +243,7 @@ const CURATED_HELP_DESCRIPTIONS = {
   'ci-check': 'Runtime-aware CI check (severity threshold + recurring pattern detection)',
   check: 'CI guardrails: fail if critical errors remain',
   batch: 'Analyze many errors from log files and summarize',
+  'diff-intel': 'Analyze a unified diff for risk hotspots and hunk-level intelligence',
   metrics: 'Show local provider/cache observability metrics',
 };
 
@@ -3209,6 +3210,59 @@ memoryCmd
     }
   });
 
+function normalizeDiffIntelInput(input = '') {
+  const raw = String(input || '').trim();
+  if (!raw) return '';
+  if (raw.includes('```diff')) {
+    return raw.split('```diff')[1].split('```')[0].trim();
+  }
+  if (raw.startsWith('```') && raw.endsWith('```')) {
+    return raw.slice(3, -3).trim();
+  }
+  return raw;
+}
+
+program
+  .command('diff-intel [diffFile]')
+  .description('Analyze a unified diff for risk hotspots and hunk-level intelligence')
+  .option('--stdin', 'Read diff input from stdin')
+  .option('--risk <risk>', 'Risk filter: all, high, medium, low', 'all')
+  .option('--top <n>', 'Top hotspot rows to print', parseInt, 8)
+  .option('--json', 'Output JSON')
+  .action(async (diffFile, options) => {
+    try {
+      let input = '';
+      if (options.stdin) {
+        input = await readStdin();
+      }
+      if (!input && diffFile) {
+        input = readFileSync(path.resolve(String(diffFile)), 'utf8');
+      }
+      if (!String(input || '').trim()) {
+        throw new Error('Provide diff input via [diffFile] or --stdin.');
+      }
+      const normalized = normalizeDiffIntelInput(input);
+      const intel = buildDiffIntelligence(normalized);
+      if (options.json) {
+        console.log(JSON.stringify({
+          generatedAt: new Date().toISOString(),
+          input: {
+            source: options.stdin ? 'stdin' : path.resolve(String(diffFile || '')),
+            lines: normalized.split('\n').length,
+          },
+          intelligence: intel,
+        }, null, 2));
+        return;
+      }
+      console.log('');
+      console.log(formatDiffIntelligenceReport(intel, { risk: options.risk, top: options.top }));
+      console.log('');
+    } catch (error) {
+      formatError(error.message || String(error));
+      process.exit(1);
+    }
+  });
+
 // ─── Patch Preview Command ──────────────────────────────
 
 const patchCmd = program
@@ -3277,7 +3331,7 @@ patchCmd
       console.log(chalk.bold('\n⚠️ Risk Hotspots'));
       console.log(`Hunks: ${risk.summary.totalHunks} • high: ${risk.summary.highRisk} • medium: ${risk.summary.mediumRisk} • low: ${risk.summary.lowRisk}`);
       for (const hotspot of (risk.hotspots || []).slice(0, 8)) {
-        console.log(`- [${hotspot.risk}] ${hotspot.file || 'unknown'}:${hotspot.line || '?'} ${hotspot.summary || ''}`);
+        console.log(`- [${hotspot.risk}] ${hotspot.filePath || hotspot.file || 'unknown'}:${hotspot.startLine || hotspot.line || '?'} ${hotspot.summary || ''}`);
       }
     }
     if (rollback) {

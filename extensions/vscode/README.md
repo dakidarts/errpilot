@@ -38,6 +38,7 @@ ErrPilot turns runtime failures into an autonomous, developer-first workflow:
 - `ErrPilot: Fix with ErrPilot`
 - `ErrPilot: Self Heal`
 - `ErrPilot: Patch Preview`
+- `ErrPilot: Diff Intel Snapshot`
 - `ErrPilot: Attach + Autopatch`
 
 ### 4) Team intelligence and governance

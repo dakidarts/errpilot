@@ -30,6 +30,8 @@ Use `patch` to:
 - Plan rollback strategies
 - Validate patches in CI/CD
 
+For standalone diff analysis without incident IDs, use [`errpilot diff-intel`](diff-intel.md).
+
 ---
 
 ## Subcommands

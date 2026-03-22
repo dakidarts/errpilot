@@ -368,6 +368,29 @@ See [Providers Command](commands/providers.md) for details.
 
 ---
 
+### `errpilot diff-intel [diffFile]`
+
+Analyze unified diffs for risk hotspots and hunk-level intelligence.
+
+```bash
+errpilot diff-intel patch.diff
+git diff | errpilot diff-intel --stdin
+errpilot diff-intel patch.diff --risk high --top 10 --json
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--stdin` | Read diff input from stdin |
+| `--risk <all\|high\|medium\|low>` | Filter rendered hotspots by risk |
+| `--top <n>` | Limit displayed hotspot rows |
+| `--json` | Output JSON payload |
+
+See [Diff Intel Command](commands/diff-intel.md) for details.
+
+---
+
 ### `errpilot metrics`
 
 Inspect local observability metrics for provider performance and command execution.

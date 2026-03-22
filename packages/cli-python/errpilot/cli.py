@@ -29,6 +29,7 @@ from .fix import build_fix_context
 from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner, get_available_themes, THEMES, format_debug
 from .ci import extract_location, build_annotation, resolve_ci_adapter, detect_ci_runtime, build_ci_runtime_status_line
 from .metrics import get_provider_metrics, get_observability_metrics, clear_metrics
+from .diff_intel import build_diff_intelligence, format_diff_intelligence_report
 from . import __version__
 from .providers import (
     list_providers,
@@ -194,6 +195,7 @@ def render_root_help() -> None:
         ("ci-check <inputs...>", "Runtime-aware CI check for recurring incident patterns"),
         ("intel", "Runtime intelligence snapshots (SLO, impact, memory recommendations)"),
         ("eval", "Run regression bench over golden corpus"),
+        ("diff-intel [diff_file]", "Analyze a unified diff for risk hotspots and hunk-level intelligence"),
         ("metrics", "Show local provider/cache observability metrics"),
         ("config", "Manage ErrPilot configuration"),
         ("mcp", "Manage MCP server adapters and probing"),
@@ -310,6 +312,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "eval": "Run regression bench over golden corpus",
     "eval/run": "Run eval harness against corpus and emit benchmark summary",
     "eval/report": "List or load persisted eval reports",
+    "diff-intel": "Analyze a unified diff for risk hotspots and hunk-level intelligence",
     "metrics": "Show local provider/cache observability metrics",
     "config": "Manage ErrPilot configuration",
     "mcp": "Manage MCP server adapters and probing",
@@ -501,6 +504,7 @@ HELP_ARGUMENT_DESCRIPTIONS: dict[str, str] = {
     "inputs": "One or more input log files (`-` for stdin)",
     "command": "Command to execute and analyze",
     "log_file": "Runtime log file to analyze",
+    "diff_file": "Unified diff file to analyze",
     "corpus_file": "Eval corpus JSON path",
 }
 
@@ -1000,47 +1004,15 @@ def redact_report_text(text: str, redact_emails: bool = False) -> str:
     return out
 
 
-def build_diff_intelligence(diff_body: str) -> dict:
-    lines = str(diff_body or "").splitlines()
-    hunks = []
-    hotspots = []
-    current_file = "unknown"
-    current_line = 1
-    for line in lines:
-        if line.startswith("+++ "):
-            current_file = line[4:].replace("b/", "").strip() or current_file
-        if line.startswith("@@"):
-            m = re.search(r"\+(\d+)", line)
-            current_line = int(m.group(1)) if m else current_line
-        if line.startswith("+") and not line.startswith("+++"):
-            lower = line.lower()
-            risk = "low"
-            summary = "Code addition"
-            if any(key in lower for key in ["auth", "token", "secret", "password", "permission"]):
-                risk = "high"
-                summary = "Touches security/auth logic"
-            elif any(key in lower for key in ["delete", "drop", "truncate", "remove", "kill"]):
-                risk = "medium"
-                summary = "Potentially destructive behavior"
-            elif any(key in lower for key in ["retry", "timeout", "fallback", "guard", "if "]):
-                summary = "Adds resilience/guarding"
-            hotspots.append({
-                "risk": risk,
-                "file": current_file,
-                "line": current_line,
-                "summary": summary,
-            })
-            hunks.append({"file": current_file, "line": current_line, "risk": risk, "commentary": summary})
-            current_line += 1
-        elif line.startswith("-") and not line.startswith("---"):
-            current_line += 1
-    summary = {
-        "totalHunks": len(hunks),
-        "highRisk": sum(1 for h in hunks if h.get("risk") == "high"),
-        "mediumRisk": sum(1 for h in hunks if h.get("risk") == "medium"),
-        "lowRisk": sum(1 for h in hunks if h.get("risk") == "low"),
-    }
-    return {"summary": summary, "hunks": hunks[:120], "hotspots": hotspots[:120]}
+def normalize_diff_intel_input(text: str) -> str:
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    if "```diff" in raw:
+        return raw.split("```diff", 1)[1].split("```", 1)[0].strip()
+    if raw.startswith("```") and raw.endswith("```"):
+        return raw[3:-3].strip()
+    return raw
 
 
 def try_guarded_autopatch(
@@ -5363,6 +5335,41 @@ def ci_check(
 
     if failing:
         raise typer.Exit(1)
+
+
+@app.command("diff-intel")
+def diff_intel(
+    diff_file: Optional[Path] = typer.Argument(None, exists=False),
+    stdin: bool = typer.Option(False, "--stdin", help="Read diff input from stdin."),
+    risk: str = typer.Option("all", "--risk", help="Risk filter: all, high, medium, or low."),
+    top: int = typer.Option(8, "--top", help="Top hotspot rows to print."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+):
+    input_text = ""
+    if stdin:
+        input_text = read_stdin()
+    if not input_text and diff_file:
+        if not diff_file.exists():
+            raise typer.BadParameter(f"Diff file not found: {diff_file}")
+        input_text = diff_file.read_text()
+    if not str(input_text or "").strip():
+        raise typer.BadParameter("Provide diff input via [diff_file] or --stdin.")
+
+    normalized = normalize_diff_intel_input(input_text)
+    payload = build_diff_intelligence(normalized)
+    if json_out:
+        typer.echo(json.dumps({
+            "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "input": {
+                "source": "stdin" if stdin else str(diff_file.resolve()) if diff_file else "unknown",
+                "lines": len(normalized.splitlines()),
+            },
+            "intelligence": payload,
+        }, indent=2))
+        return
+    typer.echo("")
+    typer.echo(format_diff_intelligence_report(payload, top=max(1, int(top or 8)), risk=risk))
+    typer.echo("")
 
 
 @app.command()
