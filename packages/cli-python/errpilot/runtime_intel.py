@@ -33,6 +33,15 @@ def _severity_multiplier(severity: str) -> float:
     return 1.0
 
 
+def _severity_rank(severity: str) -> int:
+    key = str(severity or "warning").lower()
+    if key == "critical":
+        return 3
+    if key == "error":
+        return 2
+    return 1
+
+
 def _parse_ts(value: str) -> datetime | None:
     raw = str(value or "").strip()
     if not raw:
@@ -113,6 +122,100 @@ def compute_incident_impact_score(
     else:
         level = "low"
     return {"score": score, "level": level}
+
+
+def summarize_runtime_spikes(events: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    buckets: dict[str, int] = {}
+    for event in list(events or []):
+        ts = str((event or {}).get("ts") or "")
+        bucket = f"{ts[:13]}:00:00Z" if len(ts) >= 13 else "unknown"
+        buckets[bucket] = buckets.get(bucket, 0) + 1
+    windows = [{"hour": hour, "count": count} for hour, count in buckets.items()]
+    windows.sort(key=lambda item: int(item.get("count") or 0), reverse=True)
+    if not windows:
+        return []
+    avg = sum(int(item.get("count") or 0) for item in windows) / len(windows)
+    return [item for item in windows if int(item.get("count") or 0) >= max(2, int(avg * 1.8 + 0.9999))][:5]
+
+
+def infer_highest_severity(events: list[dict[str, Any]] | None = None) -> str:
+    highest = "warning"
+    for event in list(events or []):
+        severity = str((event or {}).get("severity") or "warning")
+        if _severity_rank(severity) > _severity_rank(highest):
+            highest = severity
+    return highest
+
+
+def build_runtime_blast_radius(events: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    source_set: set[str] = set()
+    file_set: set[str] = set()
+    rows = list(events or [])
+    for event in rows:
+        source_set.add(str((event or {}).get("source") or "unknown"))
+        location = (event or {}).get("location") or {}
+        file_path = str((location or {}).get("file") or "").strip()
+        if file_path:
+            file_set.add(file_path)
+    return {
+        "sources": len(source_set),
+        "files": len(file_set),
+        "highestSeverity": infer_highest_severity(rows),
+        "uniqueSources": sorted(source_set)[:20],
+        "touchedFiles": sorted(file_set)[:20],
+    }
+
+
+def compute_runtime_intel_snapshot(
+    *,
+    events: list[dict[str, Any]] | None = None,
+    related_events: list[dict[str, Any]] | None = None,
+    query: str = "",
+    hits: list[dict[str, Any]] | None = None,
+    stats: dict[str, Any] | None = None,
+    slo_target: float = 99.9,
+    slo_window_hours: int = 24,
+    incident: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    all_events = list(events or [])
+    scoped = list(related_events or []) or all_events
+    spikes = summarize_runtime_spikes(scoped)
+    blast_radius = build_runtime_blast_radius(scoped)
+    impact = compute_incident_impact_score(
+        occurrences=len(scoped),
+        highest_severity=str(blast_radius.get("highestSeverity") or "warning"),
+        spikes=spikes,
+        blast_radius=blast_radius,
+    )
+    slo = compute_runtime_slo_signal(
+        all_events,
+        target=float(slo_target or 99.9),
+        window_hours=max(1, int(slo_window_hours or 24)),
+    )
+    incident_row = incident or {}
+    effective_query = str(query or incident_row.get("message") or incident_row.get("rootCause") or "").strip()
+    recommendations = build_memory_recommendations(
+        query=effective_query,
+        hits=list(hits or []),
+        stats=dict(stats or {}),
+    )
+    now = datetime.now(timezone.utc).isoformat()
+    return {
+        "generatedAt": now,
+        "incidentId": str(incident_row.get("id") or ""),
+        "query": effective_query,
+        "scopeSize": len(scoped),
+        "totalEvents": len(all_events),
+        "blastRadius": blast_radius,
+        "spikes": spikes,
+        "impact": impact,
+        "slo": slo,
+        "recommendations": recommendations,
+        "memory": {
+            "stats": dict(stats or {}),
+            "hits": list(hits or [])[:5],
+        },
+    }
 
 
 def build_memory_recommendations(

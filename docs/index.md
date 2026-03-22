@@ -76,6 +76,7 @@ errpilot fix error.log
 | [`errpilot incident`](commands/incident.md) | Analyze incident payloads |
 | [`errpilot patch`](commands/patch.md) | Preview incident patches with risk + rollback guidance |
 | [`errpilot memory`](commands/memory.md) | Team knowledge memory |
+| [`errpilot intel`](commands/intel.md) | Runtime intelligence snapshots from pilot + memory |
 | [`errpilot skills`](commands/skills.md) | Discover configured skills |
 | [`errpilot eval`](commands/eval.md) | Run regression benchmarks |
 

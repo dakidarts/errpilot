@@ -4,8 +4,11 @@ from datetime import datetime, timezone
 
 from errpilot.runtime_intel import (
     build_memory_recommendations,
+    build_runtime_blast_radius,
+    compute_runtime_intel_snapshot,
     compute_incident_impact_score,
     compute_runtime_slo_signal,
+    summarize_runtime_spikes,
 )
 
 
@@ -52,3 +55,46 @@ def test_build_memory_recommendations_flags_sparse_corpus():
     )
     assert any("sparse" in item.lower() for item in recs)
     assert any("record" in item.lower() for item in recs)
+
+
+def test_summarize_runtime_spikes_detects_high_volume_window():
+    spikes = summarize_runtime_spikes([
+        {"ts": "2026-03-20T10:00:00Z"},
+        {"ts": "2026-03-20T10:05:00Z"},
+        {"ts": "2026-03-20T10:10:00Z"},
+        {"ts": "2026-03-20T10:12:00Z"},
+        {"ts": "2026-03-20T10:14:00Z"},
+        {"ts": "2026-03-20T10:16:00Z"},
+        {"ts": "2026-03-20T10:18:00Z"},
+        {"ts": "2026-03-20T10:20:00Z"},
+        {"ts": "2026-03-20T10:22:00Z"},
+        {"ts": "2026-03-20T11:00:00Z"},
+    ])
+    assert len(spikes) >= 1
+    assert spikes[0]["hour"] == "2026-03-20T10:00:00Z"
+
+
+def test_build_runtime_blast_radius_and_snapshot():
+    events = [
+        {"id": "e1", "ts": "2026-03-20T10:00:00Z", "severity": "critical", "source": "api", "location": {"file": "a.py"}, "message": "boom"},
+        {"id": "e2", "ts": "2026-03-20T10:05:00Z", "severity": "error", "source": "worker", "location": {"file": "b.py"}, "message": "boom2"},
+    ]
+    blast = build_runtime_blast_radius(events)
+    assert blast["sources"] == 2
+    assert blast["files"] == 2
+    assert blast["highestSeverity"] == "critical"
+
+    snapshot = compute_runtime_intel_snapshot(
+        events=events,
+        related_events=events,
+        query="TypeError",
+        hits=[{"score": 0.71, "outcome": "accepted", "signature": "fix-a"}],
+        stats={"total": 10, "accepted": 7, "rejected": 3, "acceptanceRate": 0.7},
+        slo_target=99.9,
+        slo_window_hours=24,
+        incident=events[0],
+    )
+    assert snapshot["totalEvents"] == 2
+    assert snapshot["scopeSize"] == 2
+    assert snapshot["impact"]["level"] in {"low", "medium", "high"}
+    assert isinstance(snapshot["recommendations"], list)

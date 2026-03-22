@@ -59,6 +59,7 @@
     "onCommand:errpilot.fromIncidentUrl",
     "onCommand:errpilot.runEvalBench",
     "onCommand:errpilot.evalReport",
+    "onCommand:errpilot.runtimeIntel",
     "onCommand:errpilot.pilotStart",
     "onCommand:errpilot.pilotTail",
     "onCommand:errpilot.pilotTailLive",
@@ -607,6 +608,10 @@
       {
         "command": "errpilot.evalReport",
         "title": "ErrPilot: Show Eval Report"
+      },
+      {
+        "command": "errpilot.runtimeIntel",
+        "title": "ErrPilot: Runtime Intel Snapshot"
       },
       {
         "command": "errpilot.pilotStart",

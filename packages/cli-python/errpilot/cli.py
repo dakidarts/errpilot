@@ -69,6 +69,7 @@ from .runtime_intel import (
     compute_runtime_slo_signal,
     compute_incident_impact_score,
     build_memory_recommendations,
+    compute_runtime_intel_snapshot,
 )
 from .memory import (
     detect_memory_sources,
@@ -102,6 +103,7 @@ patch_app = typer.Typer(add_completion=False, context_settings={"help_option_nam
 skills_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 rag_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 mcp_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+intel_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 eval_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 
 app.add_typer(config_app, name="config")
@@ -118,6 +120,7 @@ app.add_typer(patch_app, name="patch")
 app.add_typer(skills_app, name="skills")
 app.add_typer(rag_app, name="rag")
 app.add_typer(mcp_app, name="mcp")
+app.add_typer(intel_app, name="intel")
 app.add_typer(eval_app, name="eval")
 
 
@@ -189,6 +192,7 @@ def render_root_help() -> None:
         ("timeline <incidentId>", "Show incident timeline with spikes and blast radius"),
         ("share <incidentId>", "Export redacted incident report + fix plan"),
         ("ci-check <inputs...>", "Runtime-aware CI check for recurring incident patterns"),
+        ("intel", "Runtime intelligence snapshots (SLO, impact, memory recommendations)"),
         ("eval", "Run regression bench over golden corpus"),
         ("metrics", "Show local provider/cache observability metrics"),
         ("config", "Manage ErrPilot configuration"),
@@ -299,6 +303,10 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "timeline": "Show incident timeline with spikes and blast radius",
     "share": "Export redacted incident report + fix plan",
     "ci-check": "Runtime-aware CI check for recurring incident patterns",
+    "intel": "Runtime intelligence snapshots (SLO, impact, memory recommendations)",
+    "intel/slo": "Compute runtime SLO burn-rate signal from pilot events",
+    "intel/impact": "Compute impact score for an incident scope",
+    "intel/snapshot": "Build full runtime intelligence snapshot from pilot + memory",
     "eval": "Run regression bench over golden corpus",
     "eval/run": "Run eval harness against corpus and emit benchmark summary",
     "eval/report": "List or load persisted eval reports",
@@ -477,6 +485,8 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "persist": "Persist eval report under .errpilot/eval-reports",
     "timestamp": "Eval report timestamp/id to load",
     "list_only": "List saved eval reports instead of loading one",
+    "window_hours": "Lookback window in hours for SLO signal",
+    "incident_id": "Runtime incident/event id from pilot store",
 }
 
 HELP_ARGUMENT_DESCRIPTIONS: dict[str, str] = {
@@ -787,6 +797,25 @@ def summarize_spike_windows(events: list[dict]) -> list[dict]:
     return [item for item in windows if int(item.get("count", 0)) >= max(2, int(round(avg * 1.8)))][:5]
 
 
+def build_incident_scope(target: dict | None, all_events: list[dict]) -> dict:
+    if not target:
+        return {"related": [], "firstSeen": "", "lastSeen": ""}
+    semantic_key = build_semantic_cluster_key(str(target.get("rootCause") or target.get("message") or target.get("block") or ""))
+    related = []
+    for event in all_events:
+        event_sem_key = build_semantic_cluster_key(str(event.get("rootCause") or event.get("message") or event.get("block") or ""))
+        if event.get("id") == target.get("id") or event.get("fingerprint") == target.get("fingerprint") or event_sem_key == semantic_key:
+            related.append(event)
+    related.sort(key=lambda item: str(item.get("ts") or ""))
+    first_seen = str((related[0] if related else target).get("ts") or "")
+    last_seen = str((related[-1] if related else target).get("ts") or "")
+    return {
+        "related": related,
+        "firstSeen": first_seen,
+        "lastSeen": last_seen,
+    }
+
+
 def collect_deploy_hints(first_seen: str, last_seen: str) -> list[dict]:
     args = ["git", "log", "--pretty=format:%h|%ad|%s", "--date=iso"]
     if first_seen:
@@ -820,15 +849,10 @@ def build_incident_timeline(
     if not target:
         raise typer.BadParameter(f"Incident id not found: {incident_id}")
     all_events = list_workspace_runtime_events(workspace_root=workspace_root, limit=5000)
-    semantic_key = build_semantic_cluster_key(str(target.get("rootCause") or target.get("message") or target.get("block") or ""))
-    related = []
-    for event in all_events:
-        event_sem_key = build_semantic_cluster_key(str(event.get("rootCause") or event.get("message") or event.get("block") or ""))
-        if event.get("id") == target.get("id") or event.get("fingerprint") == target.get("fingerprint") or event_sem_key == semantic_key:
-            related.append(event)
-    related.sort(key=lambda item: str(item.get("ts") or ""))
-    first_seen = str((related[0] if related else target).get("ts") or "")
-    last_seen = str((related[-1] if related else target).get("ts") or "")
+    scope = build_incident_scope(target, all_events)
+    related = scope.get("related") or []
+    first_seen = str(scope.get("firstSeen") or "")
+    last_seen = str(scope.get("lastSeen") or "")
     spikes = summarize_spike_windows(related)
     unique_sources = sorted({str(item.get("source") or "unknown") for item in related})
     touched_files = sorted({str((item.get("location") or {}).get("file") or "") for item in related if (item.get("location") or {}).get("file")})
@@ -1706,6 +1730,158 @@ def mcp_probe(
     typer.echo(f"{result.get('server')} ({result.get('tool')}) reachable")
     if result.get("text"):
         typer.echo(str(result.get("text")))
+
+
+@intel_app.command("slo")
+def intel_slo(
+    workspace: Path = typer.Option(Path.cwd(), "--workspace", help="Workspace root for runtime state."),
+    severity: str = typer.Option("", "--severity", help="Filter severity (critical|error|warning)."),
+    target: float = typer.Option(float(get_config("runtime_slo_target") or 99.9), "--target", help="SLO target percentage."),
+    window_hours: int = typer.Option(int(get_config("runtime_slo_window_hours") or 24), "--window-hours", help="Lookback window (hours)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+):
+    workspace_root = str(workspace.resolve())
+    all_events = list_workspace_runtime_events(workspace_root=workspace_root, limit=5000)
+    severity_key = str(severity or "").strip().lower()
+    events = [item for item in all_events if str(item.get("severity") or "").lower() == severity_key] if severity_key else all_events
+    slo = compute_runtime_slo_signal(
+        events,
+        target=float(target or 99.9),
+        window_hours=max(1, int(window_hours or 24)),
+    )
+    payload = {
+        "workspaceRoot": workspace_root,
+        "eventCount": len(events),
+        "severity": severity_key or "all",
+        "slo": slo,
+    }
+    if json_out:
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    typer.echo("\n📈 Runtime SLO Signal")
+    typer.echo(f"Workspace: {workspace_root}")
+    typer.echo(f"Events: {len(events)} (severity={severity_key or 'all'})")
+    typer.echo(f"Target: {slo.get('targetPct')}% • Window: {slo.get('windowHours')}h • Budget: {slo.get('errorBudgetPct')}%")
+    typer.echo(f"Burn Rate: {slo.get('burnRate')} • Status: {slo.get('status')}")
+    if slo.get("lastTs"):
+        typer.echo(f"Last Event: {slo.get('lastTs')}")
+
+
+@intel_app.command("impact")
+def intel_impact(
+    workspace: Path = typer.Option(Path.cwd(), "--workspace", help="Workspace root for runtime state."),
+    incident_id: str = typer.Option("", "--incident-id", help="Incident id (defaults to latest runtime event)."),
+    target: float = typer.Option(float(get_config("runtime_slo_target") or 99.9), "--target", help="SLO target percentage."),
+    window_hours: int = typer.Option(int(get_config("runtime_slo_window_hours") or 24), "--window-hours", help="Lookback window (hours)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+):
+    workspace_root = str(workspace.resolve())
+    all_events = list_workspace_runtime_events(workspace_root=workspace_root, limit=5000)
+    if not all_events:
+        raise typer.BadParameter("No runtime events found. Run `errpilot pilot start` or `errpilot tail <logfile>` first.")
+    target_event = find_incident_event_by_id(incident_id, workspace_root=workspace_root) if incident_id else all_events[-1]
+    if not target_event:
+        raise typer.BadParameter(f"Incident id not found: {incident_id}")
+    scope = build_incident_scope(target_event, all_events)
+    snapshot = compute_runtime_intel_snapshot(
+        events=all_events,
+        related_events=list(scope.get("related") or []),
+        slo_target=float(target or 99.9),
+        slo_window_hours=max(1, int(window_hours or 24)),
+        incident=target_event,
+    )
+    payload = {
+        "workspaceRoot": workspace_root,
+        "incidentId": target_event.get("id") or "",
+        "scopeSize": snapshot.get("scopeSize"),
+        "blastRadius": snapshot.get("blastRadius"),
+        "spikes": snapshot.get("spikes"),
+        "impact": snapshot.get("impact"),
+        "slo": snapshot.get("slo"),
+    }
+    if json_out:
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    typer.echo("\n🔥 Runtime Impact")
+    typer.echo(f"Incident: {payload.get('incidentId') or 'latest'}")
+    typer.echo(f"Scope: {payload.get('scopeSize')} event(s)")
+    impact = payload.get("impact") or {}
+    typer.echo(f"Impact Score: {impact.get('score')} ({impact.get('level')})")
+    blast = payload.get("blastRadius") or {}
+    typer.echo(f"Blast Radius: {blast.get('sources', 0)} source(s), {blast.get('files', 0)} file(s), highest={blast.get('highestSeverity', 'warning')}")
+    slo = payload.get("slo") or {}
+    typer.echo(f"SLO Burn: {slo.get('burnRate')} ({slo.get('status')})")
+    spikes = payload.get("spikes") or []
+    spike_line = ", ".join([f"{item.get('hour')}={item.get('count')}" for item in spikes]) if spikes else "none detected"
+    typer.echo(f"Spikes: {spike_line}")
+
+
+@intel_app.command("snapshot")
+def intel_snapshot(
+    workspace: Path = typer.Option(Path.cwd(), "--workspace", help="Workspace root for runtime state."),
+    incident_id: str = typer.Option("", "--incident-id", help="Incident id (defaults to latest runtime event)."),
+    for_text: str = typer.Option("", "--for", help="Error text to match against team memory."),
+    top_k: int = typer.Option(5, "--top-k", "-k", help="Top K memory matches."),
+    env: str = typer.Option("auto", "--env", help="Memory environment: auto, dev, or prod."),
+    target: float = typer.Option(float(get_config("runtime_slo_target") or 99.9), "--target", help="SLO target percentage."),
+    window_hours: int = typer.Option(int(get_config("runtime_slo_window_hours") or 24), "--window-hours", help="Lookback window (hours)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+):
+    workspace_root = str(workspace.resolve())
+    all_events = list_workspace_runtime_events(workspace_root=workspace_root, limit=5000)
+    if not all_events:
+        raise typer.BadParameter("No runtime events found. Run `errpilot pilot start` or `errpilot tail <logfile>` first.")
+    target_event = find_incident_event_by_id(incident_id, workspace_root=workspace_root) if incident_id else all_events[-1]
+    if not target_event:
+        raise typer.BadParameter(f"Incident id not found: {incident_id}")
+    scope = build_incident_scope(target_event, all_events)
+    query = str(for_text or target_event.get("message") or target_event.get("rootCause") or "").strip()
+    hits = search_similar_fixes(
+        query,
+        workspace_root=workspace_root,
+        top_k=max(1, int(top_k or 5)),
+        environment=env,
+        mode="fix",
+    ) if query else []
+    stats = team_memory_stats(workspace_root=workspace_root)
+    snapshot = compute_runtime_intel_snapshot(
+        events=all_events,
+        related_events=list(scope.get("related") or []),
+        query=query,
+        hits=hits,
+        stats=stats,
+        slo_target=float(target or 99.9),
+        slo_window_hours=max(1, int(window_hours or 24)),
+        incident=target_event,
+    )
+    payload = {
+        "workspaceRoot": workspace_root,
+        "snapshot": snapshot,
+    }
+    if json_out:
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    typer.echo("\n🧭 Runtime Intel Snapshot")
+    typer.echo(f"Incident: {snapshot.get('incidentId') or 'latest'} • Scope: {snapshot.get('scopeSize')}/{snapshot.get('totalEvents')} events")
+    slo = snapshot.get("slo") or {}
+    typer.echo(f"SLO: burn={slo.get('burnRate')} status={slo.get('status')} target={slo.get('targetPct')}% window={slo.get('windowHours')}h")
+    impact = snapshot.get("impact") or {}
+    blast = snapshot.get("blastRadius") or {}
+    typer.echo(f"Impact: {impact.get('score')} ({impact.get('level')}) • Blast: {blast.get('sources', 0)} sources / {blast.get('files', 0)} files")
+    spikes = snapshot.get("spikes") or []
+    if spikes:
+        typer.echo("Spikes: " + ", ".join([f"{item.get('hour')}={item.get('count')}" for item in spikes]))
+    typer.echo(f"Memory: acceptance {round(float(stats.get('acceptanceRate', 0)) * 100)}% ({stats.get('accepted', 0)}/{stats.get('total', 0)})")
+    if hits:
+        typer.echo("\nTop Memory Matches")
+        for idx, item in enumerate(hits[:3], start=1):
+            source = f" {item.get('sourcePlatform')}/{item.get('sourceId')}" if item.get("sourcePlatform") and item.get("sourceId") else ""
+            typer.echo(f"{idx}. [{item.get('outcome')}] score={item.get('score')}{source} {item.get('signature') or '(no signature)'}")
+    recommendations = snapshot.get("recommendations") or []
+    if recommendations:
+        typer.echo("\nRecommendations")
+        for item in recommendations:
+            typer.echo(f"- {item}")
 
 
 @eval_app.command("run")

@@ -22,7 +22,7 @@ import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../package
 import { runEvalBench, loadEvalReport, listEvalReports, parseVariantSpec } from '../../../packages/cli-node/src/eval-bench.js';
 import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../../../packages/cli-node/src/team-memory.js';
 import { probeMcpServer, detectMcpSources } from '../../../packages/cli-node/src/mcp.js';
-import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations } from '../../../packages/cli-node/src/runtime-intel.js';
+import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations, computeRuntimeIntelSnapshot } from '../../../packages/cli-node/src/runtime-intel.js';
 import { parseStructuredResponse } from '../../../packages/cli-node/src/formatter.js';
 import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../../../packages/cli-node/src/rollback.js';
 import {
@@ -2241,6 +2241,21 @@ function summarizeRuntimeSpikes(events: any[]): Array<{ hour: string; count: num
   return windows.filter((item) => item.count >= Math.max(2, Math.ceil(avg * 1.8))).slice(0, 5);
 }
 
+function buildIncidentScope(target: any, allEvents: any[]) {
+  if (!target) {
+    return { related: [], firstSeen: '', lastSeen: '' };
+  }
+  const semanticKey = buildSemanticClusterKey(target.rootCause || target.message || target.block || '');
+  const related = (Array.isArray(allEvents) ? allEvents : []).filter((item: any) => (
+    item.id === target.id
+    || item.fingerprint === target.fingerprint
+    || buildSemanticClusterKey(item.rootCause || item.message || item.block || '') === semanticKey
+  )).sort((a: any, b: any) => String(a.ts || '').localeCompare(String(b.ts || '')));
+  const firstSeen = related[0]?.ts || target.ts || '';
+  const lastSeen = related[related.length - 1]?.ts || target.ts || '';
+  return { related, firstSeen, lastSeen };
+}
+
 async function collectDeployHints(firstSeen: string, lastSeen: string): Promise<Array<{ sha: string; ts: string; subject: string }>> {
   const args = ['log', '--pretty=format:%h|%ad|%s', '--date=iso'];
   if (firstSeen) args.push(`--since=${firstSeen}`);
@@ -2268,14 +2283,10 @@ async function buildIncidentTimelinePayload(
   const target = findRuntimeEventById(workspaceRoot, incidentId);
   if (!target) throw new Error(`Incident id not found: ${incidentId}`);
   const events = listRuntimeEventsChrono(workspaceRoot, 5000);
-  const semanticKey = buildSemanticClusterKey(target.rootCause || target.message || target.block || '');
-  const related = events.filter((item: any) => (
-    item.id === target.id
-    || item.fingerprint === target.fingerprint
-    || buildSemanticClusterKey(item.rootCause || item.message || item.block || '') === semanticKey
-  )).sort((a: any, b: any) => String(a.ts || '').localeCompare(String(b.ts || '')));
-  const firstSeen = related[0]?.ts || target.ts || '';
-  const lastSeen = related[related.length - 1]?.ts || target.ts || '';
+  const scope = buildIncidentScope(target, events);
+  const related = scope.related;
+  const firstSeen = scope.firstSeen;
+  const lastSeen = scope.lastSeen;
   const spikes = summarizeRuntimeSpikes(related);
   const sourceSet = new Set<string>();
   const fileSet = new Set<string>();
@@ -2347,6 +2358,96 @@ async function runRuntimeTimelineFromWorkspace() {
   ];
   postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
   setStatus('Timeline ready');
+}
+
+async function runRuntimeIntelFromWorkspace() {
+  const incidentRaw = await vscode.window.showInputBox({
+    prompt: 'Incident ID (optional, blank uses latest runtime event)',
+    placeHolder: '1761234567890-ab12cd',
+    value: '',
+  });
+  if (incidentRaw === undefined) return;
+  const memoryQueryRaw = await vscode.window.showInputBox({
+    prompt: 'Memory query override (optional)',
+    placeHolder: 'TypeError undefined is not a function',
+    value: '',
+  });
+  if (memoryQueryRaw === undefined) return;
+
+  const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
+  const allEvents = listRuntimeEventsChrono(workspaceRoot, 5000);
+  if (!allEvents.length) {
+    void vscode.window.showWarningMessage('No runtime events found. Run Pilot Start or Pilot Tail first.');
+    return;
+  }
+
+  const incidentId = String(incidentRaw || '').trim();
+  const target = incidentId
+    ? findRuntimeEventById(workspaceRoot, incidentId)
+    : allEvents[allEvents.length - 1];
+  if (!target) {
+    void vscode.window.showErrorMessage(`Incident id not found: ${incidentId}`);
+    return;
+  }
+
+  const scope = buildIncidentScope(target, allEvents);
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const query = String(memoryQueryRaw || target.message || target.rootCause || '').trim();
+  const memoryTopK = Math.max(1, Number(cfg.get<number>('memoryTopK', 5) || 5));
+  const memoryEnv = String(cfg.get<string>('memoryEnvironment', 'auto') || 'auto');
+  const hits = query
+    ? searchSimilarFixes(query, {
+      rootDir: workspaceRoot,
+      topK: memoryTopK,
+      environment: memoryEnv,
+      mode: 'fix',
+    })
+    : [];
+  const stats = getTeamMemoryStats({ rootDir: workspaceRoot });
+  const snapshot = computeRuntimeIntelSnapshot({
+    events: allEvents,
+    relatedEvents: scope.related,
+    query,
+    hits,
+    stats,
+    sloTarget: Number(cfg.get<number>('runtimeSloTarget', 99.9)),
+    sloWindowHours: Number(cfg.get<number>('runtimeSloWindowHours', 24)),
+    incident: target,
+  });
+
+  const lines = [
+    `Runtime Intel Snapshot: ${snapshot.incidentId || 'latest'}`,
+    `Scope: ${snapshot.scopeSize}/${snapshot.totalEvents} event(s)`,
+    `SLO Burn: ${snapshot.slo?.burnRate ?? 0} (target ${snapshot.slo?.targetPct ?? 99.9}% • ${snapshot.slo?.status || 'unknown'})`,
+    `Impact Score: ${snapshot.impact?.score ?? 0} (${snapshot.impact?.level || 'low'})`,
+    `Blast Radius: ${snapshot.blastRadius?.sources ?? 0} source(s), ${snapshot.blastRadius?.files ?? 0} file(s), highest=${snapshot.blastRadius?.highestSeverity || 'warning'}`,
+    '',
+    'Frequency Spikes:',
+    ...((snapshot.spikes || []).length
+      ? (snapshot.spikes || []).map((item: any) => `- ${item.hour}: ${item.count}`)
+      : ['- none detected']),
+    '',
+    `Memory Acceptance: ${Math.round(Number(stats.acceptanceRate || 0) * 100)}% (${stats.accepted || 0}/${stats.total || 0})`,
+    ...(hits.length
+      ? [
+        '',
+        'Top Memory Matches:',
+        ...hits.slice(0, 3).map((item: any, idx: number) => {
+          const source = item.sourcePlatform && item.sourceId ? ` ${item.sourcePlatform}/${item.sourceId}` : '';
+          return `${idx + 1}. [${item.outcome}] score=${item.score}${source} ${item.signature || '(no signature)'}`;
+        }),
+      ]
+      : []),
+    ...((snapshot.recommendations || []).length
+      ? [
+        '',
+        'Recommendations:',
+        ...(snapshot.recommendations || []).map((item: string) => `- ${item}`),
+      ]
+      : []),
+  ];
+  postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
+  setStatus('Runtime intel ready');
 }
 
 async function runPatchPreviewVerification({
@@ -3322,6 +3423,9 @@ class ErrPilotPanel {
       if (message?.type === 'action:timeline') {
         void runRuntimeTimelineFromWorkspace();
       }
+      if (message?.type === 'action:runtimeIntel') {
+        void runRuntimeIntelFromWorkspace();
+      }
       if (message?.type === 'action:patchPreview') {
         void runPatchPreviewFromIncident();
       }
@@ -3469,6 +3573,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:timeline') {
         void runRuntimeTimelineFromWorkspace();
+      }
+      if (message?.type === 'action:runtimeIntel') {
+        void runRuntimeIntelFromWorkspace();
       }
       if (message?.type === 'action:patchPreview') {
         void runPatchPreviewFromIncident();
@@ -4028,6 +4135,9 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:timeline') {
         void runRuntimeTimelineFromWorkspace();
+      }
+      if (message?.type === 'action:runtimeIntel') {
+        void runRuntimeIntelFromWorkspace();
       }
       if (message?.type === 'action:patchPreview') {
         void runPatchPreviewFromIncident();
@@ -5843,6 +5953,12 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.timeline', async () => {
       await runRuntimeTimelineFromWorkspace();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.runtimeIntel', async () => {
+      await runRuntimeIntelFromWorkspace();
     })
   );
 

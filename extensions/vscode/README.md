@@ -30,6 +30,7 @@ ErrPilot turns runtime failures into an autonomous, developer-first workflow:
 - `ErrPilot: Pilot Tail`
 - `ErrPilot: Pilot Tail Live Feed`
 - `ErrPilot: Pilot Explain Last Error`
+- `ErrPilot: Runtime Intel Snapshot`
 - `ErrPilot: Incident Timeline`
 - `ErrPilot: Share Incident Report`
 

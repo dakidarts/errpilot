@@ -40,7 +40,7 @@ import { buildDiffIntelligence, streamDiffCommentary } from '../src/diff-intel.j
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
 import { runEvalBench, parseVariantSpec, listEvalReports, loadEvalReport } from '../src/eval-bench.js';
 import { recordTeamMemory, searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../src/team-memory.js';
-import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations } from '../src/runtime-intel.js';
+import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations, computeRuntimeIntelSnapshot } from '../src/runtime-intel.js';
 import {
   getPilotState,
   setPilotState,
@@ -188,6 +188,10 @@ const CURATED_HELP_DESCRIPTIONS = {
   eval: 'Run regression bench over golden corpus',
   'eval/run': 'Run eval harness against corpus and emit benchmark summary',
   'eval/report': 'List or load persisted eval reports',
+  intel: 'Runtime intelligence snapshots (SLO, impact, memory recommendations)',
+  'intel/slo': 'Compute runtime SLO burn-rate signal from pilot events',
+  'intel/impact': 'Compute impact score for an incident scope',
+  'intel/snapshot': 'Build full runtime intelligence snapshot from pilot + memory',
   memory: 'Team fix memory store and retrieval',
   'memory/stats': 'Show team memory acceptance statistics',
   'memory/search': 'Search team memory for similar fixes',
@@ -910,6 +914,22 @@ function summarizeSpikeWindows(events = []) {
   return windows.filter((item) => item.count >= Math.max(2, Math.ceil(avg * 1.8))).slice(0, 5);
 }
 
+function buildIncidentScope(target, allEvents = []) {
+  if (!target) {
+    return { related: [], firstSeen: '', lastSeen: '' };
+  }
+  const semanticKey = buildSemanticClusterKey(target.rootCause || target.message || target.block || '');
+  const related = (Array.isArray(allEvents) ? allEvents : []).filter((item) => (
+    item.id === target.id
+    || item.fingerprint === target.fingerprint
+    || buildSemanticClusterKey(item.rootCause || item.message || item.block || '') === semanticKey
+  ));
+  const ordered = [...related].sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
+  const firstSeen = ordered[0]?.ts || target.ts || '';
+  const lastSeen = ordered[ordered.length - 1]?.ts || target.ts || '';
+  return { related: ordered, firstSeen, lastSeen };
+}
+
 function collectDeployHints({ firstSeen, lastSeen }) {
   if (!firstSeen && !lastSeen) return [];
   const args = ['log', '--pretty=format:%h|%ad|%s', '--date=iso'];
@@ -937,15 +957,10 @@ function buildIncidentTimeline(incidentId, workspaceRoot = process.cwd(), {
     throw new Error(`Incident id not found: ${incidentId}`);
   }
   const allEvents = listWorkspaceRuntimeEvents(workspaceRoot, 5000);
-  const semanticKey = buildSemanticClusterKey(target.rootCause || target.message || target.block || '');
-  const related = allEvents.filter((item) => (
-    item.id === target.id
-    || item.fingerprint === target.fingerprint
-    || buildSemanticClusterKey(item.rootCause || item.message || item.block || '') === semanticKey
-  ));
-  const ordered = [...related].sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
-  const firstSeen = ordered[0]?.ts || target.ts;
-  const lastSeen = ordered[ordered.length - 1]?.ts || target.ts;
+  const scope = buildIncidentScope(target, allEvents);
+  const ordered = scope.related;
+  const firstSeen = scope.firstSeen;
+  const lastSeen = scope.lastSeen;
   const spikes = summarizeSpikeWindows(ordered);
   const locationSet = new Set();
   const sourceSet = new Set();
@@ -2893,6 +2908,162 @@ evalCmd
     } catch (error) {
       formatError(error.message);
       process.exit(1);
+    }
+  });
+
+// ─── Runtime Intel Command ───────────────────────────────
+
+const intelCmd = program
+  .command('intel')
+  .description('Runtime intelligence snapshots (SLO, impact, memory recommendations)');
+
+intelCmd
+  .command('slo')
+  .description('Compute runtime SLO burn-rate signal from pilot events')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--severity <severity>', 'Filter severity (critical|error|warning)', '')
+  .option('--target <pct>', 'SLO target percentage', parseFloat, Number(getConfig('runtimeSloTarget') || 99.9))
+  .option('--window-hours <n>', 'Lookback window (hours)', parseInt, Number(getConfig('runtimeSloWindowHours') || 24))
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const workspaceRoot = path.resolve(options.workspace || process.cwd());
+    const severity = String(options.severity || '').trim().toLowerCase();
+    const allEvents = listWorkspaceRuntimeEvents(workspaceRoot, 5000);
+    const events = severity ? allEvents.filter((item) => String(item.severity || '').toLowerCase() === severity) : allEvents;
+    const slo = computeRuntimeSloSignal(events, {
+      target: Number(options.target || 99.9),
+      windowHours: Math.max(1, Number(options.windowHours || 24)),
+    });
+    if (wantsJsonOutput(options)) {
+      console.log(JSON.stringify({ workspaceRoot, eventCount: events.length, severity: severity || 'all', slo }, null, 2));
+      return;
+    }
+    console.log(chalk.bold('\n📈 Runtime SLO Signal'));
+    console.log(`Workspace: ${workspaceRoot}`);
+    console.log(`Events: ${events.length} (severity=${severity || 'all'})`);
+    console.log(`Target: ${slo.targetPct}% • Window: ${slo.windowHours}h • Budget: ${slo.errorBudgetPct}%`);
+    console.log(`Burn Rate: ${slo.burnRate} • Status: ${slo.status}`);
+    if (slo.lastTs) console.log(`Last Event: ${slo.lastTs}`);
+  });
+
+intelCmd
+  .command('impact')
+  .description('Compute impact score for an incident scope')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--incident-id <id>', 'Incident id (defaults to latest runtime event)', '')
+  .option('--target <pct>', 'SLO target percentage', parseFloat, Number(getConfig('runtimeSloTarget') || 99.9))
+  .option('--window-hours <n>', 'Lookback window (hours)', parseInt, Number(getConfig('runtimeSloWindowHours') || 24))
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const workspaceRoot = path.resolve(options.workspace || process.cwd());
+    const allEvents = listWorkspaceRuntimeEvents(workspaceRoot, 5000);
+    if (!allEvents.length) {
+      throw new Error('No runtime events found. Run `errpilot pilot start` or `errpilot tail <logfile>` first.');
+    }
+    const incidentId = String(options.incidentId || '').trim();
+    const target = incidentId
+      ? findIncidentEventById(incidentId, workspaceRoot)
+      : allEvents[allEvents.length - 1];
+    if (!target) {
+      throw new Error(`Incident id not found: ${incidentId}`);
+    }
+    const scope = buildIncidentScope(target, allEvents);
+    const snapshot = computeRuntimeIntelSnapshot({
+      events: allEvents,
+      relatedEvents: scope.related,
+      sloTarget: Number(options.target || 99.9),
+      sloWindowHours: Math.max(1, Number(options.windowHours || 24)),
+      incident: target,
+    });
+    const payload = {
+      incidentId: target.id || '',
+      workspaceRoot,
+      scopeSize: snapshot.scopeSize,
+      blastRadius: snapshot.blastRadius,
+      spikes: snapshot.spikes,
+      impact: snapshot.impact,
+      slo: snapshot.slo,
+    };
+    if (wantsJsonOutput(options)) {
+      console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+    console.log(chalk.bold('\n🔥 Runtime Impact'));
+    console.log(`Incident: ${payload.incidentId || 'latest'}`);
+    console.log(`Scope: ${payload.scopeSize} event(s)`);
+    console.log(`Impact Score: ${payload.impact.score} (${payload.impact.level})`);
+    console.log(`Blast Radius: ${payload.blastRadius.sources} source(s), ${payload.blastRadius.files} file(s), highest=${payload.blastRadius.highestSeverity}`);
+    console.log(`SLO Burn: ${payload.slo.burnRate} (${payload.slo.status})`);
+    console.log(`Spikes: ${payload.spikes.length ? payload.spikes.map((item) => `${item.hour}=${item.count}`).join(', ') : 'none detected'}`);
+  });
+
+intelCmd
+  .command('snapshot')
+  .description('Build full runtime intelligence snapshot from pilot + memory')
+  .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
+  .option('--incident-id <id>', 'Incident id (defaults to latest runtime event)', '')
+  .option('--for <text>', 'Error text to match against team memory', '')
+  .option('-k, --top-k <n>', 'Top K memory matches', parseInt, 5)
+  .option('--env <env>', 'Memory environment: auto, dev, or prod', 'auto')
+  .option('--target <pct>', 'SLO target percentage', parseFloat, Number(getConfig('runtimeSloTarget') || 99.9))
+  .option('--window-hours <n>', 'Lookback window (hours)', parseInt, Number(getConfig('runtimeSloWindowHours') || 24))
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const workspaceRoot = path.resolve(options.workspace || process.cwd());
+    const allEvents = listWorkspaceRuntimeEvents(workspaceRoot, 5000);
+    if (!allEvents.length) {
+      throw new Error('No runtime events found. Run `errpilot pilot start` or `errpilot tail <logfile>` first.');
+    }
+    const incidentId = String(options.incidentId || '').trim();
+    const target = incidentId
+      ? findIncidentEventById(incidentId, workspaceRoot)
+      : allEvents[allEvents.length - 1];
+    if (!target) {
+      throw new Error(`Incident id not found: ${incidentId}`);
+    }
+    const scope = buildIncidentScope(target, allEvents);
+    const query = String(options.for || target.message || target.rootCause || '').trim();
+    const hits = query
+      ? searchSimilarFixes(query, {
+        rootDir: workspaceRoot,
+        topK: Number(options.topK) || 5,
+        environment: options.env,
+        mode: 'fix',
+      })
+      : [];
+    const stats = getTeamMemoryStats({ rootDir: workspaceRoot });
+    const snapshot = computeRuntimeIntelSnapshot({
+      events: allEvents,
+      relatedEvents: scope.related,
+      query,
+      hits,
+      stats,
+      sloTarget: Number(options.target || 99.9),
+      sloWindowHours: Math.max(1, Number(options.windowHours || 24)),
+      incident: target,
+    });
+    if (wantsJsonOutput(options)) {
+      console.log(JSON.stringify({ workspaceRoot, snapshot }, null, 2));
+      return;
+    }
+    console.log(chalk.bold('\n🧭 Runtime Intel Snapshot'));
+    console.log(`Incident: ${snapshot.incidentId || 'latest'} • Scope: ${snapshot.scopeSize}/${snapshot.totalEvents} events`);
+    console.log(`SLO: burn=${snapshot.slo.burnRate} status=${snapshot.slo.status} target=${snapshot.slo.targetPct}% window=${snapshot.slo.windowHours}h`);
+    console.log(`Impact: ${snapshot.impact.score} (${snapshot.impact.level}) • Blast: ${snapshot.blastRadius.sources} sources / ${snapshot.blastRadius.files} files`);
+    if (snapshot.spikes.length) {
+      console.log(`Spikes: ${snapshot.spikes.map((item) => `${item.hour}=${item.count}`).join(', ')}`);
+    }
+    console.log(`Memory: acceptance ${Math.round((Number(stats.acceptanceRate || 0)) * 100)}% (${stats.accepted || 0}/${stats.total || 0})`);
+    if (hits.length) {
+      console.log(chalk.bold('\nTop Memory Matches'));
+      hits.slice(0, 3).forEach((item, idx) => {
+        const source = item.sourcePlatform && item.sourceId ? ` ${item.sourcePlatform}/${item.sourceId}` : '';
+        console.log(`${idx + 1}. [${item.outcome}] score=${item.score}${source} ${item.signature || '(no signature)'}`);
+      });
+    }
+    if (snapshot.recommendations.length) {
+      console.log(chalk.bold('\nRecommendations'));
+      snapshot.recommendations.forEach((item) => console.log(`- ${item}`));
     }
   });
 

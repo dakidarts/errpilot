@@ -26,6 +26,13 @@ function severityMultiplier(severity = '') {
   return 1;
 }
 
+function severityRank(severity = '') {
+  const key = String(severity || 'warning').toLowerCase();
+  if (key === 'critical') return 3;
+  if (key === 'error') return 2;
+  return 1;
+}
+
 export function computeRuntimeSloSignal(events = [], {
   target = 99.9,
   windowHours = 24,
@@ -84,6 +91,96 @@ export function computeIncidentImpactScore({
   const score = round(base + spikeLoad + blastLoad, 2);
   const level = score >= 18 ? 'high' : score >= 8 ? 'medium' : 'low';
   return { score, level };
+}
+
+export function summarizeRuntimeSpikes(events = []) {
+  const byHour = new Map();
+  for (const event of Array.isArray(events) ? events : []) {
+    const ts = String(event?.ts || '');
+    const bucket = ts.length >= 13 ? `${ts.slice(0, 13)}:00:00Z` : 'unknown';
+    byHour.set(bucket, (byHour.get(bucket) || 0) + 1);
+  }
+  const windows = [...byHour.entries()]
+    .map(([hour, count]) => ({ hour, count }))
+    .sort((a, b) => b.count - a.count);
+  if (!windows.length) return [];
+  const avg = windows.reduce((acc, item) => acc + item.count, 0) / windows.length;
+  return windows.filter((item) => item.count >= Math.max(2, Math.ceil(avg * 1.8))).slice(0, 5);
+}
+
+export function inferHighestSeverity(events = []) {
+  let out = 'warning';
+  for (const event of Array.isArray(events) ? events : []) {
+    if (severityRank(event?.severity) > severityRank(out)) {
+      out = String(event?.severity || 'warning');
+    }
+  }
+  return out;
+}
+
+export function buildRuntimeBlastRadius(events = []) {
+  const sourceSet = new Set();
+  const fileSet = new Set();
+  for (const event of Array.isArray(events) ? events : []) {
+    sourceSet.add(String(event?.source || 'unknown'));
+    if (event?.location?.file) fileSet.add(String(event.location.file));
+  }
+  const highestSeverity = inferHighestSeverity(events);
+  return {
+    sources: sourceSet.size,
+    files: fileSet.size,
+    highestSeverity,
+    uniqueSources: [...sourceSet].slice(0, 20),
+    touchedFiles: [...fileSet].slice(0, 20),
+  };
+}
+
+export function computeRuntimeIntelSnapshot({
+  events = [],
+  relatedEvents = [],
+  query = '',
+  hits = [],
+  stats = {},
+  sloTarget = 99.9,
+  sloWindowHours = 24,
+  incident = null,
+} = {}) {
+  const allEvents = Array.isArray(events) ? events : [];
+  const scoped = Array.isArray(relatedEvents) && relatedEvents.length ? relatedEvents : allEvents;
+  const spikes = summarizeRuntimeSpikes(scoped);
+  const blastRadius = buildRuntimeBlastRadius(scoped);
+  const impact = computeIncidentImpactScore({
+    occurrences: scoped.length,
+    highestSeverity: blastRadius.highestSeverity,
+    spikes,
+    blastRadius,
+  });
+  const slo = computeRuntimeSloSignal(allEvents, {
+    target: sloTarget,
+    windowHours: sloWindowHours,
+  });
+  const effectiveQuery = String(query || incident?.message || incident?.rootCause || '').trim();
+  const recommendations = buildMemoryRecommendations({
+    query: effectiveQuery,
+    hits,
+    stats,
+  });
+  return {
+    generatedAt: new Date().toISOString(),
+    incidentId: String(incident?.id || ''),
+    query: effectiveQuery,
+    scopeSize: scoped.length,
+    totalEvents: allEvents.length,
+    blastRadius,
+    spikes,
+    impact,
+    slo,
+    recommendations,
+    memory: {
+      stats,
+      hits: Array.isArray(hits) ? hits.slice(0, 5) : [],
+    },
+  };
 }
 
 export function buildMemoryRecommendations({
