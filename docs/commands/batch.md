@@ -85,6 +85,7 @@ errpilot batch build.log test.log --json
 | Option | Description |
 |--------|-------------|
 | `--max-errors <n>` | Max errors to analyze |
+| `--max-lines-per-block <n>` | Max lines captured per detected error block |
 
 ### Cache Options
 
@@ -248,6 +249,16 @@ Use JSON output for scripting:
 
 ```bash
 errpilot batch build.log --json | jq '.summary'
+```
+
+### Inspect Batch Parser History
+
+Use the new observability command to inspect extraction quality and parser trends:
+
+```bash
+errpilot batch-observability --section summary
+errpilot batch-observability --section recent --json
+errpilot batch-observability --clear
 ```
 
 ### Faster Repeat Analysis

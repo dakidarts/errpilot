@@ -18,7 +18,7 @@ import { isLmStudioAvailable, listLmStudioModels } from '../../../packages/cli-n
 import { listProviderPresets } from '../../../packages/cli-node/src/providers/presets.js';
 import { buildPwdContext } from '../../../packages/cli-node/src/fix.js';
 import { detectLanguage } from '../../../packages/cli-node/src/detector.js';
-import { extractErrorBlocks } from '../../../packages/cli-node/src/batch.js';
+import { extractErrorBlocks, extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '../../../packages/cli-node/src/batch.js';
 import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '../../../packages/cli-node/src/ci.js';
 import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
 import { buildDiffIntelligence, formatDiffIntelligenceReport } from '../../../packages/cli-node/src/diff-intel.js';
@@ -1967,11 +1967,18 @@ async function runBatchSummary() {
     filters: { Logs: ['log', 'txt'], All: ['*'] },
   });
   if (!picks || picks.length === 0) return;
-  const blocks: string[] = [];
+  const inputRows: Array<{ source: string; text: string }> = [];
   for (const pick of picks) {
-    const text = fs.readFileSync(pick.fsPath, 'utf8');
-    blocks.push(...extractErrorBlocks(text, { maxBlocks: 10, maxLinesPerBlock: 80 }));
+    inputRows.push({ source: pick.fsPath, text: fs.readFileSync(pick.fsPath, 'utf8') });
   }
+  const parsedBatch = extractBatchFromInputs(inputRows, {
+    maxBlocks: 40,
+    maxLinesPerBlock: 80,
+    command: 'batchSummary',
+    mode: 'analyze',
+    source: 'vscode',
+  });
+  const blocks = parsedBatch.blocks;
   if (blocks.length === 0) {
     void vscode.window.showWarningMessage('No error blocks found.');
     return;
@@ -1982,7 +1989,13 @@ async function runBatchSummary() {
   const options = buildEngineOptions();
   logProviderMeta('batch summary', options);
   const result = await analyzeErrorDetailed(summaryPrompt, { ...options, noSpinner: true, highlight: false });
-  postToOpenViews({ type: 'result', text: result.raw, diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload(result.meta) });
+  const batchSummary = parsedBatch.summary || {};
+  const report = [
+    `Batch parser: ${batchSummary.totalBlocks || 0} block(s) from ${batchSummary.totalInputs || 0} input(s) • avg lines/block ${Number(batchSummary.avgLinesPerBlock || 0).toFixed(2)}`,
+    '',
+    result.raw,
+  ].join('\n');
+  postToOpenViews({ type: 'result', text: report, diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload(result.meta) });
   recordRun(panel, 'Batch Summary', 'Done');
 }
 
@@ -4129,6 +4142,12 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:summaryClear') {
         runSummarySnapshot({ clear: true });
       }
+      if (message?.type === 'diagnostics:batch') {
+        runBatchSnapshot();
+      }
+      if (message?.type === 'diagnostics:batchClear') {
+        runBatchSnapshot({ clear: true });
+      }
       if (message?.type === 'diagnostics:confidence') {
         runConfidenceSnapshot();
       }
@@ -5347,6 +5366,22 @@ function buildSummaryStatusLine(): string {
   }
 }
 
+function buildBatchStatusLine(): string {
+  try {
+    const payload = getBatchObservability({ top: 1, recent: 1 });
+    const summary = payload?.summary || {};
+    const runs = Number(summary.totalRuns || 0);
+    if (!runs) return 'Batch: no history yet.';
+    const avgBlocks = Number(summary.avgBlocksPerRun || 0);
+    const topCommand = Array.isArray(payload?.topCommands) && payload.topCommands.length
+      ? String(payload.topCommands[0]?.name || '')
+      : '';
+    return `Batch: ${runs} runs • avg blocks ${avgBlocks.toFixed(1)}${topCommand ? ` • top ${topCommand}` : ''}`;
+  } catch {
+    return 'Batch: unavailable';
+  }
+}
+
 function buildTelemetryStatusLine(): string {
   try {
     const payload = getTelemetryObservability({ top: 1, recent: 1 });
@@ -5365,7 +5400,7 @@ function buildTelemetryStatusLine(): string {
 }
 
 function buildDiagnosticsCheckerStatusLine(): string {
-  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildSummaryStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()}`;
+  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildBatchStatusLine()} | ${buildSummaryStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()}`;
 }
 
 function postSyntaxCheckerStatusToViews() {
@@ -5429,6 +5464,72 @@ function runMetricsSnapshot(options: { clear?: boolean } = {}) {
     void vscode.window.showInformationMessage('ErrPilot metrics cleared.');
   }
   setStatus(options.clear ? 'Metrics cleared' : 'Metrics snapshot ready');
+}
+
+function formatBatchSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
+  const summary = payload?.summary || {};
+  const topCommands = Array.isArray(payload?.topCommands) ? payload.topCommands : [];
+  const topSources = Array.isArray(payload?.topSources) ? payload.topSources : [];
+  const recent = Array.isArray(payload?.recent) ? payload.recent : [];
+  const lines: string[] = [];
+  lines.push('Batch Observability Snapshot');
+  lines.push(`Generated at: ${payload?.generatedAt || new Date().toISOString()}`);
+  if (options.cleared) {
+    lines.push('State: batch extraction history cleared before snapshot');
+  }
+  lines.push('');
+  lines.push('Summary:');
+  lines.push(`- Runs: ${summary.totalRuns || 0} • inputs=${summary.totalInputs || 0} • blocks=${summary.totalBlocks || 0} • lines=${summary.totalLines || 0}`);
+  lines.push(`- Avg blocks/run: ${summary.avgBlocksPerRun || 0} • avg lines/block: ${summary.avgLinesPerBlock || 0} • truncation=${Math.round(Number(summary.truncationRate || 0) * 100)}%`);
+  lines.push(`- Commands: ${summary.commands || 0} • Modes: ${summary.modes || 0} • Sources: ${summary.sources || 0}`);
+  if (summary.lastSeen) lines.push(`- Last seen: ${summary.lastSeen}`);
+  lines.push('');
+  lines.push('Top Commands:');
+  if (!topCommands.length) {
+    lines.push('- none');
+  } else {
+    topCommands.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'command'} • runs ${item?.totalRuns || 0} • blocks ${item?.totalBlocks || 0} • avg lines/block ${item?.avgLinesPerBlock || 0}`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Sources:');
+  if (!topSources.length) {
+    lines.push('- none');
+  } else {
+    topSources.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'source'} • runs ${item?.totalRuns || 0} • blocks ${item?.totalBlocks || 0} • truncation ${Math.round(Number(item?.truncationRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Recent:');
+  if (!recent.length) {
+    lines.push('- none');
+  } else {
+    recent.slice(0, 12).forEach((event: any, idx: number) => {
+      const ts = String(event?.ts || '').replace('T', ' ').replace('Z', ' UTC');
+      lines.push(`${idx + 1}. ${event?.command || 'batch'}/${event?.mode || 'analyze'} ${event?.source || 'vscode'} • blocks ${event?.totalBlocks || 0} • lines/block ${Number(event?.avgLinesPerBlock || 0).toFixed(2)} @ ${ts}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function runBatchSnapshot(options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    clearBatchHistory();
+  }
+  const payload = getBatchObservability({ top: 5, recent: 20 });
+  const report = formatBatchSnapshotReport(payload, { cleared: Boolean(options.clear) });
+  const checkerStatus = buildDiagnosticsCheckerStatusLine();
+  if (diagnosticsProvider) {
+    diagnosticsProvider.postReport(report, checkerStatus);
+  } else {
+    postToOpenViews({ type: 'diagnostics:data', report, checkerStatus });
+  }
+  if (options.clear) {
+    void vscode.window.showInformationMessage('ErrPilot batch extraction history cleared.');
+  }
+  setStatus(options.clear ? 'Batch extraction history cleared' : 'Batch snapshot ready');
 }
 
 function formatSummarySnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
@@ -6371,6 +6472,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.summaryClear', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       runSummarySnapshot({ clear: true });
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.batchSnapshot', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runBatchSnapshot();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.batchClear', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runBatchSnapshot({ clear: true });
     })
   );
   context.subscriptions.push(

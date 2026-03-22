@@ -51,7 +51,7 @@ from .providers import (
     probe_ollama,
     probe_lmstudio,
 )
-from .batch import extract_error_blocks
+from .batch import extract_batch_from_inputs, get_batch_observability, clear_batch_history
 from .plugins import list_plugins
 from .prompt import list_prompt_template_meta, get_prompt_template, get_prompts_dir, get_prompt_cache_info, clear_prompt_cache_file, rebuild_prompt_cache
 from .rollback import extract_diff_paths, capture_snapshot, restore_snapshot
@@ -189,6 +189,7 @@ def render_root_help() -> None:
         ("diagnose", "Run a quick environment and provider diagnostic"),
         ("quickstart", "Run self-diagnostic and sample analysis"),
         ("batch <inputs...>", "Analyze many errors from log files and summarize"),
+        ("batch-observability", "Inspect and manage batch extraction observability history"),
         ("check <inputs...>", "CI guardrails: fail if critical errors remain"),
         ("attach", "Auto-attach to a running workspace process and analyze incidents"),
         ("tail [source]", "Show recent runtime failures from pilot store or ingest a log source"),
@@ -313,6 +314,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "diagnose": "Run a quick environment and provider diagnostic",
     "quickstart": "Run self-diagnostic and sample analysis",
     "batch": "Analyze many errors from log files and summarize",
+    "batch-observability": "Inspect and manage batch extraction observability history",
     "check": "CI guardrails: fail if critical errors remain",
     "attach": "Auto-attach to a running workspace process and analyze incidents",
     "tail": "Show recent runtime failures from pilot store or ingest a log source",
@@ -340,6 +342,9 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "summary/summary": "Show batch summary rollup and workload trends",
     "summary/recent": "Show recent batch summary runs",
     "summary/clear": "Clear batch summary history",
+    "batch-observability/summary": "Show batch extraction rollup and parser trends",
+    "batch-observability/recent": "Show recent batch extraction runs",
+    "batch-observability/clear": "Clear batch extraction history",
     "triage/summary": "Show triage summary and top breakdowns",
     "triage/recent": "Show recent triage runs",
     "triage/clear": "Clear triage history",
@@ -4070,6 +4075,7 @@ def config_reset():
 def batch(
     inputs: list[Path],
     max_errors: int = typer.Option(20, "--max-errors"),
+    max_lines_per_block: int = typer.Option(120, "--max-lines-per-block"),
     provider: Optional[str] = typer.Option(None, "--provider", "-p"),
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
@@ -4099,16 +4105,51 @@ def batch(
         return
     apply_color_setting(no_color)
     custom_themes, custom_only = get_theme_config()
-    texts = []
+    input_rows: list[dict[str, str]] = []
+    read_errors = 0
     for inp in inputs:
-        texts.append(inp.read_text())
-    blocks = []
-    for text in texts:
-        blocks.extend(extract_error_blocks(text, max_blocks=max_errors))
-        if len(blocks) >= max_errors:
-            break
+        source = str(inp)
+        if source == "-":
+            input_rows.append({"source": "stdin", "text": sys.stdin.read()})
+            continue
+        try:
+            input_rows.append({"source": source, "text": inp.read_text()})
+        except Exception as exc:
+            read_errors += 1
+            render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
+    parsed_batch = extract_batch_from_inputs(
+        input_rows,
+        max_blocks=max_errors,
+        max_lines_per_block=max_lines_per_block,
+        record=True,
+        command="batch",
+        mode="analyze",
+        source="cli-python",
+    )
+    blocks = list(parsed_batch.get("blocks") or [])
+    if not blocks:
+        if json_out:
+            payload = {
+                "summary": {
+                    "total": 0,
+                    "byLanguage": {},
+                    "byErrorType": {},
+                    "byFile": {},
+                    "topLanguages": [],
+                    "topErrorTypes": [],
+                    "topFiles": [],
+                    "avgConfidenceScore": 0.0,
+                    "confidenceSamples": 0,
+                    "batch": parsed_batch.get("summary") or {},
+                },
+                "results": [],
+            }
+            typer.echo(json.dumps(payload, indent=2))
+        else:
+            typer.echo("No error blocks detected.")
+        return
     results = []
-    errors = 0
+    errors = read_errors
     security_note = "Security mode: Focus on defensive security hardening and safe fixes." if security else ""
     for block in blocks:
         try:
@@ -4152,6 +4193,7 @@ def batch(
         source="cli-python",
     )
     summary["ciRuntime"] = ci_adapter.get("runtime")
+    summary["batch"] = parsed_batch.get("summary") or {}
     if json_out:
         payload = {"summary": summary, "results": results}
         typer.echo(json.dumps(payload, indent=2))
@@ -4164,6 +4206,10 @@ def batch(
                 typer.echo(entry["result"]["raw"])
             return
         typer.echo(f"\n🧾 Batch Summary ({len(results)} errors)")
+        batch_row = parsed_batch.get("summary") or {}
+        typer.echo(
+            f"Parsed {int(batch_row.get('totalBlocks') or 0)} block(s) from {int(batch_row.get('totalInputs') or 0)} input(s) • avg lines/block {float(batch_row.get('avgLinesPerBlock') or 0.0):.2f}"
+        )
         if errors:
             typer.echo(f"Skipped: {errors} blocks failed to analyze")
         if summary.get("topErrorTypes"):
@@ -4207,18 +4253,28 @@ def check(
     inputs: list[Path],
     severity: str = typer.Option("critical", "--severity"),
     max_errors: int = typer.Option(50, "--max-errors"),
+    max_lines_per_block: int = typer.Option(120, "--max-lines-per-block"),
     json_out: bool = typer.Option(False, "--json"),
     ci: bool = typer.Option(False, "--ci"),
     ci_provider: str = typer.Option("auto", "--ci-provider"),
 ):
-    texts = []
+    input_rows: list[dict[str, str]] = []
     for inp in inputs:
-        texts.append(inp.read_text())
-    blocks = []
-    for text in texts:
-        blocks.extend(extract_error_blocks(text, max_blocks=max_errors))
-        if len(blocks) >= max_errors:
-            break
+        source = str(inp)
+        if source == "-":
+            input_rows.append({"source": "stdin", "text": sys.stdin.read()})
+        else:
+            input_rows.append({"source": source, "text": inp.read_text()})
+    parsed_batch = extract_batch_from_inputs(
+        input_rows,
+        max_blocks=max_errors,
+        max_lines_per_block=max_lines_per_block,
+        record=True,
+        command="check",
+        mode="analyze",
+        source="cli-python",
+    )
+    blocks = list(parsed_batch.get("blocks") or [])
     level_order = {"warning": 0, "error": 1, "critical": 2}
     threshold_rank = level_order.get(severity, 2)
     findings = []
@@ -4235,6 +4291,7 @@ def check(
         },
         "threshold": severity,
         "failing": len(failing),
+        "batch": parsed_batch.get("summary") or {},
     }
     summary["message"] = f"{summary['failing']}/{summary['total']} at or above {severity}"
     ci_adapter = resolve_ci_mode(ci, ci_provider)
@@ -5405,6 +5462,7 @@ def ci_check(
     workspace: Path = typer.Option(Path.cwd(), "--workspace"),
     severity: str = typer.Option("critical", "--severity"),
     max_errors: int = typer.Option(100, "--max-errors"),
+    max_lines_per_block: int = typer.Option(120, "--max-lines-per-block"),
     fail_known: bool = typer.Option(True, "--fail-known/--no-fail-known"),
     baseline: Optional[str] = typer.Option(None, "--baseline"),
     ai_group: bool = typer.Option(False, "--ai-group"),
@@ -5420,12 +5478,23 @@ def ci_check(
     ci_provider: str = typer.Option("auto", "--ci-provider"),
 ):
     workspace_root = str(workspace.resolve())
-    texts = [inp.read_text() for inp in inputs]
-    blocks = []
-    for text in texts:
-        blocks.extend(extract_error_blocks(text, max_blocks=max_errors))
-        if len(blocks) >= max_errors:
-            break
+    input_rows: list[dict[str, str]] = []
+    for inp in inputs:
+        source = str(inp)
+        if source == "-":
+            input_rows.append({"source": "stdin", "text": sys.stdin.read()})
+        else:
+            input_rows.append({"source": source, "text": inp.read_text()})
+    parsed_batch = extract_batch_from_inputs(
+        input_rows,
+        max_blocks=max_errors,
+        max_lines_per_block=max_lines_per_block,
+        record=True,
+        command="ci-check",
+        mode="analyze",
+        source="cli-python",
+    )
+    blocks = list(parsed_batch.get("blocks") or [])
     level_order = {"warning": 0, "error": 1, "critical": 2}
     threshold_rank = level_order.get(severity, 2)
     known = get_known_fingerprint_set(workspace_root=workspace_root)
@@ -5471,6 +5540,7 @@ def ci_check(
         "recurring": len(recurring),
         "failKnown": bool(fail_known),
         "baseline": baseline or "",
+        "batch": parsed_batch.get("summary") or {},
     }
     summary["message"] = f"failing={summary['failing']}/{summary['total']}, recurring={summary['recurring']}"
     ci_adapter = resolve_ci_mode(ci, ci_provider)
@@ -5714,6 +5784,123 @@ def metrics(
     if clear:
         clear_metrics()
         typer.echo("Metrics cleared.")
+
+
+@app.command("batch-observability")
+def batch_observability(
+    section: str = typer.Option("all", "--section", help="Section: all, summary, commands, modes, sources, recent, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent events to include."),
+    command: str = typer.Option("", "--command", help="Filter by command (exact)."),
+    mode: str = typer.Option("", "--mode", help="Filter by mode (exact)."),
+    source: str = typer.Option("", "--source", help="Filter by source (exact)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear batch extraction history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "commands", "modes", "sources", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_batch_history()
+    payload = get_batch_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        command=str(command or ""),
+        mode=str(mode or ""),
+        source=str(source or ""),
+    )
+    if json_out:
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "summary": payload.get("summary"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "commands":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byCommand": payload.get("byCommand"), "topCommands": payload.get("topCommands"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "modes":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byMode": payload.get("byMode"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "sources":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "bySource": payload.get("bySource"), "topSources": payload.get("topSources"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "recent":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "recent": payload.get("recent"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "topCommands": payload.get("topCommands"), "topSources": payload.get("topSources"), "filters": payload.get("filters")}, indent=2))
+        else:
+            typer.echo(json.dumps(payload, indent=2))
+        return
+
+    summary_row = payload.get("summary") or {}
+    typer.echo("\n📦 Batch Observability")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: batch extraction history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Runs: {summary_row.get('totalRuns', 0)} • inputs: {summary_row.get('totalInputs', 0)} • blocks: {summary_row.get('totalBlocks', 0)}"
+        )
+        typer.echo(
+            f"Avg blocks/run: {summary_row.get('avgBlocksPerRun', 0)} • avg lines/block: {summary_row.get('avgLinesPerBlock', 0)}"
+        )
+        typer.echo(
+            f"Truncation rate: {int(round(float(summary_row.get('truncationRate', 0)) * 100))}% • fallback inputs: {summary_row.get('fallbackInputs', 0)}"
+        )
+        typer.echo(
+            f"Commands: {summary_row.get('commands', 0)} • Modes: {summary_row.get('modes', 0)} • Sources: {summary_row.get('sources', 0)}"
+        )
+        if summary_row.get("lastSeen"):
+            typer.echo(f"Last seen: {summary_row.get('lastSeen')}")
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Commands")
+        top_commands = payload.get("topCommands") or []
+        if not top_commands:
+            typer.echo("- none")
+        for idx, item in enumerate(top_commands, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • runs {item.get('totalRuns', 0)} • blocks {item.get('totalBlocks', 0)} • avg lines/block {item.get('avgLinesPerBlock', 0)}"
+            )
+        typer.echo("\nTop Sources")
+        top_sources = payload.get("topSources") or []
+        if not top_sources:
+            typer.echo("- none")
+        for idx, item in enumerate(top_sources, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • runs {item.get('totalRuns', 0)} • blocks {item.get('totalBlocks', 0)} • truncation {int(round(float(item.get('truncationRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "commands"}:
+        typer.echo("\nCommand Breakdown")
+        rows = payload.get("byCommand") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: runs {item.get('totalRuns', 0)} • blocks {item.get('totalBlocks', 0)} • avg lines/block {item.get('avgLinesPerBlock', 0)}"
+            )
+    if section_key in {"all", "modes"}:
+        typer.echo("\nMode Breakdown")
+        rows = payload.get("byMode") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: runs {item.get('totalRuns', 0)} • blocks {item.get('totalBlocks', 0)} • truncation {int(round(float(item.get('truncationRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "sources"}:
+        typer.echo("\nSource Breakdown")
+        rows = payload.get("bySource") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: runs {item.get('totalRuns', 0)} • blocks {item.get('totalBlocks', 0)} • truncation {int(round(float(item.get('truncationRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Runs")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, event in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            typer.echo(
+                f"{idx}. {event.get('command')}/{event.get('mode')} {event.get('source')} • blocks {event.get('totalBlocks', 0)} • lines/block {float(event.get('avgLinesPerBlock', 0)):.2f} @ {ts}"
+            )
+    typer.echo("")
 
 
 @app.command()

@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractErrorBlocks } from '../src/batch.js';
+import {
+  extractErrorBlocks,
+  extractBatchFromInputs,
+  getBatchObservability,
+  listBatchEvents,
+  clearBatchHistory,
+} from '../src/batch.js';
 
 const logText = [
   'INFO starting build',
@@ -39,4 +45,40 @@ test('extractErrorBlocks respects maxLinesPerBlock', () => {
   const blocks = extractErrorBlocks(long.join('\n'), { maxBlocks: 1, maxLinesPerBlock: 20 });
   const lines = blocks[0].split('\n');
   assert.ok(lines.length <= 20);
+});
+
+test('extractBatchFromInputs returns summary and records observability', () => {
+  clearBatchHistory();
+  const payload = extractBatchFromInputs([
+    { source: 'a.log', text: logText },
+    { source: 'b.log', text: 'panic: bad state\nINFO done' },
+  ], {
+    maxBlocks: 10,
+    maxLinesPerBlock: 50,
+    command: 'batch',
+    mode: 'analyze',
+    source: 'cli-node',
+  });
+  assert.ok(Array.isArray(payload.blocks));
+  assert.ok(payload.blocks.length >= 2);
+  assert.equal(payload.summary.totalInputs, 2);
+  assert.ok(payload.summary.totalBlocks >= 2);
+  const events = listBatchEvents({ limit: 5, command: 'batch' });
+  assert.ok(events.length >= 1);
+  assert.equal(events[0].command, 'batch');
+  clearBatchHistory();
+});
+
+test('getBatchObservability returns top-level rollup', () => {
+  clearBatchHistory();
+  extractBatchFromInputs([{ source: 'ci.log', text: 'TypeError: boom' }], {
+    command: 'check',
+    mode: 'analyze',
+    source: 'cli-node',
+  });
+  const snapshot = getBatchObservability({ top: 3, recent: 5 });
+  assert.ok(snapshot.summary.totalRuns >= 1);
+  assert.ok(Array.isArray(snapshot.topCommands));
+  assert.ok(Array.isArray(snapshot.topSources));
+  clearBatchHistory();
 });

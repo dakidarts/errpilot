@@ -15,7 +15,7 @@ import { listPlugins } from '../src/plugins/index.js';
 import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes, getThemePalette } from '../src/formatter.js';
 import { isOllamaAvailable } from '../src/providers/ollama.js';
 import { clearCache } from '../src/cache.js';
-import { extractErrorBlocks } from '../src/batch.js';
+import { extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '../src/batch.js';
 import {
   summarizeAnalyses,
   getSummaryObservability,
@@ -254,6 +254,7 @@ const CURATED_HELP_DESCRIPTIONS = {
   'ci-check': 'Runtime-aware CI check (severity threshold + recurring pattern detection)',
   check: 'CI guardrails: fail if critical errors remain',
   batch: 'Analyze many errors from log files and summarize',
+  'batch-observability': 'Inspect and manage batch extraction observability history',
   'diff-intel': 'Analyze a unified diff for risk hotspots and hunk-level intelligence',
   confidence: 'Inspect and manage confidence calibration history across providers/models/commands',
   triage: 'Inspect and manage multi-agent triage observability history',
@@ -263,6 +264,9 @@ const CURATED_HELP_DESCRIPTIONS = {
   'summary/summary': 'Show batch summary rollup and workload trends',
   'summary/recent': 'Show recent batch summary runs',
   'summary/clear': 'Clear batch summary history',
+  'batch-observability/summary': 'Show batch extraction rollup and parser trends',
+  'batch-observability/recent': 'Show recent batch extraction runs',
+  'batch-observability/clear': 'Clear batch extraction history',
   'triage/summary': 'Show triage summary and top breakdowns',
   'triage/recent': 'Show recent triage runs',
   'triage/clear': 'Clear triage history',
@@ -6220,6 +6224,7 @@ program
   .description('Runtime-aware CI check (severity threshold + recurring pattern detection)')
   .option('--severity <level>', 'critical|error|warning', 'critical')
   .option('--max-errors <n>', 'Max errors to scan', parseInt, 100)
+  .option('--max-lines-per-block <n>', 'Max lines captured per detected block', parseInt, 120)
   .option('--fail-known', 'Fail when known fingerprints reappear', true)
   .option('--no-fail-known', 'Do not fail on recurring known fingerprints')
   .option('--ai-group', 'Use provider-assisted semantic root-cause grouping for recurring detection')
@@ -6240,13 +6245,20 @@ program
     try {
       const jsonOut = Boolean(options.json || program.opts().json);
       const workspaceRoot = path.resolve(options.workspace || process.cwd());
-      const texts = [];
+      const inputRows = [];
       for (const input of inputs) {
-        if (input === '-') texts.push(await readStdin());
-        else texts.push(await readFile(input, 'utf8'));
+        if (input === '-') inputRows.push({ source: 'stdin', text: await readStdin() });
+        else inputRows.push({ source: input, text: await readFile(input, 'utf8') });
       }
 
-      const blocks = texts.flatMap((text) => extractErrorBlocks(text, { maxBlocks: options.maxErrors }));
+      const parsedBatch = extractBatchFromInputs(inputRows, {
+        maxBlocks: options.maxErrors,
+        maxLinesPerBlock: options.maxLinesPerBlock,
+        command: 'ci-check',
+        mode: 'analyze',
+        source: 'cli-node',
+      });
+      const blocks = parsedBatch.blocks;
       const levelOrder = { warning: 0, error: 1, critical: 2 };
       const threshold = options.severity || 'critical';
       const thresholdRank = levelOrder[threshold] ?? 2;
@@ -6311,6 +6323,7 @@ program
         recurring: recurring.length,
         failKnown: Boolean(options.failKnown),
         baseline: options.baseline || '',
+        batch: parsedBatch.summary,
       };
       summary.message = `failing=${summary.failing}/${summary.total}, recurring=${summary.recurring}`;
       const ciAdapter = resolveCiMode(options);
@@ -6373,22 +6386,29 @@ program
   .description('CI guardrails: fail if critical errors remain')
   .option('--severity <level>', 'critical|error|warning', 'critical')
   .option('--max-errors <n>', 'Max errors to scan', parseInt, 50)
+  .option('--max-lines-per-block <n>', 'Max lines captured per detected block', parseInt, 120)
   .option('--json', 'Output JSON summary')
   .option('--ci', 'Emit CI-native annotations')
   .option('--ci-provider <provider>', 'CI emitter override: auto, github, gitlab, azure, teamcity, generic', 'auto')
   .action(async (inputs, options) => {
     try {
-      const texts = [];
+      const inputRows = [];
       for (const input of inputs) {
         if (input === '-') {
-          texts.push(await readStdin());
+          inputRows.push({ source: 'stdin', text: await readStdin() });
         } else {
-          const data = await readFile(input, 'utf8');
-          texts.push(data);
+          inputRows.push({ source: input, text: await readFile(input, 'utf8') });
         }
       }
 
-      const blocks = texts.flatMap(t => extractErrorBlocks(t, { maxBlocks: options.maxErrors }));
+      const parsedBatch = extractBatchFromInputs(inputRows, {
+        maxBlocks: options.maxErrors,
+        maxLinesPerBlock: options.maxLinesPerBlock,
+        command: 'check',
+        mode: 'analyze',
+        source: 'cli-node',
+      });
+      const blocks = parsedBatch.blocks;
       const levelOrder = { warning: 0, error: 1, critical: 2 };
       const threshold = options.severity || 'critical';
       const thresholdRank = levelOrder[threshold] ?? 2;
@@ -6410,6 +6430,7 @@ program
         }, {}),
         threshold,
         failing: failing.length,
+        batch: parsedBatch.summary,
       };
       summary.message = `${summary.failing}/${summary.total} at or above ${threshold}`;
       const ciAdapter = resolveCiMode(options);
@@ -6454,6 +6475,7 @@ program
   .option('--raw', 'Output raw LLM responses only')
   .option('--summary-only', 'Only output summary')
   .option('--max-errors <n>', 'Max errors to analyze', parseInt, 20)
+  .option('--max-lines-per-block <n>', 'Max lines captured per detected block', parseInt, 120)
   .option('--no-cache', 'Disable response cache')
   .option('--cache-ttl <hours>', 'Cache TTL in hours', parseFloat)
   .option('--no-redact', 'Disable secret redaction')
@@ -6481,17 +6503,23 @@ program
         options.highlight = false;
       }
 
-      const texts = [];
+      const inputRows = [];
       for (const input of inputs) {
         if (input === '-') {
-          texts.push(await readStdin());
+          inputRows.push({ source: 'stdin', text: await readStdin() });
         } else {
-          const data = await readFile(input, 'utf8');
-          texts.push(data);
+          inputRows.push({ source: input, text: await readFile(input, 'utf8') });
         }
       }
 
-      const blocks = texts.flatMap(t => extractErrorBlocks(t, { maxBlocks: options.maxErrors }));
+      const parsedBatch = extractBatchFromInputs(inputRows, {
+        maxBlocks: options.maxErrors,
+        maxLinesPerBlock: options.maxLinesPerBlock,
+        command: 'batch',
+        mode: 'analyze',
+        source: 'cli-node',
+      });
+      const blocks = parsedBatch.blocks;
       if (blocks.length === 0) {
         formatWarning('No error blocks detected.');
         return;
@@ -6527,6 +6555,7 @@ program
         source: 'cli-node',
       });
       summary.ciRuntime = ciAdapter.runtime;
+      summary.batch = parsedBatch.summary;
 
       if (options.raw) {
         for (const item of results) console.log(item.raw);
@@ -6546,6 +6575,7 @@ program
       } else {
         console.log('');
         console.log(chalk.bold.white(`  🧾 Batch Summary (${summary.total} errors)`));
+        console.log(`  Parsed ${parsedBatch.summary.totalBlocks} block(s) from ${parsedBatch.summary.totalInputs} input(s) • avg lines/block ${Number(parsedBatch.summary.avgLinesPerBlock || 0).toFixed(2)}`);
         if (summary.topErrorTypes.length) {
           console.log(`  Top errors: ${summary.topErrorTypes.map(t => `${t.key} (${t.count})`).join(', ')}`);
         }
@@ -6583,6 +6613,105 @@ program
       formatError(error.message);
       process.exit(1);
     }
+  });
+
+program
+  .command('batch-observability')
+  .description('Inspect and manage batch extraction observability history')
+  .option('--section <section>', 'Section: all, summary, commands, modes, sources, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--command <name>', 'Filter by command (exact)')
+  .option('--mode <mode>', 'Filter by mode (exact)')
+  .option('--source <name>', 'Filter by source (exact)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear batch extraction history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearBatchHistory();
+    }
+    const payload = getBatchObservability({
+      top: topN,
+      recent: recentN,
+      command: options.command || '',
+      mode: options.mode || '',
+      source: options.source || '',
+    });
+    if (jsonOut) {
+      if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      else if (section === 'commands') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byCommand: payload.byCommand, topCommands: payload.topCommands, filters: payload.filters }, null, 2));
+      else if (section === 'modes') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byMode: payload.byMode, filters: payload.filters }, null, 2));
+      else if (section === 'sources') console.log(JSON.stringify({ generatedAt: payload.generatedAt, bySource: payload.bySource, topSources: payload.topSources, filters: payload.filters }, null, 2));
+      else if (section === 'recent') console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      else if (section === 'top') console.log(JSON.stringify({ generatedAt: payload.generatedAt, topCommands: payload.topCommands, topSources: payload.topSources, filters: payload.filters }, null, 2));
+      else console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+
+    const summary = payload.summary || {};
+    console.log('');
+    console.log(chalk.bold.white('  📦 Batch Observability'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: batch extraction history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(40)));
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Runs: ${summary.totalRuns || 0} • inputs ${summary.totalInputs || 0} • blocks ${summary.totalBlocks || 0}`);
+      console.log(`  Avg blocks/run: ${summary.avgBlocksPerRun || 0} • avg lines/block: ${summary.avgLinesPerBlock || 0}`);
+      console.log(`  Truncation rate: ${Math.round((Number(summary.truncationRate) || 0) * 100)}% • fallback inputs: ${summary.fallbackInputs || 0}`);
+      console.log(`  Commands: ${summary.commands || 0} • Modes: ${summary.modes || 0} • Sources: ${summary.sources || 0}`);
+      if (summary.lastSeen) console.log(`  Last seen: ${summary.lastSeen}`);
+    }
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Commands'));
+      if (!(payload.topCommands || []).length) console.log('  - none');
+      (payload.topCommands || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • runs ${item.totalRuns} • blocks ${item.totalBlocks} • avg lines/block ${item.avgLinesPerBlock}`);
+      });
+      console.log(chalk.bold('\n  Top Sources'));
+      if (!(payload.topSources || []).length) console.log('  - none');
+      (payload.topSources || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • runs ${item.totalRuns} • blocks ${item.totalBlocks} • truncation ${Math.round((Number(item.truncationRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'commands') {
+      console.log(chalk.bold('\n  Command Breakdown'));
+      const rows = Object.entries(payload.byCommand || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: runs ${item.totalRuns || 0} • blocks ${item.totalBlocks || 0} • avg lines/block ${item.avgLinesPerBlock || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'modes') {
+      console.log(chalk.bold('\n  Mode Breakdown'));
+      const rows = Object.entries(payload.byMode || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: runs ${item.totalRuns || 0} • blocks ${item.totalBlocks || 0} • truncation ${Math.round((Number(item.truncationRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'sources') {
+      console.log(chalk.bold('\n  Source Breakdown'));
+      const rows = Object.entries(payload.bySource || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: runs ${item.totalRuns || 0} • blocks ${item.totalBlocks || 0} • truncation ${Math.round((Number(item.truncationRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Runs'));
+      if (!(payload.recent || []).length) console.log('  - none');
+      (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+        const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+        console.log(`  ${idx + 1}. ${event.command || 'batch'}/${event.mode || 'analyze'} ${event.source || 'cli-node'} • blocks ${event.totalBlocks || 0} • lines/block ${Number(event.avgLinesPerBlock || 0).toFixed(2)} @ ${ts}`);
+      });
+    }
+    console.log('');
   });
 
 program
