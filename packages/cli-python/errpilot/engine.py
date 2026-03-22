@@ -431,12 +431,23 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
 
     sections = parse_structured_response(text)
     send_telemetry("analyze", {
+        "command": "analyze",
+        "mode": "analyze",
         "errorType": sections.get("error_detected"),
         "language": detection["language"],
         "provider": cfg["provider"],
         "model": cfg["model"],
         "confidence": calibrated_confidence["level"],
         "cached": cached,
+        "ci": bool(options.get("ci")),
+    }, {
+        "enabled": options.get("telemetry"),
+        "endpoint": options.get("telemetry_endpoint"),
+        "environment": options.get("telemetry_env", options.get("telemetry_environment")),
+        "timeout_ms": options.get("telemetry_timeout_ms"),
+        "sample_rate": options.get("telemetry_sample_rate"),
+        "max_payload_bytes": options.get("telemetry_max_payload_bytes"),
+        "source": options.get("telemetry_source", "errpilot-python"),
     })
     record_command_metric("analyze", cfg["provider"], cfg["model"], bool(cached), (time.time() - started_at) * 1000)
 
@@ -672,11 +683,22 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     }
 
     send_telemetry("fix", {
+        "command": "fix",
+        "mode": "fix",
         "language": detection["language"],
         "provider": cfg["provider"],
         "model": cfg["model"],
         "confidence": calibrated_confidence["level"],
         "cached": cached,
+        "ci": bool(options.get("ci")),
+    }, {
+        "enabled": options.get("telemetry"),
+        "endpoint": options.get("telemetry_endpoint"),
+        "environment": options.get("telemetry_env", options.get("telemetry_environment")),
+        "timeout_ms": options.get("telemetry_timeout_ms"),
+        "sample_rate": options.get("telemetry_sample_rate"),
+        "max_payload_bytes": options.get("telemetry_max_payload_bytes"),
+        "source": options.get("telemetry_source", "errpilot-python"),
     })
     record_command_metric("fix", cfg["provider"], cfg["model"], bool(cached), (time.time() - started_at) * 1000)
 

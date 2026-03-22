@@ -354,12 +354,23 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
 
     const sections = parseStructuredResponse(normalized.text);
     void sendTelemetry('analyze', {
+      command: 'analyze',
+      mode: 'analyze',
       errorType: sections.error_detected || null,
       language: detection.language,
       provider: providerConfig.provider,
       model: providerConfig.model,
       confidence: calibratedConfidence.level,
       cached,
+      ci: Boolean(options.ci),
+    }, {
+      enabled: typeof options.telemetry === 'boolean' ? options.telemetry : undefined,
+      endpoint: options.telemetryEndpoint,
+      environment: options.telemetryEnv ?? options.telemetryEnvironment,
+      timeoutMs: options.telemetryTimeoutMs,
+      sampleRate: options.telemetrySampleRate,
+      maxPayloadBytes: options.telemetryMaxPayloadBytes,
+      source: options.telemetrySource || 'errpilot-node',
     });
     recordCommandMetric({
       command: 'analyze',
@@ -665,11 +676,22 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     };
 
     void sendTelemetry('fix', {
+      command: 'fix',
+      mode: 'fix',
       language: detection.language,
       provider: providerConfig.provider,
       model: providerConfig.model,
       confidence: calibratedConfidence.level,
       cached,
+      ci: Boolean(options.ci),
+    }, {
+      enabled: typeof options.telemetry === 'boolean' ? options.telemetry : undefined,
+      endpoint: options.telemetryEndpoint,
+      environment: options.telemetryEnv ?? options.telemetryEnvironment,
+      timeoutMs: options.telemetryTimeoutMs,
+      sampleRate: options.telemetrySampleRate,
+      maxPayloadBytes: options.telemetryMaxPayloadBytes,
+      source: options.telemetrySource || 'errpilot-node',
     });
     recordCommandMetric({
       command: 'fix',

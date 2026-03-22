@@ -207,6 +207,23 @@ const CONFIG_SCHEMA = {
       type: 'string',
       default: '',
     },
+    telemetryEnvironment: {
+      type: 'string',
+      default: 'auto',
+      enum: ['auto', 'dev', 'prod'],
+    },
+    telemetryTimeoutMs: {
+      type: 'number',
+      default: 2000,
+    },
+    telemetrySampleRate: {
+      type: 'number',
+      default: 1,
+    },
+    telemetryMaxPayloadBytes: {
+      type: 'number',
+      default: 24000,
+    },
     mcpEnabled: {
       type: 'boolean',
       default: false,

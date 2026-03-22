@@ -10,6 +10,7 @@ import { resolveProviderConfig, getConfig } from '../../../packages/cli-node/src
 import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '../../../packages/cli-node/src/metrics.js';
 import { getConfidenceObservability, clearConfidenceHistory } from '../../../packages/cli-node/src/confidence-calibration.js';
 import { getTriageObservability, clearTriageHistory } from '../../../packages/cli-node/src/triage.js';
+import { getTelemetryObservability, clearTelemetryHistory } from '../../../packages/cli-node/src/telemetry.js';
 import { queryProvider } from '../../../packages/cli-node/src/providers/index.js';
 import { isOllamaAvailable } from '../../../packages/cli-node/src/providers/ollama.js';
 import { isLmStudioAvailable, listLmStudioModels } from '../../../packages/cli-node/src/providers/lmstudio.js';
@@ -3826,6 +3827,12 @@ function getSettingsSnapshot() {
     triageEnabled: cfg.get('triageEnabled', false),
     triageEnvironment: cfg.get('triageEnvironment', 'auto'),
     triageProfile: cfg.get('triageProfile', 'auto'),
+    telemetry: cfg.get('telemetry', false),
+    telemetryEndpoint: cfg.get('telemetryEndpoint', ''),
+    telemetryEnvironment: cfg.get('telemetryEnvironment', 'auto'),
+    telemetryTimeoutMs: cfg.get('telemetryTimeoutMs', 2000),
+    telemetrySampleRate: cfg.get('telemetrySampleRate', 1),
+    telemetryMaxPayloadBytes: cfg.get('telemetryMaxPayloadBytes', 24000),
     selfHealEnabled: cfg.get('selfHealEnabled', false),
     selfHealMaxAttempts: cfg.get('selfHealMaxAttempts', 3),
     selfHealValidateCommand: cfg.get('selfHealValidateCommand', ''),
@@ -4127,6 +4134,12 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:triageClear') {
         runTriageSnapshot({ clear: true });
       }
+      if (message?.type === 'diagnostics:telemetry') {
+        runTelemetrySnapshot();
+      }
+      if (message?.type === 'diagnostics:telemetryClear') {
+        runTelemetrySnapshot({ clear: true });
+      }
       if (message?.type === 'diagnostics:copy') {
         if (this.lastReport) {
           void vscode.env.clipboard.writeText(this.lastReport);
@@ -4366,6 +4379,12 @@ const SETTINGS_KEYS = [
   'triageEnabled',
   'triageEnvironment',
   'triageProfile',
+  'telemetry',
+  'telemetryEndpoint',
+  'telemetryEnvironment',
+  'telemetryTimeoutMs',
+  'telemetrySampleRate',
+  'telemetryMaxPayloadBytes',
   'autopatchPolicy',
   'autopatchMaxLines',
   'autopatchMaxAttempts',
@@ -4971,6 +4990,12 @@ function buildEngineOptions() {
     multiAgent: cfg.get<boolean>('triageEnabled'),
     triageEnv: cfg.get<string>('triageEnvironment'),
     triageProfile: cfg.get<string>('triageProfile'),
+    telemetry: cfg.get<boolean>('telemetry'),
+    telemetryEndpoint: cfg.get<string>('telemetryEndpoint'),
+    telemetryEnv: cfg.get<string>('telemetryEnvironment'),
+    telemetryTimeoutMs: cfg.get<number>('telemetryTimeoutMs'),
+    telemetrySampleRate: cfg.get<number>('telemetrySampleRate'),
+    telemetryMaxPayloadBytes: cfg.get<number>('telemetryMaxPayloadBytes'),
     calibrateConfidence: cfg.get<boolean>('confidenceCalibrate'),
     skills: cfg.get<boolean>('skillsEnabled'),
     skillsEnv: cfg.get<string>('skillsEnvironment'),
@@ -5299,8 +5324,25 @@ function buildTriageStatusLine(): string {
   }
 }
 
+function buildTelemetryStatusLine(): string {
+  try {
+    const payload = getTelemetryObservability({ top: 1, recent: 1 });
+    const summary = payload?.summary || {};
+    const total = Number(summary.total || 0);
+    if (!total) return 'Telemetry: no history yet.';
+    const delivery = Math.round(Number(summary.deliveryRate || 0) * 100);
+    const success = Math.round(Number(summary.successRate || 0) * 100);
+    const topEvent = Array.isArray(payload?.topEvents) && payload.topEvents.length
+      ? String(payload.topEvents[0]?.name || '')
+      : '';
+    return `Telemetry: ${total} events • delivery ${delivery}% • success ${success}%${topEvent ? ` • top ${topEvent}` : ''}`;
+  } catch {
+    return 'Telemetry: unavailable';
+  }
+}
+
 function buildDiagnosticsCheckerStatusLine(): string {
-  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()}`;
+  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()}`;
 }
 
 function postSyntaxCheckerStatusToViews() {
@@ -5517,6 +5559,66 @@ function runTriageSnapshot(options: { clear?: boolean } = {}) {
     void vscode.window.showInformationMessage('ErrPilot triage history cleared.');
   }
   setStatus(options.clear ? 'Triage history cleared' : 'Triage snapshot ready');
+}
+
+function formatTelemetrySnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
+  const summary = payload?.summary || {};
+  const topEvents = Array.isArray(payload?.topEvents) ? payload.topEvents : [];
+  const recent = Array.isArray(payload?.recent) ? payload.recent : [];
+  const lines: string[] = [];
+  lines.push('Telemetry Observability Snapshot');
+  lines.push(`Generated at: ${payload?.generatedAt || new Date().toISOString()}`);
+  if (options.cleared) {
+    lines.push('State: telemetry history cleared before snapshot');
+  }
+  lines.push('');
+  lines.push('Summary:');
+  lines.push(`- Events: ${summary.total || 0} • sent=${summary.sent || 0} • failed=${summary.failed || 0} • skipped=${summary.skipped || 0} • dropped=${summary.dropped || 0}`);
+  lines.push(`- Delivery: ${Math.round(Number(summary.deliveryRate || 0) * 100)}% • success=${Math.round(Number(summary.successRate || 0) * 100)}% • avg duration=${Math.round(Number(summary.avgDurationMs || 0))}ms`);
+  lines.push(`- Events tracked: ${summary.events || 0} • Statuses: ${summary.statuses || 0} • Environments: ${summary.environments || 0}`);
+  if (summary.lastSeen) {
+    lines.push(`- Last seen: ${summary.lastSeen}`);
+  }
+  lines.push('');
+  lines.push('Top Events:');
+  if (!topEvents.length) {
+    lines.push('- none');
+  } else {
+    topEvents.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'event'} • total ${item?.total || 0} • sent ${item?.sent || 0} • failed ${item?.failed || 0} • dropped ${item?.dropped || 0}`);
+    });
+  }
+  lines.push('');
+  lines.push('Recent:');
+  if (!recent.length) {
+    lines.push('- none');
+  } else {
+    recent.slice(0, 12).forEach((event: any, idx: number) => {
+      const ts = String(event?.ts || '').replace('T', ' ').replace('Z', ' UTC');
+      const duration = Number.isFinite(Number(event?.durationMs)) ? ` ${Math.round(Number(event.durationMs))}ms` : '';
+      const endpoint = event?.endpoint ? ` @ ${event.endpoint}` : '';
+      lines.push(`${idx + 1}. ${event?.event || 'unknown'} [${event?.status || 'unknown'}] ${event?.environment || 'dev'}${duration}${endpoint} @ ${ts}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function runTelemetrySnapshot(options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    clearTelemetryHistory();
+  }
+  const payload = getTelemetryObservability({ top: 5, recent: 20 });
+  const report = formatTelemetrySnapshotReport(payload, { cleared: Boolean(options.clear) });
+  const checkerStatus = buildDiagnosticsCheckerStatusLine();
+  if (diagnosticsProvider) {
+    diagnosticsProvider.postReport(report, checkerStatus);
+  } else {
+    postToOpenViews({ type: 'diagnostics:data', report, checkerStatus });
+  }
+  if (options.clear) {
+    void vscode.window.showInformationMessage('ErrPilot telemetry history cleared.');
+  }
+  setStatus(options.clear ? 'Telemetry history cleared' : 'Telemetry snapshot ready');
 }
 
 async function buildDiagnosticsReport(force = false): Promise<string> {
@@ -6192,6 +6294,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.triageClear', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       runTriageSnapshot({ clear: true });
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.telemetrySnapshot', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runTelemetrySnapshot();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.telemetryClear', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runTelemetrySnapshot({ clear: true });
     })
   );
   context.subscriptions.push(

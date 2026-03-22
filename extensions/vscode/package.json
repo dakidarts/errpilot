@@ -50,6 +50,8 @@
     "onCommand:errpilot.confidenceClear",
     "onCommand:errpilot.triageSnapshot",
     "onCommand:errpilot.triageClear",
+    "onCommand:errpilot.telemetrySnapshot",
+    "onCommand:errpilot.telemetryClear",
     "onCommand:errpilot.openRuntime",
     "onCommand:errpilot.openPrompts",
     "onCommand:errpilot.summarizeTerminal",
@@ -212,6 +214,41 @@
           ],
           "default": "auto",
           "description": "Choose triage lane profile depth (lean, standard, deep)."
+        },
+        "errpilot.telemetry": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable telemetry delivery for analyze/fix engine runs."
+        },
+        "errpilot.telemetryEndpoint": {
+          "type": "string",
+          "default": "",
+          "description": "Telemetry endpoint URL (HTTP POST JSON)."
+        },
+        "errpilot.telemetryEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "description": "Choose telemetry environment mode (auto infers from runtime context)."
+        },
+        "errpilot.telemetryTimeoutMs": {
+          "type": "number",
+          "default": 2000,
+          "description": "Telemetry request timeout in milliseconds."
+        },
+        "errpilot.telemetrySampleRate": {
+          "type": "number",
+          "default": 1,
+          "description": "Telemetry sampling rate from 0 to 1."
+        },
+        "errpilot.telemetryMaxPayloadBytes": {
+          "type": "number",
+          "default": 24000,
+          "description": "Maximum telemetry payload size in bytes before dropping."
         },
         "errpilot.selfHealEnabled": {
           "type": "boolean",
@@ -612,6 +649,14 @@
       {
         "command": "errpilot.triageClear",
         "title": "ErrPilot: Clear Triage History"
+      },
+      {
+        "command": "errpilot.telemetrySnapshot",
+        "title": "ErrPilot: Telemetry Snapshot"
+      },
+      {
+        "command": "errpilot.telemetryClear",
+        "title": "ErrPilot: Clear Telemetry History"
       },
       {
         "command": "errpilot.openRuntime",

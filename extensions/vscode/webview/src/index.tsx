@@ -667,6 +667,23 @@ const updateSetting = (key: string, value: any) => {
                   <option value="deep">deep</option>
                 </select>
               </label>
+              {renderToggle('telemetry', 'Telemetry', state.settings, updateSetting, 'Enable telemetry delivery for analyze/fix runs.')}
+              {renderInput('telemetryEndpoint', 'Telemetry Endpoint', state.settings, updateSetting, 'text', 'HTTP endpoint URL for telemetry events.')}
+              <label className="setting">
+                <span className="setting-label">Telemetry Environment</span>
+                <select
+                  className="input"
+                  value={String(state.settings?.telemetryEnvironment || 'auto')}
+                  onChange={(event) => updateSetting('telemetryEnvironment', event.target.value)}
+                >
+                  <option value="auto">auto</option>
+                  <option value="dev">dev</option>
+                  <option value="prod">prod</option>
+                </select>
+              </label>
+              {renderInput('telemetryTimeoutMs', 'Telemetry Timeout (ms)', state.settings, updateSetting, 'number')}
+              {renderInput('telemetrySampleRate', 'Telemetry Sample Rate', state.settings, updateSetting, 'number', 'Sampling rate from 0 to 1.')}
+              {renderInput('telemetryMaxPayloadBytes', 'Telemetry Max Bytes', state.settings, updateSetting, 'number', 'Maximum telemetry payload bytes before drop.')}
               {renderToggle('ragEnabled', 'RAG Enabled', state.settings, updateSetting, 'Include local code/docs citations in context.')}
               {renderInput('ragTopK', 'RAG Top K', state.settings, updateSetting, 'number')}
               {renderInput('ragMaxChars', 'RAG Max Chars', state.settings, updateSetting, 'number', 'Maximum citation context characters per run.')}
@@ -941,6 +958,8 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:confidenceClear' })}>Clear Confidence</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:triage' })}>Triage Snapshot</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:triageClear' })}>Clear Triage</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:telemetry' })}>Telemetry Snapshot</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:telemetryClear' })}>Clear Telemetry</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })}>Run Eval Bench</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalReport' })}>Show Eval Report</button>
               <button className="secondary" title="Copy the human-readable diagnostics report" onClick={() => vscode.postMessage({ type: 'diagnostics:copy' })}>Copy</button>

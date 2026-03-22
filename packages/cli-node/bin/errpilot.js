@@ -41,6 +41,7 @@ import {
   clearConfidenceHistory,
 } from '../src/confidence-calibration.js';
 import { getTriageObservability, clearTriageHistory } from '../src/triage.js';
+import { getTelemetryObservability, clearTelemetryHistory } from '../src/telemetry.js';
 import { runPolicyChecks } from '../src/policy.js';
 import { buildDiffIntelligence, streamDiffCommentary, formatDiffIntelligenceReport } from '../src/diff-intel.js';
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
@@ -252,10 +253,14 @@ const CURATED_HELP_DESCRIPTIONS = {
   'diff-intel': 'Analyze a unified diff for risk hotspots and hunk-level intelligence',
   confidence: 'Inspect and manage confidence calibration history across providers/models/commands',
   triage: 'Inspect and manage multi-agent triage observability history',
+  telemetry: 'Inspect and manage telemetry delivery observability history',
   metrics: 'Show local provider/cache observability metrics',
   'triage/summary': 'Show triage summary and top breakdowns',
   'triage/recent': 'Show recent triage runs',
   'triage/clear': 'Clear triage history',
+  'telemetry/summary': 'Show telemetry delivery summary and top events',
+  'telemetry/recent': 'Show recent telemetry delivery events',
+  'telemetry/clear': 'Clear telemetry delivery history',
 };
 
 function helpDescriptionFor(pathParts = [], fallback = '') {
@@ -336,6 +341,12 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['--multi-agent', 'Enable parallel triage lanes with consensus merge'],
     ['--triage-env <env>', 'Triage environment: auto, dev, or prod'],
     ['--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep'],
+    ['--telemetry/--no-telemetry', 'Enable or disable telemetry dispatch'],
+    ['--telemetry-endpoint <url>', 'Telemetry endpoint override'],
+    ['--telemetry-env <env>', 'Telemetry environment: auto, dev, or prod'],
+    ['--telemetry-timeout-ms <ms>', 'Telemetry timeout in milliseconds'],
+    ['--telemetry-sample-rate <n>', 'Telemetry sample rate (0-1)'],
+    ['--telemetry-max-payload-bytes <n>', 'Telemetry max payload bytes'],
     ['--no-calibrate-confidence', 'Disable historical confidence calibration'],
     ['--no-skills', 'Disable skills auto-detection context'],
     ['--skills-env <env>', 'Skills environment: auto, dev, or prod'],
@@ -1514,6 +1525,13 @@ program
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
   .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
+  .option('--telemetry', 'Enable telemetry dispatch for this run')
+  .option('--no-telemetry', 'Disable telemetry dispatch for this run')
+  .option('--telemetry-endpoint <url>', 'Telemetry endpoint override')
+  .option('--telemetry-env <env>', 'Telemetry environment: auto, dev, or prod')
+  .option('--telemetry-timeout-ms <ms>', 'Telemetry timeout in milliseconds', parseInt)
+  .option('--telemetry-sample-rate <n>', 'Telemetry sample rate (0-1)', parseFloat)
+  .option('--telemetry-max-payload-bytes <n>', 'Telemetry max payload bytes', parseInt)
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -1736,6 +1754,13 @@ const fixCmd = program
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
   .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
+  .option('--telemetry', 'Enable telemetry dispatch for this run')
+  .option('--no-telemetry', 'Disable telemetry dispatch for this run')
+  .option('--telemetry-endpoint <url>', 'Telemetry endpoint override')
+  .option('--telemetry-env <env>', 'Telemetry environment: auto, dev, or prod')
+  .option('--telemetry-timeout-ms <ms>', 'Telemetry timeout in milliseconds', parseInt)
+  .option('--telemetry-sample-rate <n>', 'Telemetry sample rate (0-1)', parseFloat)
+  .option('--telemetry-max-payload-bytes <n>', 'Telemetry max payload bytes', parseInt)
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -2473,6 +2498,13 @@ program
   .option('--multi-agent', 'Enable multi-agent triage merge')
   .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
   .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
+  .option('--telemetry', 'Enable telemetry dispatch for this run')
+  .option('--no-telemetry', 'Disable telemetry dispatch for this run')
+  .option('--telemetry-endpoint <url>', 'Telemetry endpoint override')
+  .option('--telemetry-env <env>', 'Telemetry environment: auto, dev, or prod')
+  .option('--telemetry-timeout-ms <ms>', 'Telemetry timeout in milliseconds', parseInt)
+  .option('--telemetry-sample-rate <n>', 'Telemetry sample rate (0-1)', parseFloat)
+  .option('--telemetry-max-payload-bytes <n>', 'Telemetry max payload bytes', parseInt)
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -2504,6 +2536,13 @@ program
     if (options.multiAgent) args.push('--multi-agent');
     if (options.triageEnv) args.push('--triage-env', String(options.triageEnv));
     if (options.triageProfile) args.push('--triage-profile', String(options.triageProfile));
+    if (options.telemetry === true) args.push('--telemetry');
+    if (options.telemetry === false) args.push('--no-telemetry');
+    if (options.telemetryEndpoint) args.push('--telemetry-endpoint', String(options.telemetryEndpoint));
+    if (options.telemetryEnv) args.push('--telemetry-env', String(options.telemetryEnv));
+    if (Number.isFinite(options.telemetryTimeoutMs)) args.push('--telemetry-timeout-ms', String(options.telemetryTimeoutMs));
+    if (Number.isFinite(options.telemetrySampleRate)) args.push('--telemetry-sample-rate', String(options.telemetrySampleRate));
+    if (Number.isFinite(options.telemetryMaxPayloadBytes)) args.push('--telemetry-max-payload-bytes', String(options.telemetryMaxPayloadBytes));
     if (options.calibrateConfidence === false) args.push('--no-calibrate-confidence');
     if (options.skills === false) args.push('--no-skills');
     if (options.skillsEnv) args.push('--skills-env', String(options.skillsEnv));
@@ -2804,6 +2843,13 @@ program
   .option('--multi-agent', 'Enable multi-agent triage')
   .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
   .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
+  .option('--telemetry', 'Enable telemetry dispatch for this run')
+  .option('--no-telemetry', 'Disable telemetry dispatch for this run')
+  .option('--telemetry-endpoint <url>', 'Telemetry endpoint override')
+  .option('--telemetry-env <env>', 'Telemetry environment: auto, dev, or prod')
+  .option('--telemetry-timeout-ms <ms>', 'Telemetry timeout in milliseconds', parseInt)
+  .option('--telemetry-sample-rate <n>', 'Telemetry sample rate (0-1)', parseFloat)
+  .option('--telemetry-max-payload-bytes <n>', 'Telemetry max payload bytes', parseInt)
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .action(async (input, maybeInput, options) => {
     const sourceInput = input === 'from' ? maybeInput : input;
@@ -3671,6 +3717,12 @@ configCmd
       triageEnabled: false,
       triageEnvironment: 'auto',
       triageProfile: 'auto',
+      telemetry: false,
+      telemetryEndpoint: '',
+      telemetryEnvironment: 'auto',
+      telemetryTimeoutMs: 2000,
+      telemetrySampleRate: 1,
+      telemetryMaxPayloadBytes: 24000,
       redact: true,
       redactEmails: false,
       theme: 'neon',
@@ -6642,6 +6694,119 @@ program
       clearMetrics();
       formatSuccess('Metrics cleared.');
     }
+  });
+
+program
+  .command('telemetry')
+  .description('Inspect and manage telemetry delivery observability history')
+  .option('--section <section>', 'Section: all, summary, events, status, environments, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--event <name>', 'Filter by telemetry event name (exact)')
+  .option('--status <status>', 'Filter by telemetry status (exact)')
+  .option('--environment <env>', 'Filter by environment (dev|prod)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear telemetry history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearTelemetryHistory();
+    }
+    const payload = getTelemetryObservability({
+      top: topN,
+      recent: recentN,
+      event: options.event || '',
+      status: options.status || '',
+      environment: options.environment || '',
+    });
+
+    if (jsonOut) {
+      if (section === 'summary') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      } else if (section === 'events') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, byEvent: payload.byEvent, topEvents: payload.topEvents, filters: payload.filters }, null, 2));
+      } else if (section === 'status') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, byStatus: payload.byStatus, filters: payload.filters }, null, 2));
+      } else if (section === 'environments') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, byEnvironment: payload.byEnvironment, filters: payload.filters }, null, 2));
+      } else if (section === 'recent') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      } else if (section === 'top') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, topEvents: payload.topEvents, filters: payload.filters }, null, 2));
+      } else {
+        console.log(JSON.stringify(payload, null, 2));
+      }
+      return;
+    }
+
+    const summary = payload.summary || {};
+    console.log('');
+    console.log(chalk.bold.white('  📡 Telemetry Observability'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: telemetry history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(40)));
+
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Events: ${summary.total || 0} • sent: ${summary.sent || 0} • failed: ${summary.failed || 0} • skipped: ${summary.skipped || 0} • dropped: ${summary.dropped || 0}`);
+      console.log(`  Delivery: ${Math.round((Number(summary.deliveryRate) || 0) * 100)}% • success: ${Math.round((Number(summary.successRate) || 0) * 100)}% • avg duration: ${Math.round(Number(summary.avgDurationMs) || 0)}ms`);
+      console.log(`  Events tracked: ${summary.events || 0} • Statuses: ${summary.statuses || 0} • Environments: ${summary.environments || 0}`);
+      if (summary.lastSeen) console.log(`  Last seen: ${summary.lastSeen}`);
+    }
+
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Events'));
+      if (!(payload.topEvents || []).length) console.log('  - none');
+      (payload.topEvents || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • sent ${item.sent} • failed ${item.failed} • dropped ${item.dropped}`);
+      });
+    }
+
+    if (section === 'all' || section === 'events') {
+      console.log(chalk.bold('\n  Event Breakdown'));
+      const rows = Object.entries(payload.byEvent || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • sent ${item.sent || 0} • failed ${item.failed || 0} • skipped ${item.skipped || 0} • dropped ${item.dropped || 0}`);
+      });
+    }
+
+    if (section === 'all' || section === 'status') {
+      console.log(chalk.bold('\n  Status Breakdown'));
+      const rows = Object.entries(payload.byStatus || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • sent ${item.sent || 0} • failed ${item.failed || 0} • skipped ${item.skipped || 0} • dropped ${item.dropped || 0}`);
+      });
+    }
+
+    if (section === 'all' || section === 'environments') {
+      console.log(chalk.bold('\n  Environment Breakdown'));
+      const rows = Object.entries(payload.byEnvironment || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • sent ${item.sent || 0} • failed ${item.failed || 0} • skipped ${item.skipped || 0} • dropped ${item.dropped || 0}`);
+      });
+    }
+
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Events'));
+      if (!(payload.recent || []).length) {
+        console.log('  - none');
+      } else {
+        (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+          const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+          const duration = Number.isFinite(event.durationMs) ? ` ${Math.round(Number(event.durationMs))}ms` : '';
+          const endpoint = event.endpoint ? ` @ ${event.endpoint}` : '';
+          console.log(`  ${idx + 1}. ${event.event} [${event.status}] ${event.environment}${duration}${endpoint} @ ${ts}`);
+        });
+      }
+    }
+    console.log('');
   });
 
 program

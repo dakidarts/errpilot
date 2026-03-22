@@ -31,6 +31,7 @@ from .ci import extract_location, build_annotation, resolve_ci_adapter, detect_c
 from .metrics import get_provider_metrics, get_observability_metrics, clear_metrics
 from .confidence_calibration import get_confidence_observability, clear_confidence_history, record_fix_outcome
 from .triage import get_triage_observability, clear_triage_history
+from .telemetry import get_telemetry_observability, clear_telemetry_history
 from .diff_intel import build_diff_intelligence, format_diff_intelligence_report
 from . import __version__
 from .providers import (
@@ -199,6 +200,7 @@ def render_root_help() -> None:
         ("eval", "Run regression bench over golden corpus"),
         ("diff-intel [diff_file]", "Analyze a unified diff for risk hotspots and hunk-level intelligence"),
         ("metrics", "Show local provider/cache observability metrics"),
+        ("telemetry", "Inspect and manage telemetry delivery observability history"),
         ("confidence", "Inspect and manage confidence calibration history"),
         ("triage", "Inspect and manage multi-agent triage observability history"),
         ("config", "Manage ErrPilot configuration"),
@@ -252,6 +254,12 @@ def render_root_help() -> None:
     option_table.add_row("--multi-agent", "Enable parallel triage lanes with consensus merge")
     option_table.add_row("--triage-env <auto|dev|prod>", "Triage environment mode (auto infers runtime context)")
     option_table.add_row("--triage-profile <auto|lean|standard|deep>", "Triage profile for lane depth and strictness")
+    option_table.add_row("--telemetry/--no-telemetry", "Enable or disable telemetry dispatch")
+    option_table.add_row("--telemetry-endpoint <url>", "Telemetry endpoint override")
+    option_table.add_row("--telemetry-env <auto|dev|prod>", "Telemetry environment mode (auto infers runtime context)")
+    option_table.add_row("--telemetry-timeout-ms <ms>", "Telemetry timeout in milliseconds")
+    option_table.add_row("--telemetry-sample-rate <n>", "Telemetry sample rate (0-1)")
+    option_table.add_row("--telemetry-max-payload-bytes <n>", "Telemetry max payload bytes")
     option_table.add_row("--no-calibrate-confidence", "Disable historical confidence calibration")
     option_table.add_row("--skills/--no-skills", "Enable or disable skills runtime context")
     option_table.add_row("--skills-env <auto|dev|prod>", "Force skills environment or infer automatically")
@@ -320,8 +328,12 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "eval/report": "List or load persisted eval reports",
     "diff-intel": "Analyze a unified diff for risk hotspots and hunk-level intelligence",
     "metrics": "Show local provider/cache observability metrics",
+    "telemetry": "Inspect and manage telemetry delivery observability history",
     "confidence": "Inspect and manage confidence calibration history",
     "triage": "Inspect and manage multi-agent triage observability history",
+    "telemetry/summary": "Show telemetry delivery summary and top events",
+    "telemetry/recent": "Show recent telemetry delivery events",
+    "telemetry/clear": "Clear telemetry delivery history",
     "triage/summary": "Show triage summary and top breakdowns",
     "triage/recent": "Show recent triage runs",
     "triage/clear": "Clear triage history",
@@ -390,6 +402,13 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "multi_agent": "Enable parallel triage lanes with consensus merge",
     "triage_env": "Force triage environment or infer automatically",
     "triage_profile": "Triage profile (auto|lean|standard|deep)",
+    "telemetry": "Enable telemetry dispatch for this run",
+    "no_telemetry": "Disable telemetry dispatch for this run",
+    "telemetry_endpoint": "Telemetry endpoint override",
+    "telemetry_env": "Telemetry environment mode (auto|dev|prod)",
+    "telemetry_timeout_ms": "Telemetry timeout in milliseconds",
+    "telemetry_sample_rate": "Telemetry sample rate (0-1)",
+    "telemetry_max_payload_bytes": "Telemetry max payload bytes",
     "no_calibrate_confidence": "Disable historical confidence calibration",
     "context": "Extra file(s) or project root for context",
     "prompt": "Force a prompt template name",
@@ -1397,6 +1416,12 @@ def analyze(
     multi_agent: bool = typer.Option(False, "--multi-agent"),
     triage_env: str = typer.Option("auto", "--triage-env"),
     triage_profile: str = typer.Option("auto", "--triage-profile"),
+    telemetry: Optional[bool] = typer.Option(None, "--telemetry/--no-telemetry"),
+    telemetry_endpoint: Optional[str] = typer.Option(None, "--telemetry-endpoint"),
+    telemetry_env: str = typer.Option("auto", "--telemetry-env"),
+    telemetry_timeout_ms: int = typer.Option(2000, "--telemetry-timeout-ms"),
+    telemetry_sample_rate: float = typer.Option(1.0, "--telemetry-sample-rate"),
+    telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
@@ -1469,6 +1494,12 @@ def analyze(
             "multi_agent": multi_agent,
             "triage_env": triage_env,
             "triage_profile": triage_profile,
+            "telemetry": telemetry,
+            "telemetry_endpoint": telemetry_endpoint,
+            "telemetry_env": telemetry_env,
+            "telemetry_timeout_ms": telemetry_timeout_ms,
+            "telemetry_sample_rate": telemetry_sample_rate,
+            "telemetry_max_payload_bytes": telemetry_max_payload_bytes,
             "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
@@ -2035,6 +2066,12 @@ def fix(
     multi_agent: bool = typer.Option(False, "--multi-agent"),
     triage_env: str = typer.Option("auto", "--triage-env"),
     triage_profile: str = typer.Option("auto", "--triage-profile"),
+    telemetry: Optional[bool] = typer.Option(None, "--telemetry/--no-telemetry"),
+    telemetry_endpoint: Optional[str] = typer.Option(None, "--telemetry-endpoint"),
+    telemetry_env: str = typer.Option("auto", "--telemetry-env"),
+    telemetry_timeout_ms: int = typer.Option(2000, "--telemetry-timeout-ms"),
+    telemetry_sample_rate: float = typer.Option(1.0, "--telemetry-sample-rate"),
+    telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
@@ -2460,6 +2497,12 @@ def fix_pwd(
     multi_agent: bool = typer.Option(False, "--multi-agent"),
     triage_env: str = typer.Option("auto", "--triage-env"),
     triage_profile: str = typer.Option("auto", "--triage-profile"),
+    telemetry: Optional[bool] = typer.Option(None, "--telemetry/--no-telemetry"),
+    telemetry_endpoint: Optional[str] = typer.Option(None, "--telemetry-endpoint"),
+    telemetry_env: str = typer.Option("auto", "--telemetry-env"),
+    telemetry_timeout_ms: int = typer.Option(2000, "--telemetry-timeout-ms"),
+    telemetry_sample_rate: float = typer.Option(1.0, "--telemetry-sample-rate"),
+    telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
@@ -2531,10 +2574,16 @@ def fix_pwd(
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
             "rag_env": rag_env,
-            "multi_agent": multi_agent,
-            "triage_env": triage_env,
-            "triage_profile": triage_profile,
-            "calibrate_confidence": not no_calibrate_confidence,
+                "multi_agent": multi_agent,
+                "triage_env": triage_env,
+                "triage_profile": triage_profile,
+                "telemetry": telemetry,
+                "telemetry_endpoint": telemetry_endpoint,
+                "telemetry_env": telemetry_env,
+                "telemetry_timeout_ms": telemetry_timeout_ms,
+                "telemetry_sample_rate": telemetry_sample_rate,
+                "telemetry_max_payload_bytes": telemetry_max_payload_bytes,
+                "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
             "memory": memory,
@@ -2605,6 +2654,12 @@ def fix_project(
     multi_agent: bool = typer.Option(False, "--multi-agent"),
     triage_env: str = typer.Option("auto", "--triage-env"),
     triage_profile: str = typer.Option("auto", "--triage-profile"),
+    telemetry: Optional[bool] = typer.Option(None, "--telemetry/--no-telemetry"),
+    telemetry_endpoint: Optional[str] = typer.Option(None, "--telemetry-endpoint"),
+    telemetry_env: str = typer.Option("auto", "--telemetry-env"),
+    telemetry_timeout_ms: int = typer.Option(2000, "--telemetry-timeout-ms"),
+    telemetry_sample_rate: float = typer.Option(1.0, "--telemetry-sample-rate"),
+    telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
@@ -2679,6 +2734,12 @@ def fix_project(
             "multi_agent": multi_agent,
             "triage_env": triage_env,
             "triage_profile": triage_profile,
+            "telemetry": telemetry,
+            "telemetry_endpoint": telemetry_endpoint,
+            "telemetry_env": telemetry_env,
+            "telemetry_timeout_ms": telemetry_timeout_ms,
+            "telemetry_sample_rate": telemetry_sample_rate,
+            "telemetry_max_payload_bytes": telemetry_max_payload_bytes,
             "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
@@ -2801,6 +2862,12 @@ def run(
     multi_agent: bool = typer.Option(False, "--multi-agent"),
     triage_env: str = typer.Option("auto", "--triage-env"),
     triage_profile: str = typer.Option("auto", "--triage-profile"),
+    telemetry: Optional[bool] = typer.Option(None, "--telemetry/--no-telemetry"),
+    telemetry_endpoint: Optional[str] = typer.Option(None, "--telemetry-endpoint"),
+    telemetry_env: str = typer.Option("auto", "--telemetry-env"),
+    telemetry_timeout_ms: int = typer.Option(2000, "--telemetry-timeout-ms"),
+    telemetry_sample_rate: float = typer.Option(1.0, "--telemetry-sample-rate"),
+    telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
@@ -5623,6 +5690,118 @@ def metrics(
 
 
 @app.command()
+def telemetry(
+    section: str = typer.Option("all", "--section", help="Section: all, summary, events, status, environments, recent, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent events to include."),
+    event: str = typer.Option("", "--event", help="Filter by telemetry event name (exact)."),
+    status: str = typer.Option("", "--status", help="Filter by telemetry status (exact)."),
+    environment: str = typer.Option("", "--environment", help="Filter by environment (dev|prod)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear telemetry history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "events", "status", "environments", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_telemetry_history()
+    payload = get_telemetry_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        event=str(event or ""),
+        status=str(status or ""),
+        environment=str(environment or ""),
+    )
+    if json_out:
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "summary": payload.get("summary"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "events":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byEvent": payload.get("byEvent"), "topEvents": payload.get("topEvents"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "status":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byStatus": payload.get("byStatus"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "environments":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byEnvironment": payload.get("byEnvironment"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "recent":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "recent": payload.get("recent"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "topEvents": payload.get("topEvents"), "filters": payload.get("filters")}, indent=2))
+        else:
+            typer.echo(json.dumps(payload, indent=2))
+        return
+
+    summary = payload.get("summary") or {}
+    typer.echo("\n📡 Telemetry Observability")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: telemetry history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Events: {summary.get('total', 0)} • sent: {summary.get('sent', 0)} • failed: {summary.get('failed', 0)} • skipped: {summary.get('skipped', 0)} • dropped: {summary.get('dropped', 0)}"
+        )
+        typer.echo(
+            f"Delivery: {int(round(float(summary.get('deliveryRate', 0)) * 100))}% • success: {int(round(float(summary.get('successRate', 0)) * 100))}% • avg duration: {int(round(float(summary.get('avgDurationMs', 0))))}ms"
+        )
+        typer.echo(
+            f"Events tracked: {summary.get('events', 0)} • Statuses: {summary.get('statuses', 0)} • Environments: {summary.get('environments', 0)}"
+        )
+        if summary.get("lastSeen"):
+            typer.echo(f"Last seen: {summary.get('lastSeen')}")
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Events")
+        top_events = payload.get("topEvents") or []
+        if not top_events:
+            typer.echo("- none")
+        for idx, item in enumerate(top_events, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • sent {item.get('sent', 0)} • failed {item.get('failed', 0)} • dropped {item.get('dropped', 0)}"
+            )
+    if section_key in {"all", "events"}:
+        typer.echo("\nEvent Breakdown")
+        rows = payload.get("byEvent") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • sent {item.get('sent', 0)} • failed {item.get('failed', 0)} • skipped {item.get('skipped', 0)} • dropped {item.get('dropped', 0)}"
+            )
+    if section_key in {"all", "status"}:
+        typer.echo("\nStatus Breakdown")
+        rows = payload.get("byStatus") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • sent {item.get('sent', 0)} • failed {item.get('failed', 0)} • skipped {item.get('skipped', 0)} • dropped {item.get('dropped', 0)}"
+            )
+    if section_key in {"all", "environments"}:
+        typer.echo("\nEnvironment Breakdown")
+        rows = payload.get("byEnvironment") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • sent {item.get('sent', 0)} • failed {item.get('failed', 0)} • skipped {item.get('skipped', 0)} • dropped {item.get('dropped', 0)}"
+            )
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Events")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, row in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(row.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            duration = (
+                f" {int(round(float(row.get('durationMs'))))}ms"
+                if isinstance(row.get("durationMs"), (int, float))
+                else ""
+            )
+            endpoint_text = f" @ {row.get('endpoint')}" if row.get("endpoint") else ""
+            typer.echo(
+                f"{idx}. {row.get('event')} [{row.get('status')}] {row.get('environment')}{duration}{endpoint_text} @ {ts}"
+            )
+    typer.echo("")
+
+
+@app.command()
 def confidence(
     section: str = typer.Option("all", "--section", help="Section: all, summary, providers, models, languages, commands, recent, top."),
     top: int = typer.Option(5, "--top", help="Top rows for list sections."),
@@ -5917,6 +6096,12 @@ def main(
                 multi_agent=multi_agent,
                 triage_env=triage_env,
                 triage_profile=triage_profile,
+                telemetry=telemetry,
+                telemetry_endpoint=telemetry_endpoint,
+                telemetry_env=telemetry_env,
+                telemetry_timeout_ms=telemetry_timeout_ms,
+                telemetry_sample_rate=telemetry_sample_rate,
+                telemetry_max_payload_bytes=telemetry_max_payload_bytes,
                 no_calibrate_confidence=no_calibrate_confidence,
                 memory=memory,
                 memory_top_k=memory_top_k,
