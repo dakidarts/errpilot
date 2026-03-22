@@ -63,7 +63,7 @@ errpilot ci-check build.log --ai-group \
 ### GitHub Actions Integration
 
 ```bash
-# Emit GitHub Actions annotations
+# Emit CI-native annotations
 errpilot ci-check build.log --ci
 
 # Full CI mode
@@ -99,7 +99,8 @@ errpilot ci-check build.log --severity critical --json
 | `--embedding-model <id>` | Embedding model override | Active model |
 | `--embedding-cache-ttl-hours <n>` | Embedding cache TTL | `24` |
 | `--embedding-cache-max <n>` | Embedding cache max entries | `400` |
-| `--ci` | Emit GitHub Actions annotations | Disabled |
+| `--ci` | Emit CI-native annotations | Disabled |
+| `--ci-provider <provider>` | CI emitter override (`auto`, `github`, `gitlab`, `azure`, `teamcity`, `generic`) | `auto` |
 | `--workspace <path>` | Workspace for fingerprint memory | Current dir |
 | `--json` | Output structured JSON | Disabled |
 | `--provider <provider>` | LLM provider override | Configured |
@@ -285,7 +286,7 @@ errpilot ci-check build.log --severity critical
 
   🛡️  ErrPilot CI Check
   ─────────────────────────────────────
-  GitHub Actions annotations emitted
+  CI-native annotations emitted
   Decision: FAIL
 ```
 

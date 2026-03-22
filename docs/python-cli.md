@@ -125,7 +125,8 @@ errpilot --ci "error"
 | `--no-color` | Disable colored output |
 | `--no-highlight` | Disable syntax highlighting |
 | `--debug` | Show request/response metadata |
-| `--ci` | Output GitHub Actions annotations |
+| `--ci` | Output CI-native annotations |
+| `--ci-provider <provider>` | CI emitter override (`auto`, `github`, `gitlab`, `azure`, `teamcity`, `generic`) |
 | `--theme <name>` | Color theme to use |
 
 ---
@@ -382,6 +383,7 @@ errpilot batch *.log --ci
 | `--no-highlight` | No highlighting |
 | `--theme` | Theme |
 | `--ci` | CI annotations |
+| `--ci-provider <provider>` | CI emitter override (`auto`, `github`, `gitlab`, `azure`, `teamcity`, `generic`) |
 | `--debug` | Debug output |
 | `--json` | JSON output |
 | `--provider, -p` | Provider |

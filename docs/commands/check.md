@@ -27,7 +27,8 @@ It’s designed for CI guardrails where you want a fast, deterministic “stop t
 | `--severity <level>` | Severity threshold (`critical`, `error`, `warning`) |
 | `--max-errors <n>` | Max error blocks to scan (default: 50) |
 | `--json` | Output JSON summary |
-| `--ci` | Emit GitHub Actions annotations |
+| `--ci` | Emit CI-native annotations |
+| `--ci-provider <provider>` | CI emitter override (`auto`, `github`, `gitlab`, `azure`, `teamcity`, `generic`) |
 
 ---
 
@@ -48,4 +49,4 @@ errpilot check build.log --json
 
 ## Output
 
-In CI mode, `errpilot check` emits GitHub Actions annotations and exits non‑zero when failures are detected.
+In CI mode, `errpilot check` emits CI-native annotations and exits non‑zero when failures are detected.

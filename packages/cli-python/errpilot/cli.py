@@ -27,7 +27,7 @@ from .engine import analyze_error_detailed, analyze_fix_detailed, resolve_provid
 from .detector import detect_language
 from .fix import build_fix_context
 from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner, get_available_themes, THEMES, format_debug
-from .ci import extract_location, build_annotation
+from .ci import extract_location, build_annotation, resolve_ci_adapter, detect_ci_runtime, build_ci_runtime_status_line
 from .metrics import get_provider_metrics, get_observability_metrics, clear_metrics
 from . import __version__
 from .providers import (
@@ -131,7 +131,7 @@ def should_render_banner(json_out: bool, raw: bool, compact: bool = False) -> bo
         return False
     if "--help" in sys.argv or "-h" in sys.argv:
         return False
-    if os.getenv("GITHUB_ACTIONS") == "true":
+    if bool((detect_ci_runtime() or {}).get("isCi")):
         return False
     return True
 
@@ -139,9 +139,13 @@ def should_render_banner(json_out: bool, raw: bool, compact: bool = False) -> bo
 def should_animate(json_out: bool, raw: bool, compact: bool) -> bool:
     if json_out or raw or compact:
         return False
-    if os.getenv("GITHUB_ACTIONS") == "true":
+    if bool((detect_ci_runtime() or {}).get("isCi")):
         return False
     return sys.stdout.isatty()
+
+
+def resolve_ci_mode(ci_enabled: bool, ci_provider: str = "auto") -> dict[str, Any]:
+    return resolve_ci_adapter(enabled=bool(ci_enabled), requested_provider=ci_provider)
 
 
 def render_default_intro() -> None:
@@ -252,7 +256,8 @@ def render_root_help() -> None:
     option_table.add_row("--compact", "Compact output (minimal lines)")
     option_table.add_row("--no-highlight", "Disable syntax highlighting")
     option_table.add_row("--theme <name>", "Color theme (neon, mono, ocean)")
-    option_table.add_row("--ci", "Emit GitHub Actions annotations and set exit code")
+    option_table.add_row("--ci", "Emit CI-native annotations and set exit code")
+    option_table.add_row("--ci-provider <provider>", "CI emitter override: auto, github, gitlab, azure, teamcity, generic")
     option_table.add_row("--dry-run", "No-op (for CI smoke checks)")
     option_table.add_row("--help, -h", "Show this message and exit.")
 
@@ -409,6 +414,7 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "no_highlight": "Disable syntax highlighting",
     "theme": "Color theme (neon, mono, ocean)",
     "ci": "Emit CI annotations and set exit code",
+    "ci_provider": "CI emitter override (auto|github|gitlab|azure|teamcity|generic)",
     "dry_run": "No-op (for CI smoke checks)",
     "context_lines": "Max lines per snippet for context",
     "context_max_files": "Max files to include for context",
@@ -1378,6 +1384,7 @@ def analyze(
     debug: bool = typer.Option(False, "--debug"),
     security: bool = typer.Option(False, "--security"),
     ci: bool = typer.Option(False, "--ci"),
+    ci_provider: str = typer.Option("auto", "--ci-provider"),
     skills: bool = typer.Option(True, "--skills/--no-skills"),
     skills_env: str = typer.Option("auto", "--skills-env"),
     memory: bool = typer.Option(True, "--memory/--no-memory"),
@@ -1444,22 +1451,33 @@ def analyze(
     finally:
         if wave:
             wave.set()
+    ci_adapter = resolve_ci_mode(ci, ci_provider)
 
     if raw:
         typer.echo(result["raw"])
     elif json_out:
         typer.echo(json.dumps({"meta": result["meta"], "raw": result["raw"]}, indent=2))
-    else:
-        formatted = format_response(result["raw"], result["meta"], theme or get_config("theme"))
-        if debug:
-            formatted += "\n\n🧪 Debug\n" + format_debug(result["meta"])
-        if ci:
+        if ci_adapter.get("enabled"):
             sections = parse_structured_response(result["raw"])
             loc = extract_location(text)
             title = sections.get("error_detected") or "Error detected"
             detail = (sections.get("what_happened") or "").split("\n")[0].strip()
             message = f"{title} — {detail}" if detail else title
-            typer.echo(build_annotation("error", message, **loc))
+            typer.echo(build_annotation("error", message, provider=ci_adapter.get("provider"), **loc), err=True)
+            typer.echo(build_annotation("notice", build_ci_runtime_status_line(ci_adapter.get("runtime")), provider=ci_adapter.get("provider")), err=True)
+            raise typer.Exit(1)
+    else:
+        formatted = format_response(result["raw"], result["meta"], theme or get_config("theme"))
+        if debug:
+            formatted += "\n\n🧪 Debug\n" + format_debug(result["meta"])
+        if ci_adapter.get("enabled"):
+            sections = parse_structured_response(result["raw"])
+            loc = extract_location(text)
+            title = sections.get("error_detected") or "Error detected"
+            detail = (sections.get("what_happened") or "").split("\n")[0].strip()
+            message = f"{title} — {detail}" if detail else title
+            typer.echo(build_annotation("error", message, provider=ci_adapter.get("provider"), **loc))
+            typer.echo(build_annotation("notice", build_ci_runtime_status_line(ci_adapter.get("runtime")), provider=ci_adapter.get("provider")))
             raise typer.Exit(1)
         render_output(formatted, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
@@ -2462,6 +2480,7 @@ def run(
     debug: bool = typer.Option(False, "--debug"),
     security: bool = typer.Option(False, "--security"),
     ci: bool = typer.Option(False, "--ci"),
+    ci_provider: str = typer.Option("auto", "--ci-provider"),
     skills: bool = typer.Option(True, "--skills/--no-skills"),
     skills_env: str = typer.Option("auto", "--skills-env"),
     memory: bool = typer.Option(True, "--memory/--no-memory"),
@@ -2529,21 +2548,32 @@ def run(
     finally:
         if wave:
             wave.set()
+    ci_adapter = resolve_ci_mode(ci, ci_provider)
     if raw:
         typer.echo(result["raw"])
     elif json_out:
         typer.echo(json.dumps({"meta": result["meta"], "raw": result["raw"]}, indent=2))
-    else:
-        formatted = format_response(result["raw"], result["meta"], theme or get_config("theme"))
-        if debug:
-            formatted += "\n\n🧪 Debug\n" + format_debug(result["meta"])
-        if ci:
+        if ci_adapter.get("enabled"):
             sections = parse_structured_response(result["raw"])
             loc = extract_location(error_output)
             title = sections.get("error_detected") or "Error detected"
             detail = (sections.get("what_happened") or "").split("\n")[0].strip()
             message = f"{title} — {detail}" if detail else title
-            typer.echo(build_annotation("error", message, **loc))
+            typer.echo(build_annotation("error", message, provider=ci_adapter.get("provider"), **loc), err=True)
+            typer.echo(build_annotation("notice", build_ci_runtime_status_line(ci_adapter.get("runtime")), provider=ci_adapter.get("provider")), err=True)
+            raise typer.Exit(1)
+    else:
+        formatted = format_response(result["raw"], result["meta"], theme or get_config("theme"))
+        if debug:
+            formatted += "\n\n🧪 Debug\n" + format_debug(result["meta"])
+        if ci_adapter.get("enabled"):
+            sections = parse_structured_response(result["raw"])
+            loc = extract_location(error_output)
+            title = sections.get("error_detected") or "Error detected"
+            detail = (sections.get("what_happened") or "").split("\n")[0].strip()
+            message = f"{title} — {detail}" if detail else title
+            typer.echo(build_annotation("error", message, provider=ci_adapter.get("provider"), **loc))
+            typer.echo(build_annotation("notice", build_ci_runtime_status_line(ci_adapter.get("runtime")), provider=ci_adapter.get("provider")))
             raise typer.Exit(1)
         render_output(formatted, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
@@ -3643,6 +3673,7 @@ def batch(
     no_highlight: bool = typer.Option(False, "--no-highlight"),
     theme: Optional[str] = typer.Option(None, "--theme"),
     ci: bool = typer.Option(False, "--ci"),
+    ci_provider: str = typer.Option("auto", "--ci-provider"),
     security: bool = typer.Option(False, "--security"),
     debug: bool = typer.Option(False, "--debug"),
     json_out: bool = typer.Option(False, "--json"),
@@ -3684,7 +3715,11 @@ def batch(
             errors += 1
             render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
     if json_out:
-        typer.echo(json.dumps({"results": results}, indent=2))
+        ci_adapter = resolve_ci_mode(ci, ci_provider)
+        payload = {"results": results}
+        if ci_adapter.get("enabled"):
+            payload["ciRuntime"] = ci_adapter.get("runtime")
+        typer.echo(json.dumps(payload, indent=2))
     else:
         theme_name = theme or get_config("theme")
         if should_render_banner(False, False, compact):
@@ -3711,14 +3746,16 @@ def batch(
             top = ", ".join([f"{k} ({v})" for k, v in sorted(lang_counts.items(), key=lambda x: x[1], reverse=True)[:3]])
             typer.echo(f"Top languages: {top}")
         typer.echo("")
-        if ci:
+        ci_adapter = resolve_ci_mode(ci, ci_provider)
+        if ci_adapter.get("enabled"):
             for entry in results:
                 sections = parse_structured_response(entry["result"]["raw"])
                 loc = extract_location(entry["block"])
                 title = sections.get("error_detected") or "Error detected"
                 detail = (sections.get("what_happened") or "").split("\n")[0].strip()
                 message = f"{title} — {detail}" if detail else title
-                typer.echo(build_annotation("error", message, **loc))
+                typer.echo(build_annotation("error", message, provider=ci_adapter.get("provider"), **loc))
+            typer.echo(build_annotation("notice", build_ci_runtime_status_line(ci_adapter.get("runtime")), provider=ci_adapter.get("provider")))
             raise typer.Exit(1)
         if not summary_only:
             for entry in results:
@@ -3738,6 +3775,7 @@ def check(
     max_errors: int = typer.Option(50, "--max-errors"),
     json_out: bool = typer.Option(False, "--json"),
     ci: bool = typer.Option(False, "--ci"),
+    ci_provider: str = typer.Option("auto", "--ci-provider"),
 ):
     texts = []
     for inp in inputs:
@@ -3765,14 +3803,17 @@ def check(
         "failing": len(failing),
     }
     summary["message"] = f"{summary['failing']}/{summary['total']} at or above {severity}"
+    ci_adapter = resolve_ci_mode(ci, ci_provider)
+    summary["ciRuntime"] = ci_adapter.get("runtime")
     if json_out:
         typer.echo(json.dumps({"summary": summary, "failing": failing}, indent=2))
-    elif ci or os.getenv("GITHUB_ACTIONS") == "true":
+    elif ci_adapter.get("enabled"):
         for item in failing:
             message = f"{item['severity'].upper()}: {item['block'].splitlines()[0][:200]}"
-            typer.echo(build_annotation(level="error", message=message, **item["location"]))
+            typer.echo(build_annotation(level="error", message=message, provider=ci_adapter.get("provider"), **item["location"]))
         notice_level = "error" if failing else "notice"
-        typer.echo(build_annotation(level=notice_level, message=f"ErrPilot check: {summary['failing']}/{summary['total']} at or above {severity}."))
+        typer.echo(build_annotation(level=notice_level, message=f"ErrPilot check: {summary['failing']}/{summary['total']} at or above {severity}.", provider=ci_adapter.get("provider")))
+        typer.echo(build_annotation(level="notice", message=build_ci_runtime_status_line(ci_adapter.get("runtime")), provider=ci_adapter.get("provider")))
     else:
         if summary["total"] == 0:
             render_output("No error blocks detected.", get_config("theme"), custom_themes={}, custom_only=False)
@@ -4923,6 +4964,7 @@ def ci_check(
     embedding_cache_max: int = typer.Option(400, "--embedding-cache-max"),
     json_out: bool = typer.Option(False, "--json"),
     ci: bool = typer.Option(False, "--ci"),
+    ci_provider: str = typer.Option("auto", "--ci-provider"),
 ):
     workspace_root = str(workspace.resolve())
     texts = [inp.read_text() for inp in inputs]
@@ -4978,6 +5020,8 @@ def ci_check(
         "baseline": baseline or "",
     }
     summary["message"] = f"failing={summary['failing']}/{summary['total']}, recurring={summary['recurring']}"
+    ci_adapter = resolve_ci_mode(ci, ci_provider)
+    summary["ciRuntime"] = ci_adapter.get("runtime")
 
     if ai_group:
         runtime_events = []
@@ -5012,13 +5056,14 @@ def ci_check(
 
     if json_out:
         typer.echo(json.dumps({"summary": summary, "failing": failing}, indent=2))
-    elif ci or os.getenv("GITHUB_ACTIONS") == "true":
+    elif ci_adapter.get("enabled"):
         for item in failing:
             recurring_tag = " [KNOWN-PATTERN]" if item.get("recurring") else ""
             message = f"{item['severity'].upper()}: {item['block'].splitlines()[0][:180]}{recurring_tag}"
-            typer.echo(build_annotation(level="error", message=message, **item["location"]))
+            typer.echo(build_annotation(level="error", message=message, provider=ci_adapter.get("provider"), **item["location"]))
         notice_level = "error" if failing else "notice"
-        typer.echo(build_annotation(level=notice_level, message=f"ErrPilot ci-check: {summary['message']}, threshold={summary['threshold']}"))
+        typer.echo(build_annotation(level=notice_level, message=f"ErrPilot ci-check: {summary['message']}, threshold={summary['threshold']}", provider=ci_adapter.get("provider")))
+        typer.echo(build_annotation(level="notice", message=build_ci_runtime_status_line(ci_adapter.get("runtime")), provider=ci_adapter.get("provider")))
     elif failing:
         render_error(f"ci-check failed: {summary['message']}.", get_config("theme"))
     else:
@@ -5091,6 +5136,7 @@ def main(
     no_highlight: bool = typer.Option(False, "--no-highlight"),
     security: bool = typer.Option(False, "--security"),
     ci: bool = typer.Option(False, "--ci"),
+    ci_provider: str = typer.Option("auto", "--ci-provider"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     try:
@@ -5136,6 +5182,7 @@ def main(
                 no_highlight=no_highlight,
                 security=security,
                 ci=ci,
+                ci_provider=ci_provider,
                 theme=theme,
             )
         else:

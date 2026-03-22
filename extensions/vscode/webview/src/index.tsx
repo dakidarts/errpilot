@@ -122,7 +122,7 @@ const initialState: State = {
   providerModels: null,
   providerModelsFilter: '',
   diagnostics: 'Diagnostics will appear here.',
-  diagnosticsCheckerStatus: 'Syntax checkers: none yet.',
+  diagnosticsCheckerStatus: 'Syntax checkers: none yet. | CI runtime: local (not detected)',
   diagnosticsExportNote: '',
   liveFixActive: false,
   liveFixPath: '',

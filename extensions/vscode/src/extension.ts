@@ -15,6 +15,7 @@ import { listProviderPresets } from '../../../packages/cli-node/src/providers/pr
 import { buildPwdContext } from '../../../packages/cli-node/src/fix.js';
 import { detectLanguage } from '../../../packages/cli-node/src/detector.js';
 import { extractErrorBlocks } from '../../../packages/cli-node/src/batch.js';
+import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '../../../packages/cli-node/src/ci.js';
 import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
 import { buildDiffIntelligence } from '../../../packages/cli-node/src/diff-intel.js';
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../packages/cli-node/src/incident.js';
@@ -2890,6 +2891,7 @@ async function runPilotCiCheckFromLogs() {
     placeHolder: 'Severity threshold',
   });
   const threshold = thresholdPick || 'critical';
+  const ciAdapter = resolveCiAdapter({ enabled: true });
   const levelOrder: Record<string, number> = { warning: 0, error: 1, critical: 2 };
   const thresholdRank = levelOrder[threshold] ?? 2;
   const known = getKnownFingerprintSet({ workspaceRoot });
@@ -2939,6 +2941,8 @@ async function runPilotCiCheckFromLogs() {
   const lines = [
     'Pilot CI Check',
     `Threshold: ${threshold}`,
+    `Emitter: ${ciAdapter.provider}`,
+    buildCiRuntimeStatusLine(ciAdapter.runtime),
     `Findings: ${findings.length}`,
     `Failing: ${failing.length}`,
     `Recurring: ${recurring.length}`,
@@ -2947,11 +2951,11 @@ async function runPilotCiCheckFromLogs() {
   ];
   postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
   postPilotSnapshot(workspaceRoot);
-  setStatus(failing.length ? 'Pilot ci-check failed' : 'Pilot ci-check passed');
+  setStatus(failing.length ? `Pilot ci-check failed (${ciAdapter.provider})` : `Pilot ci-check passed (${ciAdapter.provider})`);
   if (failing.length) {
-    void vscode.window.showWarningMessage(`Pilot ci-check found ${failing.length} failing issue(s).`);
+    void vscode.window.showWarningMessage(`Pilot ci-check (${ciAdapter.provider}) found ${failing.length} failing issue(s).`);
   } else {
-    void vscode.window.showInformationMessage('Pilot ci-check passed.');
+    void vscode.window.showInformationMessage(`Pilot ci-check passed (${ciAdapter.provider}).`);
   }
 }
 
@@ -3018,7 +3022,7 @@ async function runEvalBenchFromWorkspace() {
       '',
       ...report.variants.map((variant: any, idx: number) => `${idx + 1}. ${variant.name} -> ${variant.score}`),
     ];
-    postToOpenViews({ type: 'diagnostics:data', report: lines.join('\n'), checkerStatus: buildSyntaxCheckerStatusLine() });
+    postToOpenViews({ type: 'diagnostics:data', report: lines.join('\n'), checkerStatus: buildDiagnosticsCheckerStatusLine() });
     setStatus('Eval bench complete');
     void vscode.window.showInformationMessage(`Eval complete. Winner: ${report.winner?.name || 'n/a'}`);
   } catch (err: any) {
@@ -3875,7 +3879,7 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
     if (!this.view) return;
     const report = await buildDiagnosticsReport(force);
     this.lastReport = report;
-    void this.view.webview.postMessage({ type: 'diagnostics:data', report, checkerStatus: buildSyntaxCheckerStatusLine() });
+    void this.view.webview.postMessage({ type: 'diagnostics:data', report, checkerStatus: buildDiagnosticsCheckerStatusLine() });
   }
 
   postMessage(payload: unknown) {
@@ -4974,8 +4978,12 @@ function buildSyntaxCheckerStatusLine(): string {
   return `Syntax checkers: ${parts.join(' · ')}${suffix}`;
 }
 
+function buildDiagnosticsCheckerStatusLine(): string {
+  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())}`;
+}
+
 function postSyntaxCheckerStatusToViews() {
-  postToOpenViews({ type: 'diagnostics:checkerStatus', checkerStatus: buildSyntaxCheckerStatusLine() });
+  postToOpenViews({ type: 'diagnostics:checkerStatus', checkerStatus: buildDiagnosticsCheckerStatusLine() });
 }
 
 async function buildDiagnosticsReport(force = false): Promise<string> {
@@ -5049,7 +5057,7 @@ async function buildDiagnosticsSnapshot(force = false): Promise<DiagnosticsSnaps
       debug: settings.get<boolean>('debug', false),
       promptTemplate: settings.get<string>('prompt', '') || 'none',
     },
-    syntaxCheckerStatus: buildSyntaxCheckerStatusLine(),
+    syntaxCheckerStatus: buildDiagnosticsCheckerStatusLine(),
     provider: {
       active: cfg.provider,
       model: cfg.model || undefined,

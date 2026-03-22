@@ -114,7 +114,7 @@ errpilot fix error.log
 - 💡 **Actionable fixes** — With real code suggestions
 - 🧭 **Unified help UX** — Themed rounded `-h` help with curated nested command guidance (Node + Python parity)
 - ⚡ **Fix Mode** — Patch + diff straight from error logs
-- 🧪 **CI-ready** — GitHub Actions annotations + JSON output
+- 🧪 **CI-ready** — CI-native annotations (GitHub/GitLab/Azure/TeamCity/generic) + JSON output
 - 🗂 **Batch mode** — Analyze many logs at once
 - 📁 **Context-aware mode** — Add files or a project root with `--context`
 - ✅ **Confidence fallback** — Low-confidence tips + Stack Overflow search hints

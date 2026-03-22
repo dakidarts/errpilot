@@ -88,7 +88,7 @@ errpilot fix error.log
 - 🧠 **Plain-English explanations** — No more deciphering cryptic errors
 - 💡 **Actionable fixes** — With real code suggestions
 - ⚡ **Fix Mode** — Patch + diff straight from error logs
-- 🧪 **CI-ready** — GitHub Actions annotations + JSON output
+- 🧪 **CI-ready** — CI-native annotations (GitHub/GitLab/Azure/TeamCity/generic) + JSON output
 - 🗂 **Batch mode** — Analyze many logs at once
 - 📁 **Context-aware mode** — Add files or a project root with `--context`
 - ✅ **Confidence fallback** — Low-confidence tips + Stack Overflow search hints

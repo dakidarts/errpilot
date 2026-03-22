@@ -113,7 +113,8 @@ errpilot --provider openai --model gpt-4.1-mini "error"
 
 | Option | Description |
 |--------|-------------|
-| `--ci` | Emit GitHub Actions annotations and set exit code |
+| `--ci` | Emit CI-native annotations and set exit code |
+| `--ci-provider <provider>` | CI emitter override (`auto`, `github`, `gitlab`, `azure`, `teamcity`, `generic`) |
 | `--dry-run` | No-op (for CI smoke checks) |
 
 ### Quickstart
@@ -145,7 +146,7 @@ errpilot run python app.py
 errpilot run --ci cargo build
 ```
 
-**Options:** Same as global options plus `--ci` for GitHub Actions annotations.
+**Options:** Same as global options plus `--ci` / `--ci-provider` for CI-native annotations.
 
 See [Run Command](commands/run.md) for details.
 
@@ -540,7 +541,8 @@ errpilot batch - --ci
 | `--compact` | Compact output |
 | `--no-highlight` | Disable syntax highlighting |
 | `--theme <name>` | Color theme |
-| `--ci` | Emit GitHub Actions annotations |
+| `--ci` | Emit CI-native annotations |
+| `--ci-provider <provider>` | CI emitter override (`auto`, `github`, `gitlab`, `azure`, `teamcity`, `generic`) |
 
 See [Batch Command](commands/batch.md) for details.
 
@@ -572,7 +574,7 @@ errpilot --ci "error"
 errpilot run --ci npm test
 ```
 
-Emits GitHub Actions annotations and sets exit code on errors.
+Emits CI-native annotations and sets exit code on errors.
 
 ---
 

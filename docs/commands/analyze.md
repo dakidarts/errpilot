@@ -104,7 +104,8 @@ errpilot --provider openai --model gpt-4.1-mini "error message"
 
 | Option | Description |
 |--------|-------------|
-| `--ci` | GitHub Actions annotations + exit code |
+| `--ci` | CI-native annotations + exit code |
+| `--ci-provider <provider>` | CI emitter override (`auto`, `github`, `gitlab`, `azure`, `teamcity`, `generic`) |
 | `--dry-run` | No-op (for CI smoke checks) |
 
 ---
@@ -143,7 +144,7 @@ go build 2>&1 | errpilot
 ### CI Mode
 
 ```bash
-# GitHub Actions annotations
+# CI-native annotations
 errpilot --ci "TypeError: x is not a function"
 
 # With exit code for CI
@@ -242,7 +243,7 @@ python app.py 2>&1 | errpilot
 
 ### For CI/CD
 
-Use `--ci` mode for GitHub Actions annotations:
+Use `--ci` mode for CI-native annotations:
 ```bash
 errpilot --ci "error"
 ```

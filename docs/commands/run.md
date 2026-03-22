@@ -101,7 +101,8 @@ errpilot run --ci npm test
 
 | Option | Description |
 |--------|-------------|
-| `--ci` | GitHub Actions annotations + exit code |
+| `--ci` | CI-native annotations + exit code |
+| `--ci-provider <provider>` | CI emitter override (`auto`, `github`, `gitlab`, `azure`, `teamcity`, `generic`) |
 
 ---
 

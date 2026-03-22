@@ -104,7 +104,8 @@ errpilot batch build.log test.log --json
 
 | Option | Description |
 |--------|-------------|
-| `--ci` | GitHub Actions annotations |
+| `--ci` | CI-native annotations |
+| `--ci-provider <provider>` | CI emitter override (`auto`, `github`, `gitlab`, `azure`, `teamcity`, `generic`) |
 
 ---
 

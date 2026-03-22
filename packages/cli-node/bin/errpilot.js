@@ -17,7 +17,7 @@ import { isOllamaAvailable } from '../src/providers/ollama.js';
 import { clearCache } from '../src/cache.js';
 import { extractErrorBlocks } from '../src/batch.js';
 import { summarizeAnalyses } from '../src/summary.js';
-import { extractLocation, buildAnnotation } from '../src/ci.js';
+import { extractLocation, buildAnnotation, resolveCiAdapter, buildCiRuntimeStatusLine, detectCiRuntime } from '../src/ci.js';
 import { readFile, stat } from 'node:fs/promises';
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -74,8 +74,19 @@ function isTeamMemoryEnabled() {
 function shouldRenderBanner(options = {}) {
   if (options.json || options.raw || options.compact) return false;
   if (process.argv.includes('--help') || process.argv.includes('-h')) return false;
-  if (process.env.GITHUB_ACTIONS === 'true') return false;
+  if (isCiRuntime()) return false;
   return true;
+}
+
+function resolveCiMode(options = {}) {
+  return resolveCiAdapter({
+    enabled: Boolean(options?.ci),
+    requestedProvider: options?.ciProvider || 'auto',
+  });
+}
+
+function isCiRuntime() {
+  return detectCiRuntime().isCi;
 }
 
 function renderBanner({ theme, customThemes, customThemesOnly } = {}) {
@@ -326,7 +337,8 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['--compact', 'Compact output (minimal lines)'],
     ['--no-highlight', 'Disable syntax highlighting'],
     ['--theme <name>', 'Color theme (neon, mono, ocean)'],
-    ['--ci', 'Emit GitHub Actions annotations and set exit code'],
+    ['--ci', 'Emit CI-native annotations and set exit code'],
+    ['--ci-provider <provider>', 'CI emitter override: auto, github, gitlab, azure, teamcity, generic'],
     ['--dry-run', 'No-op (for CI smoke checks)'],
     ['-h, --help', 'display help for command'],
   ];
@@ -1491,7 +1503,8 @@ program
   .option('--compact', 'Compact output (minimal lines)')
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
-  .option('--ci', 'Emit GitHub Actions annotations and set exit code')
+  .option('--ci', 'Emit CI-native annotations and set exit code')
+  .option('--ci-provider <provider>', 'CI emitter override: auto, github, gitlab, azure, teamcity, generic', 'auto')
   .option('--dry-run', 'No-op (for CI smoke checks)')
   .argument('[error...]', 'Error message to analyze')
   .action(async (errorParts, options) => {
@@ -1576,10 +1589,10 @@ program
         options.tui = false;
       }
 
-      if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
+      if (options.compact === undefined && isCiRuntime()) {
         options.compact = true;
       }
-      if (options.highlight === undefined && process.env.GITHUB_ACTIONS === 'true') {
+      if (options.highlight === undefined && isCiRuntime()) {
         options.highlight = false;
       }
 
@@ -1605,7 +1618,8 @@ program
         return;
       }
 
-      const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
+      const ciAdapter = resolveCiMode(options);
+      const ciMode = ciAdapter.enabled;
       const contextPaths = Array.isArray(options.context) ? options.context : (options.context ? [options.context] : []);
       const contextInfo = contextPaths.length
         ? await buildContextFromPaths({ paths: contextPaths, baseDir: process.cwd(), options })
@@ -1636,7 +1650,7 @@ program
           const title = sections.error_detected || 'Error detected';
           const detail = (sections.what_happened || '').split('\n')[0].trim();
           const message = detail ? `${title} — ${detail}` : title;
-          console.error(buildAnnotation({ level: 'error', message, ...location }));
+          console.error(buildAnnotation({ level: 'error', message, provider: ciAdapter.provider, ...location }));
           process.exitCode = 1;
         }
       } else {
@@ -1648,7 +1662,7 @@ program
           const title = sections.error_detected || 'Error detected';
             const detail = (sections.what_happened || '').split('\n')[0].trim();
           const message = detail ? `${title} — ${detail}` : title;
-          console.log(buildAnnotation({ level: 'error', message, ...location }));
+          console.log(buildAnnotation({ level: 'error', message, provider: ciAdapter.provider, ...location }));
           process.exitCode = 1;
         } else {
           console.log(formatResponse(result.raw, { compact: options.compact, highlight: options.highlight, language: result.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: result.meta.stats, confidence: result.meta.analysisConfidence, searchSuggestion: result.meta.searchSuggestion }));
@@ -3095,7 +3109,8 @@ program
   .option('--compact', 'Compact output (minimal lines)')
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
-  .option('--ci', 'Emit GitHub Actions annotations and set exit code')
+  .option('--ci', 'Emit CI-native annotations and set exit code')
+  .option('--ci-provider <provider>', 'CI emitter override: auto, github, gitlab, azure, teamcity, generic', 'auto')
   .action(async (commandParts, options) => {
     const cmd = commandParts.join(' ');
     let waveStop = null;
@@ -3111,10 +3126,10 @@ program
     if (shouldRenderBanner(options)) {
       renderBanner({ theme: options.theme, customThemes, customThemesOnly });
     }
-    if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
+    if (options.compact === undefined && isCiRuntime()) {
       options.compact = true;
     }
-    if (options.highlight === undefined && process.env.GITHUB_ACTIONS === 'true') {
+    if (options.highlight === undefined && isCiRuntime()) {
       options.highlight = false;
     }
 
@@ -3165,7 +3180,8 @@ program
         : '';
 
       try {
-        const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
+        const ciAdapter = resolveCiMode(options);
+        const ciMode = ciAdapter.enabled;
         const contextPaths = Array.isArray(options.context) ? options.context : (options.context ? [options.context] : []);
         const contextInfo = contextPaths.length
           ? await buildContextFromPaths({ paths: contextPaths, baseDir: process.cwd(), options })
@@ -3192,7 +3208,7 @@ program
             const title = sections.error_detected || 'Error detected';
             const detail = (sections.what_happened || '').split('\n')[0].trim();
             const message = detail ? `${title} — ${detail}` : title;
-            console.error(buildAnnotation({ level: 'error', message, ...location }));
+            console.error(buildAnnotation({ level: 'error', message, provider: ciAdapter.provider, ...location }));
           }
         } else {
           const analysis = await analyzeErrorDetailed(errorOutput, analysisOptions);
@@ -3203,7 +3219,7 @@ program
             const title = sections.error_detected || 'Error detected';
             const detail = (sections.what_happened || '').split('\n')[0].trim();
             const message = detail ? `${title} — ${detail}` : title;
-            console.log(buildAnnotation({ level: 'error', message, ...location }));
+            console.log(buildAnnotation({ level: 'error', message, provider: ciAdapter.provider, ...location }));
           } else {
             console.log('');
             console.log(chalk.bold('  🧠 AI Debug Analysis'));
@@ -5809,7 +5825,8 @@ program
   .option('--baseline <ref>', 'Git ref to load known runtime fingerprints from baseline (example: main)')
   .option('--workspace <path>', 'Workspace root for runtime state', process.cwd())
   .option('--json', 'Output JSON summary')
-  .option('--ci', 'Emit GitHub Actions annotations')
+  .option('--ci', 'Emit CI-native annotations')
+  .option('--ci-provider <provider>', 'CI emitter override: auto, github, gitlab, azure, teamcity, generic', 'auto')
   .action(async (inputs, options) => {
     try {
       const jsonOut = Boolean(options.json || program.opts().json);
@@ -5887,6 +5904,8 @@ program
         baseline: options.baseline || '',
       };
       summary.message = `failing=${summary.failing}/${summary.total}, recurring=${summary.recurring}`;
+      const ciAdapter = resolveCiMode(options);
+      summary.ciRuntime = ciAdapter.runtime;
 
       if (options.aiGroup) {
         const runtimeEvents = events.map((event) => ({
@@ -5916,14 +5935,15 @@ program
 
       if (jsonOut) {
         console.log(JSON.stringify({ summary, failing }, null, 2));
-      } else if (options.ci || process.env.GITHUB_ACTIONS === 'true') {
+      } else if (ciAdapter.enabled) {
         for (const item of failing) {
           const recurringTag = item.recurring ? ' [KNOWN-PATTERN]' : '';
           const message = `${item.severity.toUpperCase()}: ${item.block.split('\n')[0].slice(0, 180)}${recurringTag}`;
-          console.log(buildAnnotation({ level: 'error', message, ...item.location }));
+          console.log(buildAnnotation({ level: 'error', message, provider: ciAdapter.provider, ...item.location }));
         }
         const notice = `ErrPilot ci-check: failing=${summary.failing}/${summary.total}, recurring=${summary.recurring}, threshold=${summary.threshold}`;
-        console.log(buildAnnotation({ level: summary.failing ? 'error' : 'notice', message: notice }));
+        console.log(buildAnnotation({ level: summary.failing ? 'error' : 'notice', message: notice, provider: ciAdapter.provider }));
+        console.log(buildAnnotation({ level: 'notice', message: buildCiRuntimeStatusLine(ciAdapter.runtime), provider: ciAdapter.provider }));
       } else if (summary.failing > 0) {
         formatWarning(`ci-check failed: ${summary.message}.`);
       } else {
@@ -5945,7 +5965,8 @@ program
   .option('--severity <level>', 'critical|error|warning', 'critical')
   .option('--max-errors <n>', 'Max errors to scan', parseInt, 50)
   .option('--json', 'Output JSON summary')
-  .option('--ci', 'Emit GitHub Actions annotations')
+  .option('--ci', 'Emit CI-native annotations')
+  .option('--ci-provider <provider>', 'CI emitter override: auto, github, gitlab, azure, teamcity, generic', 'auto')
   .action(async (inputs, options) => {
     try {
       const texts = [];
@@ -5982,16 +6003,19 @@ program
         failing: failing.length,
       };
       summary.message = `${summary.failing}/${summary.total} at or above ${threshold}`;
+      const ciAdapter = resolveCiMode(options);
+      summary.ciRuntime = ciAdapter.runtime;
 
       if (options.json) {
         console.log(JSON.stringify({ summary, failing }, null, 2));
-      } else if (options.ci || process.env.GITHUB_ACTIONS === 'true') {
+      } else if (ciAdapter.enabled) {
         failing.forEach((item) => {
           const message = `${item.severity.toUpperCase()}: ${item.block.split('\\n')[0].slice(0, 200)}`;
-          console.log(buildAnnotation({ level: 'error', message, ...item.location }));
+          console.log(buildAnnotation({ level: 'error', message, provider: ciAdapter.provider, ...item.location }));
         });
         const notice = `ErrPilot check: ${summary.failing}/${summary.total} at or above ${threshold}.`;
-        console.log(buildAnnotation({ level: summary.failing ? 'error' : 'notice', message: notice }));
+        console.log(buildAnnotation({ level: summary.failing ? 'error' : 'notice', message: notice, provider: ciAdapter.provider }));
+        console.log(buildAnnotation({ level: 'notice', message: buildCiRuntimeStatusLine(ciAdapter.runtime), provider: ciAdapter.provider }));
       } else {
         if (summary.total === 0) {
           formatSuccess('No error blocks detected.');
@@ -6029,7 +6053,8 @@ program
   .option('--compact', 'Compact output (minimal lines)')
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
-  .option('--ci', 'Emit GitHub Actions annotations and set exit code')
+  .option('--ci', 'Emit CI-native annotations and set exit code')
+  .option('--ci-provider <provider>', 'CI emitter override: auto, github, gitlab, azure, teamcity, generic', 'auto')
   .action(async (inputs, options) => {
     try {
       if (options.color === false) {
@@ -6040,10 +6065,10 @@ program
       if (!options.theme) {
         options.theme = getConfig('theme');
       }
-      if (options.compact === undefined && process.env.GITHUB_ACTIONS === 'true') {
+      if (options.compact === undefined && isCiRuntime()) {
         options.compact = true;
       }
-      if (options.highlight === undefined && process.env.GITHUB_ACTIONS === 'true') {
+      if (options.highlight === undefined && isCiRuntime()) {
         options.highlight = false;
       }
 
@@ -6083,7 +6108,9 @@ program
       }
 
       const summary = summarizeAnalyses(results);
-      const ciMode = options.ci || process.env.GITHUB_ACTIONS === 'true';
+      const ciAdapter = resolveCiMode(options);
+      const ciMode = ciAdapter.enabled;
+      summary.ciRuntime = ciAdapter.runtime;
 
       if (options.raw) {
         for (const item of results) console.log(item.raw);
@@ -6094,11 +6121,12 @@ program
           const title = item.sections.error_detected || 'Error detected';
           const detail = (item.sections.what_happened || '').split('\n')[0].trim();
           const message = detail ? `${title} — ${detail}` : title;
-          console.log(buildAnnotation({ level: 'error', message, ...item.location }));
+          console.log(buildAnnotation({ level: 'error', message, provider: ciAdapter.provider, ...item.location }));
         }
         const top = summary.topErrorTypes.map(t => `${t.key} (${t.count})`).join(', ');
         const notice = top ? `ErrPilot analyzed ${summary.total} errors. Top: ${top}` : `ErrPilot analyzed ${summary.total} errors.`;
-        console.log(buildAnnotation({ level: 'notice', message: notice }));
+        console.log(buildAnnotation({ level: 'notice', message: notice, provider: ciAdapter.provider }));
+        console.log(buildAnnotation({ level: 'notice', message: buildCiRuntimeStatusLine(ciAdapter.runtime), provider: ciAdapter.provider }));
       } else {
         console.log('');
         console.log(chalk.bold.white(`  🧾 Batch Summary (${summary.total} errors)`));
@@ -6126,11 +6154,12 @@ program
           const title = item.sections.error_detected || 'Error detected';
           const detail = (item.sections.what_happened || '').split('\n')[0].trim();
           const message = detail ? `${title} — ${detail}` : title;
-          console.error(buildAnnotation({ level: 'error', message, ...item.location }));
+          console.error(buildAnnotation({ level: 'error', message, provider: ciAdapter.provider, ...item.location }));
         }
         const top = summary.topErrorTypes.map(t => `${t.key} (${t.count})`).join(', ');
         const notice = top ? `ErrPilot analyzed ${summary.total} errors. Top: ${top}` : `ErrPilot analyzed ${summary.total} errors.`;
-        console.error(buildAnnotation({ level: 'notice', message: notice }));
+        console.error(buildAnnotation({ level: 'notice', message: notice, provider: ciAdapter.provider }));
+        console.error(buildAnnotation({ level: 'notice', message: buildCiRuntimeStatusLine(ciAdapter.runtime), provider: ciAdapter.provider }));
       }
 
       if (ciMode) process.exitCode = 1;

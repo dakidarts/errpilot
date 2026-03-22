@@ -19,7 +19,7 @@
 
 ErrPilot is designed for CI integration with:
 
-- **GitHub Actions annotations** — Inline error annotations
+- **CI-native annotations** — Inline error annotations
 - **Exit codes** — Fail CI on errors
 - **JSON output** — Programmatic processing
 - **Batch processing** — Analyze multiple logs
@@ -179,7 +179,7 @@ jobs:
 
 ### Enable CI Mode
 
-Use `--ci` flag for GitHub Actions annotations:
+Use `--ci` (optionally with `--ci-provider`) for CI-native annotations:
 
 ```bash
 errpilot --ci "TypeError: x is not a function"
