@@ -44,6 +44,8 @@ ErrPilot turns runtime failures into an autonomous, developer-first workflow:
 - `ErrPilot: Memory Suggest`
 - `ErrPilot: Run Eval Bench`
 - `ErrPilot: Show Eval Report`
+- `ErrPilot: Metrics Snapshot`
+- `ErrPilot: Clear Metrics`
 - `ErrPilot: Pilot CI Check`
 - `ErrPilot: Providers Doctor`
 
@@ -51,7 +53,7 @@ ErrPilot turns runtime failures into an autonomous, developer-first workflow:
 
 - **Activity Bar**: dedicated ErrPilot workspace with diagnostics, runtime, providers, settings, and prompts.
 - **Status Bar**: one-click open panel, live work-state signals, trust/apply hints.
-- **Webview Panels**: richer diagnostics, runtime clustering, and workflow controls.
+- **Webview Panels**: richer diagnostics, runtime clustering, metrics snapshots, and workflow controls.
 - **Command Palette**: full incident-to-fix command set for day-to-day engineering.
 
 ## Key capabilities

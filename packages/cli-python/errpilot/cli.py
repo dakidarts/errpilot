@@ -5367,23 +5367,153 @@ def ci_check(
 
 @app.command()
 def metrics(
-    json_out: bool = typer.Option(False, "--json"),
-    clear: bool = typer.Option(False, "--clear"),
+    section: str = typer.Option("all", "--section", help="Section: all, summary, providers, commands, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    provider: str = typer.Option("", "--provider", help="Filter provider rows by name."),
+    command: str = typer.Option("", "--command", help="Filter command rows by name."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear recorded metrics after printing."),
 ):
-    payload = get_observability_metrics()
+    raw = get_observability_metrics()
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "providers", "commands", "top"}:
+        section_key = "all"
+    top_n = max(1, int(top or 5))
+    provider_filter = str(provider or "").strip().lower()
+    command_filter = str(command or "").strip().lower()
+
+    provider_entries = [
+        (name, entry)
+        for name, entry in (raw.get("providers") or {}).items()
+        if not provider_filter or str(name).lower().find(provider_filter) >= 0
+    ]
+    command_entries = [
+        (name, entry)
+        for name, entry in (raw.get("commands") or {}).items()
+        if not command_filter or str(name).lower().find(command_filter) >= 0
+    ]
+    provider_rows = [{"name": name, **dict(entry or {})} for name, entry in provider_entries]
+    command_rows = [{"name": name, **dict(entry or {})} for name, entry in command_entries]
+    provider_calls = sum(int(item.get("total") or 0) for item in provider_rows)
+    provider_success = sum(int(item.get("success") or 0) for item in provider_rows)
+    command_runs = sum(int(item.get("total") or 0) for item in command_rows)
+    command_cached = sum(int(item.get("cached") or 0) for item in command_rows)
+    avg_provider_latency = (
+        round(
+            sum(float(item.get("avgLatencyMs") or 0) * int(item.get("total") or 0) for item in provider_rows)
+            / max(1, provider_calls),
+            2,
+        )
+        if provider_calls
+        else 0.0
+    )
+    avg_command_duration = (
+        round(
+            sum(float(item.get("avgDurationMs") or 0) * int(item.get("total") or 0) for item in command_rows)
+            / max(1, command_runs),
+            2,
+        )
+        if command_runs
+        else 0.0
+    )
+    sorted_providers = sorted(provider_rows, key=lambda item: int(item.get("total") or 0), reverse=True)
+    sorted_commands = sorted(command_rows, key=lambda item: int(item.get("total") or 0), reverse=True)
+    busiest_provider = sorted_providers[0] if sorted_providers else None
+    busiest_command = sorted_commands[0] if sorted_commands else None
+    top_providers = [
+        {
+            "name": item.get("name"),
+            "total": item.get("total", 0),
+            "successRate": item.get("successRate", 0),
+            "latencyP95Ms": item.get("latencyP95Ms", 0),
+        }
+        for item in sorted_providers[:top_n]
+    ]
+    top_commands = [
+        {
+            "name": item.get("name"),
+            "total": item.get("total", 0),
+            "cacheHitRate": item.get("cacheHitRate", 0),
+            "durationP95Ms": item.get("durationP95Ms", 0),
+        }
+        for item in sorted_commands[:top_n]
+    ]
+    filtered = {
+        "generatedAt": raw.get("generatedAt"),
+        "summary": {
+            "providers": len(provider_rows),
+            "commands": len(command_rows),
+            "totalProviderCalls": provider_calls,
+            "totalCommandRuns": command_runs,
+            "overallProviderSuccessRate": int(round((provider_success / provider_calls) * 100)) if provider_calls else 0,
+            "overallCacheHitRate": int(round((command_cached / command_runs) * 100)) if command_runs else 0,
+            "avgProviderLatencyMs": avg_provider_latency,
+            "avgCommandDurationMs": avg_command_duration,
+            "busiestProvider": {"name": busiest_provider.get("name"), "total": busiest_provider.get("total")} if busiest_provider else None,
+            "busiestCommand": {"name": busiest_command.get("name"), "total": busiest_command.get("total")} if busiest_command else None,
+        },
+        "topProviders": top_providers,
+        "topCommands": top_commands,
+        "providers": {name: entry for name, entry in provider_entries},
+        "commands": {name: entry for name, entry in command_entries},
+    }
     if json_out:
-        typer.echo(json.dumps(payload, indent=2))
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": filtered["generatedAt"], "summary": filtered["summary"]}, indent=2))
+        elif section_key == "providers":
+            typer.echo(json.dumps({"generatedAt": filtered["generatedAt"], "providers": filtered["providers"], "topProviders": filtered["topProviders"]}, indent=2))
+        elif section_key == "commands":
+            typer.echo(json.dumps({"generatedAt": filtered["generatedAt"], "commands": filtered["commands"], "topCommands": filtered["topCommands"]}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({"generatedAt": filtered["generatedAt"], "topProviders": filtered["topProviders"], "topCommands": filtered["topCommands"]}, indent=2))
+        else:
+            typer.echo(json.dumps(filtered, indent=2))
     else:
         typer.echo("\n📈 ErrPilot Metrics")
-        commands = payload.get("commands", {})
-        providers = payload.get("providers", {})
-        for name, entry in commands.items():
-            avg = int(round(entry.get("avgDurationMs", 0)))
-            last = int(round(entry.get("lastDurationMs", 0)))
-            typer.echo(f"{name}: total {entry.get('total', 0)} • cache {entry.get('cacheHitRate', 0)}% • avg {avg}ms • last {last}ms")
-        for name, entry in providers.items():
-            avg = int(round(entry.get("avgLatencyMs", 0)))
-            typer.echo(f"{name}: {entry.get('successRate', 0)}% ok • avg {avg}ms • total {entry.get('total', 0)}")
+        typer.echo(f"Generated: {filtered.get('generatedAt') or 'n/a'}")
+        if section_key in {"all", "summary"}:
+            summary = filtered.get("summary") or {}
+            typer.echo(
+                f"Providers: {summary.get('providers', 0)} • calls: {summary.get('totalProviderCalls', 0)} • success: {summary.get('overallProviderSuccessRate', 0)}% • avg latency: {int(round(float(summary.get('avgProviderLatencyMs', 0))))}ms"
+            )
+            typer.echo(
+                f"Commands: {summary.get('commands', 0)} • runs: {summary.get('totalCommandRuns', 0)} • cache hit: {summary.get('overallCacheHitRate', 0)}% • avg duration: {int(round(float(summary.get('avgCommandDurationMs', 0))))}ms"
+            )
+            if summary.get("busiestProvider"):
+                typer.echo(f"Busiest provider: {summary['busiestProvider']['name']} ({summary['busiestProvider']['total']})")
+            if summary.get("busiestCommand"):
+                typer.echo(f"Busiest command: {summary['busiestCommand']['name']} ({summary['busiestCommand']['total']})")
+        if section_key in {"all", "top"}:
+            typer.echo("\nTop Providers")
+            if not top_providers:
+                typer.echo("- none")
+            for idx, item in enumerate(top_providers, start=1):
+                typer.echo(
+                    f"{idx}. {item.get('name')} • total {item.get('total', 0)} • success {item.get('successRate', 0)}% • p95 {int(round(float(item.get('latencyP95Ms', 0))))}ms"
+                )
+            typer.echo("\nTop Commands")
+            if not top_commands:
+                typer.echo("- none")
+            for idx, item in enumerate(top_commands, start=1):
+                typer.echo(
+                    f"{idx}. {item.get('name')} • total {item.get('total', 0)} • cache {item.get('cacheHitRate', 0)}% • p95 {int(round(float(item.get('durationP95Ms', 0))))}ms"
+                )
+        if section_key in {"all", "providers"}:
+            typer.echo("\nProvider Breakdown")
+            if not provider_rows:
+                typer.echo("- no providers matched")
+            for item in provider_rows:
+                typer.echo(
+                    f"{item.get('name')}: {item.get('successRate', 0)}% ok • total {item.get('total', 0)} • avg {int(round(float(item.get('avgLatencyMs', 0))))}ms • p95 {int(round(float(item.get('latencyP95Ms', 0))))}ms • models {item.get('modelCount', 0)}"
+                )
+        if section_key in {"all", "commands"}:
+            typer.echo("\nCommand Breakdown")
+            if not command_rows:
+                typer.echo("- no commands matched")
+            for item in command_rows:
+                typer.echo(
+                    f"{item.get('name')}: total {item.get('total', 0)} • cache {item.get('cacheHitRate', 0)}% • avg {int(round(float(item.get('avgDurationMs', 0))))}ms • p95 {int(round(float(item.get('durationP95Ms', 0))))}ms"
+                )
         typer.echo("")
     if clear:
         clear_metrics()

@@ -6412,26 +6412,119 @@ program
 program
   .command('metrics')
   .description('Show local provider/cache observability metrics')
+  .option('--section <section>', 'Section: all, summary, providers, commands, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--provider <name>', 'Filter provider rows by name')
+  .option('--command <name>', 'Filter command rows by name')
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear recorded metrics after printing')
   .action((options) => {
-    const payload = getObservabilityMetrics();
+    const raw = getObservabilityMetrics();
+    let section = String(options.section || 'all').trim().toLowerCase();
+    if (!['all', 'summary', 'providers', 'commands', 'top'].includes(section)) {
+      section = 'all';
+    }
+    const topN = Math.max(1, Number(options.top) || 5);
+    const providerFilter = String(options.provider || '').trim().toLowerCase();
+    const commandFilter = String(options.command || '').trim().toLowerCase();
+
+    const providerEntries = Object.entries(raw.providers || {})
+      .filter(([name]) => !providerFilter || name.toLowerCase().includes(providerFilter));
+    const commandEntries = Object.entries(raw.commands || {})
+      .filter(([name]) => !commandFilter || name.toLowerCase().includes(commandFilter));
+    const providerRows = providerEntries.map(([name, entry]) => ({ name, ...(entry || {}) }));
+    const commandRows = commandEntries.map(([name, entry]) => ({ name, ...(entry || {}) }));
+
+    const providerCalls = providerRows.reduce((acc, item) => acc + (Number(item.total) || 0), 0);
+    const providerSuccess = providerRows.reduce((acc, item) => acc + (Number(item.success) || 0), 0);
+    const commandRuns = commandRows.reduce((acc, item) => acc + (Number(item.total) || 0), 0);
+    const commandCached = commandRows.reduce((acc, item) => acc + (Number(item.cached) || 0), 0);
+    const sortedProviders = providerRows
+      .slice()
+      .sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0));
+    const sortedCommands = commandRows
+      .slice()
+      .sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0));
+    const busiestProvider = sortedProviders[0] || null;
+    const busiestCommand = sortedCommands[0] || null;
+    const filteredSummary = {
+      providers: providerRows.length,
+      commands: commandRows.length,
+      totalProviderCalls: providerCalls,
+      totalCommandRuns: commandRuns,
+      overallProviderSuccessRate: providerCalls ? Math.round((providerSuccess / providerCalls) * 100) : 0,
+      overallCacheHitRate: commandRuns ? Math.round((commandCached / commandRuns) * 100) : 0,
+      avgProviderLatencyMs: providerCalls
+        ? Math.round(providerRows.reduce((acc, item) => acc + ((Number(item.avgLatencyMs) || 0) * (Number(item.total) || 0)), 0) / providerCalls)
+        : 0,
+      avgCommandDurationMs: commandRuns
+        ? Math.round(commandRows.reduce((acc, item) => acc + ((Number(item.avgDurationMs) || 0) * (Number(item.total) || 0)), 0) / commandRuns)
+        : 0,
+      busiestProvider: busiestProvider ? { name: busiestProvider.name, total: busiestProvider.total } : null,
+      busiestCommand: busiestCommand ? { name: busiestCommand.name, total: busiestCommand.total } : null,
+    };
+    const topProviders = sortedProviders
+      .slice(0, topN)
+      .map((item) => ({ name: item.name, total: item.total, successRate: item.successRate, latencyP95Ms: item.latencyP95Ms }));
+    const topCommands = sortedCommands
+      .slice(0, topN)
+      .map((item) => ({ name: item.name, total: item.total, cacheHitRate: item.cacheHitRate, durationP95Ms: item.durationP95Ms }));
+
+    const filtered = {
+      generatedAt: raw.generatedAt,
+      summary: filteredSummary,
+      topProviders,
+      topCommands,
+      providers: Object.fromEntries(providerEntries),
+      commands: Object.fromEntries(commandEntries),
+    };
+
     if (options.json) {
-      console.log(JSON.stringify(payload, null, 2));
+      if (section === 'summary') console.log(JSON.stringify({ generatedAt: filtered.generatedAt, summary: filtered.summary }, null, 2));
+      else if (section === 'providers') console.log(JSON.stringify({ generatedAt: filtered.generatedAt, providers: filtered.providers, topProviders: filtered.topProviders }, null, 2));
+      else if (section === 'commands') console.log(JSON.stringify({ generatedAt: filtered.generatedAt, commands: filtered.commands, topCommands: filtered.topCommands }, null, 2));
+      else if (section === 'top') console.log(JSON.stringify({ generatedAt: filtered.generatedAt, topProviders: filtered.topProviders, topCommands: filtered.topCommands }, null, 2));
+      else console.log(JSON.stringify(filtered, null, 2));
     } else {
       console.log('');
       console.log(chalk.bold.white('  📈 ErrPilot Metrics'));
-      console.log(chalk.dim('  ─'.repeat(24)));
-      const commands = payload.commands || {};
-      for (const [name, entry] of Object.entries(commands)) {
-        const avg = Math.round(entry.avgDurationMs || 0);
-        const last = Math.round(entry.lastDurationMs || 0);
-        console.log(`  ${name}: total ${entry.total || 0} • cache ${entry.cacheHitRate || 0}% • avg ${avg}ms • last ${last}ms`);
+      console.log(chalk.dim(`  Generated: ${filtered.generatedAt || 'n/a'}`));
+      console.log(chalk.dim('  ─'.repeat(36)));
+      if (section === 'all' || section === 'summary') {
+        console.log(`  Providers: ${filtered.summary.providers} • calls: ${filtered.summary.totalProviderCalls} • success: ${filtered.summary.overallProviderSuccessRate}% • avg latency: ${filtered.summary.avgProviderLatencyMs}ms`);
+        console.log(`  Commands: ${filtered.summary.commands} • runs: ${filtered.summary.totalCommandRuns} • cache hit: ${filtered.summary.overallCacheHitRate}% • avg duration: ${filtered.summary.avgCommandDurationMs}ms`);
+        if (filtered.summary.busiestProvider) {
+          console.log(`  Busiest provider: ${filtered.summary.busiestProvider.name} (${filtered.summary.busiestProvider.total})`);
+        }
+        if (filtered.summary.busiestCommand) {
+          console.log(`  Busiest command: ${filtered.summary.busiestCommand.name} (${filtered.summary.busiestCommand.total})`);
+        }
       }
-      const providers = payload.providers || {};
-      for (const [provider, entry] of Object.entries(providers)) {
-        const avg = Math.round(entry.avgLatencyMs || 0);
-        console.log(`  ${provider}: ${entry.successRate || 0}% ok • avg ${avg}ms • total ${entry.total || 0}`);
+      if (section === 'all' || section === 'top') {
+        console.log(chalk.bold('\n  Top Providers'));
+        if (!filtered.topProviders.length) console.log('  - none');
+        filtered.topProviders.forEach((item, idx) => {
+          console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • success ${item.successRate}% • p95 ${Math.round(item.latencyP95Ms || 0)}ms`);
+        });
+        console.log(chalk.bold('\n  Top Commands'));
+        if (!filtered.topCommands.length) console.log('  - none');
+        filtered.topCommands.forEach((item, idx) => {
+          console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • cache ${item.cacheHitRate}% • p95 ${Math.round(item.durationP95Ms || 0)}ms`);
+        });
+      }
+      if (section === 'all' || section === 'providers') {
+        console.log(chalk.bold('\n  Provider Breakdown'));
+        if (!providerRows.length) console.log('  - no providers matched');
+        providerRows.forEach((item) => {
+          console.log(`  ${item.name}: ${item.successRate || 0}% ok • total ${item.total || 0} • avg ${Math.round(item.avgLatencyMs || 0)}ms • p95 ${Math.round(item.latencyP95Ms || 0)}ms • models ${item.modelCount || 0}`);
+        });
+      }
+      if (section === 'all' || section === 'commands') {
+        console.log(chalk.bold('\n  Command Breakdown'));
+        if (!commandRows.length) console.log('  - no commands matched');
+        commandRows.forEach((item) => {
+          console.log(`  ${item.name}: total ${item.total || 0} • cache ${item.cacheHitRate || 0}% • avg ${Math.round(item.avgDurationMs || 0)}ms • p95 ${Math.round(item.durationP95Ms || 0)}ms`);
+        });
       }
       console.log('');
     }

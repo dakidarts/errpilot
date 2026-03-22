@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any, Dict
 from pathlib import Path
+from datetime import datetime, timezone
 
 from . import config as _config
 
@@ -56,6 +58,74 @@ def _update_entry(entry: Dict[str, Any] | None, ok: bool, latency_ms: float) -> 
     return entry
 
 
+def _to_number(value: Any, fallback: float = 0.0) -> float:
+    try:
+        num = float(value)
+    except Exception:
+        return float(fallback)
+    if not math.isfinite(num):
+        return float(fallback)
+    return num
+
+
+def _round(value: Any, digits: int = 2) -> float:
+    return round(_to_number(value, 0.0), digits)
+
+
+def _percentile(samples: list[Any] | None, pct: float = 95.0) -> float:
+    values: list[float] = []
+    for item in (samples or []):
+        num = _to_number(item, float("nan"))
+        if math.isfinite(num):
+            values.append(num)
+    values.sort()
+    if not values:
+        return 0.0
+    clamped = max(0.0, min(100.0, _to_number(pct, 95.0)))
+    idx = max(0, min(len(values) - 1, int(math.ceil((clamped / 100.0) * len(values)) - 1)))
+    return _round(values[idx], 2)
+
+
+def _iso_ts(ms: Any) -> str:
+    ts = int(_to_number(ms, 0.0))
+    if ts <= 0:
+        return ""
+    return datetime.fromtimestamp(ts / 1000.0, tz=timezone.utc).isoformat()
+
+
+def _normalize_provider_entry(entry: Dict[str, Any] | None) -> Dict[str, Any]:
+    row = dict(entry or {})
+    total = int(_to_number(row.get("total"), 0))
+    success = int(_to_number(row.get("success"), 0))
+    row["total"] = total
+    row["success"] = success
+    row["failure"] = int(_to_number(row.get("failure"), 0))
+    row["avgLatencyMs"] = _round(row.get("avgLatencyMs"), 2)
+    row["lastLatencyMs"] = _round(row.get("lastLatencyMs"), 2)
+    row["successRate"] = int(round((success / total) * 100)) if total else 0
+    row["latencyP50Ms"] = _percentile(row.get("latencies") or [], 50.0)
+    row["latencyP95Ms"] = _percentile(row.get("latencies") or [], 95.0)
+    row["lastSeen"] = _iso_ts(row.get("lastTs"))
+    return row
+
+
+def _normalize_command_entry(entry: Dict[str, Any] | None) -> Dict[str, Any]:
+    row = dict(entry or {})
+    total = int(_to_number(row.get("total"), 0))
+    cached = int(_to_number(row.get("cached"), 0))
+    row["total"] = total
+    row["cached"] = cached
+    row["avgDurationMs"] = _round(row.get("avgDurationMs"), 2)
+    row["lastDurationMs"] = _round(row.get("lastDurationMs"), 2)
+    row["cacheHitRate"] = int(round((cached / total) * 100)) if total else 0
+    row["durationP50Ms"] = _percentile(row.get("durations") or [], 50.0)
+    row["durationP95Ms"] = _percentile(row.get("durations") or [], 95.0)
+    row["lastSeen"] = _iso_ts(row.get("lastTs"))
+    row["providerCount"] = len(row.get("provider") or {})
+    row["modelCount"] = len(row.get("model") or {})
+    return row
+
+
 def record_provider_metric(provider: str, model: str, ok: bool, latency_ms: float) -> None:
     if not provider:
         return
@@ -82,6 +152,7 @@ def record_command_metric(command: str, provider: str, model: str, cached: bool,
         "lastTs": 0,
         "provider": {},
         "model": {},
+        "durations": [],
     }
     entry["total"] += 1
     if cached:
@@ -89,6 +160,8 @@ def record_command_metric(command: str, provider: str, model: str, cached: bool,
     entry["avgDurationMs"] = ((entry["avgDurationMs"] * (entry["total"] - 1)) + duration_ms) / entry["total"]
     entry["lastDurationMs"] = duration_ms
     entry["lastTs"] = int(__import__("time").time() * 1000)
+    entry["durations"] = (entry.get("durations") or []) + [duration_ms]
+    entry["durations"] = entry["durations"][-MAX_SAMPLES:]
     if provider:
         entry["provider"][provider] = int(entry["provider"].get(provider, 0)) + 1
     if model:
@@ -100,19 +173,82 @@ def record_command_metric(command: str, provider: str, model: str, cached: bool,
 
 def get_observability_metrics() -> Dict[str, Any]:
     data = _load()
-    provider_data = {k: v for k, v in data.items() if not str(k).startswith("__")}
+    provider_data = {k: _normalize_provider_entry(v) for k, v in data.items() if not str(k).startswith("__")}
     for entry in provider_data.values():
-        total = entry.get("total") or 0
-        entry["successRate"] = int(round((entry.get("success", 0) / total) * 100)) if total else 0
-        for model in (entry.get("models") or {}).values():
-            m_total = model.get("total") or 0
-            model["successRate"] = int(round((model.get("success", 0) / m_total) * 100)) if m_total else 0
-    commands = data.get("__commands__", {})
-    for entry in commands.values():
-        total = entry.get("total") or 0
-        cached = entry.get("cached") or 0
-        entry["cacheHitRate"] = int(round((cached / total) * 100)) if total else 0
-    return {"providers": provider_data, "commands": commands}
+        models = {}
+        for model_name, model_entry in (entry.get("models") or {}).items():
+            models[model_name] = _normalize_provider_entry(model_entry)
+        entry["models"] = models
+        entry["modelCount"] = len(models)
+
+    commands = {k: _normalize_command_entry(v) for k, v in (data.get("__commands__", {}) or {}).items()}
+
+    provider_rows = [{"name": name, **entry} for name, entry in provider_data.items()]
+    command_rows = [{"name": name, **entry} for name, entry in commands.items()]
+    provider_calls = sum(int(_to_number(item.get("total"), 0)) for item in provider_rows)
+    provider_success = sum(int(_to_number(item.get("success"), 0)) for item in provider_rows)
+    command_runs = sum(int(_to_number(item.get("total"), 0)) for item in command_rows)
+    command_cached = sum(int(_to_number(item.get("cached"), 0)) for item in command_rows)
+    avg_provider_latency = (
+        _round(
+            sum(_to_number(item.get("avgLatencyMs"), 0) * _to_number(item.get("total"), 0) for item in provider_rows)
+            / max(1, provider_calls),
+            2,
+        )
+        if provider_calls
+        else 0.0
+    )
+    avg_command_duration = (
+        _round(
+            sum(_to_number(item.get("avgDurationMs"), 0) * _to_number(item.get("total"), 0) for item in command_rows)
+            / max(1, command_runs),
+            2,
+        )
+        if command_runs
+        else 0.0
+    )
+    busiest_provider = sorted(provider_rows, key=lambda item: int(_to_number(item.get("total"), 0)), reverse=True)[0] if provider_rows else None
+    busiest_command = sorted(command_rows, key=lambda item: int(_to_number(item.get("total"), 0)), reverse=True)[0] if command_rows else None
+    latest_provider_ts = max([int(_to_number(item.get("lastTs"), 0)) for item in provider_rows], default=0)
+    latest_command_ts = max([int(_to_number(item.get("lastTs"), 0)) for item in command_rows], default=0)
+
+    return {
+        "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "summary": {
+            "providers": len(provider_rows),
+            "commands": len(command_rows),
+            "totalProviderCalls": provider_calls,
+            "totalCommandRuns": command_runs,
+            "overallProviderSuccessRate": int(round((provider_success / provider_calls) * 100)) if provider_calls else 0,
+            "overallCacheHitRate": int(round((command_cached / command_runs) * 100)) if command_runs else 0,
+            "avgProviderLatencyMs": avg_provider_latency,
+            "avgCommandDurationMs": avg_command_duration,
+            "busiestProvider": {"name": busiest_provider.get("name"), "total": busiest_provider.get("total")} if busiest_provider else None,
+            "busiestCommand": {"name": busiest_command.get("name"), "total": busiest_command.get("total")} if busiest_command else None,
+            "lastProviderSeen": _iso_ts(latest_provider_ts),
+            "lastCommandSeen": _iso_ts(latest_command_ts),
+        },
+        "topProviders": [
+            {
+                "name": item.get("name"),
+                "total": item.get("total", 0),
+                "successRate": item.get("successRate", 0),
+                "latencyP95Ms": item.get("latencyP95Ms", 0),
+            }
+            for item in sorted(provider_rows, key=lambda row: int(_to_number(row.get("total"), 0)), reverse=True)[:5]
+        ],
+        "topCommands": [
+            {
+                "name": item.get("name"),
+                "total": item.get("total", 0),
+                "cacheHitRate": item.get("cacheHitRate", 0),
+                "durationP95Ms": item.get("durationP95Ms", 0),
+            }
+            for item in sorted(command_rows, key=lambda row: int(_to_number(row.get("total"), 0)), reverse=True)[:5]
+        ],
+        "providers": provider_data,
+        "commands": commands,
+    }
 
 
 def clear_metrics() -> None:
@@ -120,11 +256,11 @@ def clear_metrics() -> None:
 
 
 def get_provider_metrics() -> Dict[str, Any]:
-    data = {k: v for k, v in _load().items() if not str(k).startswith("__")}
+    data = {k: _normalize_provider_entry(v) for k, v in _load().items() if not str(k).startswith("__")}
     for entry in data.values():
-        total = entry.get("total") or 0
-        entry["successRate"] = int(round((entry.get("success", 0) / total) * 100)) if total else 0
-        for model in (entry.get("models") or {}).values():
-            m_total = model.get("total") or 0
-            model["successRate"] = int(round((model.get("success", 0) / m_total) * 100)) if m_total else 0
+        models = {}
+        for model_name, model_entry in (entry.get("models") or {}).items():
+            models[model_name] = _normalize_provider_entry(model_entry)
+        entry["models"] = models
+        entry["modelCount"] = len(models)
     return data

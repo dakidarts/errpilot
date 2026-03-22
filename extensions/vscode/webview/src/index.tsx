@@ -900,7 +900,7 @@ const updateSetting = (key: string, value: any) => {
         <section className="settings" data-active-section={activeSection}>
           <div className="card" data-section="health">
             <div className="card-title">Diagnostics</div>
-            <div className="card-desc">Health checks, versions, provider status.</div>
+            <div className="card-desc">Health checks, versions, provider status, and metrics snapshots.</div>
             <div className="muted">CLI bonus: try `errpilot check build.log --severity critical` or `errpilot fix error.log --tui`.</div>
             <div className="provider-output-meta">{state.diagnosticsCheckerStatus}</div>
             <pre className="mono">{state.diagnostics}</pre>
@@ -909,6 +909,8 @@ const updateSetting = (key: string, value: any) => {
             )}
             <div className="settings-actions">
               <button onClick={() => vscode.postMessage({ type: 'diagnostics:run' })}>Run Health Checks</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:metrics' })}>Metrics Snapshot</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:metricsClear' })}>Clear Metrics</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })}>Run Eval Bench</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalReport' })}>Show Eval Report</button>
               <button className="secondary" title="Copy the human-readable diagnostics report" onClick={() => vscode.postMessage({ type: 'diagnostics:copy' })}>Copy</button>

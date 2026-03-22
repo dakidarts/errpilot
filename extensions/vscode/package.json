@@ -44,6 +44,8 @@
     "onCommand:errpilot.openSettings",
     "onCommand:errpilot.openProviders",
     "onCommand:errpilot.openDiagnostics",
+    "onCommand:errpilot.metricsSnapshot",
+    "onCommand:errpilot.metricsClear",
     "onCommand:errpilot.openRuntime",
     "onCommand:errpilot.openPrompts",
     "onCommand:errpilot.summarizeTerminal",
@@ -560,6 +562,14 @@
       {
         "command": "errpilot.openDiagnostics",
         "title": "ErrPilot: Diagnostics"
+      },
+      {
+        "command": "errpilot.metricsSnapshot",
+        "title": "ErrPilot: Metrics Snapshot"
+      },
+      {
+        "command": "errpilot.metricsClear",
+        "title": "ErrPilot: Clear Metrics"
       },
       {
         "command": "errpilot.openRuntime",

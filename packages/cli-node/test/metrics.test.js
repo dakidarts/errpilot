@@ -20,3 +20,20 @@ test('observability metrics includes provider success rates', () => {
   assert.equal(out.providers.ollama.total, 2);
   assert.equal(out.providers.ollama.successRate, 50);
 });
+
+test('observability metrics includes summary and percentile fields', () => {
+  clearMetrics();
+  recordProviderMetric({ provider: 'openai', model: 'gpt-4.1', ok: true, latencyMs: 90 });
+  recordProviderMetric({ provider: 'openai', model: 'gpt-4.1', ok: true, latencyMs: 210 });
+  recordCommandMetric({ command: 'fix', provider: 'openai', model: 'gpt-4.1', cached: false, durationMs: 100 });
+  recordCommandMetric({ command: 'fix', provider: 'openai', model: 'gpt-4.1', cached: true, durationMs: 400 });
+  const out = getObservabilityMetrics();
+  assert.equal(out.summary.totalProviderCalls, 2);
+  assert.equal(out.summary.totalCommandRuns, 2);
+  assert.equal(out.summary.overallProviderSuccessRate, 100);
+  assert.equal(out.summary.overallCacheHitRate, 50);
+  assert.ok(out.providers.openai.latencyP95Ms >= 90);
+  assert.ok(out.commands.fix.durationP95Ms >= 100);
+  assert.equal(out.topProviders[0].name, 'openai');
+  assert.equal(out.topCommands[0].name, 'fix');
+});

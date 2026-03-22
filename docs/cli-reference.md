@@ -368,6 +368,33 @@ See [Providers Command](commands/providers.md) for details.
 
 ---
 
+### `errpilot metrics`
+
+Inspect local observability metrics for provider performance and command execution.
+
+```bash
+errpilot metrics
+errpilot metrics --section summary
+errpilot metrics --section providers --top 10
+errpilot metrics --provider openai --command fix --json
+errpilot metrics --clear
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--section <all\|summary\|providers\|commands\|top>` | Restrict output to one section |
+| `--top <n>` | Top rows for list sections |
+| `--provider <name>` | Filter provider rows by name |
+| `--command <name>` | Filter command rows by name |
+| `--json` | Output JSON |
+| `--clear` | Clear metrics after printing |
+
+See [Metrics Command](commands/metrics.md) for details.
+
+---
+
 ### `errpilot cache`
 
 Manage the response cache.

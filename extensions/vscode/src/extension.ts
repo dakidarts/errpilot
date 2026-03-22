@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { analyzeErrorDetailed } from '../../../packages/cli-node/src/engine.js';
 import { analyzeFixDetailed } from '../../../packages/cli-node/src/engine.js';
 import { resolveProviderConfig, getConfig } from '../../../packages/cli-node/src/config.js';
-import { getProviderMetrics } from '../../../packages/cli-node/src/metrics.js';
+import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '../../../packages/cli-node/src/metrics.js';
 import { queryProvider } from '../../../packages/cli-node/src/providers/index.js';
 import { isOllamaAvailable } from '../../../packages/cli-node/src/providers/ollama.js';
 import { isLmStudioAvailable, listLmStudioModels } from '../../../packages/cli-node/src/providers/lmstudio.js';
@@ -4059,6 +4059,12 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:run') {
         void this.postDiagnostics(true);
       }
+      if (message?.type === 'diagnostics:metrics') {
+        runMetricsSnapshot();
+      }
+      if (message?.type === 'diagnostics:metricsClear') {
+        runMetricsSnapshot({ clear: true });
+      }
       if (message?.type === 'diagnostics:copy') {
         if (this.lastReport) {
           void vscode.env.clipboard.writeText(this.lastReport);
@@ -4083,8 +4089,13 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
   async postDiagnostics(force = false) {
     if (!this.view) return;
     const report = await buildDiagnosticsReport(force);
+    this.postReport(report, buildDiagnosticsCheckerStatusLine());
+  }
+
+  postReport(report: string, checkerStatus: string) {
+    if (!this.view) return;
     this.lastReport = report;
-    void this.view.webview.postMessage({ type: 'diagnostics:data', report, checkerStatus: buildDiagnosticsCheckerStatusLine() });
+    void this.view.webview.postMessage({ type: 'diagnostics:data', report, checkerStatus });
   }
 
   postMessage(payload: unknown) {
@@ -5194,6 +5205,65 @@ function postSyntaxCheckerStatusToViews() {
   postToOpenViews({ type: 'diagnostics:checkerStatus', checkerStatus: buildDiagnosticsCheckerStatusLine() });
 }
 
+function formatMetricsSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
+  const summary = payload?.summary || {};
+  const topProviders = Array.isArray(payload?.topProviders) ? payload.topProviders : [];
+  const topCommands = Array.isArray(payload?.topCommands) ? payload.topCommands : [];
+  const lines: string[] = [];
+  lines.push('Metrics Snapshot');
+  lines.push(`Generated at: ${payload?.generatedAt || new Date().toISOString()}`);
+  if (options.cleared) {
+    lines.push('State: metrics store cleared before snapshot');
+  }
+  lines.push('');
+  lines.push('Summary:');
+  lines.push(`- Providers: ${summary.providers || 0} • calls=${summary.totalProviderCalls || 0} • success=${summary.overallProviderSuccessRate || 0}% • avg latency=${Math.round(Number(summary.avgProviderLatencyMs || 0))}ms`);
+  lines.push(`- Commands: ${summary.commands || 0} • runs=${summary.totalCommandRuns || 0} • cache hit=${summary.overallCacheHitRate || 0}% • avg duration=${Math.round(Number(summary.avgCommandDurationMs || 0))}ms`);
+  if (summary.busiestProvider?.name) {
+    lines.push(`- Busiest provider: ${summary.busiestProvider.name} (${summary.busiestProvider.total || 0})`);
+  }
+  if (summary.busiestCommand?.name) {
+    lines.push(`- Busiest command: ${summary.busiestCommand.name} (${summary.busiestCommand.total || 0})`);
+  }
+  lines.push('');
+  lines.push('Top Providers:');
+  if (!topProviders.length) {
+    lines.push('- none');
+  } else {
+    topProviders.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'provider'} • total ${item?.total || 0} • success ${item?.successRate || 0}% • p95 ${Math.round(Number(item?.latencyP95Ms || 0))}ms`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Commands:');
+  if (!topCommands.length) {
+    lines.push('- none');
+  } else {
+    topCommands.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'command'} • total ${item?.total || 0} • cache ${item?.cacheHitRate || 0}% • p95 ${Math.round(Number(item?.durationP95Ms || 0))}ms`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function runMetricsSnapshot(options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    clearMetrics();
+  }
+  const payload = getObservabilityMetrics();
+  const report = formatMetricsSnapshotReport(payload, { cleared: Boolean(options.clear) });
+  const checkerStatus = buildDiagnosticsCheckerStatusLine();
+  if (diagnosticsProvider) {
+    diagnosticsProvider.postReport(report, checkerStatus);
+  } else {
+    postToOpenViews({ type: 'diagnostics:data', report, checkerStatus });
+  }
+  if (options.clear) {
+    void vscode.window.showInformationMessage('ErrPilot metrics cleared.');
+  }
+  setStatus(options.clear ? 'Metrics cleared' : 'Metrics snapshot ready');
+}
+
 async function buildDiagnosticsReport(force = false): Promise<string> {
   const snapshot = await buildDiagnosticsSnapshot(force);
   return formatDiagnosticsReport(snapshot);
@@ -5831,6 +5901,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.openDiagnostics', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       diagnosticsProvider?.postDiagnostics();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.metricsSnapshot', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runMetricsSnapshot();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.metricsClear', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runMetricsSnapshot({ clear: true });
     })
   );
   context.subscriptions.push(

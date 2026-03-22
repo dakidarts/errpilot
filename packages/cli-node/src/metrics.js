@@ -33,6 +33,32 @@ function getMetricsStore() {
 
 const MAX_SAMPLES = 20;
 
+function toFiniteNumber(value, fallback = 0) {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function round(value, digits = 2) {
+  const base = 10 ** digits;
+  return Math.round(toFiniteNumber(value, 0) * base) / base;
+}
+
+function percentile(samples = [], pct = 95) {
+  const values = (Array.isArray(samples) ? samples : [])
+    .map((item) => toFiniteNumber(item, NaN))
+    .filter((item) => Number.isFinite(item))
+    .sort((a, b) => a - b);
+  if (!values.length) return 0;
+  const target = Math.min(100, Math.max(0, toFiniteNumber(pct, 95)));
+  const idx = Math.min(values.length - 1, Math.max(0, Math.ceil((target / 100) * values.length) - 1));
+  return round(values[idx], 2);
+}
+
+function toIsoTs(ms) {
+  const ts = toFiniteNumber(ms, 0);
+  return ts > 0 ? new Date(ts).toISOString() : '';
+}
+
 function updateEntry(entry, ok, latencyMs) {
   const next = entry || {
     total: 0,
@@ -53,6 +79,43 @@ function updateEntry(entry, ok, latencyMs) {
   next.lastTs = Date.now();
   next.latencies = [...(next.latencies || []), latencyMs].slice(-MAX_SAMPLES);
   return next;
+}
+
+function normalizeProviderEntry(entry = {}) {
+  const total = toFiniteNumber(entry.total, 0);
+  const success = toFiniteNumber(entry.success, 0);
+  const latencies = Array.isArray(entry.latencies) ? entry.latencies : [];
+  return {
+    ...entry,
+    total,
+    success,
+    failure: toFiniteNumber(entry.failure, 0),
+    avgLatencyMs: round(entry.avgLatencyMs || 0, 2),
+    lastLatencyMs: round(entry.lastLatencyMs || 0, 2),
+    successRate: total > 0 ? Math.round((success / total) * 100) : 0,
+    latencyP50Ms: percentile(latencies, 50),
+    latencyP95Ms: percentile(latencies, 95),
+    lastSeen: toIsoTs(entry.lastTs || 0),
+  };
+}
+
+function normalizeCommandEntry(entry = {}) {
+  const total = toFiniteNumber(entry.total, 0);
+  const cached = toFiniteNumber(entry.cached, 0);
+  const durations = Array.isArray(entry.durations) ? entry.durations : [];
+  return {
+    ...entry,
+    total,
+    cached,
+    avgDurationMs: round(entry.avgDurationMs || 0, 2),
+    lastDurationMs: round(entry.lastDurationMs || 0, 2),
+    cacheHitRate: total > 0 ? Math.round((cached / total) * 100) : 0,
+    durationP50Ms: percentile(durations, 50),
+    durationP95Ms: percentile(durations, 95),
+    lastSeen: toIsoTs(entry.lastTs || 0),
+    providerCount: Object.keys(entry.provider || {}).length,
+    modelCount: Object.keys(entry.model || {}).length,
+  };
 }
 
 export function recordProviderMetric({ provider, model, ok, latencyMs }) {
@@ -78,6 +141,7 @@ export function recordCommandMetric({ command, provider, model, cached, duration
     lastTs: 0,
     provider: {},
     model: {},
+    durations: [],
   };
   entry.total += 1;
   if (cached) entry.cached += 1;
@@ -85,6 +149,7 @@ export function recordCommandMetric({ command, provider, model, cached, duration
   entry.avgDurationMs = ((entry.avgDurationMs * (entry.total - 1)) + duration) / entry.total;
   entry.lastDurationMs = duration;
   entry.lastTs = Date.now();
+  entry.durations = [...(entry.durations || []), duration].slice(-MAX_SAMPLES);
   if (provider) {
     entry.provider[provider] = (entry.provider[provider] || 0) + 1;
   }
@@ -97,17 +162,60 @@ export function recordCommandMetric({ command, provider, model, cached, duration
 
 export function getObservabilityMetrics() {
   const providers = getProviderMetrics();
-  const commands = getMetricsStore().get('commands') || {};
-  const normalizedCommands = {};
-  for (const [name, entry] of Object.entries(commands)) {
-    const total = entry.total || 0;
-    const cached = entry.cached || 0;
-    normalizedCommands[name] = {
-      ...entry,
-      cacheHitRate: total > 0 ? Math.round((cached / total) * 100) : 0,
-    };
+  const commandsRaw = getMetricsStore().get('commands') || {};
+  const commands = {};
+  for (const [name, entry] of Object.entries(commandsRaw)) {
+    commands[name] = normalizeCommandEntry(entry);
   }
-  return { providers, commands: normalizedCommands };
+
+  const providerRows = Object.entries(providers).map(([name, entry]) => ({ name, ...entry }));
+  const commandRows = Object.entries(commands).map(([name, entry]) => ({ name, ...entry }));
+
+  const providerCalls = providerRows.reduce((acc, item) => acc + toFiniteNumber(item.total, 0), 0);
+  const providerSuccess = providerRows.reduce((acc, item) => acc + toFiniteNumber(item.success, 0), 0);
+  const commandCalls = commandRows.reduce((acc, item) => acc + toFiniteNumber(item.total, 0), 0);
+  const commandCached = commandRows.reduce((acc, item) => acc + toFiniteNumber(item.cached, 0), 0);
+  const avgProviderLatencyMs = providerCalls
+    ? round(providerRows.reduce((acc, item) => acc + (toFiniteNumber(item.avgLatencyMs, 0) * toFiniteNumber(item.total, 0)), 0) / providerCalls, 2)
+    : 0;
+  const avgCommandDurationMs = commandCalls
+    ? round(commandRows.reduce((acc, item) => acc + (toFiniteNumber(item.avgDurationMs, 0) * toFiniteNumber(item.total, 0)), 0) / commandCalls, 2)
+    : 0;
+
+  const busiestProvider = providerRows.slice().sort((a, b) => toFiniteNumber(b.total, 0) - toFiniteNumber(a.total, 0))[0] || null;
+  const busiestCommand = commandRows.slice().sort((a, b) => toFiniteNumber(b.total, 0) - toFiniteNumber(a.total, 0))[0] || null;
+  const latestProviderTs = providerRows.reduce((acc, item) => Math.max(acc, toFiniteNumber(item.lastTs, 0)), 0);
+  const latestCommandTs = commandRows.reduce((acc, item) => Math.max(acc, toFiniteNumber(item.lastTs, 0)), 0);
+
+  return {
+    generatedAt: new Date().toISOString(),
+    summary: {
+      providers: providerRows.length,
+      commands: commandRows.length,
+      totalProviderCalls: providerCalls,
+      totalCommandRuns: commandCalls,
+      overallProviderSuccessRate: providerCalls ? Math.round((providerSuccess / providerCalls) * 100) : 0,
+      overallCacheHitRate: commandCalls ? Math.round((commandCached / commandCalls) * 100) : 0,
+      avgProviderLatencyMs,
+      avgCommandDurationMs,
+      busiestProvider: busiestProvider ? { name: busiestProvider.name, total: busiestProvider.total } : null,
+      busiestCommand: busiestCommand ? { name: busiestCommand.name, total: busiestCommand.total } : null,
+      lastProviderSeen: toIsoTs(latestProviderTs),
+      lastCommandSeen: toIsoTs(latestCommandTs),
+    },
+    topProviders: providerRows
+      .slice()
+      .sort((a, b) => toFiniteNumber(b.total, 0) - toFiniteNumber(a.total, 0))
+      .slice(0, 5)
+      .map((item) => ({ name: item.name, total: item.total, successRate: item.successRate, latencyP95Ms: item.latencyP95Ms })),
+    topCommands: commandRows
+      .slice()
+      .sort((a, b) => toFiniteNumber(b.total, 0) - toFiniteNumber(a.total, 0))
+      .slice(0, 5)
+      .map((item) => ({ name: item.name, total: item.total, cacheHitRate: item.cacheHitRate, durationP95Ms: item.durationP95Ms })),
+    providers,
+    commands,
+  };
 }
 
 export function clearMetrics() {
@@ -117,18 +225,13 @@ export function clearMetrics() {
 
 export function getProviderMetrics() {
   const data = getMetricsStore().get('providers') || {};
-  const normalize = (entry) => {
-    if (!entry) return null;
-    const successRate = entry.total ? Math.round((entry.success / entry.total) * 100) : 0;
-    return { ...entry, successRate };
-  };
   const out = {};
   for (const [provider, entry] of Object.entries(data)) {
     const models = {};
     for (const [model, mEntry] of Object.entries(entry.models || {})) {
-      models[model] = normalize(mEntry);
+      models[model] = normalizeProviderEntry(mEntry);
     }
-    out[provider] = { ...normalize(entry), models };
+    out[provider] = { ...normalizeProviderEntry(entry), modelCount: Object.keys(models).length, models };
   }
   return out;
 }
