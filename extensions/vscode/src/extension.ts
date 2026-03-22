@@ -9,6 +9,7 @@ import { analyzeFixDetailed } from '../../../packages/cli-node/src/engine.js';
 import { resolveProviderConfig, getConfig } from '../../../packages/cli-node/src/config.js';
 import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '../../../packages/cli-node/src/metrics.js';
 import { getConfidenceObservability, clearConfidenceHistory } from '../../../packages/cli-node/src/confidence-calibration.js';
+import { getTriageObservability, clearTriageHistory } from '../../../packages/cli-node/src/triage.js';
 import { queryProvider } from '../../../packages/cli-node/src/providers/index.js';
 import { isOllamaAvailable } from '../../../packages/cli-node/src/providers/ollama.js';
 import { isLmStudioAvailable, listLmStudioModels } from '../../../packages/cli-node/src/providers/lmstudio.js';
@@ -3823,6 +3824,8 @@ function getSettingsSnapshot() {
     ragAutoBuild: cfg.get('ragAutoBuild', true),
     ragCustomPaths: (cfg.get<string[]>('ragCustomPaths', []) || []).join(', '),
     triageEnabled: cfg.get('triageEnabled', false),
+    triageEnvironment: cfg.get('triageEnvironment', 'auto'),
+    triageProfile: cfg.get('triageProfile', 'auto'),
     selfHealEnabled: cfg.get('selfHealEnabled', false),
     selfHealMaxAttempts: cfg.get('selfHealMaxAttempts', 3),
     selfHealValidateCommand: cfg.get('selfHealValidateCommand', ''),
@@ -4118,6 +4121,12 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:confidenceClear') {
         runConfidenceSnapshot({ clear: true });
       }
+      if (message?.type === 'diagnostics:triage') {
+        runTriageSnapshot();
+      }
+      if (message?.type === 'diagnostics:triageClear') {
+        runTriageSnapshot({ clear: true });
+      }
       if (message?.type === 'diagnostics:copy') {
         if (this.lastReport) {
           void vscode.env.clipboard.writeText(this.lastReport);
@@ -4354,6 +4363,9 @@ const SETTINGS_KEYS = [
   'terminalAutoSummary',
   'terminalAutoCooldownMs',
   'terminalAutoNotify',
+  'triageEnabled',
+  'triageEnvironment',
+  'triageProfile',
   'autopatchPolicy',
   'autopatchMaxLines',
   'autopatchMaxAttempts',
@@ -4957,6 +4969,8 @@ function buildEngineOptions() {
     ragCustomPaths: cfg.get<string[]>('ragCustomPaths'),
     triage: cfg.get<boolean>('triageEnabled'),
     multiAgent: cfg.get<boolean>('triageEnabled'),
+    triageEnv: cfg.get<string>('triageEnvironment'),
+    triageProfile: cfg.get<string>('triageProfile'),
     calibrateConfidence: cfg.get<boolean>('confidenceCalibrate'),
     skills: cfg.get<boolean>('skillsEnabled'),
     skillsEnv: cfg.get<string>('skillsEnvironment'),
@@ -5269,8 +5283,24 @@ function buildConfidenceCalibrationStatusLine(): string {
   }
 }
 
+function buildTriageStatusLine(): string {
+  try {
+    const payload = getTriageObservability({ top: 1, recent: 1 });
+    const summary = payload?.summary || {};
+    const total = Number(summary.total || 0);
+    if (!total) return 'Triage: no history yet.';
+    const laneFailure = Math.round(Number(summary.laneFailureRate || 0) * 100);
+    const topProfile = Array.isArray(payload?.topProfiles) && payload.topProfiles.length
+      ? String(payload.topProfiles[0]?.name || '')
+      : '';
+    return `Triage: ${total} runs • lane failure ${laneFailure}%${topProfile ? ` • top ${topProfile}` : ''}`;
+  } catch {
+    return 'Triage: unavailable';
+  }
+}
+
 function buildDiagnosticsCheckerStatusLine(): string {
-  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildConfidenceCalibrationStatusLine()}`;
+  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()}`;
 }
 
 function postSyntaxCheckerStatusToViews() {
@@ -5410,6 +5440,83 @@ function runConfidenceSnapshot(options: { clear?: boolean } = {}) {
     void vscode.window.showInformationMessage('ErrPilot confidence history cleared.');
   }
   setStatus(options.clear ? 'Confidence history cleared' : 'Confidence snapshot ready');
+}
+
+function formatTriageSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
+  const summary = payload?.summary || {};
+  const topProviders = Array.isArray(payload?.topProviders) ? payload.topProviders : [];
+  const topModes = Array.isArray(payload?.topModes) ? payload.topModes : [];
+  const topProfiles = Array.isArray(payload?.topProfiles) ? payload.topProfiles : [];
+  const recent = Array.isArray(payload?.recent) ? payload.recent : [];
+  const lines: string[] = [];
+  lines.push('Triage Observability Snapshot');
+  lines.push(`Generated at: ${payload?.generatedAt || new Date().toISOString()}`);
+  if (options.cleared) {
+    lines.push('State: triage history cleared before snapshot');
+  }
+  lines.push('');
+  lines.push('Summary:');
+  lines.push(`- Runs: ${summary.total || 0} • failed lanes=${summary.failedLanes || 0}/${summary.laneCount || 0} • lane failure=${Math.round(Number(summary.laneFailureRate || 0) * 100)}%`);
+  lines.push(`- Modes: ${summary.modes || 0} • Profiles: ${summary.profiles || 0} • Environments: ${summary.environments || 0} • Providers: ${summary.providers || 0}`);
+  if (summary.lastSeen) {
+    lines.push(`- Last seen: ${summary.lastSeen}`);
+  }
+  lines.push('');
+  lines.push('Top Providers:');
+  if (!topProviders.length) {
+    lines.push('- none');
+  } else {
+    topProviders.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'provider'} • runs ${item?.total || 0} • lane failure ${Math.round(Number(item?.laneFailureRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Modes:');
+  if (!topModes.length) {
+    lines.push('- none');
+  } else {
+    topModes.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'mode'} • runs ${item?.total || 0} • lane failure ${Math.round(Number(item?.laneFailureRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Profiles:');
+  if (!topProfiles.length) {
+    lines.push('- none');
+  } else {
+    topProfiles.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'profile'} • runs ${item?.total || 0} • lane failure ${Math.round(Number(item?.laneFailureRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Recent:');
+  if (!recent.length) {
+    lines.push('- none');
+  } else {
+    recent.slice(0, 12).forEach((event: any, idx: number) => {
+      const ts = String(event?.ts || '').replace('T', ' ').replace('Z', ' UTC');
+      lines.push(`${idx + 1}. ${event?.mode || 'analyze'}/${event?.environment || 'dev'}/${event?.profile || 'standard'} ${event?.provider || 'unknown'}:${event?.model || 'unknown'} • lanes ${event?.failedLanes || 0}/${event?.laneCount || 0} failed @ ${ts}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function runTriageSnapshot(options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    clearTriageHistory();
+  }
+  const payload = getTriageObservability({ top: 5, recent: 20 });
+  const report = formatTriageSnapshotReport(payload, { cleared: Boolean(options.clear) });
+  const checkerStatus = buildDiagnosticsCheckerStatusLine();
+  if (diagnosticsProvider) {
+    diagnosticsProvider.postReport(report, checkerStatus);
+  } else {
+    postToOpenViews({ type: 'diagnostics:data', report, checkerStatus });
+  }
+  if (options.clear) {
+    void vscode.window.showInformationMessage('ErrPilot triage history cleared.');
+  }
+  setStatus(options.clear ? 'Triage history cleared' : 'Triage snapshot ready');
 }
 
 async function buildDiagnosticsReport(force = false): Promise<string> {
@@ -6073,6 +6180,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.confidenceClear', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       runConfidenceSnapshot({ clear: true });
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.triageSnapshot', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runTriageSnapshot();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.triageClear', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runTriageSnapshot({ clear: true });
     })
   );
   context.subscriptions.push(

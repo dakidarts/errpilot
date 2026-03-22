@@ -40,6 +40,7 @@ import {
   getConfidenceObservability,
   clearConfidenceHistory,
 } from '../src/confidence-calibration.js';
+import { getTriageObservability, clearTriageHistory } from '../src/triage.js';
 import { runPolicyChecks } from '../src/policy.js';
 import { buildDiffIntelligence, streamDiffCommentary, formatDiffIntelligenceReport } from '../src/diff-intel.js';
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
@@ -250,7 +251,11 @@ const CURATED_HELP_DESCRIPTIONS = {
   batch: 'Analyze many errors from log files and summarize',
   'diff-intel': 'Analyze a unified diff for risk hotspots and hunk-level intelligence',
   confidence: 'Inspect and manage confidence calibration history across providers/models/commands',
+  triage: 'Inspect and manage multi-agent triage observability history',
   metrics: 'Show local provider/cache observability metrics',
+  'triage/summary': 'Show triage summary and top breakdowns',
+  'triage/recent': 'Show recent triage runs',
+  'triage/clear': 'Clear triage history',
 };
 
 function helpDescriptionFor(pathParts = [], fallback = '') {
@@ -329,6 +334,8 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['--rag-max-chars <n>', 'Maximum RAG context characters'],
     ['--rag-env <env>', 'RAG environment: auto, dev, or prod'],
     ['--multi-agent', 'Enable parallel triage lanes with consensus merge'],
+    ['--triage-env <env>', 'Triage environment: auto, dev, or prod'],
+    ['--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep'],
     ['--no-calibrate-confidence', 'Disable historical confidence calibration'],
     ['--no-skills', 'Disable skills auto-detection context'],
     ['--skills-env <env>', 'Skills environment: auto, dev, or prod'],
@@ -1505,6 +1512,8 @@ program
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
   .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
+  .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -1725,6 +1734,8 @@ const fixCmd = program
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
   .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
+  .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -2227,6 +2238,8 @@ fixCmd
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
   .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
+  .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -2458,6 +2471,8 @@ program
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
   .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable multi-agent triage merge')
+  .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
+  .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -2487,6 +2502,8 @@ program
     if (Number.isFinite(options.ragMaxChars)) args.push('--rag-max-chars', String(options.ragMaxChars));
     if (options.ragEnv) args.push('--rag-env', String(options.ragEnv));
     if (options.multiAgent) args.push('--multi-agent');
+    if (options.triageEnv) args.push('--triage-env', String(options.triageEnv));
+    if (options.triageProfile) args.push('--triage-profile', String(options.triageProfile));
     if (options.calibrateConfidence === false) args.push('--no-calibrate-confidence');
     if (options.skills === false) args.push('--no-skills');
     if (options.skillsEnv) args.push('--skills-env', String(options.skillsEnv));
@@ -2785,6 +2802,8 @@ program
   .option('--memory-max-chars <n>', 'Maximum memory context characters', parseInt)
   .option('--memory-env <env>', 'Memory environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable multi-agent triage')
+  .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
+  .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .action(async (input, maybeInput, options) => {
     const sourceInput = input === 'from' ? maybeInput : input;
@@ -3402,6 +3421,8 @@ program
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
   .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
+  .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -3647,6 +3668,9 @@ configCmd
       openaiCompatibleModel: '',
       cache: true,
       cacheTtlHours: 48,
+      triageEnabled: false,
+      triageEnvironment: 'auto',
+      triageProfile: 'auto',
       redact: true,
       redactEmails: false,
       theme: 'neon',
@@ -6702,6 +6726,140 @@ program
         });
       }
     }
+    console.log('');
+  });
+
+program
+  .command('triage')
+  .description('Inspect and manage multi-agent triage observability history')
+  .option('--section <section>', 'Section: all, summary, providers, modes, profiles, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--mode <mode>', 'Filter by mode (analyze|fix)')
+  .option('--environment <env>', 'Filter by environment (dev|prod)')
+  .option('--profile <profile>', 'Filter by profile (lean|standard|deep)')
+  .option('--provider <name>', 'Filter by provider name (exact)')
+  .option('--model <name>', 'Filter by model name (exact)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear triage history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearTriageHistory();
+    }
+
+    const payload = getTriageObservability({
+      top: topN,
+      recent: recentN,
+      mode: options.mode || '',
+      environment: options.environment || '',
+      profile: options.profile || '',
+      provider: options.provider || '',
+      model: options.model || '',
+    });
+
+    if (jsonOut) {
+      if (section === 'summary') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      } else if (section === 'providers') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, byProvider: payload.byProvider, topProviders: payload.topProviders, filters: payload.filters }, null, 2));
+      } else if (section === 'modes') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, byMode: payload.byMode, topModes: payload.topModes, filters: payload.filters }, null, 2));
+      } else if (section === 'profiles') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, byProfile: payload.byProfile, topProfiles: payload.topProfiles, filters: payload.filters }, null, 2));
+      } else if (section === 'recent') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      } else if (section === 'top') {
+        console.log(JSON.stringify({
+          generatedAt: payload.generatedAt,
+          topProviders: payload.topProviders,
+          topModes: payload.topModes,
+          topProfiles: payload.topProfiles,
+          filters: payload.filters,
+        }, null, 2));
+      } else {
+        console.log(JSON.stringify(payload, null, 2));
+      }
+      return;
+    }
+
+    const summary = payload.summary || {};
+    console.log('');
+    console.log(chalk.bold.white('  🧭 Triage Observability'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: triage history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(40)));
+
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Runs: ${summary.total || 0} • failed lanes: ${summary.failedLanes || 0}/${summary.laneCount || 0} • lane failure rate: ${Math.round((Number(summary.laneFailureRate) || 0) * 100)}%`);
+      console.log(`  Modes: ${summary.modes || 0} • Profiles: ${summary.profiles || 0} • Environments: ${summary.environments || 0} • Providers: ${summary.providers || 0}`);
+      if (summary.lastSeen) console.log(`  Last seen: ${summary.lastSeen}`);
+    }
+
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Providers'));
+      if (!(payload.topProviders || []).length) console.log('  - none');
+      (payload.topProviders || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • runs ${item.total} • lane failure ${Math.round((Number(item.laneFailureRate) || 0) * 100)}%`);
+      });
+
+      console.log(chalk.bold('\n  Top Modes'));
+      if (!(payload.topModes || []).length) console.log('  - none');
+      (payload.topModes || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • runs ${item.total} • lane failure ${Math.round((Number(item.laneFailureRate) || 0) * 100)}%`);
+      });
+
+      console.log(chalk.bold('\n  Top Profiles'));
+      if (!(payload.topProfiles || []).length) console.log('  - none');
+      (payload.topProfiles || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • runs ${item.total} • lane failure ${Math.round((Number(item.laneFailureRate) || 0) * 100)}%`);
+      });
+    }
+
+    if (section === 'all' || section === 'providers') {
+      console.log(chalk.bold('\n  Provider Breakdown'));
+      const rows = Object.entries(payload.byProvider || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: runs ${item.total || 0} • failed lanes ${item.failedLanes || 0}/${item.laneCount || 0} • lane failure ${Math.round((Number(item.laneFailureRate) || 0) * 100)}%`);
+      });
+    }
+
+    if (section === 'all' || section === 'modes') {
+      console.log(chalk.bold('\n  Mode Breakdown'));
+      const rows = Object.entries(payload.byMode || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: runs ${item.total || 0} • failed lanes ${item.failedLanes || 0}/${item.laneCount || 0} • lane failure ${Math.round((Number(item.laneFailureRate) || 0) * 100)}%`);
+      });
+    }
+
+    if (section === 'all' || section === 'profiles') {
+      console.log(chalk.bold('\n  Profile Breakdown'));
+      const rows = Object.entries(payload.byProfile || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: runs ${item.total || 0} • failed lanes ${item.failedLanes || 0}/${item.laneCount || 0} • lane failure ${Math.round((Number(item.laneFailureRate) || 0) * 100)}%`);
+      });
+    }
+
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Runs'));
+      if (!(payload.recent || []).length) {
+        console.log('  - none');
+      } else {
+        (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+          const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+          console.log(`  ${idx + 1}. ${event.mode}/${event.environment}/${event.profile} ${event.provider}:${event.model} • lanes ${event.failedLanes || 0}/${event.laneCount || 0} failed @ ${ts}`);
+        });
+      }
+    }
+
     console.log('');
   });
 

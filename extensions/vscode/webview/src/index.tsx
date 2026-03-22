@@ -642,6 +642,31 @@ const updateSetting = (key: string, value: any) => {
               </label>
               {renderInput('mcpCustomPaths', 'MCP Custom Paths (CSV)', state.settings, updateSetting, 'text', 'Comma-separated directories or JSON files for MCP adapter discovery.')}
               {renderToggle('triageEnabled', 'Multi-Agent Triage', state.settings, updateSetting, 'Run root-cause/fix/risk lanes and merge consensus.')}
+              <label className="setting">
+                <span className="setting-label">Triage Environment</span>
+                <select
+                  className="input"
+                  value={String(state.settings?.triageEnvironment || 'auto')}
+                  onChange={(event) => updateSetting('triageEnvironment', event.target.value)}
+                >
+                  <option value="auto">auto</option>
+                  <option value="dev">dev</option>
+                  <option value="prod">prod</option>
+                </select>
+              </label>
+              <label className="setting">
+                <span className="setting-label">Triage Profile</span>
+                <select
+                  className="input"
+                  value={String(state.settings?.triageProfile || 'auto')}
+                  onChange={(event) => updateSetting('triageProfile', event.target.value)}
+                >
+                  <option value="auto">auto</option>
+                  <option value="lean">lean</option>
+                  <option value="standard">standard</option>
+                  <option value="deep">deep</option>
+                </select>
+              </label>
               {renderToggle('ragEnabled', 'RAG Enabled', state.settings, updateSetting, 'Include local code/docs citations in context.')}
               {renderInput('ragTopK', 'RAG Top K', state.settings, updateSetting, 'number')}
               {renderInput('ragMaxChars', 'RAG Max Chars', state.settings, updateSetting, 'number', 'Maximum citation context characters per run.')}
@@ -914,6 +939,8 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:metricsClear' })}>Clear Metrics</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:confidence' })}>Confidence Snapshot</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:confidenceClear' })}>Clear Confidence</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:triage' })}>Triage Snapshot</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:triageClear' })}>Clear Triage</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })}>Run Eval Bench</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalReport' })}>Show Eval Report</button>
               <button className="secondary" title="Copy the human-readable diagnostics report" onClick={() => vscode.postMessage({ type: 'diagnostics:copy' })}>Copy</button>

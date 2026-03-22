@@ -273,6 +273,16 @@ const CONFIG_SCHEMA = {
       type: 'boolean',
       default: false,
     },
+    triageEnvironment: {
+      type: 'string',
+      default: 'auto',
+      enum: ['auto', 'dev', 'prod'],
+    },
+    triageProfile: {
+      type: 'string',
+      default: 'auto',
+      enum: ['auto', 'lean', 'standard', 'deep'],
+    },
     confidenceCalibrate: {
       type: 'boolean',
       default: true,

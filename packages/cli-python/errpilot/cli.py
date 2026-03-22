@@ -30,6 +30,7 @@ from .formatter import render_output, render_error, format_response, parse_struc
 from .ci import extract_location, build_annotation, resolve_ci_adapter, detect_ci_runtime, build_ci_runtime_status_line
 from .metrics import get_provider_metrics, get_observability_metrics, clear_metrics
 from .confidence_calibration import get_confidence_observability, clear_confidence_history, record_fix_outcome
+from .triage import get_triage_observability, clear_triage_history
 from .diff_intel import build_diff_intelligence, format_diff_intelligence_report
 from . import __version__
 from .providers import (
@@ -199,6 +200,7 @@ def render_root_help() -> None:
         ("diff-intel [diff_file]", "Analyze a unified diff for risk hotspots and hunk-level intelligence"),
         ("metrics", "Show local provider/cache observability metrics"),
         ("confidence", "Inspect and manage confidence calibration history"),
+        ("triage", "Inspect and manage multi-agent triage observability history"),
         ("config", "Manage ErrPilot configuration"),
         ("mcp", "Manage MCP server adapters and probing"),
         ("providers", "List and inspect supported providers"),
@@ -248,6 +250,8 @@ def render_root_help() -> None:
     option_table.add_row("--rag-max-chars <n>", "Maximum RAG context characters")
     option_table.add_row("--rag-env <auto|dev|prod>", "RAG environment mode (auto infers runtime context)")
     option_table.add_row("--multi-agent", "Enable parallel triage lanes with consensus merge")
+    option_table.add_row("--triage-env <auto|dev|prod>", "Triage environment mode (auto infers runtime context)")
+    option_table.add_row("--triage-profile <auto|lean|standard|deep>", "Triage profile for lane depth and strictness")
     option_table.add_row("--no-calibrate-confidence", "Disable historical confidence calibration")
     option_table.add_row("--skills/--no-skills", "Enable or disable skills runtime context")
     option_table.add_row("--skills-env <auto|dev|prod>", "Force skills environment or infer automatically")
@@ -317,6 +321,10 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "diff-intel": "Analyze a unified diff for risk hotspots and hunk-level intelligence",
     "metrics": "Show local provider/cache observability metrics",
     "confidence": "Inspect and manage confidence calibration history",
+    "triage": "Inspect and manage multi-agent triage observability history",
+    "triage/summary": "Show triage summary and top breakdowns",
+    "triage/recent": "Show recent triage runs",
+    "triage/clear": "Clear triage history",
     "config": "Manage ErrPilot configuration",
     "mcp": "Manage MCP server adapters and probing",
     "mcp/list": "List active MCP runtime servers",
@@ -379,6 +387,9 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "base_url": "Override API base URL for selected provider",
     "security": "Focus on defensive security hardening",
     "quickstart_flag": "Run self-diagnostic and sample analysis",
+    "multi_agent": "Enable parallel triage lanes with consensus merge",
+    "triage_env": "Force triage environment or infer automatically",
+    "triage_profile": "Triage profile (auto|lean|standard|deep)",
     "no_calibrate_confidence": "Disable historical confidence calibration",
     "context": "Extra file(s) or project root for context",
     "prompt": "Force a prompt template name",
@@ -1383,6 +1394,9 @@ def analyze(
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
+    multi_agent: bool = typer.Option(False, "--multi-agent"),
+    triage_env: str = typer.Option("auto", "--triage-env"),
+    triage_profile: str = typer.Option("auto", "--triage-profile"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
@@ -1452,6 +1466,9 @@ def analyze(
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
             "rag_env": rag_env,
+            "multi_agent": multi_agent,
+            "triage_env": triage_env,
+            "triage_profile": triage_profile,
             "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
@@ -2015,6 +2032,9 @@ def fix(
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
+    multi_agent: bool = typer.Option(False, "--multi-agent"),
+    triage_env: str = typer.Option("auto", "--triage-env"),
+    triage_profile: str = typer.Option("auto", "--triage-profile"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
@@ -2257,6 +2277,9 @@ def fix(
                 "rag_top_k": rag_top_k,
                 "rag_max_chars": rag_max_chars,
                 "rag_env": rag_env,
+                "multi_agent": multi_agent,
+                "triage_env": triage_env,
+                "triage_profile": triage_profile,
                 "calibrate_confidence": not no_calibrate_confidence,
                 "skills": skills,
                 "skills_env": skills_env,
@@ -2434,6 +2457,9 @@ def fix_pwd(
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
+    multi_agent: bool = typer.Option(False, "--multi-agent"),
+    triage_env: str = typer.Option("auto", "--triage-env"),
+    triage_profile: str = typer.Option("auto", "--triage-profile"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
@@ -2505,6 +2531,9 @@ def fix_pwd(
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
             "rag_env": rag_env,
+            "multi_agent": multi_agent,
+            "triage_env": triage_env,
+            "triage_profile": triage_profile,
             "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
@@ -2573,6 +2602,9 @@ def fix_project(
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
+    multi_agent: bool = typer.Option(False, "--multi-agent"),
+    triage_env: str = typer.Option("auto", "--triage-env"),
+    triage_profile: str = typer.Option("auto", "--triage-profile"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
@@ -2644,6 +2676,9 @@ def fix_project(
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
             "rag_env": rag_env,
+            "multi_agent": multi_agent,
+            "triage_env": triage_env,
+            "triage_profile": triage_profile,
             "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
@@ -2763,6 +2798,9 @@ def run(
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
+    multi_agent: bool = typer.Option(False, "--multi-agent"),
+    triage_env: str = typer.Option("auto", "--triage-env"),
+    triage_profile: str = typer.Option("auto", "--triage-profile"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
@@ -2833,6 +2871,9 @@ def run(
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
             "rag_env": rag_env,
+            "multi_agent": multi_agent,
+            "triage_env": triage_env,
+            "triage_profile": triage_profile,
             "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
@@ -5673,6 +5714,129 @@ def confidence(
     typer.echo("")
 
 
+@app.command()
+def triage(
+    section: str = typer.Option("all", "--section", help="Section: all, summary, providers, modes, profiles, recent, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent triage runs to include."),
+    mode: str = typer.Option("", "--mode", help="Filter by mode (analyze|fix)."),
+    environment: str = typer.Option("", "--environment", help="Filter by environment (dev|prod)."),
+    profile: str = typer.Option("", "--profile", help="Filter by profile (lean|standard|deep)."),
+    provider: str = typer.Option("", "--provider", help="Filter by provider (exact)."),
+    model: str = typer.Option("", "--model", help="Filter by model (exact)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear triage history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "providers", "modes", "profiles", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_triage_history()
+    payload = get_triage_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        mode=str(mode or ""),
+        environment=str(environment or ""),
+        profile=str(profile or ""),
+        provider=str(provider or ""),
+        model=str(model or ""),
+    )
+    if json_out:
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "summary": payload.get("summary"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "providers":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byProvider": payload.get("byProvider"), "topProviders": payload.get("topProviders"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "modes":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byMode": payload.get("byMode"), "topModes": payload.get("topModes"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "profiles":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byProfile": payload.get("byProfile"), "topProfiles": payload.get("topProfiles"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "recent":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "recent": payload.get("recent"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({
+                "generatedAt": payload.get("generatedAt"),
+                "topProviders": payload.get("topProviders"),
+                "topModes": payload.get("topModes"),
+                "topProfiles": payload.get("topProfiles"),
+                "filters": payload.get("filters"),
+            }, indent=2))
+        else:
+            typer.echo(json.dumps(payload, indent=2))
+        return
+
+    summary = payload.get("summary") or {}
+    typer.echo("\n🧭 Triage Observability")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: triage history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Runs: {summary.get('total', 0)} • failed lanes: {summary.get('failedLanes', 0)}/{summary.get('laneCount', 0)} • lane failure: {int(round(float(summary.get('laneFailureRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Modes: {summary.get('modes', 0)} • Profiles: {summary.get('profiles', 0)} • Environments: {summary.get('environments', 0)} • Providers: {summary.get('providers', 0)}"
+        )
+        if summary.get("lastSeen"):
+            typer.echo(f"Last seen: {summary.get('lastSeen')}")
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Providers")
+        top_providers = payload.get("topProviders") or []
+        if not top_providers:
+            typer.echo("- none")
+        for idx, item in enumerate(top_providers, start=1):
+            typer.echo(f"{idx}. {item.get('name')} • runs {item.get('total', 0)} • lane failure {int(round(float(item.get('laneFailureRate', 0)) * 100))}%")
+        typer.echo("\nTop Modes")
+        top_modes = payload.get("topModes") or []
+        if not top_modes:
+            typer.echo("- none")
+        for idx, item in enumerate(top_modes, start=1):
+            typer.echo(f"{idx}. {item.get('name')} • runs {item.get('total', 0)} • lane failure {int(round(float(item.get('laneFailureRate', 0)) * 100))}%")
+        typer.echo("\nTop Profiles")
+        top_profiles = payload.get("topProfiles") or []
+        if not top_profiles:
+            typer.echo("- none")
+        for idx, item in enumerate(top_profiles, start=1):
+            typer.echo(f"{idx}. {item.get('name')} • runs {item.get('total', 0)} • lane failure {int(round(float(item.get('laneFailureRate', 0)) * 100))}%")
+    if section_key in {"all", "providers"}:
+        typer.echo("\nProvider Breakdown")
+        provider_rows = payload.get("byProvider") or {}
+        if not provider_rows:
+            typer.echo("- none")
+        for name, item in provider_rows.items():
+            typer.echo(
+                f"{name}: runs {item.get('total', 0)} • failed lanes {item.get('failedLanes', 0)}/{item.get('laneCount', 0)} • lane failure {int(round(float(item.get('laneFailureRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "modes"}:
+        typer.echo("\nMode Breakdown")
+        mode_rows = payload.get("byMode") or {}
+        if not mode_rows:
+            typer.echo("- none")
+        for name, item in mode_rows.items():
+            typer.echo(
+                f"{name}: runs {item.get('total', 0)} • failed lanes {item.get('failedLanes', 0)}/{item.get('laneCount', 0)} • lane failure {int(round(float(item.get('laneFailureRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "profiles"}:
+        typer.echo("\nProfile Breakdown")
+        profile_rows = payload.get("byProfile") or {}
+        if not profile_rows:
+            typer.echo("- none")
+        for name, item in profile_rows.items():
+            typer.echo(
+                f"{name}: runs {item.get('total', 0)} • failed lanes {item.get('failedLanes', 0)}/{item.get('laneCount', 0)} • lane failure {int(round(float(item.get('laneFailureRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Runs")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, event in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            typer.echo(
+                f"{idx}. {event.get('mode')}/{event.get('environment')}/{event.get('profile')} {event.get('provider')}:{event.get('model')} • lanes {event.get('failedLanes', 0)}/{event.get('laneCount', 0)} failed @ {ts}"
+            )
+    typer.echo("")
+
+
 @app.callback(
     invoke_without_command=True,
     context_settings={"allow_extra_args": True},
@@ -5700,6 +5864,9 @@ def main(
     mcp_max_calls: int = typer.Option(3, "--mcp-max-calls"),
     mcp_env: str = typer.Option("auto", "--mcp-env"),
     mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
+    multi_agent: bool = typer.Option(False, "--multi-agent"),
+    triage_env: str = typer.Option("auto", "--triage-env"),
+    triage_profile: str = typer.Option("auto", "--triage-profile"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     memory: bool = typer.Option(True, "--memory/--no-memory"),
     memory_top_k: int = typer.Option(5, "--memory-top-k"),
@@ -5747,6 +5914,9 @@ def main(
                 mcp_max_calls=mcp_max_calls,
                 mcp_env=mcp_env,
                 mcp_custom_paths=mcp_custom_paths,
+                multi_agent=multi_agent,
+                triage_env=triage_env,
+                triage_profile=triage_profile,
                 no_calibrate_confidence=no_calibrate_confidence,
                 memory=memory,
                 memory_top_k=memory_top_k,

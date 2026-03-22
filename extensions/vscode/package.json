@@ -48,6 +48,8 @@
     "onCommand:errpilot.metricsClear",
     "onCommand:errpilot.confidenceSnapshot",
     "onCommand:errpilot.confidenceClear",
+    "onCommand:errpilot.triageSnapshot",
+    "onCommand:errpilot.triageClear",
     "onCommand:errpilot.openRuntime",
     "onCommand:errpilot.openPrompts",
     "onCommand:errpilot.summarizeTerminal",
@@ -189,6 +191,27 @@
           "type": "boolean",
           "default": false,
           "description": "Enable multi-agent triage lanes with consensus merge."
+        },
+        "errpilot.triageEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "description": "Choose triage environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.triageProfile": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "lean",
+            "standard",
+            "deep"
+          ],
+          "default": "auto",
+          "description": "Choose triage lane profile depth (lean, standard, deep)."
         },
         "errpilot.selfHealEnabled": {
           "type": "boolean",
@@ -581,6 +604,14 @@
       {
         "command": "errpilot.confidenceClear",
         "title": "ErrPilot: Clear Confidence History"
+      },
+      {
+        "command": "errpilot.triageSnapshot",
+        "title": "ErrPilot: Triage Snapshot"
+      },
+      {
+        "command": "errpilot.triageClear",
+        "title": "ErrPilot: Clear Triage History"
       },
       {
         "command": "errpilot.openRuntime",

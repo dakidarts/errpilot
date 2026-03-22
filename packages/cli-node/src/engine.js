@@ -189,6 +189,8 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       : null;
 
     const triageEnabled = options.multiAgent ?? options.triage ?? getConfig('triageEnabled');
+    const triageEnvironment = options.triageEnv ?? options.triageEnvironment ?? getConfig('triageEnvironment');
+    const triageProfile = options.triageProfile ?? getConfig('triageProfile');
     let response = null;
     let cached = false;
 
@@ -210,6 +212,8 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
           mode: 'analyze',
           queryProvider,
           providerConfig,
+          triageEnvironment,
+          triageProfile,
         });
         response = {
           text: triage.consensus,
@@ -501,6 +505,8 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       : null;
 
     const triageEnabled = options.multiAgent ?? options.triage ?? getConfig('triageEnabled');
+    const triageEnvironment = options.triageEnv ?? options.triageEnvironment ?? getConfig('triageEnvironment');
+    const triageProfile = options.triageProfile ?? getConfig('triageProfile');
     let response = null;
     let cached = false;
 
@@ -521,6 +527,8 @@ export async function analyzeFixDetailed(errorText, options = {}) {
           mode: 'fix',
           queryProvider,
           providerConfig,
+          triageEnvironment,
+          triageProfile,
         });
         response = {
           text: triage.consensus,

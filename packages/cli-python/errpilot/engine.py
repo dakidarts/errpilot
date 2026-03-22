@@ -28,6 +28,7 @@ from .skills import build_skills_context
 from .rag import build_rag_context
 from .memory import build_memory_context
 from .mcp import build_mcp_context
+from .triage import run_multi_agent_triage
 from .syntax_checkers import collect_syntax_diagnostics, build_syntax_diagnostics_context
 
 
@@ -278,23 +279,50 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     ttl_seconds = int(ttl_hours * 3600) if ttl_hours else None
 
     cache_key = build_cache_key(cfg["provider"], cfg["model"], prompt["system"], prompt["user"], PROMPT_VERSION) if cache_enabled else None
+    triage_enabled = options.get("multi_agent", options.get("triage", get_config("triage_enabled")))
+    triage_environment = options.get("triage_env", options.get("triage_environment", get_config("triage_environment")))
+    triage_profile = options.get("triage_profile", get_config("triage_profile"))
     cached = False
     response = None
-    if cache_key:
+    if cache_key and not triage_enabled:
         response = get_cached_response(cache_key)
         if response:
             cached = True
 
     if not response:
-        start = time.time()
-        try:
-            response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
-            record_provider_metric(cfg["provider"], cfg["model"], True, (time.time() - start) * 1000)
-        except Exception:
-            record_provider_metric(cfg["provider"], cfg["model"], False, (time.time() - start) * 1000)
-            raise
-        if cache_key:
-            set_cached_response(cache_key, response, ttl_seconds)
+        if triage_enabled:
+            triage = run_multi_agent_triage(
+                error_text=redacted,
+                detection=detection,
+                context=combined_context or "",
+                mode="analyze",
+                query_provider=query_provider,
+                provider_cfg=cfg,
+                triage_environment=str(triage_environment or "auto"),
+                triage_profile=str(triage_profile or "auto"),
+                query_kwargs={
+                    "timeout": timeout,
+                    "retries": retries,
+                    "backoff": backoff,
+                },
+            )
+            response = {
+                "text": triage.get("consensus", ""),
+                "stats": {
+                    "triage": triage.get("stats") or {},
+                    "lanes": triage.get("lanes") or {},
+                },
+            }
+        else:
+            start = time.time()
+            try:
+                response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
+                record_provider_metric(cfg["provider"], cfg["model"], True, (time.time() - start) * 1000)
+            except Exception:
+                record_provider_metric(cfg["provider"], cfg["model"], False, (time.time() - start) * 1000)
+                raise
+            if cache_key:
+                set_cached_response(cache_key, response, ttl_seconds)
 
     normalized = validate_and_normalize_provider_response(response)
     text = normalized.get("text", "")
@@ -356,6 +384,10 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             "selected": skills_context.get("selected_skills") or [],
             "sources": skills_context.get("sources") or [],
         },
+        "triage": {
+            **dict(stats.get("triage") or {}),
+            "lanes": dict(stats.get("lanes") or {}),
+        } if stats.get("triage") else None,
         "mcp": {
             "enabled": mcp_context.get("enabled"),
             "mode": mcp_context.get("mode"),
@@ -490,24 +522,51 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     retries = int(retries_raw if retries_raw is not None else (get_config("request_retries") or 0))
     backoff = float(backoff_raw if backoff_raw is not None else (get_config("retry_backoff") or 0.2))
     cache_key = build_cache_key(cfg["provider"], cfg["model"], prompt["system"], prompt["user"], FIX_PROMPT_VERSION) if cache_enabled else None
+    triage_enabled = options.get("multi_agent", options.get("triage", get_config("triage_enabled")))
+    triage_environment = options.get("triage_env", options.get("triage_environment", get_config("triage_environment")))
+    triage_profile = options.get("triage_profile", get_config("triage_profile"))
 
     cached = False
     response = None
-    if cache_key:
+    if cache_key and not triage_enabled:
         response = get_cached_response(cache_key)
         if response:
             cached = True
 
     if not response:
-        start = time.time()
-        try:
-            response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
-            record_provider_metric(cfg["provider"], cfg["model"], True, (time.time() - start) * 1000)
-        except Exception:
-            record_provider_metric(cfg["provider"], cfg["model"], False, (time.time() - start) * 1000)
-            raise
-        if cache_key:
-            set_cached_response(cache_key, response, ttl_seconds)
+        if triage_enabled:
+            triage = run_multi_agent_triage(
+                error_text=trimmed,
+                detection=detection,
+                context=combined_context or "",
+                mode="fix",
+                query_provider=query_provider,
+                provider_cfg=cfg,
+                triage_environment=str(triage_environment or "auto"),
+                triage_profile=str(triage_profile or "auto"),
+                query_kwargs={
+                    "timeout": timeout,
+                    "retries": retries,
+                    "backoff": backoff,
+                },
+            )
+            response = {
+                "text": triage.get("consensus", ""),
+                "stats": {
+                    "triage": triage.get("stats") or {},
+                    "lanes": triage.get("lanes") or {},
+                },
+            }
+        else:
+            start = time.time()
+            try:
+                response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
+                record_provider_metric(cfg["provider"], cfg["model"], True, (time.time() - start) * 1000)
+            except Exception:
+                record_provider_metric(cfg["provider"], cfg["model"], False, (time.time() - start) * 1000)
+                raise
+            if cache_key:
+                set_cached_response(cache_key, response, ttl_seconds)
 
     normalized = validate_and_normalize_provider_response(response)
     text = normalized.get("text", "")
@@ -567,6 +626,10 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
             "selected": skills_context.get("selected_skills") or [],
             "sources": skills_context.get("sources") or [],
         },
+        "triage": {
+            **dict(stats.get("triage") or {}),
+            "lanes": dict(stats.get("lanes") or {}),
+        } if stats.get("triage") else None,
         "mcp": {
             "enabled": mcp_context.get("enabled"),
             "mode": mcp_context.get("mode"),
