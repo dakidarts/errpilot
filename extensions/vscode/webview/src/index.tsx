@@ -638,7 +638,19 @@ const updateSetting = (key: string, value: any) => {
               {renderInput('autopatchMaxAttempts', 'Autopatch Max Attempts Override', state.settings, updateSetting, 'number', 'Set 0 to use policy defaults.')}
               {renderInput('autopatchMinConfidence', 'Autopatch Min Confidence Override', state.settings, updateSetting, 'number', 'Set -1 to use policy defaults.')}
               {renderToggle('confidenceCalibrate', 'Confidence Calibration', state.settings, updateSetting, 'Adjust confidence from historical fix outcomes.')}
-              {renderToggle('skillsEnabled', 'Skills Detection', state.settings, updateSetting, 'Detect Codex/Claude/VS Code skills and include signals.')}
+              {renderToggle('skillsEnabled', 'Skills Runtime', state.settings, updateSetting, 'Enable builtin ErrPilot dev/prod skills plus external Codex/Claude/VS Code skills.')}
+              <label className="setting">
+                <span className="setting-label">Skills Environment</span>
+                <select
+                  className="input"
+                  value={String(state.settings?.skillsEnvironment || 'auto')}
+                  onChange={(event) => updateSetting('skillsEnvironment', event.target.value)}
+                >
+                  <option value="auto">auto</option>
+                  <option value="dev">dev</option>
+                  <option value="prod">prod</option>
+                </select>
+              </label>
               {renderInput('skillsCustomPaths', 'Skills Custom Paths (CSV)', state.settings, updateSetting, 'text', 'Comma-separated absolute paths for custom skills.')}
               {renderToggle('policyEnabled', 'Policy Guardrails', state.settings, updateSetting, 'Run security/license/style checks before apply.')}
               {renderInput('policyMaxLineLength', 'Policy Max Line', state.settings, updateSetting, 'number', 'Max allowed line length for style policy.')}

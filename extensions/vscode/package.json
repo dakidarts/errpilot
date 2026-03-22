@@ -172,7 +172,17 @@
         "errpilot.skillsEnabled": {
           "type": "boolean",
           "default": true,
-          "description": "Auto-detect Codex/Claude/VS Code skills and include signals in context."
+          "description": "Enable ErrPilot builtin skills and external Codex/Claude/VS Code skills."
+        },
+        "errpilot.skillsEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "description": "Choose skills environment mode (auto infers from runtime signals)."
         },
         "errpilot.skillsCustomPaths": {
           "type": "array",

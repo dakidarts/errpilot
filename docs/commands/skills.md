@@ -1,6 +1,6 @@
 # `errpilot skills` — Skills Discovery
 
-**Discover configured skills from Codex, Claude, VS Code, and custom paths.**
+**Discover ErrPilot builtin skills plus configured skills from Codex, Claude, VS Code, and custom paths.**
 
 ---
 
@@ -18,6 +18,7 @@ errpilot skills list --verbose
 
 The `skills` command discovers and reports skill configurations from:
 
+- **ErrPilot builtin skills** — Prebuilt dev/prod incident handling playbooks
 - **Codex** — Global and workspace skill directories
 - **Claude** — Global and workspace skill directories
 - **VS Code** — Workspace skills.json configurations
@@ -104,6 +105,7 @@ ErrPilot checks the following locations for skills:
 
 | Source | Platform | Path | Type |
 |--------|----------|------|------|
+| **errpilot-builtin** | ErrPilot | `errpilot://builtin/skills` | Builtin |
 | **codex-global** | Codex | `~/.codex/skills` | Directory |
 | **claude-global** | Claude | `~/.claude/skills` | Directory |
 | **codex-workspace** | Codex | `<workspace>/.codex/skills` | Directory |
@@ -402,6 +404,7 @@ errpilot skills list --workspace /path/to/other/project
 | Setting | Description | Default |
 |---------|-------------|---------|
 | `skillsEnabled` | Enable skills integration | `true` |
+| `skillsEnvironment` | Skills environment selection (`auto`, `dev`, `prod`) | `auto` |
 | `skillsCustomPaths` | Additional skill directories | `[]` |
 
 ### Environment Variables
@@ -616,6 +619,7 @@ errpilot skills list --json | jq '
 ```json
 {
   "errpilot.skillsEnabled": true,
+  "errpilot.skillsEnvironment": "auto",
   "errpilot.skillsCustomPaths": ["/path/to/skills"],
   "errpilot.skillsShowInPanel": true
 }

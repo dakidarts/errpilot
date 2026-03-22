@@ -108,6 +108,10 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     const skillsContext = buildSkillsContext({
       workspaceRoot: process.cwd(),
       enabled: typeof options.skills === 'boolean' ? options.skills : undefined,
+      customPaths: options.skillsCustomPaths,
+      mode: 'analyze',
+      environment: options.skillsEnv,
+      errorText: redacted,
     });
     const ragEnabled = options.rag ?? options.ragEnabled ?? getConfig('ragEnabled');
     const ragContext = ragEnabled
@@ -254,6 +258,11 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       },
       skills: {
         enabled: skillsContext.enabled,
+        mode: skillsContext.mode,
+        environment: skillsContext.environment,
+        requestedEnvironment: skillsContext.requestedEnvironment,
+        environmentReason: skillsContext.environmentReason,
+        selected: skillsContext.selectedSkills || [],
         sources: skillsContext.sources || [],
       },
       triage: normalized.stats?.triage ? {
@@ -340,6 +349,10 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     const skillsContext = buildSkillsContext({
       workspaceRoot: process.cwd(),
       enabled: typeof options.skills === 'boolean' ? options.skills : undefined,
+      customPaths: options.skillsCustomPaths,
+      mode: 'fix',
+      environment: options.skillsEnv,
+      errorText: redacted,
     });
     const ragEnabled = options.rag ?? options.ragEnabled ?? getConfig('ragEnabled');
     const ragContext = ragEnabled
@@ -465,6 +478,11 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       },
       skills: {
         enabled: skillsContext.enabled,
+        mode: skillsContext.mode,
+        environment: skillsContext.environment,
+        requestedEnvironment: skillsContext.requestedEnvironment,
+        environmentReason: skillsContext.environmentReason,
+        selected: skillsContext.selectedSkills || [],
         sources: skillsContext.sources || [],
       },
       triage: normalized.stats?.triage ? {

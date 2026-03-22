@@ -23,6 +23,7 @@ from .providers import (
 from .redact import redact_text
 from .telemetry import send_telemetry
 from .provider_contract import validate_and_normalize_provider_response
+from .skills import build_skills_context
 
 
 def resolve_provider_config(provider: str | None, model: str | None, base_url: str | None, api_key: str | None, allow_missing: bool = False):
@@ -200,7 +201,15 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         detection = hint
     plugin_context = run_plugin(detection["language"], redacted)
     template_context = load_prompt_templates(redacted, options.get("extra_context") or "", options.get("prompt_name"))
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context")] if c])
+    skills_context = build_skills_context(
+        workspace_root=os.getcwd(),
+        enabled=options.get("skills"),
+        custom_paths=options.get("skills_custom_paths"),
+        mode="analyze",
+        environment=options.get("skills_env"),
+        error_text=redacted,
+    )
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text")] if c])
     prompt = build_prompt(redacted, detection, plugin_context, combined_context)
 
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
@@ -264,6 +273,15 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "stats": stats,
         "analysisConfidence": confidence,
         "searchSuggestion": search_suggestion,
+        "skills": {
+            "enabled": skills_context.get("enabled"),
+            "mode": skills_context.get("mode"),
+            "environment": skills_context.get("environment"),
+            "requestedEnvironment": skills_context.get("requested_environment"),
+            "environmentReason": skills_context.get("environment_reason"),
+            "selected": skills_context.get("selected_skills") or [],
+            "sources": skills_context.get("sources") or [],
+        },
         "debug": {
             "provider": cfg["provider"],
             "model": cfg["model"],
@@ -299,7 +317,15 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         detection = hint
     plugin_context = run_plugin(detection["language"], trimmed)
     template_context = load_prompt_templates(trimmed, options.get("extra_context") or "", options.get("prompt_name"))
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context")] if c])
+    skills_context = build_skills_context(
+        workspace_root=os.getcwd(),
+        enabled=options.get("skills"),
+        custom_paths=options.get("skills_custom_paths"),
+        mode="fix",
+        environment=options.get("skills_env"),
+        error_text=trimmed,
+    )
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text")] if c])
     prompt = build_fix_prompt(trimmed, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
 
@@ -352,6 +378,15 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "cached": cached,
         "promptVersion": FIX_PROMPT_VERSION,
         "stats": stats,
+        "skills": {
+            "enabled": skills_context.get("enabled"),
+            "mode": skills_context.get("mode"),
+            "environment": skills_context.get("environment"),
+            "requestedEnvironment": skills_context.get("requested_environment"),
+            "environmentReason": skills_context.get("environment_reason"),
+            "selected": skills_context.get("selected_skills") or [],
+            "sources": skills_context.get("sources") or [],
+        },
         "debug": {
             "provider": cfg["provider"],
             "model": cfg["model"],

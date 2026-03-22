@@ -247,9 +247,22 @@ const CONFIG_SCHEMA = {
       type: 'boolean',
       default: true,
     },
+    skillsEnvironment: {
+      type: 'string',
+      default: 'auto',
+      enum: ['auto', 'dev', 'prod'],
+    },
     skillsCustomPaths: {
       type: 'array',
       default: [],
+    },
+    skillsMaxSelected: {
+      type: 'number',
+      default: 4,
+    },
+    skillsContextMaxChars: {
+      type: 'number',
+      default: 5200,
     },
     selfHealMaxAttempts: {
       type: 'number',

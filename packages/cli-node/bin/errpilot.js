@@ -157,7 +157,7 @@ const CURATED_HELP_DESCRIPTIONS = {
   'rag/build': 'Build or refresh local RAG index',
   'rag/query': 'Query local RAG index for contextual citations',
   'rag/stats': 'Show local RAG index statistics',
-  skills: 'Discover configured skills across Codex/Claude/VS Code/custom paths',
+  skills: 'Discover configured skills across ErrPilot/Codex/Claude/VS Code/custom paths',
   'skills/list': 'List discovered skills from configured sources',
   incident: 'Ingest incident payload/log (file or URL) and generate failing-test-first fix plan',
   eval: 'Run regression bench over golden corpus',
@@ -286,6 +286,7 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['--multi-agent', 'Enable parallel triage lanes with consensus merge'],
     ['--no-calibrate-confidence', 'Disable historical confidence calibration'],
     ['--no-skills', 'Disable skills auto-detection context'],
+    ['--skills-env <env>', 'Skills environment: auto, dev, or prod'],
     ['--context-lines <n>', 'Max lines per snippet for context'],
     ['--context-max-files <n>', 'Max files to include for context'],
     ['--context-max-bytes <bytes>', 'Max file size (bytes) for full context'],
@@ -1433,6 +1434,7 @@ program
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
+  .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)
   .option('--context-max-bytes <bytes>', 'Max file size (bytes) for full context', parseInt)
@@ -1636,6 +1638,7 @@ const fixCmd = program
   .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--no-skills', 'Disable skills auto-detection context')
+  .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
   .option('--max-files <n>', 'Max files to include for patching', parseInt)
   .option('--max-file-bytes <bytes>', 'Max file size for full context', parseInt)
   .option('--full-file', 'Always include full file content')
@@ -2117,6 +2120,7 @@ fixCmd
   .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--no-skills', 'Disable skills auto-detection context')
+  .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
   .option('--full-file', 'Always include full file content')
   .option('--snippet', 'Always include snippets only')
   .option('--out <file>', 'Write output to a file')
@@ -2330,6 +2334,7 @@ program
   .option('--rag-top-k <n>', 'Number of RAG citations', parseInt)
   .option('--multi-agent', 'Enable multi-agent triage merge')
   .option('--no-skills', 'Disable skills context')
+  .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
   .option('--apply-stage', 'Stage final successful patch')
   .action((logFile, options) => {
     const args = ['fix', logFile, '--self-heal'];
@@ -2344,6 +2349,7 @@ program
     if (Number.isFinite(options.ragTopK)) args.push('--rag-top-k', String(options.ragTopK));
     if (options.multiAgent) args.push('--multi-agent');
     if (options.skills === false) args.push('--no-skills');
+    if (options.skillsEnv) args.push('--skills-env', String(options.skillsEnv));
     if (options.applyStage) args.push('--apply-stage');
     const result = spawnSync(process.execPath, [process.argv[1], ...args], { stdio: 'inherit' });
     process.exitCode = typeof result.status === 'number' ? result.status : 1;
@@ -2496,7 +2502,7 @@ ragCmd
 
 const skillsCmd = program
   .command('skills')
-  .description('Discover configured skills across Codex/Claude/VS Code/custom paths');
+  .description('Discover configured skills across ErrPilot/Codex/Claude/VS Code/custom paths');
 
 skillsCmd
   .command('list')
@@ -2834,6 +2840,7 @@ program
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
+  .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
   .option('--security', 'Focus on defensive security hardening')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)

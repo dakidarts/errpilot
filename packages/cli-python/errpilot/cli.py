@@ -70,6 +70,7 @@ from .runtime_intel import (
     compute_incident_impact_score,
     build_memory_recommendations,
 )
+from .skills import detect_skill_sources
 
 app = typer.Typer(
     add_completion=False,
@@ -88,6 +89,7 @@ prompts_cache_app = typer.Typer(add_completion=False, context_settings={"help_op
 pilot_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 memory_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 patch_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+skills_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
@@ -100,6 +102,7 @@ prompts_app.add_typer(prompts_cache_app, name="cache")
 app.add_typer(pilot_app, name="pilot")
 app.add_typer(memory_app, name="memory")
 app.add_typer(patch_app, name="patch")
+app.add_typer(skills_app, name="skills")
 
 
 def read_stdin() -> str:
@@ -176,6 +179,7 @@ def render_root_help() -> None:
         ("pilot", "Runtime pilot mode for production-like error ingestion and triage"),
         ("memory", "Team fix memory store and retrieval"),
         ("patch", "Patch workflows for incident-driven preview and risk planning"),
+        ("skills", "Inspect builtin and discovered skills adapters"),
     ]
     view.print("")
     view.print(Text(" Usage: errpilot [options] [command] [error...]", style=palette["primary"]))
@@ -207,7 +211,8 @@ def render_root_help() -> None:
     option_table.add_row("--rag-top-k <n>", "Number of RAG citations to include")
     option_table.add_row("--multi-agent", "Enable parallel triage lanes with consensus merge")
     option_table.add_row("--no-calibrate-confidence", "Disable historical confidence calibration")
-    option_table.add_row("--no-skills", "Disable skills auto-detection context")
+    option_table.add_row("--skills/--no-skills", "Enable or disable skills runtime context")
+    option_table.add_row("--skills-env <auto|dev|prod>", "Force skills environment or infer automatically")
     option_table.add_row("--context-lines <n>", "Max lines per snippet for context")
     option_table.add_row("--context-max-files <n>", "Max files to include for context")
     option_table.add_row("--context-max-bytes <bytes>", "Max file size (bytes) for full context")
@@ -270,6 +275,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "pilot": "Runtime pilot mode for production-like error ingestion and triage",
     "memory": "Team fix memory store and retrieval",
     "patch": "Patch workflows for incident-driven preview and risk planning",
+    "skills": "Inspect builtin and discovered skills adapters",
     "fix/pwd": "Analyze a codebase and generate a fix patch from selected files",
     "fix/project": "Analyze the current project and generate a patch from discovered context",
     "providers/list": "List supported providers and active configuration",
@@ -1404,6 +1410,8 @@ def analyze(
     debug: bool = typer.Option(False, "--debug"),
     security: bool = typer.Option(False, "--security"),
     ci: bool = typer.Option(False, "--ci"),
+    skills: bool = typer.Option(True, "--skills/--no-skills"),
+    skills_env: str = typer.Option("auto", "--skills-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     if dry_run:
@@ -1416,16 +1424,6 @@ def analyze(
     custom_themes, custom_only = get_theme_config()
     if should_render_banner(json_out, raw, compact):
         render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
-    if watch and tui:
-        typer.echo("TUI review is disabled in --watch mode.")
-        tui = False
-    if tui and (json_out or raw):
-        typer.echo("TUI review is disabled with --json/--raw output.")
-        tui = False
-    if tui and (not sys.stdin.isatty() or not sys.stdout.isatty()):
-        typer.echo("TUI review requires a TTY. Falling back to standard output.")
-        tui = False
-
     extra_context = None
     if context:
         extra_context = build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)["context_text"]
@@ -1451,6 +1449,8 @@ def analyze(
             "retries": retries,
             "retry_backoff": retry_backoff,
             "prompt_name": prompt,
+            "skills": skills,
+            "skills_env": skills_env,
         })
     except Exception as exc:
         render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
@@ -1476,6 +1476,22 @@ def analyze(
             typer.echo(build_annotation("error", message, **loc))
             raise typer.Exit(1)
         render_output(formatted, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
+
+
+@skills_app.command("list")
+def skills_list(json_out: bool = typer.Option(False, "--json")):
+    sources = detect_skill_sources(workspace_root=str(Path.cwd()))
+    if json_out:
+        typer.echo(json.dumps({"sources": sources}, indent=2))
+        return
+    for source in sources:
+        state = "missing"
+        if source.get("exists"):
+            state = f"{source.get('skillCount', 0)} skills" if int(source.get("skillCount") or 0) > 0 else "empty"
+        typer.echo(f"{source.get('platform')}: {source.get('path')} ({state})")
+        names = source.get("skills") or []
+        if names:
+            typer.echo("  " + ", ".join([str(name) for name in names[:10]]))
 
 
 @fix_app.callback()
@@ -1530,6 +1546,8 @@ def fix(
     no_color: bool = typer.Option(False, "--no-color"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
     debug: bool = typer.Option(False, "--debug"),
+    skills: bool = typer.Option(True, "--skills/--no-skills"),
+    skills_env: str = typer.Option("auto", "--skills-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     if ctx.invoked_subcommand is not None:
@@ -1743,6 +1761,8 @@ def fix(
                 "retries": retries,
                 "retry_backoff": retry_backoff,
                 "prompt_name": prompt,
+                "skills": skills,
+                "skills_env": skills_env,
             })
         except Exception as exc:
             if progress:
@@ -1905,6 +1925,8 @@ def fix_pwd(
     no_color: bool = typer.Option(False, "--no-color"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
     debug: bool = typer.Option(False, "--debug"),
+    skills: bool = typer.Option(True, "--skills/--no-skills"),
+    skills_env: str = typer.Option("auto", "--skills-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     progress = None
@@ -1932,7 +1954,7 @@ def fix_pwd(
     prompt_goal = goal or "Review the provided project context, identify likely issues, and propose safe fixes."
     if security:
         prompt_goal = f"{prompt_goal}\nFocus on defensive security hardening and safe fixes."
-        result = analyze_fix_detailed(prompt_goal, {
+    result = analyze_fix_detailed(prompt_goal, {
             "provider": provider,
             "model": model,
             "api_key": api_key,
@@ -1947,6 +1969,8 @@ def fix_pwd(
             "retry_backoff": retry_backoff,
             "language_hint": detection if detection.get("language") != "unknown" else None,
             "prompt_name": prompt,
+            "skills": skills,
+            "skills_env": skills_env,
         })
     if progress:
         progress.stop()
@@ -2010,6 +2034,8 @@ def fix_project(
     no_color: bool = typer.Option(False, "--no-color"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
     debug: bool = typer.Option(False, "--debug"),
+    skills: bool = typer.Option(True, "--skills/--no-skills"),
+    skills_env: str = typer.Option("auto", "--skills-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     if dry_run:
@@ -2052,6 +2078,8 @@ def fix_project(
             "retry_backoff": retry_backoff,
             "language_hint": detection if detection.get("language") != "unknown" else None,
             "prompt_name": prompt,
+            "skills": skills,
+            "skills_env": skills_env,
         })
     except Exception as exc:
         if progress:
@@ -2157,6 +2185,8 @@ def run(
     debug: bool = typer.Option(False, "--debug"),
     security: bool = typer.Option(False, "--security"),
     ci: bool = typer.Option(False, "--ci"),
+    skills: bool = typer.Option(True, "--skills/--no-skills"),
+    skills_env: str = typer.Option("auto", "--skills-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     if dry_run:
@@ -2195,6 +2225,8 @@ def run(
             "retries": retries,
             "retry_backoff": retry_backoff,
             "prompt_name": prompt,
+            "skills": skills,
+            "skills_env": skills_env,
         })
     except Exception as exc:
         render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
