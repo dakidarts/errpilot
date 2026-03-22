@@ -23,7 +23,7 @@ import { buildMcpContext } from './mcp.js';
 import { buildRagContext } from './rag.js';
 import { runMultiAgentTriage } from './triage.js';
 import { buildSkillsContext } from './skills.js';
-import { searchSimilarFixes } from './team-memory.js';
+import { buildMemoryContext } from './team-memory.js';
 
 function withCacheStats(stats, cached) {
   if (!cached) return stats;
@@ -125,6 +125,16 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         autoBuild: typeof options.ragAutoBuild === 'boolean' ? options.ragAutoBuild : undefined,
       })
       : { text: '', citations: [] };
+    const memoryEnabled = options.memory ?? options.memoryEnabled ?? options.teamMemoryEnabled ?? getConfig('memoryEnabled') ?? (getConfig('teamMemoryEnabled') !== false);
+    const memoryContext = buildMemoryContext(redacted, {
+      rootDir: process.cwd(),
+      enabled: typeof memoryEnabled === 'boolean' ? memoryEnabled : undefined,
+      topK: Number(options.memoryTopK ?? getConfig('memoryTopK') ?? 5),
+      maxChars: Number(options.memoryMaxChars ?? getConfig('memoryMaxChars') ?? 2400),
+      mode: 'analyze',
+      environment: options.memoryEnv ?? getConfig('memoryEnvironment'),
+      customPaths: options.memoryCustomPaths,
+    });
     const mcpContext = await buildMcpContext(redacted, options);
     const combinedContext = [
       pluginContext,
@@ -132,6 +142,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       options.extraContext,
       skillsContext.text,
       ragContext.text,
+      memoryContext.text,
       mcpContext.text,
     ].filter(Boolean).join('\n\n');
 
@@ -283,7 +294,17 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         ...normalized.stats.triage,
         lanes: normalized.stats?.lanes || {},
       } : null,
-      similarFixes: [],
+      similarFixes: memoryContext.matches || [],
+      memory: {
+        enabled: memoryContext.enabled,
+        mode: memoryContext.mode || 'analyze',
+        environment: memoryContext.environment || null,
+        requestedEnvironment: memoryContext.requestedEnvironment || null,
+        environmentReason: memoryContext.environmentReason || null,
+        reason: memoryContext.reason || null,
+        stats: memoryContext.stats || { total: 0, accepted: 0, rejected: 0, acceptanceRate: 0 },
+        sources: memoryContext.sources || [],
+      },
     };
 
     const sections = parseStructuredResponse(normalized.text);
@@ -380,6 +401,16 @@ export async function analyzeFixDetailed(errorText, options = {}) {
         autoBuild: typeof options.ragAutoBuild === 'boolean' ? options.ragAutoBuild : undefined,
       })
       : { text: '', citations: [] };
+    const memoryEnabled = options.memory ?? options.memoryEnabled ?? options.teamMemoryEnabled ?? getConfig('memoryEnabled') ?? (getConfig('teamMemoryEnabled') !== false);
+    const memoryContext = buildMemoryContext(redacted, {
+      rootDir: process.cwd(),
+      enabled: typeof memoryEnabled === 'boolean' ? memoryEnabled : undefined,
+      topK: Number(options.memoryTopK ?? getConfig('memoryTopK') ?? 5),
+      maxChars: Number(options.memoryMaxChars ?? getConfig('memoryMaxChars') ?? 2400),
+      mode: 'fix',
+      environment: options.memoryEnv ?? getConfig('memoryEnvironment'),
+      customPaths: options.memoryCustomPaths,
+    });
     const mcpContext = await buildMcpContext(redacted, options);
     const combinedContext = [
       pluginContext,
@@ -387,6 +418,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       options.extraContext,
       skillsContext.text,
       ragContext.text,
+      memoryContext.text,
       mcpContext.text,
     ].filter(Boolean).join('\n\n');
     const prompt = buildFixPrompt(redacted, detection, pluginContext, combinedContext || null);
@@ -517,10 +549,17 @@ export async function analyzeFixDetailed(errorText, options = {}) {
         ...normalized.stats.triage,
         lanes: normalized.stats?.lanes || {},
       } : null,
-      similarFixes: searchSimilarFixes(redacted, {
-        rootDir: process.cwd(),
-        topK: 5,
-      }),
+      similarFixes: memoryContext.matches || [],
+      memory: {
+        enabled: memoryContext.enabled,
+        mode: memoryContext.mode || 'fix',
+        environment: memoryContext.environment || null,
+        requestedEnvironment: memoryContext.requestedEnvironment || null,
+        environmentReason: memoryContext.environmentReason || null,
+        reason: memoryContext.reason || null,
+        stats: memoryContext.stats || { total: 0, accepted: 0, rejected: 0, acceptanceRate: 0 },
+        sources: memoryContext.sources || [],
+      },
     };
 
     void sendTelemetry('fix', {

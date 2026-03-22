@@ -19,7 +19,7 @@ import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
 import { buildDiffIntelligence } from '../../../packages/cli-node/src/diff-intel.js';
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../packages/cli-node/src/incident.js';
 import { runEvalBench } from '../../../packages/cli-node/src/eval-bench.js';
-import { searchSimilarFixes, getTeamMemoryStats } from '../../../packages/cli-node/src/team-memory.js';
+import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../../../packages/cli-node/src/team-memory.js';
 import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations } from '../../../packages/cli-node/src/runtime-intel.js';
 import { parseStructuredResponse } from '../../../packages/cli-node/src/formatter.js';
 import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../../../packages/cli-node/src/rollback.js';
@@ -2484,17 +2484,35 @@ async function runMemorySuggestFromWorkspace() {
   });
   if (!query) return;
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
-  const hits = searchSimilarFixes(query, { rootDir: workspaceRoot, topK: 5 });
-  const stats = getTeamMemoryStats({ rootDir: workspaceRoot });
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const memoryTopK = Number(cfg.get<number>('memoryTopK', 5));
+  const memoryEnv = String(cfg.get<string>('memoryEnvironment', 'auto') || 'auto');
+  const memoryCustomPaths = cfg.get<string[]>('memoryCustomPaths') || [];
+  const hits = searchSimilarFixes(query, {
+    rootDir: workspaceRoot,
+    topK: Number.isFinite(memoryTopK) && memoryTopK > 0 ? memoryTopK : 5,
+    mode: 'fix',
+    environment: memoryEnv,
+    customPaths: memoryCustomPaths,
+  });
+  const stats = getTeamMemoryStats({ rootDir: workspaceRoot, customPaths: memoryCustomPaths });
+  const sources = detectMemorySources({ rootDir: workspaceRoot, customPaths: memoryCustomPaths });
   const recommendations = buildMemoryRecommendations({ query, hits, stats });
   const lines = [
     `Memory Suggestions`,
     `Query: ${query}`,
     `Team acceptance: ${Math.round((stats.acceptanceRate || 0) * 100)}% (${stats.accepted}/${stats.total || 0})`,
+    `Environment: ${memoryEnv}`,
     '',
     ...(hits.length
-      ? hits.map((item: any, idx: number) => `${idx + 1}. [${item.outcome}] score=${item.score} ${item.signature || '(no signature)'}${item.summary ? `\n   ${String(item.summary).slice(0, 180)}` : ''}`)
+      ? hits.map((item: any, idx: number) => {
+        const source = item.sourcePlatform && item.sourceId ? ` ${item.sourcePlatform}/${item.sourceId}` : '';
+        return `${idx + 1}. [${item.outcome}] score=${item.score}${source} ${item.signature || '(no signature)'}${item.summary ? `\n   ${String(item.summary).slice(0, 180)}` : ''}`;
+      })
       : ['No similar past fixes found.']),
+    ...(sources.length
+      ? ['', 'Memory Sources:', ...sources.map((source: any) => `- ${source.platform}: ${source.path} (${source.exists ? `${source.entryCount || 0} entries` : 'missing'})`)]
+      : []),
     ...(recommendations.length ? ['', 'Learning Recommendations:', ...recommendations.map((item: string) => `- ${item}`)] : []),
   ];
   postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
@@ -3453,6 +3471,11 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
             ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
             : [];
         }
+        if (message.key === 'memoryCustomPaths') {
+          value = typeof message.value === 'string'
+            ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
+            : [];
+        }
         void cfg.update(message.key, value, vscode.ConfigurationTarget.Global);
       }
       if (message?.type === 'settings:request') {
@@ -3548,6 +3571,10 @@ function getSettingsSnapshot() {
     policyMaxLineLength: cfg.get('policyMaxLineLength', 140),
     streamDiffIntelligence: cfg.get('streamDiffIntelligence', false),
     teamMemoryEnabled: cfg.get('teamMemoryEnabled', true),
+    memoryTopK: cfg.get('memoryTopK', 5),
+    memoryMaxChars: cfg.get('memoryMaxChars', 2400),
+    memoryEnvironment: cfg.get('memoryEnvironment', 'auto'),
+    memoryCustomPaths: (cfg.get<string[]>('memoryCustomPaths', []) || []).join(', '),
     pilotAiGroupEnabled: cfg.get('pilotAiGroupEnabled', true),
     pilotSemanticMergeThreshold: cfg.get('pilotSemanticMergeThreshold', 0.74),
     pilotSemanticLexicalThreshold: cfg.get('pilotSemanticLexicalThreshold', 0.62),
@@ -4419,10 +4446,13 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
     if (options.streamCommentary) {
       streamDiffIntelToViews(result.meta.diffIntelligence);
     }
-    if (options.teamMemoryEnabled !== false) {
+    if (options.memory !== false && options.teamMemoryEnabled !== false) {
       result.meta.similarFixes = searchSimilarFixes(result.raw || input, {
         rootDir: cwd || getWorkspaceRoot() || process.cwd(),
-        topK: 5,
+        topK: Number(options.memoryTopK) || 5,
+        mode: 'fix',
+        environment: options.memoryEnv,
+        customPaths: options.memoryCustomPaths,
       });
     }
   }
@@ -4550,15 +4580,19 @@ function buildInsightsPayload(meta: any) {
   const triage = meta?.triage || null;
   const citations = Array.isArray(meta?.ragCitations) ? meta.ragCitations : [];
   const rag = meta?.rag || null;
+  const memory = meta?.memory || null;
   const policy = meta?.policy || null;
   const diffIntelligence = meta?.diffIntelligence || null;
   const similarFixes = Array.isArray(meta?.similarFixes) ? meta.similarFixes : [];
-  const memoryStats = getTeamMemoryStats({ rootDir: getWorkspaceRoot() || process.cwd() });
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const memoryCustomPaths = cfg.get<string[]>('memoryCustomPaths') || [];
+  const memoryStats = getTeamMemoryStats({ rootDir: getWorkspaceRoot() || process.cwd(), customPaths: memoryCustomPaths });
   return {
     confidence,
     confidenceReason: calibration?.reason || '',
     triage,
     rag,
+    memory,
     citations,
     policy,
     diffIntelligence,
@@ -4630,6 +4664,11 @@ function buildEngineOptions() {
     policyMaxLine: cfg.get<number>('policyMaxLineLength'),
     streamCommentary: cfg.get<boolean>('streamDiffIntelligence'),
     teamMemoryEnabled: cfg.get<boolean>('teamMemoryEnabled'),
+    memory: cfg.get<boolean>('teamMemoryEnabled'),
+    memoryTopK: cfg.get<number>('memoryTopK'),
+    memoryMaxChars: cfg.get<number>('memoryMaxChars'),
+    memoryEnv: cfg.get<string>('memoryEnvironment'),
+    memoryCustomPaths: cfg.get<string[]>('memoryCustomPaths'),
     cache: cfg.get<boolean>('cache'),
     cacheTtlHours: cfg.get<number>('cacheTtlHours'),
     redact: cfg.get<boolean>('redact'),

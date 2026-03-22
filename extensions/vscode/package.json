@@ -234,6 +234,31 @@
           "default": true,
           "description": "Enable team memory suggestions from accepted/rejected fixes."
         },
+        "errpilot.memoryTopK": {
+          "type": "number",
+          "default": 5,
+          "description": "Number of memory matches to include in runtime context."
+        },
+        "errpilot.memoryMaxChars": {
+          "type": "number",
+          "default": 2400,
+          "description": "Maximum memory context characters injected per run."
+        },
+        "errpilot.memoryEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "description": "Choose memory environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.memoryCustomPaths": {
+          "type": "array",
+          "default": [],
+          "description": "Additional memory files/directories for adapter discovery."
+        },
         "errpilot.cache": {
           "type": "boolean",
           "default": true,

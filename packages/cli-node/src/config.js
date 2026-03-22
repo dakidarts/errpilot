@@ -281,6 +281,31 @@ const CONFIG_SCHEMA = {
       type: 'number',
       default: 5200,
     },
+    memoryEnabled: {
+      type: 'boolean',
+      default: true,
+    },
+    memoryTopK: {
+      type: 'number',
+      default: 5,
+    },
+    memoryMaxChars: {
+      type: 'number',
+      default: 2400,
+    },
+    memoryEnvironment: {
+      type: 'string',
+      default: 'auto',
+      enum: ['auto', 'dev', 'prod'],
+    },
+    memoryCustomPaths: {
+      type: 'array',
+      default: [],
+    },
+    memoryMaxEntries: {
+      type: 'number',
+      default: 1200,
+    },
     selfHealMaxAttempts: {
       type: 'number',
       default: 3,

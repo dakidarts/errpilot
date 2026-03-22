@@ -38,7 +38,7 @@ import { runPolicyChecks } from '../src/policy.js';
 import { buildDiffIntelligence, streamDiffCommentary } from '../src/diff-intel.js';
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
 import { runEvalBench } from '../src/eval-bench.js';
-import { recordTeamMemory, searchSimilarFixes, getTeamMemoryStats } from '../src/team-memory.js';
+import { recordTeamMemory, searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../src/team-memory.js';
 import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations } from '../src/runtime-intel.js';
 import {
   getPilotState,
@@ -61,6 +61,12 @@ let bannerRendered = false;
 
 function wantsJsonOutput(options = {}) {
   return Boolean(options?.json || program.opts()?.json);
+}
+
+function isTeamMemoryEnabled() {
+  const next = getConfig('memoryEnabled');
+  if (typeof next === 'boolean') return next;
+  return getConfig('teamMemoryEnabled') !== false;
 }
 
 function shouldRenderBanner(options = {}) {
@@ -172,6 +178,7 @@ const CURATED_HELP_DESCRIPTIONS = {
   'memory/search': 'Search team memory for similar fixes',
   'memory/suggest': 'Suggest similar fixes for an error query',
   'memory/record': 'Record accepted/rejected fix outcome in team memory',
+  'memory/sources': 'List detected memory adapters and entry coverage',
   patch: 'Patch workflows for incident-driven preview and risk planning',
   'patch/preview': 'Preview patch risk and rollback plan for incident',
   run: 'Execute a command and analyze any errors',
@@ -294,6 +301,10 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['--no-calibrate-confidence', 'Disable historical confidence calibration'],
     ['--no-skills', 'Disable skills auto-detection context'],
     ['--skills-env <env>', 'Skills environment: auto, dev, or prod'],
+    ['--memory', 'Enable memory runtime context from team fix outcomes'],
+    ['--memory-top-k <n>', 'Number of memory matches to include'],
+    ['--memory-max-chars <n>', 'Maximum memory context characters'],
+    ['--memory-env <env>', 'Memory environment: auto, dev, or prod'],
     ['--context-lines <n>', 'Max lines per snippet for context'],
     ['--context-max-files <n>', 'Max files to include for context'],
     ['--context-max-bytes <bytes>', 'Max file size (bytes) for full context'],
@@ -1444,6 +1455,11 @@ program
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
+  .option('--memory', 'Enable memory runtime context from team fix outcomes')
+  .option('--no-memory', 'Disable memory runtime context')
+  .option('--memory-top-k <n>', 'Number of memory matches to include', parseInt)
+  .option('--memory-max-chars <n>', 'Maximum memory context characters', parseInt)
+  .option('--memory-env <env>', 'Memory environment: auto, dev, or prod')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)
   .option('--context-max-bytes <bytes>', 'Max file size (bytes) for full context', parseInt)
@@ -1650,6 +1666,11 @@ const fixCmd = program
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
+  .option('--memory', 'Enable memory runtime context from team fix outcomes')
+  .option('--no-memory', 'Disable memory runtime context')
+  .option('--memory-top-k <n>', 'Number of memory matches to include', parseInt)
+  .option('--memory-max-chars <n>', 'Maximum memory context characters', parseInt)
+  .option('--memory-env <env>', 'Memory environment: auto, dev, or prod')
   .option('--max-files <n>', 'Max files to include for patching', parseInt)
   .option('--max-file-bytes <bytes>', 'Max file size for full context', parseInt)
   .option('--full-file', 'Always include full file content')
@@ -1918,7 +1939,7 @@ const fixCmd = program
                 restoreRollbackSnapshot(rollbackSnapshot, { unstage: Boolean(options.applyStage) });
                 formatWarning('Tests failed; changes rolled back.');
               }
-              if (getConfig('teamMemoryEnabled') !== false) {
+              if (options.memory !== false && isTeamMemoryEnabled()) {
                 recordTeamMemory({
                   signature: result?.raw?.slice(0, 120) || '',
                   language: result?.meta?.language || 'unknown',
@@ -1933,7 +1954,7 @@ const fixCmd = program
               process.exitCode = exitCode;
             } else {
               formatSuccess('Tests passed.');
-              if (getConfig('teamMemoryEnabled') !== false) {
+              if (options.memory !== false && isTeamMemoryEnabled()) {
                 recordTeamMemory({
                   signature: result?.raw?.slice(0, 120) || '',
                   language: result?.meta?.language || 'unknown',
@@ -1987,7 +2008,7 @@ const fixCmd = program
 
           if (success) {
             formatSuccess(`Self-heal succeeded on attempt ${attempt}.`);
-            if (getConfig('teamMemoryEnabled') !== false) {
+            if (options.memory !== false && isTeamMemoryEnabled()) {
               recordTeamMemory({
                 signature: result?.raw?.slice(0, 120) || '',
                 language: result?.meta?.language || 'unknown',
@@ -2013,7 +2034,7 @@ const fixCmd = program
           }
 
           restoreRollbackSnapshot(rollbackSnapshot, { unstage: false });
-          if (getConfig('teamMemoryEnabled') !== false) {
+          if (options.memory !== false && isTeamMemoryEnabled()) {
             recordTeamMemory({
               signature: result?.raw?.slice(0, 120) || '',
               language: result?.meta?.language || 'unknown',
@@ -2134,6 +2155,11 @@ fixCmd
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
+  .option('--memory', 'Enable memory runtime context from team fix outcomes')
+  .option('--no-memory', 'Disable memory runtime context')
+  .option('--memory-top-k <n>', 'Number of memory matches to include', parseInt)
+  .option('--memory-max-chars <n>', 'Maximum memory context characters', parseInt)
+  .option('--memory-env <env>', 'Memory environment: auto, dev, or prod')
   .option('--full-file', 'Always include full file content')
   .option('--snippet', 'Always include snippets only')
   .option('--out <file>', 'Write output to a file')
@@ -2350,6 +2376,11 @@ program
   .option('--multi-agent', 'Enable multi-agent triage merge')
   .option('--no-skills', 'Disable skills context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
+  .option('--memory', 'Enable memory runtime context from team fix outcomes')
+  .option('--no-memory', 'Disable memory runtime context')
+  .option('--memory-top-k <n>', 'Number of memory matches to include', parseInt)
+  .option('--memory-max-chars <n>', 'Maximum memory context characters', parseInt)
+  .option('--memory-env <env>', 'Memory environment: auto, dev, or prod')
   .option('--apply-stage', 'Stage final successful patch')
   .action((logFile, options) => {
     const args = ['fix', logFile, '--self-heal'];
@@ -2367,6 +2398,11 @@ program
     if (options.multiAgent) args.push('--multi-agent');
     if (options.skills === false) args.push('--no-skills');
     if (options.skillsEnv) args.push('--skills-env', String(options.skillsEnv));
+    if (options.memory === true) args.push('--memory');
+    if (options.memory === false) args.push('--no-memory');
+    if (Number.isFinite(options.memoryTopK)) args.push('--memory-top-k', String(options.memoryTopK));
+    if (Number.isFinite(options.memoryMaxChars)) args.push('--memory-max-chars', String(options.memoryMaxChars));
+    if (options.memoryEnv) args.push('--memory-env', String(options.memoryEnv));
     if (options.applyStage) args.push('--apply-stage');
     const result = spawnSync(process.execPath, [process.argv[1], ...args], { stdio: 'inherit' });
     process.exitCode = typeof result.status === 'number' ? result.status : 1;
@@ -2575,6 +2611,11 @@ program
   .option('--mcp', 'Enable MCP context')
   .option('--rag', 'Enable RAG context')
   .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
+  .option('--memory', 'Enable memory runtime context from team fix outcomes')
+  .option('--no-memory', 'Disable memory runtime context')
+  .option('--memory-top-k <n>', 'Number of memory matches to include', parseInt)
+  .option('--memory-max-chars <n>', 'Maximum memory context characters', parseInt)
+  .option('--memory-env <env>', 'Memory environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable multi-agent triage')
   .action(async (input, maybeInput, options) => {
     const sourceInput = input === 'from' ? maybeInput : input;
@@ -2686,10 +2727,16 @@ memoryCmd
   .command('search <query...>')
   .description('Find similar past fixes')
   .option('-k, --top-k <n>', 'Top K results', parseInt, 5)
+  .option('--env <env>', 'Memory environment: auto, dev, or prod', 'auto')
   .option('--json', 'Output JSON')
   .action((queryParts, options) => {
     const query = queryParts.join(' ');
-    const hits = searchSimilarFixes(query, { rootDir: process.cwd(), topK: Number(options.topK) || 5 });
+    const hits = searchSimilarFixes(query, {
+      rootDir: process.cwd(),
+      topK: Number(options.topK) || 5,
+      environment: options.env,
+      mode: 'fix',
+    });
     if (Boolean(options.json || program.opts().json)) {
       console.log(JSON.stringify({ hits }, null, 2));
       return;
@@ -2699,7 +2746,8 @@ memoryCmd
       return;
     }
     hits.forEach((item, idx) => {
-      console.log(`${idx + 1}. [${item.outcome}] score=${item.score} ${item.signature || '(no signature)'}`);
+      const source = item.sourcePlatform && item.sourceId ? ` ${item.sourcePlatform}/${item.sourceId}` : '';
+      console.log(`${idx + 1}. [${item.outcome}] score=${item.score}${source} ${item.signature || '(no signature)'}`);
       if (item.summary) console.log(`   ${item.summary.slice(0, 140)}`);
     });
   });
@@ -2709,6 +2757,7 @@ memoryCmd
   .description('Suggest similar past fixes with acceptance hints')
   .requiredOption('--for <error>', 'Error text to match against team memory')
   .option('-k, --top-k <n>', 'Top K results', parseInt, 5)
+  .option('--env <env>', 'Memory environment: auto, dev, or prod', 'auto')
   .option('--recommend', 'Include continuous learning recommendations', true)
   .option('--json', 'Output JSON')
   .action((options) => {
@@ -2717,7 +2766,12 @@ memoryCmd
       throw new Error('Missing --for "<error>" query.');
     }
     const topK = Number(options.topK) || 5;
-    const hits = searchSimilarFixes(query, { rootDir: process.cwd(), topK });
+    const hits = searchSimilarFixes(query, {
+      rootDir: process.cwd(),
+      topK,
+      environment: options.env,
+      mode: 'fix',
+    });
     const stats = getTeamMemoryStats({ rootDir: process.cwd() });
     const recommendations = options.recommend
       ? buildMemoryRecommendations({ query, hits, stats })
@@ -2733,7 +2787,8 @@ memoryCmd
       console.log('No similar past fixes found.');
     } else {
       hits.forEach((item, idx) => {
-        console.log(`${idx + 1}. [${item.outcome}] score=${item.score} ${item.signature || '(no signature)'}`);
+        const source = item.sourcePlatform && item.sourceId ? ` ${item.sourcePlatform}/${item.sourceId}` : '';
+        console.log(`${idx + 1}. [${item.outcome}] score=${item.score}${source} ${item.signature || '(no signature)'}`);
         if (item.summary) console.log(chalk.dim(`   ${item.summary.slice(0, 180)}`));
       });
     }
@@ -2762,6 +2817,24 @@ memoryCmd
       model: options.model || 'unknown',
     }, { rootDir: process.cwd() });
     formatSuccess(`Recorded memory entry ${entry.id}`);
+  });
+
+memoryCmd
+  .command('sources')
+  .description('List detected memory adapters/sources')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const sources = detectMemorySources({ rootDir: process.cwd() });
+    if (wantsJsonOutput(options)) {
+      console.log(JSON.stringify({ sources }, null, 2));
+      return;
+    }
+    for (const source of sources) {
+      const state = source.exists
+        ? `${source.entryCount || 0} entries`
+        : 'missing';
+      console.log(`${source.platform}: ${source.path} (${state})`);
+    }
   });
 
 // ─── Patch Preview Command ──────────────────────────────
@@ -2879,6 +2952,11 @@ program
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
+  .option('--memory', 'Enable memory runtime context from team fix outcomes')
+  .option('--no-memory', 'Disable memory runtime context')
+  .option('--memory-top-k <n>', 'Number of memory matches to include', parseInt)
+  .option('--memory-max-chars <n>', 'Maximum memory context characters', parseInt)
+  .option('--memory-env <env>', 'Memory environment: auto, dev, or prod')
   .option('--security', 'Focus on defensive security hardening')
   .option('--context-lines <n>', 'Max lines per snippet for context', parseInt)
   .option('--context-max-files <n>', 'Max files to include for context', parseInt)
@@ -5171,16 +5249,18 @@ program
               if (guarded.ok) {
                 try {
                   recordFixOutcome(true);
-                  recordTeamMemory({
-                    signature: event.message || event.rootCause || key,
-                    outcome: 'accepted',
-                    summary: event.rootCause || '',
-                    language: detectLanguage(event.block || '').language || 'unknown',
-                    provider: options.provider || resolveProviderConfig(options).provider || 'unknown',
-                    model: options.model || resolveProviderConfig(options).model || 'unknown',
-                    diffPreview: String(diffSection || '').slice(0, 2800),
-                    tags: ['attach', 'autopatch', 'runtime'],
-                  }, { rootDir: workspaceRoot });
+                  if (isTeamMemoryEnabled()) {
+                    recordTeamMemory({
+                      signature: event.message || event.rootCause || key,
+                      outcome: 'accepted',
+                      summary: event.rootCause || '',
+                      language: detectLanguage(event.block || '').language || 'unknown',
+                      provider: options.provider || resolveProviderConfig(options).provider || 'unknown',
+                      model: options.model || resolveProviderConfig(options).model || 'unknown',
+                      diffPreview: String(diffSection || '').slice(0, 2800),
+                      tags: ['attach', 'autopatch', 'runtime'],
+                    }, { rootDir: workspaceRoot });
+                  }
                 } catch {
                   // Best effort metrics/memory capture.
                 }

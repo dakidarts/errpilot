@@ -25,6 +25,7 @@ from .telemetry import send_telemetry
 from .provider_contract import validate_and_normalize_provider_response
 from .skills import build_skills_context
 from .rag import build_rag_context
+from .memory import build_memory_context
 
 
 def resolve_provider_config(provider: str | None, model: str | None, base_url: str | None, api_key: str | None, allow_missing: bool = False):
@@ -222,7 +223,18 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         custom_paths=options.get("rag_custom_paths"),
         auto_build=options.get("rag_auto_build"),
     ) if bool(rag_enabled) else {"text": "", "citations": [], "sources": [], "reason": "disabled"}
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text")] if c])
+    memory_enabled = options.get("memory", options.get("memory_enabled", options.get("team_memory_enabled", get_config("memory_enabled"))))
+    memory_context = build_memory_context(
+        redacted,
+        workspace_root=os.getcwd(),
+        enabled=bool(memory_enabled) if isinstance(memory_enabled, bool) else None,
+        top_k=options.get("memory_top_k"),
+        max_chars=options.get("memory_max_chars"),
+        mode="analyze",
+        environment=options.get("memory_env"),
+        custom_paths=options.get("memory_custom_paths"),
+    )
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text"), memory_context.get("text")] if c])
     prompt = build_prompt(redacted, detection, plugin_context, combined_context)
 
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
@@ -305,6 +317,17 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             "selected": skills_context.get("selected_skills") or [],
             "sources": skills_context.get("sources") or [],
         },
+        "similarFixes": memory_context.get("matches") or [],
+        "memory": {
+            "enabled": memory_context.get("enabled"),
+            "mode": memory_context.get("mode"),
+            "environment": memory_context.get("environment"),
+            "requestedEnvironment": memory_context.get("requested_environment"),
+            "environmentReason": memory_context.get("environment_reason"),
+            "reason": memory_context.get("reason"),
+            "stats": memory_context.get("stats") or {"total": 0, "accepted": 0, "rejected": 0, "acceptanceRate": 0},
+            "sources": memory_context.get("sources") or [],
+        },
         "debug": {
             "provider": cfg["provider"],
             "model": cfg["model"],
@@ -360,7 +383,18 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         custom_paths=options.get("rag_custom_paths"),
         auto_build=options.get("rag_auto_build"),
     ) if bool(rag_enabled) else {"text": "", "citations": [], "sources": [], "reason": "disabled"}
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text")] if c])
+    memory_enabled = options.get("memory", options.get("memory_enabled", options.get("team_memory_enabled", get_config("memory_enabled"))))
+    memory_context = build_memory_context(
+        trimmed,
+        workspace_root=os.getcwd(),
+        enabled=bool(memory_enabled) if isinstance(memory_enabled, bool) else None,
+        top_k=options.get("memory_top_k"),
+        max_chars=options.get("memory_max_chars"),
+        mode="fix",
+        environment=options.get("memory_env"),
+        custom_paths=options.get("memory_custom_paths"),
+    )
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text"), memory_context.get("text")] if c])
     prompt = build_fix_prompt(trimmed, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
 
@@ -431,6 +465,17 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
             "environmentReason": skills_context.get("environment_reason"),
             "selected": skills_context.get("selected_skills") or [],
             "sources": skills_context.get("sources") or [],
+        },
+        "similarFixes": memory_context.get("matches") or [],
+        "memory": {
+            "enabled": memory_context.get("enabled"),
+            "mode": memory_context.get("mode"),
+            "environment": memory_context.get("environment"),
+            "requestedEnvironment": memory_context.get("requested_environment"),
+            "environmentReason": memory_context.get("environment_reason"),
+            "reason": memory_context.get("reason"),
+            "stats": memory_context.get("stats") or {"total": 0, "accepted": 0, "rejected": 0, "acceptanceRate": 0},
+            "sources": memory_context.get("sources") or [],
         },
         "debug": {
             "provider": cfg["provider"],

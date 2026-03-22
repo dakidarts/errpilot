@@ -70,6 +70,12 @@ from .runtime_intel import (
     compute_incident_impact_score,
     build_memory_recommendations,
 )
+from .memory import (
+    detect_memory_sources,
+    search_similar_fixes,
+    team_memory_stats,
+    record_team_memory_entry,
+)
 from .skills import detect_skill_sources
 from .rag import build_rag_index, query_rag_index, get_rag_stats, detect_rag_sources
 
@@ -219,6 +225,10 @@ def render_root_help() -> None:
     option_table.add_row("--no-calibrate-confidence", "Disable historical confidence calibration")
     option_table.add_row("--skills/--no-skills", "Enable or disable skills runtime context")
     option_table.add_row("--skills-env <auto|dev|prod>", "Force skills environment or infer automatically")
+    option_table.add_row("--memory/--no-memory", "Enable or disable memory runtime context")
+    option_table.add_row("--memory-top-k <n>", "Number of memory matches to include")
+    option_table.add_row("--memory-max-chars <n>", "Maximum memory context characters")
+    option_table.add_row("--memory-env <auto|dev|prod>", "Force memory environment or infer automatically")
     option_table.add_row("--context-lines <n>", "Max lines per snippet for context")
     option_table.add_row("--context-max-files <n>", "Max files to include for context")
     option_table.add_row("--context-max-bytes <bytes>", "Max file size (bytes) for full context")
@@ -317,6 +327,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "memory/search": "Search similar fixes in team memory",
     "memory/stats": "Show team memory acceptance metrics",
     "memory/suggest": "Suggest similar past fixes for an error query",
+    "memory/sources": "List detected memory adapters and entry coverage",
 }
 
 HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
@@ -365,6 +376,10 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "raw": "Output raw LLM response without formatting",
     "cache": "Toggle response cache",
     "cache_ttl": "Cache TTL in hours",
+    "memory": "Enable or disable memory runtime context",
+    "memory_top_k": "Number of memory matches to include",
+    "memory_max_chars": "Maximum memory context characters",
+    "memory_env": "Force memory environment or infer automatically",
     "redact": "Toggle secret redaction",
     "redact_emails": "Redact emails as well",
     "no_color": "Disable color output",
@@ -400,6 +415,7 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "embedding_cache_max": "Maximum cached embedding entries",
     "quiet": "Suppress per-event stream lines",
     "query": "Error text to match against team memory",
+    "env": "Memory environment mode (auto|dev|prod)",
     "pid": "Attach to a specific process id",
     "list_only": "List attachable workspace processes and exit",
     "auto_analyze": "Auto-analyze ingested runtime incidents",
@@ -919,93 +935,6 @@ def redact_report_text(text: str, redact_emails: bool = False) -> str:
     return out
 
 
-def team_memory_path(root_dir: Optional[Path] = None) -> Path:
-    base = (root_dir or Path.cwd()).resolve()
-    return base / ".errpilot" / "team-memory.json"
-
-
-def load_team_memory(root_dir: Optional[Path] = None) -> dict:
-    file = team_memory_path(root_dir)
-    if not file.exists():
-        return {"entries": []}
-    try:
-        data = json.loads(file.read_text())
-    except Exception:
-        return {"entries": []}
-    if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
-        return {"entries": []}
-    return data
-
-
-def normalize_memory_text(text: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]+", " ", str(text or "").lower())).strip()
-
-
-def memory_similarity(a: str, b: str) -> float:
-    aset = {tok for tok in normalize_memory_text(a).split(" ") if tok}
-    bset = {tok for tok in normalize_memory_text(b).split(" ") if tok}
-    if not aset or not bset:
-        return 0.0
-    common = len(aset.intersection(bset))
-    return round(common / max(len(aset), len(bset)), 4)
-
-
-def search_similar_fixes(query: str, root_dir: Optional[Path] = None, top_k: int = 5) -> list[dict]:
-    data = load_team_memory(root_dir)
-    ranked = []
-    for entry in data.get("entries") or []:
-        merged = f"{entry.get('signature', '')}\n{entry.get('summary', '')}\n{entry.get('diffPreview', '')}"
-        score = memory_similarity(query, merged)
-        if score > 0:
-            ranked.append({"entry": entry, "score": score})
-    ranked.sort(key=lambda item: item.get("score", 0), reverse=True)
-    out = []
-    for item in ranked[: max(1, int(top_k or 5))]:
-        entry = dict(item.get("entry") or {})
-        entry["score"] = item.get("score", 0)
-        out.append(entry)
-    return out
-
-
-def team_memory_stats(root_dir: Optional[Path] = None) -> dict:
-    data = load_team_memory(root_dir)
-    entries = list(data.get("entries") or [])
-    total = len(entries)
-    accepted = sum(1 for item in entries if str(item.get("outcome") or "") == "accepted")
-    rejected = sum(1 for item in entries if str(item.get("outcome") or "") == "rejected")
-    rate = round((accepted / total), 2) if total else 0.0
-    return {"total": total, "accepted": accepted, "rejected": rejected, "acceptanceRate": rate}
-
-
-def save_team_memory(data: dict, root_dir: Optional[Path] = None) -> None:
-    file = team_memory_path(root_dir)
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(data, indent=2))
-
-
-def record_team_memory_entry(entry: dict, root_dir: Optional[Path] = None) -> dict:
-    data = load_team_memory(root_dir)
-    next_entry = {
-        "id": f"{int(time.time() * 1000)}-{os.urandom(3).hex()}",
-        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "signature": str(entry.get("signature") or ""),
-        "language": str(entry.get("language") or "unknown"),
-        "provider": str(entry.get("provider") or "unknown"),
-        "model": str(entry.get("model") or "unknown"),
-        "outcome": str(entry.get("outcome") or "accepted"),
-        "summary": str(entry.get("summary") or ""),
-        "diffPreview": str(entry.get("diffPreview") or "")[:3000],
-        "tags": [str(tag) for tag in (entry.get("tags") or [])],
-    }
-    entries = list(data.get("entries") or [])
-    entries.append(next_entry)
-    if len(entries) > 1200:
-        entries = entries[-1200:]
-    data["entries"] = entries
-    save_team_memory(data, root_dir)
-    return next_entry
-
-
 def build_diff_intelligence(diff_body: str) -> dict:
     lines = str(diff_body or "").splitlines()
     hunks = []
@@ -1423,6 +1352,10 @@ def analyze(
     ci: bool = typer.Option(False, "--ci"),
     skills: bool = typer.Option(True, "--skills/--no-skills"),
     skills_env: str = typer.Option("auto", "--skills-env"),
+    memory: bool = typer.Option(True, "--memory/--no-memory"),
+    memory_top_k: int = typer.Option(5, "--memory-top-k"),
+    memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
+    memory_env: str = typer.Option("auto", "--memory-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     if dry_run:
@@ -1466,6 +1399,10 @@ def analyze(
             "rag_env": rag_env,
             "skills": skills,
             "skills_env": skills_env,
+            "memory": memory,
+            "memory_top_k": memory_top_k,
+            "memory_max_chars": memory_max_chars,
+            "memory_env": memory_env,
         })
     except Exception as exc:
         render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
@@ -1630,6 +1567,10 @@ def fix(
     debug: bool = typer.Option(False, "--debug"),
     skills: bool = typer.Option(True, "--skills/--no-skills"),
     skills_env: str = typer.Option("auto", "--skills-env"),
+    memory: bool = typer.Option(True, "--memory/--no-memory"),
+    memory_top_k: int = typer.Option(5, "--memory-top-k"),
+    memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
+    memory_env: str = typer.Option("auto", "--memory-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     if ctx.invoked_subcommand is not None:
@@ -1849,6 +1790,10 @@ def fix(
                 "rag_env": rag_env,
                 "skills": skills,
                 "skills_env": skills_env,
+                "memory": memory,
+                "memory_top_k": memory_top_k,
+                "memory_max_chars": memory_max_chars,
+                "memory_env": memory_env,
             })
         except Exception as exc:
             if progress:
@@ -2017,6 +1962,10 @@ def fix_pwd(
     debug: bool = typer.Option(False, "--debug"),
     skills: bool = typer.Option(True, "--skills/--no-skills"),
     skills_env: str = typer.Option("auto", "--skills-env"),
+    memory: bool = typer.Option(True, "--memory/--no-memory"),
+    memory_top_k: int = typer.Option(5, "--memory-top-k"),
+    memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
+    memory_env: str = typer.Option("auto", "--memory-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     progress = None
@@ -2065,6 +2014,10 @@ def fix_pwd(
             "rag_env": rag_env,
             "skills": skills,
             "skills_env": skills_env,
+            "memory": memory,
+            "memory_top_k": memory_top_k,
+            "memory_max_chars": memory_max_chars,
+            "memory_env": memory_env,
         })
     if progress:
         progress.stop()
@@ -2134,6 +2087,10 @@ def fix_project(
     debug: bool = typer.Option(False, "--debug"),
     skills: bool = typer.Option(True, "--skills/--no-skills"),
     skills_env: str = typer.Option("auto", "--skills-env"),
+    memory: bool = typer.Option(True, "--memory/--no-memory"),
+    memory_top_k: int = typer.Option(5, "--memory-top-k"),
+    memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
+    memory_env: str = typer.Option("auto", "--memory-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     if dry_run:
@@ -2182,6 +2139,10 @@ def fix_project(
             "rag_env": rag_env,
             "skills": skills,
             "skills_env": skills_env,
+            "memory": memory,
+            "memory_top_k": memory_top_k,
+            "memory_max_chars": memory_max_chars,
+            "memory_env": memory_env,
         })
     except Exception as exc:
         if progress:
@@ -2293,6 +2254,10 @@ def run(
     ci: bool = typer.Option(False, "--ci"),
     skills: bool = typer.Option(True, "--skills/--no-skills"),
     skills_env: str = typer.Option("auto", "--skills-env"),
+    memory: bool = typer.Option(True, "--memory/--no-memory"),
+    memory_top_k: int = typer.Option(5, "--memory-top-k"),
+    memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
+    memory_env: str = typer.Option("auto", "--memory-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
     if dry_run:
@@ -2337,6 +2302,10 @@ def run(
             "rag_env": rag_env,
             "skills": skills,
             "skills_env": skills_env,
+            "memory": memory,
+            "memory_top_k": memory_top_k,
+            "memory_max_chars": memory_max_chars,
+            "memory_env": memory_env,
         })
     except Exception as exc:
         render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
@@ -4604,10 +4573,11 @@ def patch_preview(
 def memory_suggest(
     query: str = typer.Option(..., "--for", metavar="error"),
     top_k: int = typer.Option(5, "--top-k"),
+    env: str = typer.Option("auto", "--env"),
     recommend: bool = typer.Option(True, "--recommend/--no-recommend"),
     json_out: bool = typer.Option(False, "--json"),
 ):
-    hits = search_similar_fixes(query, root_dir=Path.cwd(), top_k=top_k)
+    hits = search_similar_fixes(query, root_dir=Path.cwd(), top_k=top_k, mode="fix", environment=env)
     stats = team_memory_stats(root_dir=Path.cwd())
     recommendations = build_memory_recommendations(query=query, hits=hits, stats=stats) if recommend else []
     payload = {"query": query, "stats": stats, "hits": hits, "recommendations": recommendations}
@@ -4621,7 +4591,8 @@ def memory_suggest(
         typer.echo("No similar past fixes found.")
     else:
         for idx, item in enumerate(hits):
-            typer.echo(f"{idx + 1}. [{item.get('outcome', 'accepted')}] score={item.get('score', 0)} {item.get('signature') or '(no signature)'}")
+            source = f" {item.get('sourcePlatform')}/{item.get('sourceId')}" if item.get("sourcePlatform") and item.get("sourceId") else ""
+            typer.echo(f"{idx + 1}. [{item.get('outcome', 'accepted')}] score={item.get('score', 0)}{source} {item.get('signature') or '(no signature)'}")
             if item.get("summary"):
                 typer.echo(f"   {str(item.get('summary'))[:180]}")
     if recommendations:
@@ -4651,10 +4622,11 @@ def memory_stats(
 def memory_search(
     query: list[str] = typer.Argument(...),
     top_k: int = typer.Option(5, "--top-k", "-k"),
+    env: str = typer.Option("auto", "--env"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     text = " ".join(query).strip()
-    hits = search_similar_fixes(text, root_dir=Path.cwd(), top_k=top_k)
+    hits = search_similar_fixes(text, root_dir=Path.cwd(), top_k=top_k, mode="fix", environment=env)
     if json_out:
         typer.echo(json.dumps({"hits": hits}, indent=2))
         return
@@ -4662,7 +4634,8 @@ def memory_search(
         typer.echo("No similar fixes found.")
         return
     for idx, item in enumerate(hits):
-        typer.echo(f"{idx + 1}. [{item.get('outcome', 'accepted')}] score={item.get('score', 0)} {item.get('signature') or '(no signature)'}")
+        source = f" {item.get('sourcePlatform')}/{item.get('sourceId')}" if item.get("sourcePlatform") and item.get("sourceId") else ""
+        typer.echo(f"{idx + 1}. [{item.get('outcome', 'accepted')}] score={item.get('score', 0)}{source} {item.get('signature') or '(no signature)'}")
         if item.get("summary"):
             typer.echo(f"   {str(item.get('summary'))[:140]}")
 
@@ -4685,6 +4658,19 @@ def memory_record(
         "model": model,
     }, root_dir=Path.cwd())
     typer.echo(f"Recorded memory entry {entry.get('id')}")
+
+
+@memory_app.command("sources")
+def memory_sources(json_out: bool = typer.Option(False, "--json")):
+    sources = detect_memory_sources(workspace_root=str(Path.cwd()))
+    if json_out:
+        typer.echo(json.dumps({"sources": sources}, indent=2))
+        return
+    for source in sources:
+        state = "missing"
+        if source.get("exists"):
+            state = f"{source.get('entryCount', 0)} entries"
+        typer.echo(f"{source.get('platform')}: {source.get('path')} ({state})")
 
 
 @app.command("ci-check")
@@ -4856,6 +4842,10 @@ def main(
     dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--cache/--no-cache"),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    memory: bool = typer.Option(True, "--memory/--no-memory"),
+    memory_top_k: int = typer.Option(5, "--memory-top-k"),
+    memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
+    memory_env: str = typer.Option("auto", "--memory-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
@@ -4891,6 +4881,10 @@ def main(
                 dry_run=dry_run,
                 cache=cache,
                 cache_ttl=cache_ttl,
+                memory=memory,
+                memory_top_k=memory_top_k,
+                memory_max_chars=memory_max_chars,
+                memory_env=memory_env,
                 prompt=prompt,
                 redact=redact,
                 redact_emails=redact_emails,

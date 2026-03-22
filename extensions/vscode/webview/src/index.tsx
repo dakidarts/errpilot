@@ -671,6 +671,21 @@ const updateSetting = (key: string, value: any) => {
               {renderInput('policyMaxLineLength', 'Policy Max Line', state.settings, updateSetting, 'number', 'Max allowed line length for style policy.')}
               {renderToggle('streamDiffIntelligence', 'Stream Diff Intel', state.settings, updateSetting, 'Stream hunk risk commentary while patch is generated.')}
               {renderToggle('teamMemoryEnabled', 'Team Memory', state.settings, updateSetting, 'Learn from accepted/rejected fixes and suggest similar patterns.')}
+              {renderInput('memoryTopK', 'Memory Top K', state.settings, updateSetting, 'number', 'Number of memory matches to include in runtime context.')}
+              {renderInput('memoryMaxChars', 'Memory Max Chars', state.settings, updateSetting, 'number', 'Maximum memory context characters per run.')}
+              <label className="setting">
+                <span className="setting-label">Memory Environment</span>
+                <select
+                  className="input"
+                  value={String(state.settings?.memoryEnvironment || 'auto')}
+                  onChange={(event) => updateSetting('memoryEnvironment', event.target.value)}
+                >
+                  <option value="auto">auto</option>
+                  <option value="dev">dev</option>
+                  <option value="prod">prod</option>
+                </select>
+              </label>
+              {renderInput('memoryCustomPaths', 'Memory Custom Paths (CSV)', state.settings, updateSetting, 'text', 'Comma-separated memory files or directories for adapter discovery.')}
               {renderToggle('pilotAiGroupEnabled', 'Pilot AI Grouping', state.settings, updateSetting, 'Use semantic runtime clustering in pilot workflows.')}
               {renderInput('pilotSemanticMergeThreshold', 'Pilot Merge Threshold', state.settings, updateSetting, 'number', 'Semantic merge threshold (0-1).')}
               {renderInput('pilotSemanticLexicalThreshold', 'Pilot Lexical Threshold', state.settings, updateSetting, 'number', 'Lexical fallback threshold (0-1).')}
