@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { createHash } from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { analyzeErrorDetailed } from '../../../packages/cli-node/src/engine.js';
 import { analyzeFixDetailed } from '../../../packages/cli-node/src/engine.js';
 import { resolveProviderConfig, getConfig } from '../../../packages/cli-node/src/config.js';
@@ -43,7 +43,8 @@ let trustStatusItem: vscode.StatusBarItem | undefined;
 const recentRuns: string[] = [];
 const recentRunDetails: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt: number; line?: number }> = [];
 let lastDiff: { text: string; baseDir?: string } | null = null;
-const diagnostics = vscode.languages.createDiagnosticCollection('errpilot');
+const syntaxDiagnostics = vscode.languages.createDiagnosticCollection('errpilot.syntax');
+const policyDiagnostics = vscode.languages.createDiagnosticCollection('errpilot.policy');
 let sidebarProvider: ErrPilotSidebarProvider | null = null;
 let settingsProvider: ErrPilotSettingsProvider | null = null;
 let providersProvider: ErrPilotProvidersProvider | null = null;
@@ -838,18 +839,18 @@ async function scanEstablishedSyntaxDiagnostics(uri: vscode.Uri, expectedVersion
   const document = vscode.workspace.textDocuments.find((item) => item.uri.toString() === key);
   if (!document || document.uri.scheme !== 'file') return;
   if (shouldSkipSyntaxScan(document)) {
-    diagnostics.set(document.uri, []);
+    syntaxDiagnostics.set(document.uri, []);
     postSyntaxCheckerStatusToViews();
     return;
   }
   const toolDiagnostics = await collectToolSyntaxDiagnostics(document);
   if ((syntaxScanVersions.get(key) || 0) !== expectedVersion) return;
   if (toolDiagnostics) {
-    diagnostics.set(document.uri, toolDiagnostics);
+    syntaxDiagnostics.set(document.uri, toolDiagnostics);
     postSyntaxCheckerStatusToViews();
     return;
   }
-  diagnostics.set(document.uri, await collectLanguageServiceSyntaxDiagnostics(document));
+  syntaxDiagnostics.set(document.uri, await collectLanguageServiceSyntaxDiagnostics(document));
   postSyntaxCheckerStatusToViews();
 }
 
@@ -863,14 +864,18 @@ function shouldSkipSyntaxScan(document: vscode.TextDocument): boolean {
   return hasLogLikeName && !syntaxSourceLikeExtensions.has(extension);
 }
 
-type ToolExecResult = {
+type ExecCommandResult = {
   command: string;
+  args: string[];
   exitCode: number | null;
   stdout: string;
   stderr: string;
+  signal: string | null;
   notFound: boolean;
   timedOut: boolean;
 };
+
+type ToolExecResult = ExecCommandResult;
 
 type SyntaxIssue = {
   line: number;
@@ -1461,54 +1466,74 @@ async function collectLanguageServiceSyntaxDiagnostics(document: vscode.TextDocu
   });
 }
 
-async function runToolCommand(
+async function runExecCommand(
   command: string,
-  args: string[],
-  options: { cwd?: string; input?: string; timeoutMs?: number } = {}
-): Promise<ToolExecResult> {
+  args: string[] = [],
+  options: {
+    cwd?: string;
+    input?: string;
+    timeoutMs?: number;
+    shell?: boolean;
+    stdio?: 'pipe' | 'inherit';
+    maxOutputBytes?: number;
+  } = {}
+): Promise<ExecCommandResult> {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
     let settled = false;
     let timedOut = false;
+    let signal: string | null = null;
+    const maxOutputBytes = Math.max(4096, Number(options.maxOutputBytes || 1024 * 1024));
     const child = spawn(command, args, {
       cwd: options.cwd,
       env: process.env,
-      stdio: 'pipe',
+      stdio: options.stdio || 'pipe',
+      shell: Boolean(options.shell),
     });
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      child.kill();
-    }, Math.max(1000, Number(options.timeoutMs || 6000)));
+    const timeoutMs = Number(options.timeoutMs || 0);
+    const timeout = timeoutMs > 0
+      ? setTimeout(() => {
+        timedOut = true;
+        child.kill();
+      }, Math.max(1000, timeoutMs))
+      : null;
 
     child.stdout?.on('data', (chunk: Buffer | string) => {
       stdout += chunk.toString();
+      if (stdout.length > maxOutputBytes) stdout = stdout.slice(-maxOutputBytes);
     });
     child.stderr?.on('data', (chunk: Buffer | string) => {
       stderr += chunk.toString();
+      if (stderr.length > maxOutputBytes) stderr = stderr.slice(-maxOutputBytes);
     });
     child.on('error', (error: any) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timeout);
+      if (timeout) clearTimeout(timeout);
       resolve({
         command,
+        args: [...args],
         exitCode: null,
         stdout,
         stderr: `${stderr}${error?.message ? `\n${error.message}` : ''}`.trim(),
+        signal: null,
         notFound: error?.code === 'ENOENT',
         timedOut: false,
       });
     });
-    child.on('close', (code) => {
+    child.on('close', (code, closeSignal) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timeout);
+      if (timeout) clearTimeout(timeout);
+      signal = typeof closeSignal === 'string' ? closeSignal : null;
       resolve({
         command,
+        args: [...args],
         exitCode: code,
         stdout,
         stderr,
+        signal,
         notFound: false,
         timedOut,
       });
@@ -1516,6 +1541,21 @@ async function runToolCommand(
 
     if (options.input !== undefined) child.stdin?.write(options.input);
     child.stdin?.end();
+  });
+}
+
+async function runToolCommand(
+  command: string,
+  args: string[],
+  options: { cwd?: string; input?: string; timeoutMs?: number } = {}
+): Promise<ToolExecResult> {
+  return runExecCommand(command, args, {
+    cwd: options.cwd,
+    input: options.input,
+    timeoutMs: options.timeoutMs,
+    stdio: 'pipe',
+    shell: false,
+    maxOutputBytes: 512 * 1024,
   });
 }
 
@@ -1554,26 +1594,64 @@ function registerTerminalCapture(context: vscode.ExtensionContext) {
     })
   );
 
-  const enableProposed = process.env.ERRPILOT_ENABLE_PROPOSED_TERMINAL_STREAM === '1';
-  if (!enableProposed) {
-    outputChannel?.appendLine('[ErrPilot] Terminal live capture disabled (proposed API terminalDataWriteEvent not enabled).');
-    return;
+  const windowAny = vscode.window as any;
+  let captureEnabled = false;
+
+  const onDidStartExecution = windowAny.onDidStartTerminalShellExecution;
+  if (typeof onDidStartExecution === 'function') {
+    captureEnabled = true;
+    context.subscriptions.push(
+      onDidStartExecution.call(vscode.window, (event: any) => {
+        const terminal = event?.terminal as vscode.Terminal | undefined;
+        const raw = event?.execution?.commandLine;
+        const command = String(raw?.value ?? raw ?? '').trim();
+        if (!terminal || !command) return;
+        appendTerminalData(terminal, `\n$ ${command}\n`);
+      })
+    );
+  }
+
+  const onDidEndExecution = windowAny.onDidEndTerminalShellExecution;
+  if (typeof onDidEndExecution === 'function') {
+    captureEnabled = true;
+    context.subscriptions.push(
+      onDidEndExecution.call(vscode.window, (event: any) => {
+        const terminal = event?.terminal as vscode.Terminal | undefined;
+        if (!terminal) return;
+        const exitCode = Number(event?.exitCode);
+        if (Number.isFinite(exitCode)) {
+          const statusLine = exitCode === 0
+            ? `[exit ${exitCode}]`
+            : `[error] command exited with code ${exitCode}`;
+          appendTerminalData(terminal, `${statusLine}\n`);
+          return;
+        }
+        appendTerminalData(terminal, '[command finished]\n');
+      })
+    );
   }
 
   try {
-    const onDidWrite = (vscode.window as any).onDidWriteTerminalData;
-    if (typeof onDidWrite !== 'function') {
-      outputChannel?.appendLine('[ErrPilot] terminalDataWriteEvent not available in this VS Code build.');
+    const onDidWrite = windowAny.onDidWriteTerminalData;
+    if (typeof onDidWrite === 'function') {
+      captureEnabled = true;
+      context.subscriptions.push(
+        onDidWrite.call(vscode.window, (event: { terminal: vscode.Terminal; data: string }) => {
+          appendTerminalData(event.terminal, event.data);
+        })
+      );
+      outputChannel?.appendLine('[ErrPilot] Terminal capture enabled (raw stream + shell integration).');
       return;
     }
-    context.subscriptions.push(
-      onDidWrite.call(vscode.window, (event: { terminal: vscode.Terminal; data: string }) => {
-        appendTerminalData(event.terminal, event.data);
-      })
-    );
   } catch (error: any) {
     const message = error?.message || String(error);
-    outputChannel?.appendLine(`[ErrPilot] Terminal capture unavailable: ${message}`);
+    outputChannel?.appendLine(`[ErrPilot] Raw terminal stream unavailable: ${message}`);
+  }
+
+  if (captureEnabled) {
+    outputChannel?.appendLine('[ErrPilot] Terminal capture enabled (shell integration events).');
+  } else {
+    outputChannel?.appendLine('[ErrPilot] Terminal capture unavailable in this VS Code build.');
   }
 }
 
@@ -2161,13 +2239,16 @@ function summarizeRuntimeSpikes(events: any[]): Array<{ hour: string; count: num
   return windows.filter((item) => item.count >= Math.max(2, Math.ceil(avg * 1.8))).slice(0, 5);
 }
 
-function collectDeployHints(firstSeen: string, lastSeen: string): Array<{ sha: string; ts: string; subject: string }> {
+async function collectDeployHints(firstSeen: string, lastSeen: string): Promise<Array<{ sha: string; ts: string; subject: string }>> {
   const args = ['log', '--pretty=format:%h|%ad|%s', '--date=iso'];
   if (firstSeen) args.push(`--since=${firstSeen}`);
   if (lastSeen) args.push(`--until=${lastSeen}`);
   args.push('-n', '6');
-  const run = spawnSync('git', args, { encoding: 'utf8' });
-  if (Number(run.status) !== 0 || !(run.stdout || '').trim()) return [];
+  const run = await runExecCommand('git', args, {
+    cwd: getRunCwd() || getWorkspaceRoot() || process.cwd(),
+    timeoutMs: 5000,
+  });
+  if (run.exitCode !== 0 || !(run.stdout || '').trim()) return [];
   return String(run.stdout || '')
     .split('\n')
     .map((line) => {
@@ -2177,7 +2258,7 @@ function collectDeployHints(firstSeen: string, lastSeen: string): Array<{ sha: s
     .filter((item) => item.sha && item.subject);
 }
 
-function buildIncidentTimelinePayload(
+async function buildIncidentTimelinePayload(
   incidentId: string,
   workspaceRoot: string,
   options: { sloTarget?: number; sloWindowHours?: number } = {},
@@ -2219,7 +2300,7 @@ function buildIncidentTimelinePayload(
     lastSeen,
     occurrences: related.length,
     spikes,
-    deployHints: collectDeployHints(firstSeen, lastSeen),
+    deployHints: await collectDeployHints(firstSeen, lastSeen),
     blastRadius: {
       sources: sourceSet.size,
       files: fileSet.size,
@@ -2243,7 +2324,7 @@ async function runRuntimeTimelineFromWorkspace() {
   if (!incidentId) return;
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
   const cfg = vscode.workspace.getConfiguration('errpilot');
-  const timeline = buildIncidentTimelinePayload(incidentId, workspaceRoot, {
+  const timeline = await buildIncidentTimelinePayload(incidentId, workspaceRoot, {
     sloTarget: Number(cfg.get('runtimeSloTarget', 99.9)),
     sloWindowHours: Number(cfg.get('runtimeSloWindowHours', 24)),
   });
@@ -2266,7 +2347,7 @@ async function runRuntimeTimelineFromWorkspace() {
   setStatus('Timeline ready');
 }
 
-function runPatchPreviewVerification({
+async function runPatchPreviewVerification({
   diffBody = '',
   verifyCommand = '',
   verifyTimeoutSec = 300,
@@ -2290,17 +2371,17 @@ function runPatchPreviewVerification({
   let applyCheck: any = { ok: false, status: 'not-run', output: '' };
   let validate: any = { ok: false, status: 'not-run', exitCode: null, output: '' };
   try {
-    const applyRun = spawnSync('git', ['apply', '--whitespace=nowarn', '-'], {
+    const applyRun = await runExecCommand('git', ['apply', '--whitespace=nowarn', '-'], {
       cwd: workspaceRoot,
       input: `${String(diffBody || '').trim()}\n`,
-      encoding: 'utf8',
+      timeoutMs: 15000,
     });
     applyCheck = {
-      ok: Number(applyRun.status) === 0,
-      status: Number(applyRun.status) === 0 ? 'ok' : 'failed',
+      ok: Number(applyRun.exitCode) === 0,
+      status: Number(applyRun.exitCode) === 0 ? 'ok' : 'failed',
       output: String(applyRun.stderr || applyRun.stdout || '').trim(),
     };
-    if (Number(applyRun.status) !== 0) {
+    if (Number(applyRun.exitCode) !== 0) {
       return {
         enabled: true,
         status: 'apply-failed',
@@ -2310,19 +2391,18 @@ function runPatchPreviewVerification({
         validate,
       };
     }
-    const validateRun = spawnSync(command, {
+    const validateRun = await runExecCommand(command, [], {
       shell: true,
       cwd: workspaceRoot,
-      timeout: timeoutMs,
-      encoding: 'utf8',
-      maxBuffer: 1024 * 1024,
+      timeoutMs,
+      maxOutputBytes: 1024 * 1024,
     });
-    const timedOut = typeof validateRun.signal === 'string' && validateRun.signal.length > 0;
-    const status = timedOut ? 'timeout' : Number(validateRun.status) === 0 ? 'passed' : 'failed';
+    const timedOut = Boolean(validateRun.timedOut);
+    const status = timedOut ? 'timeout' : Number(validateRun.exitCode) === 0 ? 'passed' : 'failed';
     validate = {
-      ok: Number(validateRun.status) === 0 && !timedOut,
+      ok: Number(validateRun.exitCode) === 0 && !timedOut,
       status,
-      exitCode: validateRun.status,
+      exitCode: validateRun.exitCode,
       output: String(validateRun.stdout || validateRun.stderr || '').trim(),
     };
     return {
@@ -2355,7 +2435,7 @@ async function runPatchPreviewFromIncident() {
   const diffBody = diff ? diff.split('\n').slice(1).join('\n').trim() : '';
   const intel = diffBody ? buildDiffIntelligence(diffBody) : { summary: { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0 }, hotspots: [] };
   const cfg = vscode.workspace.getConfiguration('errpilot');
-  const verify = runPatchPreviewVerification({
+  const verify = await runPatchPreviewVerification({
     diffBody,
     verifyCommand: String(cfg.get('patchPreviewVerifyCommand', '')),
     verifyTimeoutSec: Number(cfg.get('patchPreviewVerifyTimeout', 300)),
@@ -2429,7 +2509,7 @@ async function runShareIncidentReportFromWorkspace() {
   if (!incidentId) return;
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
   const cfg = vscode.workspace.getConfiguration('errpilot');
-  const timeline = buildIncidentTimelinePayload(incidentId, workspaceRoot, {
+  const timeline = await buildIncidentTimelinePayload(incidentId, workspaceRoot, {
     sloTarget: Number(cfg.get('runtimeSloTarget', 99.9)),
     sloWindowHours: Number(cfg.get('runtimeSloWindowHours', 24)),
   });
@@ -2475,11 +2555,24 @@ async function runShareIncidentReportFromWorkspace() {
   setStatus('Incident report exported');
 }
 
-function listAttachableWorkspaceProcesses(workspaceRoot: string, limit = 30): Array<{ pid: number; command: string }> {
+async function resolvePowerShellShell(): Promise<string | null> {
+  if (process.platform !== 'win32') return null;
+  const whichPwsh = await runExecCommand('where', ['pwsh'], { timeoutMs: 3000 });
+  if (!whichPwsh.notFound && whichPwsh.exitCode === 0) return 'pwsh';
+  const whichPowershell = await runExecCommand('where', ['powershell'], { timeoutMs: 3000 });
+  if (!whichPowershell.notFound && whichPowershell.exitCode === 0) return 'powershell';
+  return null;
+}
+
+async function commandExists(command: string): Promise<boolean> {
+  const lookup = process.platform === 'win32' ? 'where' : 'which';
+  const run = await runExecCommand(lookup, [command], { timeoutMs: 3000 });
+  return !run.notFound && run.exitCode === 0;
+}
+
+async function listAttachableWorkspaceProcesses(workspaceRoot: string, limit = 30): Promise<Array<{ pid: number; command: string }>> {
   if (process.platform === 'win32') {
-    const whichPwsh = spawnSync('where', ['pwsh'], { encoding: 'utf8' });
-    const whichPowershell = spawnSync('where', ['powershell'], { encoding: 'utf8' });
-    const shell = Number(whichPwsh.status) === 0 ? 'pwsh' : (Number(whichPowershell.status) === 0 ? 'powershell' : '');
+    const shell = await resolvePowerShellShell();
     if (!shell) return [];
     const script = [
       'Get-CimInstance Win32_Process |',
@@ -2490,8 +2583,8 @@ function listAttachableWorkspaceProcesses(workspaceRoot: string, limit = 30): Ar
       'Write-Output ("{0}|{1}" -f $_.ProcessId, $cmd)',
       '}',
     ].join(' ');
-    const run = spawnSync(shell, ['-NoProfile', '-Command', script], { encoding: 'utf8' });
-    if (Number(run.status) !== 0) return [];
+    const run = await runExecCommand(shell, ['-NoProfile', '-Command', script], { timeoutMs: 10000 });
+    if (run.exitCode !== 0) return [];
     const root = path.resolve(workspaceRoot).replace(/\//g, '\\').toLowerCase();
     return String(run.stdout || '')
       .split('\n')
@@ -2510,8 +2603,8 @@ function listAttachableWorkspaceProcesses(workspaceRoot: string, limit = 30): Ar
       .sort((a, b) => b.pid - a.pid)
       .slice(0, Math.max(1, limit));
   }
-  const run = spawnSync('ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' });
-  if (Number(run.status) !== 0) return [];
+  const run = await runExecCommand('ps', ['-ax', '-o', 'pid=,command='], { timeoutMs: 8000 });
+  if (run.exitCode !== 0) return [];
   const root = path.resolve(workspaceRoot);
   return String(run.stdout || '')
     .split('\n')
@@ -2529,18 +2622,17 @@ function listAttachableWorkspaceProcesses(workspaceRoot: string, limit = 30): Ar
     .slice(0, Math.max(1, limit));
 }
 
-function buildAttachCommandForPid(pid: number, tailLines = 200): { cmd: string; args: string[]; label: string } | null {
-  const lookup = process.platform === 'win32' ? 'where' : 'which';
-  const whichJournal = spawnSync(lookup, ['journalctl'], { encoding: 'utf8' });
-  const whichLog = spawnSync(lookup, ['log'], { encoding: 'utf8' });
-  if (process.platform === 'linux' && Number(whichJournal.status) === 0) {
+async function buildAttachCommandForPid(pid: number, tailLines = 200): Promise<{ cmd: string; args: string[]; label: string } | null> {
+  const hasJournalctl = process.platform === 'linux' ? await commandExists('journalctl') : false;
+  const hasLog = process.platform === 'darwin' ? await commandExists('log') : false;
+  if (hasJournalctl) {
     return {
       cmd: 'journalctl',
       args: ['-n', String(Math.max(1, Number(tailLines) || 200)), '-f', '--no-pager', `_PID=${pid}`],
       label: 'journald',
     };
   }
-  if (process.platform === 'darwin' && Number(whichLog.status) === 0) {
+  if (hasLog) {
     return {
       cmd: 'log',
       args: ['stream', '--style', 'compact', '--process', String(pid), '--level', 'debug'],
@@ -2548,9 +2640,7 @@ function buildAttachCommandForPid(pid: number, tailLines = 200): { cmd: string; 
     };
   }
   if (process.platform === 'win32') {
-    const whichPwsh = spawnSync('where', ['pwsh'], { encoding: 'utf8' });
-    const whichPowershell = spawnSync('where', ['powershell'], { encoding: 'utf8' });
-    const shell = Number(whichPwsh.status) === 0 ? 'pwsh' : (Number(whichPowershell.status) === 0 ? 'powershell' : '');
+    const shell = await resolvePowerShellShell();
     if (!shell) return null;
     const script = [
       `$pidTarget=${Number(pid)};`,
@@ -2587,7 +2677,7 @@ function stopPilotAttachProcess() {
 
 async function runPilotAttachProcessFromWorkspace(options: { autoPatch?: boolean } = {}) {
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
-  const candidates = listAttachableWorkspaceProcesses(workspaceRoot, 40);
+  const candidates = await listAttachableWorkspaceProcesses(workspaceRoot, 40);
   if (!candidates.length) {
     void vscode.window.showWarningMessage('No running workspace processes detected for attach.');
     return;
@@ -2601,7 +2691,7 @@ async function runPilotAttachProcessFromWorkspace(options: { autoPatch?: boolean
     { placeHolder: 'Select a running process to attach' },
   );
   if (!pick) return;
-  const attachSpec = buildAttachCommandForPid(pick.pid, 200);
+  const attachSpec = await buildAttachCommandForPid(pick.pid, 200);
   if (!attachSpec) {
     void vscode.window.showErrorMessage('No supported process-log attach backend found on this OS.');
     return;
@@ -2722,13 +2812,12 @@ async function runPilotAttachProcessFromWorkspace(options: { autoPatch?: boolean
           }
           const { applied, snapshots } = applyDiffWithSnapshots(diff, workspaceRoot);
           if (!applied) continue;
-          const validation = spawnSync(validateCommand, {
+          const validation = await runExecCommand(validateCommand, [], {
             shell: true,
             cwd: workspaceRoot,
-            encoding: 'utf8',
             stdio: 'inherit',
           });
-          if (Number(validation.status) !== 0) {
+          if (Number(validation.exitCode) !== 0) {
             restoreSnapshots(snapshots);
             postToOpenViews({ type: 'status', text: `Attach autopatch rollback (${key}): validation failed.` });
             continue;
@@ -2989,13 +3078,12 @@ async function runSelfHealFromEditor() {
       input = `${selected}\n\nPrevious attempt failed to apply patch cleanly. Produce a narrower patch.`;
       continue;
     }
-    const validation = spawnSync(validateCommand, {
+    const validation = await runExecCommand(validateCommand, [], {
       shell: true,
       cwd,
-      encoding: 'utf8',
       stdio: 'inherit',
     });
-    if (Number(validation.status) === 0) {
+    if (Number(validation.exitCode) === 0) {
       setStatus('Self-heal passed validation');
       recordRun(panel, 'Self Heal', 'Done');
       void vscode.window.showInformationMessage(`Self-heal succeeded on attempt ${attempt}.`);
@@ -4785,7 +4873,7 @@ function normalizeCheckerLabel(raw: string): string {
 
 function collectSyntaxCheckerStats() {
   const byChecker = new Map<string, { count: number; files: Set<string> }>();
-  diagnostics.forEach((uri, list) => {
+  syntaxDiagnostics.forEach((uri, list) => {
     for (const item of list) {
       const source = normalizeCheckerLabel(String(item.source || ''));
       if (!source) continue;
@@ -4813,43 +4901,135 @@ function postSyntaxCheckerStatusToViews() {
 }
 
 async function buildDiagnosticsReport(force = false): Promise<string> {
+  const snapshot = await buildDiagnosticsSnapshot(force);
+  return formatDiagnosticsReport(snapshot);
+}
+
+type DiagnosticsSnapshot = {
+  generatedAt: string;
+  extensionVersion: string;
+  vscodeVersion: string;
+  nodeVersion: string;
+  workspace: string;
+  workspaceTrusted: boolean;
+  settings: {
+    theme: string;
+    cache: boolean;
+    redact: boolean;
+    highlight: boolean;
+    securityMode: boolean;
+    debug: boolean;
+    promptTemplate: string;
+  };
+  syntaxCheckerStatus: string;
+  provider: {
+    active: string;
+    model?: string;
+    baseUrl?: string;
+    host?: string;
+    apiKeySet: boolean;
+  };
+  localProviders: {
+    ollama: { host: string; reachable: boolean };
+    lmstudio: { host: string; reachable: boolean };
+  };
+  autoDetect: {
+    ran: boolean;
+    time?: string;
+    items: Array<{ id: string; host: string; ok: boolean }>;
+  };
+  providerHealth: {
+    enabled: boolean;
+    report: string;
+  };
+};
+
+async function buildDiagnosticsSnapshot(force = false): Promise<DiagnosticsSnapshot> {
   const cfg = resolveProviderConfig(buildEngineOptions());
   const settings = vscode.workspace.getConfiguration('errpilot');
-  const lines: string[] = [];
-  lines.push(`Extension: ${extensionContext?.extension?.packageJSON?.version || 'unknown'}`);
-  lines.push(`VS Code: ${vscode.version}`);
-  lines.push(`Node: ${process.version}`);
-  lines.push(`Workspace: ${getWorkspaceRoot() || 'No folder opened'}`);
-  lines.push(`Workspace trust: ${vscode.workspace.isTrusted ? 'trusted' : 'untrusted'}`);
-  lines.push('');
-  lines.push('Settings:');
-  lines.push(`- Theme: ${settings.get<string>('theme') || 'neon'}`);
-  lines.push(`- Cache: ${settings.get<boolean>('cache', true) ? 'on' : 'off'}`);
-  lines.push(`- Redact: ${settings.get<boolean>('redact', true) ? 'on' : 'off'}`);
-  lines.push(`- Highlight: ${settings.get<boolean>('highlight', true) ? 'on' : 'off'}`);
-  lines.push(`- Security mode: ${settings.get<boolean>('security', false) ? 'on' : 'off'}`);
-  lines.push(`- Debug: ${settings.get<boolean>('debug', false) ? 'on' : 'off'}`);
-  lines.push(`- Prompt template: ${settings.get<string>('prompt', '') || 'none'}`);
-  lines.push(`- ${buildSyntaxCheckerStatusLine()}`);
-  lines.push('');
-  lines.push(`Active provider: ${cfg.provider}`);
-  if (cfg.model) lines.push(`Model: ${cfg.model}`);
-  if (cfg.baseUrl) lines.push(`Base URL: ${cfg.baseUrl}`);
-  if (cfg.host) lines.push(`Host: ${cfg.host}`);
-  lines.push(`API key: ${cfg.apiKey ? 'set' : 'missing'}`);
-  lines.push('');
-  lines.push('Local providers:');
   const ollamaHost = getConfig('ollamaHost') || 'http://localhost:11434';
   const lmstudioHost = getConfig('lmstudioHost') || 'http://localhost:1234';
-  const ollama = await isOllamaAvailable(ollamaHost);
-  const lmstudio = await isLmStudioAvailable(lmstudioHost);
-  lines.push(`- Ollama (${ollamaHost}): ${ollama ? 'reachable' : 'not reachable'}`);
-  lines.push(`- LM Studio (${lmstudioHost}): ${lmstudio ? 'reachable' : 'not reachable'}`);
+  const [ollama, lmstudio] = await Promise.all([
+    isOllamaAvailable(ollamaHost),
+    isLmStudioAvailable(lmstudioHost),
+  ]);
+  const healthEnabled = Boolean(force || cfg.provider);
+  const doctor = healthEnabled ? await runProviderDoctor() : 'Skipped (no active provider selected).';
+  return {
+    generatedAt: new Date().toISOString(),
+    extensionVersion: extensionContext?.extension?.packageJSON?.version || 'unknown',
+    vscodeVersion: vscode.version,
+    nodeVersion: process.version,
+    workspace: getWorkspaceRoot() || 'No folder opened',
+    workspaceTrusted: vscode.workspace.isTrusted,
+    settings: {
+      theme: settings.get<string>('theme') || 'neon',
+      cache: settings.get<boolean>('cache', true),
+      redact: settings.get<boolean>('redact', true),
+      highlight: settings.get<boolean>('highlight', true),
+      securityMode: settings.get<boolean>('security', false),
+      debug: settings.get<boolean>('debug', false),
+      promptTemplate: settings.get<string>('prompt', '') || 'none',
+    },
+    syntaxCheckerStatus: buildSyntaxCheckerStatusLine(),
+    provider: {
+      active: cfg.provider,
+      model: cfg.model || undefined,
+      baseUrl: cfg.baseUrl || undefined,
+      host: cfg.host || undefined,
+      apiKeySet: Boolean(cfg.apiKey),
+    },
+    localProviders: {
+      ollama: { host: ollamaHost, reachable: ollama },
+      lmstudio: { host: lmstudioHost, reachable: lmstudio },
+    },
+    autoDetect: {
+      ran: Boolean(lastAutoDetectSnapshot),
+      time: lastAutoDetectSnapshot ? new Date(lastAutoDetectSnapshot.ts).toLocaleString() : undefined,
+      items: lastAutoDetectSnapshot
+        ? lastAutoDetectSnapshot.items.map((item) => ({ id: item.id, host: item.host, ok: item.ok }))
+        : [],
+    },
+    providerHealth: {
+      enabled: healthEnabled,
+      report: doctor,
+    },
+  };
+}
+
+function formatDiagnosticsReport(snapshot: DiagnosticsSnapshot): string {
+  const lines: string[] = [];
+  lines.push(`Extension: ${snapshot.extensionVersion}`);
+  lines.push(`VS Code: ${snapshot.vscodeVersion}`);
+  lines.push(`Node: ${snapshot.nodeVersion}`);
+  lines.push(`Workspace: ${snapshot.workspace}`);
+  lines.push(`Workspace trust: ${snapshot.workspaceTrusted ? 'trusted' : 'untrusted'}`);
+  lines.push(`Generated at: ${snapshot.generatedAt}`);
+  lines.push('');
+  lines.push('Settings:');
+  lines.push(`- Theme: ${snapshot.settings.theme}`);
+  lines.push(`- Cache: ${snapshot.settings.cache ? 'on' : 'off'}`);
+  lines.push(`- Redact: ${snapshot.settings.redact ? 'on' : 'off'}`);
+  lines.push(`- Highlight: ${snapshot.settings.highlight ? 'on' : 'off'}`);
+  lines.push(`- Security mode: ${snapshot.settings.securityMode ? 'on' : 'off'}`);
+  lines.push(`- Debug: ${snapshot.settings.debug ? 'on' : 'off'}`);
+  lines.push(`- Prompt template: ${snapshot.settings.promptTemplate}`);
+  lines.push(`- ${snapshot.syntaxCheckerStatus}`);
+  lines.push('');
+  lines.push(`Active provider: ${snapshot.provider.active}`);
+  if (snapshot.provider.model) lines.push(`Model: ${snapshot.provider.model}`);
+  if (snapshot.provider.baseUrl) lines.push(`Base URL: ${snapshot.provider.baseUrl}`);
+  if (snapshot.provider.host) lines.push(`Host: ${snapshot.provider.host}`);
+  lines.push(`API key: ${snapshot.provider.apiKeySet ? 'set' : 'missing'}`);
+  lines.push('');
+  lines.push('Local providers:');
+  lines.push(`- Ollama (${snapshot.localProviders.ollama.host}): ${snapshot.localProviders.ollama.reachable ? 'reachable' : 'not reachable'}`);
+  lines.push(`- LM Studio (${snapshot.localProviders.lmstudio.host}): ${snapshot.localProviders.lmstudio.reachable ? 'reachable' : 'not reachable'}`);
   lines.push('');
   lines.push('Auto-detect (last run):');
-  if (lastAutoDetectSnapshot) {
-    lines.push(`- Time: ${new Date(lastAutoDetectSnapshot.ts).toLocaleString()}`);
-    lastAutoDetectSnapshot.items.forEach((item) => {
+  if (snapshot.autoDetect.ran) {
+    lines.push(`- Time: ${snapshot.autoDetect.time}`);
+    snapshot.autoDetect.items.forEach((item) => {
       lines.push(`- ${item.id} (${item.host}): ${item.ok ? 'reachable' : 'not reachable'}`);
     });
   } else {
@@ -4857,16 +5037,84 @@ async function buildDiagnosticsReport(force = false): Promise<string> {
   }
   lines.push('');
   lines.push('Provider health:');
-  if (force || cfg.provider) {
-    const doctor = await runProviderDoctor();
-    lines.push(doctor);
-  }
+  lines.push(snapshot.providerHealth.report);
   return lines.join('\n');
+}
+
+function diagnosticsSnapshotToJson(snapshot: DiagnosticsSnapshot) {
+  return {
+    generatedAt: snapshot.generatedAt,
+    extension: snapshot.extensionVersion,
+    vscode: snapshot.vscodeVersion,
+    node: snapshot.nodeVersion,
+    workspace: snapshot.workspace,
+    workspaceTrust: snapshot.workspaceTrusted ? 'trusted' : 'untrusted',
+    settings: snapshot.settings,
+    syntaxCheckerStatus: snapshot.syntaxCheckerStatus,
+    provider: snapshot.provider,
+    localProviders: snapshot.localProviders,
+    autoDetect: snapshot.autoDetect,
+    providerHealth: snapshot.providerHealth,
+    report: formatDiagnosticsReport(snapshot),
+  };
+}
+
+function flattenForDiagnostics(value: any, prefix = ''): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (value === null || value === undefined) {
+    if (prefix) out[prefix] = '';
+    return out;
+  }
+  if (Array.isArray(value)) {
+    if (!value.length) {
+      if (prefix) out[prefix] = '[]';
+      return out;
+    }
+    value.forEach((item, idx) => {
+      Object.assign(out, flattenForDiagnostics(item, prefix ? `${prefix}.${idx}` : String(idx)));
+    });
+    return out;
+  }
+  if (typeof value === 'object') {
+    const entries = Object.entries(value);
+    if (!entries.length && prefix) {
+      out[prefix] = '{}';
+      return out;
+    }
+    for (const [key, item] of entries) {
+      const next = prefix ? `${prefix}.${key}` : key;
+      Object.assign(out, flattenForDiagnostics(item, next));
+    }
+    return out;
+  }
+  if (prefix) out[prefix] = String(value);
+  return out;
+}
+
+function quoteCsv(value: string): string {
+  const escaped = String(value || '').replace(/"/g, '""');
+  return `"${escaped}"`;
+}
+
+function diagnosticsJsonToCsv(data: Record<string, any>) {
+  const flat = flattenForDiagnostics(data);
+  const rows = Object.keys(flat)
+    .sort((a, b) => a.localeCompare(b))
+    .map((key) => `${quoteCsv(key)},${quoteCsv(flat[key])}`);
+  return `key,value\n${rows.join('\n')}`;
+}
+
+function diagnosticsJsonToJsonl(data: Record<string, any>) {
+  const flat = flattenForDiagnostics(data);
+  return Object.keys(flat)
+    .sort((a, b) => a.localeCompare(b))
+    .map((key) => JSON.stringify({ key, value: flat[key] }))
+    .join('\n');
 }
 
 async function exportDiagnostics(format: string) {
   try {
-    const report = await buildDiagnosticsReport(true);
+    const snapshot = await buildDiagnosticsSnapshot(true);
     const now = new Date();
     const defaultUri = vscode.Uri.file(`errpilot-diagnostics-${now.getTime()}.${format === 'csv' ? 'csv' : 'json'}`);
     const uri = await vscode.window.showSaveDialog({
@@ -4874,7 +5122,8 @@ async function exportDiagnostics(format: string) {
       filters: format === 'csv' ? { 'CSV': ['csv'] } : { 'JSON': ['json'] },
     });
     if (!uri) return;
-    const payload = format === 'csv' ? diagnosticsToCsv(report) : JSON.stringify(diagnosticsToJson(report), null, 2);
+    const json = diagnosticsSnapshotToJson(snapshot);
+    const payload = format === 'csv' ? diagnosticsJsonToCsv(json) : JSON.stringify(json, null, 2);
     await vscode.workspace.fs.writeFile(uri, Buffer.from(payload, 'utf8'));
     void vscode.window.showInformationMessage(`Diagnostics exported to ${uri.fsPath}`);
     diagnosticsProvider?.postMessage({ type: 'diagnostics:exported', path: uri.fsPath });
@@ -4886,8 +5135,8 @@ async function exportDiagnostics(format: string) {
 
 async function copyDiagnosticsJson() {
   try {
-    const report = await buildDiagnosticsReport(true);
-    const json = JSON.stringify(diagnosticsToJson(report), null, 2);
+    const snapshot = await buildDiagnosticsSnapshot(true);
+    const json = JSON.stringify(diagnosticsSnapshotToJson(snapshot), null, 2);
     await vscode.env.clipboard.writeText(json);
     void vscode.window.showInformationMessage('Diagnostics JSON copied to clipboard.');
   } catch (err: any) {
@@ -4897,8 +5146,8 @@ async function copyDiagnosticsJson() {
 
 async function copyDiagnosticsCsv() {
   try {
-    const report = await buildDiagnosticsReport(true);
-    const csv = diagnosticsToCsv(report);
+    const snapshot = await buildDiagnosticsSnapshot(true);
+    const csv = diagnosticsJsonToCsv(diagnosticsSnapshotToJson(snapshot));
     await vscode.env.clipboard.writeText(csv);
     void vscode.window.showInformationMessage('Diagnostics CSV copied to clipboard.');
   } catch (err: any) {
@@ -4908,8 +5157,8 @@ async function copyDiagnosticsCsv() {
 
 async function copyDiagnosticsJsonl() {
   try {
-    const report = await buildDiagnosticsReport(true);
-    const jsonl = diagnosticsToJsonl(report);
+    const snapshot = await buildDiagnosticsSnapshot(true);
+    const jsonl = diagnosticsJsonToJsonl(diagnosticsSnapshotToJson(snapshot));
     await vscode.env.clipboard.writeText(jsonl);
     void vscode.window.showInformationMessage('Diagnostics JSONL copied to clipboard.');
   } catch (err: any) {
@@ -4917,36 +5166,6 @@ async function copyDiagnosticsJsonl() {
   }
 }
 
-function diagnosticsToJson(report: string) {
-  const lines = report.split('\n');
-  const obj: Record<string, any> = { raw: report };
-  for (const line of lines) {
-    if (line.startsWith('Extension:')) obj.extension = line.replace('Extension:', '').trim();
-    if (line.startsWith('VS Code:')) obj.vscode = line.replace('VS Code:', '').trim();
-    if (line.startsWith('Node:')) obj.node = line.replace('Node:', '').trim();
-    if (line.startsWith('Workspace:')) obj.workspace = line.replace('Workspace:', '').trim();
-    if (line.startsWith('Workspace trust:')) obj.workspaceTrust = line.replace('Workspace trust:', '').trim();
-    if (line.startsWith('Active provider:')) obj.provider = line.replace('Active provider:', '').trim();
-    if (line.startsWith('Model:')) obj.model = line.replace('Model:', '').trim();
-    if (line.startsWith('Base URL:')) obj.baseUrl = line.replace('Base URL:', '').trim();
-    if (line.startsWith('Host:')) obj.host = line.replace('Host:', '').trim();
-    if (line.startsWith('API key:')) obj.apiKey = line.replace('API key:', '').trim();
-  }
-  return obj;
-}
-
-function diagnosticsToCsv(report: string) {
-  const data = diagnosticsToJson(report);
-  const rows = Object.keys(data).map((key) => `${key},${String(data[key]).replace(/\\n/g, ' ')}`);
-  return `key,value\n${rows.join('\n')}`;
-}
-
-function diagnosticsToJsonl(report: string) {
-  const data = diagnosticsToJson(report);
-  return Object.keys(data)
-    .map((key) => JSON.stringify({ key, value: data[key] }))
-    .join('\n');
-}
 
 async function runQuickstartSample(cwd?: string): Promise<string> {
   const sample = `Traceback (most recent call last):\n  File \"app.py\", line 2, in <module>\n    print(\"age: \" + 42)\nTypeError: can only concatenate str (not \"int\") to str`;
@@ -5091,7 +5310,11 @@ function getFileStats(filePath: string): { sizeBytes: number; language: string }
 
 function publishPolicyDiagnostics(policy: any, baseDir?: string) {
   const violations = Array.isArray(policy?.violations) ? policy.violations : [];
-  if (!violations.length) return;
+  policyDiagnostics.clear();
+  if (!violations.length) {
+    postSyntaxCheckerStatusToViews();
+    return;
+  }
   const grouped = new Map<string, vscode.Diagnostic[]>();
   for (const violation of violations) {
     const filePath = String(violation.filePath || '');
@@ -5110,7 +5333,7 @@ function publishPolicyDiagnostics(policy: any, baseDir?: string) {
     grouped.set(abs, list);
   }
   for (const [abs, list] of grouped.entries()) {
-    diagnostics.set(vscode.Uri.file(abs), list);
+    policyDiagnostics.set(vscode.Uri.file(abs), list);
   }
   postSyntaxCheckerStatusToViews();
 }
@@ -5143,7 +5366,8 @@ export function activate(context: vscode.ExtensionContext) {
   extensionContext = context;
   outputChannel = vscode.window.createOutputChannel('ErrPilot');
   context.subscriptions.push(outputChannel);
-  context.subscriptions.push(diagnostics);
+  context.subscriptions.push(syntaxDiagnostics);
+  context.subscriptions.push(policyDiagnostics);
   context.subscriptions.push({
     dispose: () => {
       for (const timer of syntaxScanTimers.values()) clearTimeout(timer);
@@ -5216,7 +5440,8 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.workspace.onDidChangeTextDocument((event) => scanForErrors(event.document)),
       vscode.workspace.onDidCloseTextDocument((document) => {
         clearSyntaxScanState(document.uri);
-        diagnostics.delete(document.uri);
+        syntaxDiagnostics.delete(document.uri);
+        policyDiagnostics.delete(document.uri);
         postSyntaxCheckerStatusToViews();
       })
     );
@@ -5580,7 +5805,6 @@ export function activate(context: vscode.ExtensionContext) {
         const diff = extractDiff(result.raw);
         const baseDir = getRunCwd(filePath);
         lastDiff = diff ? { text: diff, baseDir } : null;
-        lastDiff = diff ? { text: diff, baseDir: getRunCwd(filePath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
@@ -5622,7 +5846,6 @@ export function activate(context: vscode.ExtensionContext) {
         const diff = extractDiff(result.raw);
         const baseDir = getRunCwd(uri.fsPath);
         lastDiff = diff ? { text: diff, baseDir } : null;
-        lastDiff = diff ? { text: diff, baseDir: getRunCwd(uri.fsPath) } : null;
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
