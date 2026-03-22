@@ -29,6 +29,7 @@ from .fix import build_fix_context
 from .formatter import render_output, render_error, format_response, parse_structured_response, get_theme, render_banner, get_available_themes, THEMES, format_debug
 from .ci import extract_location, build_annotation, resolve_ci_adapter, detect_ci_runtime, build_ci_runtime_status_line
 from .metrics import get_provider_metrics, get_observability_metrics, clear_metrics
+from .confidence_calibration import get_confidence_observability, clear_confidence_history, record_fix_outcome
 from .diff_intel import build_diff_intelligence, format_diff_intelligence_report
 from . import __version__
 from .providers import (
@@ -197,6 +198,7 @@ def render_root_help() -> None:
         ("eval", "Run regression bench over golden corpus"),
         ("diff-intel [diff_file]", "Analyze a unified diff for risk hotspots and hunk-level intelligence"),
         ("metrics", "Show local provider/cache observability metrics"),
+        ("confidence", "Inspect and manage confidence calibration history"),
         ("config", "Manage ErrPilot configuration"),
         ("mcp", "Manage MCP server adapters and probing"),
         ("providers", "List and inspect supported providers"),
@@ -314,6 +316,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "eval/report": "List or load persisted eval reports",
     "diff-intel": "Analyze a unified diff for risk hotspots and hunk-level intelligence",
     "metrics": "Show local provider/cache observability metrics",
+    "confidence": "Inspect and manage confidence calibration history",
     "config": "Manage ErrPilot configuration",
     "mcp": "Manage MCP server adapters and probing",
     "mcp/list": "List active MCP runtime servers",
@@ -376,6 +379,7 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "base_url": "Override API base URL for selected provider",
     "security": "Focus on defensive security hardening",
     "quickstart_flag": "Run self-diagnostic and sample analysis",
+    "no_calibrate_confidence": "Disable historical confidence calibration",
     "context": "Extra file(s) or project root for context",
     "prompt": "Force a prompt template name",
     "log": "Error log file path",
@@ -1379,6 +1383,7 @@ def analyze(
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
+    no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
@@ -1447,6 +1452,7 @@ def analyze(
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
             "rag_env": rag_env,
+            "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
             "memory": memory,
@@ -2009,6 +2015,7 @@ def fix(
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
+    no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
@@ -2250,6 +2257,7 @@ def fix(
                 "rag_top_k": rag_top_k,
                 "rag_max_chars": rag_max_chars,
                 "rag_env": rag_env,
+                "calibrate_confidence": not no_calibrate_confidence,
                 "skills": skills,
                 "skills_env": skills_env,
                 "memory": memory,
@@ -2330,9 +2338,19 @@ def fix(
                 typer.echo("Skipping tests: --validate/--test requires --apply or --auto-apply-safe.")
             else:
                 res = subprocess.run(effective_test, shell=True)
-                if res.returncode != 0:
-                    validation_ok = False
-                if res.returncode != 0 and effective_apply_rollback:
+                validation_ok = res.returncode == 0
+                command_label = "self-heal" if str(tag or "").startswith("self-heal") else str(tag or "fix")
+                record_fix_outcome({
+                    "command": command_label,
+                    "language": str(result.get("meta", {}).get("language") or "unknown"),
+                    "provider": str(result.get("meta", {}).get("provider") or "unknown"),
+                    "model": str(result.get("meta", {}).get("model") or "unknown"),
+                    "success": validation_ok,
+                    "score": result.get("meta", {}).get("analysisConfidence", {}).get("score"),
+                    "level": str(result.get("meta", {}).get("analysisConfidence", {}).get("level") or ""),
+                    "source": "validate",
+                })
+                if not validation_ok and effective_apply_rollback:
                     if rollback_state:
                         restore_snapshot(rollback_state, unstage=bool(apply_stage))
                     typer.echo("Tests failed; changes rolled back.")
@@ -2416,6 +2434,7 @@ def fix_pwd(
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
+    no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
@@ -2486,6 +2505,7 @@ def fix_pwd(
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
             "rag_env": rag_env,
+            "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
             "memory": memory,
@@ -2553,6 +2573,7 @@ def fix_project(
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
+    no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
@@ -2623,6 +2644,7 @@ def fix_project(
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
             "rag_env": rag_env,
+            "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
             "memory": memory,
@@ -2702,7 +2724,18 @@ def fix_project(
                 typer.echo("Skipping tests: --test requires --apply.")
             else:
                 res = subprocess.run(test, shell=True)
-                if res.returncode != 0 and apply_rollback:
+                success = res.returncode == 0
+                record_fix_outcome({
+                    "command": "fix project",
+                    "language": str(result.get("meta", {}).get("language") or "unknown"),
+                    "provider": str(result.get("meta", {}).get("provider") or "unknown"),
+                    "model": str(result.get("meta", {}).get("model") or "unknown"),
+                    "success": success,
+                    "score": result.get("meta", {}).get("analysisConfidence", {}).get("score"),
+                    "level": str(result.get("meta", {}).get("analysisConfidence", {}).get("level") or ""),
+                    "source": "validate",
+                })
+                if not success and apply_rollback:
                     restore_snapshot(rollback_state, unstage=bool(apply_stage))
                     typer.echo("Tests failed; changes rolled back.")
 
@@ -2730,6 +2763,7 @@ def run(
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
+    no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
@@ -2799,6 +2833,7 @@ def run(
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
             "rag_env": rag_env,
+            "calibrate_confidence": not no_calibrate_confidence,
             "skills": skills,
             "skills_env": skills_env,
             "memory": memory,
@@ -4498,6 +4533,7 @@ def attach(
     autopatch_max_lines: Optional[int] = typer.Option(None, "--autopatch-max-lines"),
     autopatch_max_attempts: Optional[int] = typer.Option(None, "--autopatch-max-attempts"),
     autopatch_min_confidence: Optional[float] = typer.Option(None, "--autopatch-min-confidence"),
+    no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     group: str = typer.Option("root-cause", "--group"),
     provider: Optional[str] = typer.Option(None, "--provider", "-p"),
     model: Optional[str] = typer.Option(None, "--model", "-m"),
@@ -4589,6 +4625,7 @@ def attach(
                                 "model": model,
                                 "api_key": api_key,
                                 "base_url": base_url,
+                                "calibrate_confidence": not no_calibrate_confidence,
                                 "no_spinner": True,
                             })
                             sections = parse_structured_response(str(analysis.get("raw") or ""))
@@ -4622,6 +4659,7 @@ def attach(
                             "model": model,
                             "api_key": api_key,
                             "base_url": base_url,
+                            "calibrate_confidence": not no_calibrate_confidence,
                             "no_spinner": True,
                         })
                         confidence_score = fix_result.get("meta", {}).get("analysisConfidence", {}).get("score")
@@ -4648,6 +4686,17 @@ def attach(
                                 typer.echo(f"✓ Autopatch applied for {key}: {guarded.get('message')}")
                             else:
                                 typer.echo(f"Autopatch skipped for {key}: {guarded.get('message')}")
+                        if guarded.get("ok"):
+                            record_fix_outcome({
+                                "command": "attach",
+                                "language": str(fix_result.get("meta", {}).get("language") or detect_language(str(event.get("block") or "")).get("language") or "unknown"),
+                                "provider": str(fix_result.get("meta", {}).get("provider") or (provider or "") or "unknown"),
+                                "model": str(fix_result.get("meta", {}).get("model") or (model or "") or "unknown"),
+                                "success": True,
+                                "score": fix_result.get("meta", {}).get("analysisConfidence", {}).get("score"),
+                                "level": str(fix_result.get("meta", {}).get("analysisConfidence", {}).get("level") or ""),
+                                "source": "autopatch",
+                            })
                     except Exception as err:
                         if not json_out:
                             typer.echo(f"Autopatch analysis failed for {key}: {err}")
@@ -4778,6 +4827,7 @@ def explain(
     simple: bool = typer.Option(False, "--simple"),
     ai: bool = typer.Option(False, "--ai"),
     why_confidence: bool = typer.Option(False, "--why-confidence"),
+    no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     provider: Optional[str] = typer.Option(None, "--provider", "-p"),
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
@@ -4816,6 +4866,7 @@ def explain(
             "highlight": not no_highlight,
             "compact": compact,
             "no_spinner": True,
+            "calibrate_confidence": not no_calibrate_confidence,
             "debug": False,
             "security": False,
         })
@@ -4862,6 +4913,7 @@ def incident(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
     mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
@@ -4896,6 +4948,7 @@ def incident(
         "model": model,
         "api_key": api_key,
         "base_url": base_url,
+        "calibrate_confidence": not no_calibrate_confidence,
         "extra_context": prompt,
         "mcp": mcp,
         "mcp_timeout_ms": mcp_timeout_ms,
@@ -5041,6 +5094,7 @@ def patch_preview(
         "model": model,
         "api_key": api_key,
         "base_url": base_url,
+        "calibrate_confidence": not no_calibrate_confidence,
         "no_spinner": True,
     })
     raw = str(result.get("raw") or "")
@@ -5527,6 +5581,98 @@ def metrics(
         typer.echo("Metrics cleared.")
 
 
+@app.command()
+def confidence(
+    section: str = typer.Option("all", "--section", help="Section: all, summary, providers, models, languages, commands, recent, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent events to include."),
+    provider: str = typer.Option("", "--provider", help="Filter by provider (exact)."),
+    model: str = typer.Option("", "--model", help="Filter by model (exact)."),
+    language: str = typer.Option("", "--language", help="Filter by language (exact)."),
+    command: str = typer.Option("", "--command", help="Filter by command (exact)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear confidence history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "providers", "models", "languages", "commands", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_confidence_history()
+    payload = get_confidence_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        provider=str(provider or ""),
+        model=str(model or ""),
+        language=str(language or ""),
+        command=str(command or ""),
+    )
+    if json_out:
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "summary": payload.get("summary"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "providers":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byProvider": payload.get("byProvider"), "topProviders": payload.get("topProviders"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "models":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byModel": payload.get("byModel"), "topModels": payload.get("topModels"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "languages":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byLanguage": payload.get("byLanguage"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "commands":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byCommand": payload.get("byCommand"), "topCommands": payload.get("topCommands"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "recent":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "recent": payload.get("recent"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "topProviders": payload.get("topProviders"), "topModels": payload.get("topModels"), "topCommands": payload.get("topCommands"), "filters": payload.get("filters")}, indent=2))
+        else:
+            typer.echo(json.dumps(payload, indent=2))
+        return
+
+    summary = payload.get("summary") or {}
+    typer.echo("\n🎯 Confidence Calibration")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: confidence history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Runs: {summary.get('total', 0)} • success: {int(round(float(summary.get('successRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Providers: {summary.get('providers', 0)} • Models: {summary.get('models', 0)} • Languages: {summary.get('languages', 0)} • Commands: {summary.get('commands', 0)}"
+        )
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Providers")
+        top_providers = payload.get("topProviders") or []
+        if not top_providers:
+            typer.echo("- none")
+        for idx, item in enumerate(top_providers, start=1):
+            typer.echo(f"{idx}. {item.get('name')} • runs {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}%")
+        typer.echo("\nTop Models")
+        top_models = payload.get("topModels") or []
+        if not top_models:
+            typer.echo("- none")
+        for idx, item in enumerate(top_models, start=1):
+            typer.echo(f"{idx}. {item.get('name')} • runs {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}%")
+        typer.echo("\nTop Commands")
+        top_commands = payload.get("topCommands") or []
+        if not top_commands:
+            typer.echo("- none")
+        for idx, item in enumerate(top_commands, start=1):
+            typer.echo(f"{idx}. {item.get('name')} • runs {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}%")
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Runs")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, event in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            score = event.get("score")
+            score_text = f" score={float(score):.2f}" if isinstance(score, (int, float)) else ""
+            level = str(event.get("level") or "").strip()
+            level_text = f" {level}" if level else ""
+            typer.echo(
+                f"{idx}. [{'ok' if event.get('success') else 'fail'}] {event.get('command')}/{event.get('language')} {event.get('provider')}:{event.get('model')}{level_text}{score_text} @ {ts}"
+            )
+    typer.echo("")
+
+
 @app.callback(
     invoke_without_command=True,
     context_settings={"allow_extra_args": True},
@@ -5554,6 +5700,7 @@ def main(
     mcp_max_calls: int = typer.Option(3, "--mcp-max-calls"),
     mcp_env: str = typer.Option("auto", "--mcp-env"),
     mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
+    no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     memory: bool = typer.Option(True, "--memory/--no-memory"),
     memory_top_k: int = typer.Option(5, "--memory-top-k"),
     memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
@@ -5600,6 +5747,7 @@ def main(
                 mcp_max_calls=mcp_max_calls,
                 mcp_env=mcp_env,
                 mcp_custom_paths=mcp_custom_paths,
+                no_calibrate_confidence=no_calibrate_confidence,
                 memory=memory,
                 memory_top_k=memory_top_k,
                 memory_max_chars=memory_max_chars,

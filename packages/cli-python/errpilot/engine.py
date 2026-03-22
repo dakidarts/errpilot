@@ -6,6 +6,7 @@ from typing import Any, Dict
 
 from .cache import build_cache_key, get_cached_response, set_cached_response
 from .confidence import estimate_confidence, build_search_suggestion
+from .confidence_calibration import calibrate_confidence
 from .config import get_config
 from .detector import detect_language
 from .formatter import parse_structured_response
@@ -311,7 +312,17 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         stats["syntaxTargetFile"] = syntax_diagnostics.get("file_path")
 
     confidence = estimate_confidence(text)
-    search_suggestion = build_search_suggestion(trimmed, detection) if confidence["level"] == "low" else None
+    calibrate_enabled = options.get("calibrate_confidence")
+    if calibrate_enabled is None:
+        calibrate_enabled = bool(get_config("confidence_calibrate"))
+    calibrated_confidence = confidence if not calibrate_enabled else calibrate_confidence(
+        confidence,
+        language=str(detection.get("language") or "unknown"),
+        provider=str(cfg.get("provider") or "unknown"),
+        model=str(cfg.get("model") or "unknown"),
+        command="analyze",
+    )
+    search_suggestion = build_search_suggestion(trimmed, detection) if calibrated_confidence["level"] == "low" else None
 
     meta = {
         "provider": cfg["provider"],
@@ -324,7 +335,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "redactedCount": redacted_count,
         "promptVersion": PROMPT_VERSION,
         "stats": stats,
-        "analysisConfidence": confidence,
+        "analysisConfidence": calibrated_confidence,
         "searchSuggestion": search_suggestion,
         "ragCitations": rag_context.get("citations") or [],
         "rag": {
@@ -392,7 +403,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "language": detection["language"],
         "provider": cfg["provider"],
         "model": cfg["model"],
-        "confidence": confidence["level"],
+        "confidence": calibrated_confidence["level"],
         "cached": cached,
     })
     record_command_metric("analyze", cfg["provider"], cfg["model"], bool(cached), (time.time() - started_at) * 1000)
@@ -513,6 +524,19 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     if syntax_diagnostics.get("file_path"):
         stats["syntaxTargetFile"] = syntax_diagnostics.get("file_path")
 
+    confidence = estimate_confidence(text)
+    calibrate_enabled = options.get("calibrate_confidence")
+    if calibrate_enabled is None:
+        calibrate_enabled = bool(get_config("confidence_calibrate"))
+    calibrated_confidence = confidence if not calibrate_enabled else calibrate_confidence(
+        confidence,
+        language=str(detection.get("language") or "unknown"),
+        provider=str(cfg.get("provider") or "unknown"),
+        model=str(cfg.get("model") or "unknown"),
+        command="fix",
+    )
+    search_suggestion = build_search_suggestion(trimmed, detection) if calibrated_confidence["level"] == "low" else None
+
     meta = {
         "provider": cfg["provider"],
         "model": cfg["model"],
@@ -522,6 +546,8 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "cached": cached,
         "promptVersion": FIX_PROMPT_VERSION,
         "stats": stats,
+        "analysisConfidence": calibrated_confidence,
+        "searchSuggestion": search_suggestion,
         "ragCitations": rag_context.get("citations") or [],
         "rag": {
             "enabled": bool(rag_enabled),
@@ -586,6 +612,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "language": detection["language"],
         "provider": cfg["provider"],
         "model": cfg["model"],
+        "confidence": calibrated_confidence["level"],
         "cached": cached,
     })
     record_command_metric("fix", cfg["provider"], cfg["model"], bool(cached), (time.time() - started_at) * 1000)

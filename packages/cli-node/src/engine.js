@@ -260,6 +260,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         language: detection.language,
         provider: providerConfig.provider,
         model: providerConfig.model,
+        command: 'analyze',
       });
     const searchSuggestion = calibratedConfidence.level === 'low'
       ? buildSearchSuggestion(trimmed, detection)
@@ -562,6 +563,18 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     stats.syntaxCheckerStatus = syntaxDiagnostics.checkerStatus;
     stats.syntaxIssueCount = Array.isArray(syntaxDiagnostics.issues) ? syntaxDiagnostics.issues.length : 0;
     if (syntaxDiagnostics.filePath) stats.syntaxTargetFile = syntaxDiagnostics.filePath;
+    const confidence = estimateConfidence(normalized.text);
+    const calibratedConfidence = (options.calibrateConfidence ?? getConfig('confidenceCalibrate')) === false
+      ? confidence
+      : calibrateConfidence(confidence, {
+        language: detection.language,
+        provider: providerConfig.provider,
+        model: providerConfig.model,
+        command: 'fix',
+      });
+    const searchSuggestion = calibratedConfidence.level === 'low'
+      ? buildSearchSuggestion(trimmed, detection)
+      : null;
     const formatted = formatFixResponse(normalized.text, {
       compact: options.compact,
       highlight: options.highlight,
@@ -584,6 +597,8 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       promptVersion: FIX_PROMPT_VERSION,
       timestamp: new Date().toISOString(),
       stats,
+      analysisConfidence: calibratedConfidence,
+      searchSuggestion,
       ragCitations: ragContext.citations || [],
       rag: {
         enabled: ragEnabled,
@@ -645,6 +660,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       language: detection.language,
       provider: providerConfig.provider,
       model: providerConfig.model,
+      confidence: calibratedConfidence.level,
       cached,
     });
     recordCommandMetric({

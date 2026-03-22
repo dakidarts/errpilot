@@ -41,6 +41,7 @@ DEFAULTS: Dict[str, Any] = {
     "openai_compatible_model": "",
     "cache": True,
     "cache_ttl_hours": 48,
+    "confidence_calibrate": True,
     "redact": True,
     "redact_emails": False,
     "theme": "neon",

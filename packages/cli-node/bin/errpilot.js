@@ -34,7 +34,12 @@ import { buildRagIndex, queryRagIndex, getRagStats, detectRagSources } from '../
 import { getMcpServers, probeMcpServer, detectMcpSources } from '../src/mcp.js';
 import { detectSkillSources } from '../src/skills.js';
 import { probeSyntaxCheckerCommands } from '../src/syntax-checkers.js';
-import { recordFixOutcome, getConfidenceHistorySummary } from '../src/confidence-calibration.js';
+import {
+  recordFixOutcome,
+  getConfidenceHistorySummary,
+  getConfidenceObservability,
+  clearConfidenceHistory,
+} from '../src/confidence-calibration.js';
 import { runPolicyChecks } from '../src/policy.js';
 import { buildDiffIntelligence, streamDiffCommentary, formatDiffIntelligenceReport } from '../src/diff-intel.js';
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
@@ -244,6 +249,7 @@ const CURATED_HELP_DESCRIPTIONS = {
   check: 'CI guardrails: fail if critical errors remain',
   batch: 'Analyze many errors from log files and summarize',
   'diff-intel': 'Analyze a unified diff for risk hotspots and hunk-level intelligence',
+  confidence: 'Inspect and manage confidence calibration history across providers/models/commands',
   metrics: 'Show local provider/cache observability metrics',
 };
 
@@ -1719,6 +1725,7 @@ const fixCmd = program
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
   .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
   .option('--memory', 'Enable memory runtime context from team fix outcomes')
@@ -1988,6 +1995,9 @@ const fixCmd = program
               provider: result?.meta?.provider || 'unknown',
               model: result?.meta?.model || 'unknown',
               success,
+              score: Number(result?.meta?.analysisConfidence?.score),
+              level: String(result?.meta?.analysisConfidence?.level || ''),
+              source: 'validate',
             });
             if (exitCode !== 0) {
               if (options.applyRollback) {
@@ -2059,6 +2069,9 @@ const fixCmd = program
             provider: result?.meta?.provider || 'unknown',
             model: result?.meta?.model || 'unknown',
             success,
+            score: Number(result?.meta?.analysisConfidence?.score),
+            level: String(result?.meta?.analysisConfidence?.level || ''),
+            source: 'self-heal',
           });
 
           if (success) {
@@ -2214,6 +2227,7 @@ fixCmd
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
   .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
   .option('--memory', 'Enable memory runtime context from team fix outcomes')
@@ -2391,6 +2405,9 @@ fixCmd
             provider: result?.meta?.provider || 'unknown',
             model: result?.meta?.model || 'unknown',
             success,
+            score: Number(result?.meta?.analysisConfidence?.score),
+            level: String(result?.meta?.analysisConfidence?.level || ''),
+            source: 'validate',
           });
           if (exitCode !== 0) {
             if (options.applyRollback) {
@@ -2441,6 +2458,7 @@ program
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
   .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable multi-agent triage merge')
+  .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
   .option('--memory', 'Enable memory runtime context from team fix outcomes')
@@ -2469,6 +2487,7 @@ program
     if (Number.isFinite(options.ragMaxChars)) args.push('--rag-max-chars', String(options.ragMaxChars));
     if (options.ragEnv) args.push('--rag-env', String(options.ragEnv));
     if (options.multiAgent) args.push('--multi-agent');
+    if (options.calibrateConfidence === false) args.push('--no-calibrate-confidence');
     if (options.skills === false) args.push('--no-skills');
     if (options.skillsEnv) args.push('--skills-env', String(options.skillsEnv));
     if (options.memory === true) args.push('--memory');
@@ -2766,6 +2785,7 @@ program
   .option('--memory-max-chars <n>', 'Maximum memory context characters', parseInt)
   .option('--memory-env <env>', 'Memory environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable multi-agent triage')
+  .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .action(async (input, maybeInput, options) => {
     const sourceInput = input === 'from' ? maybeInput : input;
     if (!sourceInput) {
@@ -3281,6 +3301,7 @@ patchCmd
   .option('--model <model>', 'LLM model')
   .option('--api-key <key>', 'Override API key')
   .option('--base-url <url>', 'Override API base URL')
+  .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--json', 'Output JSON')
   .action(async (incidentId, options) => {
     const workspaceRoot = path.resolve(options.workspace || process.cwd());
@@ -5528,6 +5549,7 @@ program
   .option('--autopatch-max-lines <n>', 'Guardrail override for max changed lines per autopatch', parseInt)
   .option('--autopatch-max-attempts <n>', 'Override max autopatch attempts per incident fingerprint', parseInt)
   .option('--autopatch-min-confidence <n>', 'Override minimum confidence threshold (0-1) for autopatch', parseFloat)
+  .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--group <mode>', 'Display mode: none|root-cause', 'root-cause')
   .option('--json', 'Output JSON')
   .action(async (options) => {
@@ -5682,7 +5704,16 @@ program
               }
               if (guarded.ok) {
                 try {
-                  recordFixOutcome(true);
+                  recordFixOutcome({
+                    command: 'attach',
+                    language: detectLanguage(event.block || '').language || 'unknown',
+                    provider: options.provider || resolveProviderConfig(options).provider || 'unknown',
+                    model: options.model || resolveProviderConfig(options).model || 'unknown',
+                    success: true,
+                    score: Number(fixResult?.meta?.analysisConfidence?.score),
+                    level: String(fixResult?.meta?.analysisConfidence?.level || ''),
+                    source: 'autopatch',
+                  });
                   if (isTeamMemoryEnabled()) {
                     recordTeamMemory({
                       signature: event.message || event.rootCause || key,
@@ -6473,6 +6504,7 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear recorded metrics after printing')
   .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
     const raw = getObservabilityMetrics();
     let section = String(options.section || 'all').trim().toLowerCase();
     if (!['all', 'summary', 'providers', 'commands', 'top'].includes(section)) {
@@ -6533,7 +6565,7 @@ program
       commands: Object.fromEntries(commandEntries),
     };
 
-    if (options.json) {
+    if (jsonOut) {
       if (section === 'summary') console.log(JSON.stringify({ generatedAt: filtered.generatedAt, summary: filtered.summary }, null, 2));
       else if (section === 'providers') console.log(JSON.stringify({ generatedAt: filtered.generatedAt, providers: filtered.providers, topProviders: filtered.topProviders }, null, 2));
       else if (section === 'commands') console.log(JSON.stringify({ generatedAt: filtered.generatedAt, commands: filtered.commands, topCommands: filtered.topCommands }, null, 2));
@@ -6586,6 +6618,91 @@ program
       clearMetrics();
       formatSuccess('Metrics cleared.');
     }
+  });
+
+program
+  .command('confidence')
+  .description('Inspect and manage confidence calibration history')
+  .option('--section <section>', 'Section: all, summary, providers, models, languages, commands, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--provider <name>', 'Filter by provider name (exact)')
+  .option('--model <name>', 'Filter by model name (exact)')
+  .option('--language <name>', 'Filter by language (exact)')
+  .option('--command <name>', 'Filter by command (exact)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear confidence history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearConfidenceHistory();
+    }
+    const payload = getConfidenceObservability({
+      top: topN,
+      recent: recentN,
+      provider: options.provider || '',
+      model: options.model || '',
+      language: options.language || '',
+      command: options.command || '',
+    });
+
+    if (jsonOut) {
+      if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      else if (section === 'providers') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byProvider: payload.byProvider, topProviders: payload.topProviders, filters: payload.filters }, null, 2));
+      else if (section === 'models') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byModel: payload.byModel, topModels: payload.topModels, filters: payload.filters }, null, 2));
+      else if (section === 'languages') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byLanguage: payload.byLanguage, filters: payload.filters }, null, 2));
+      else if (section === 'commands') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byCommand: payload.byCommand, topCommands: payload.topCommands, filters: payload.filters }, null, 2));
+      else if (section === 'recent') console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      else if (section === 'top') console.log(JSON.stringify({ generatedAt: payload.generatedAt, topProviders: payload.topProviders, topModels: payload.topModels, topCommands: payload.topCommands, filters: payload.filters }, null, 2));
+      else console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+
+    console.log('');
+    console.log(chalk.bold.white('  🎯 Confidence Calibration'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: confidence history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(42)));
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Runs: ${payload.summary.total || 0} • success: ${Math.round((Number(payload.summary.successRate) || 0) * 100)}%`);
+      console.log(`  Providers: ${payload.summary.providers || 0} • Models: ${payload.summary.models || 0} • Languages: ${payload.summary.languages || 0} • Commands: ${payload.summary.commands || 0}`);
+    }
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Providers'));
+      if (!(payload.topProviders || []).length) console.log('  - none');
+      (payload.topProviders || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • runs ${item.total} • success ${Math.round((Number(item.successRate) || 0) * 100)}%`);
+      });
+      console.log(chalk.bold('\n  Top Models'));
+      if (!(payload.topModels || []).length) console.log('  - none');
+      (payload.topModels || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • runs ${item.total} • success ${Math.round((Number(item.successRate) || 0) * 100)}%`);
+      });
+      console.log(chalk.bold('\n  Top Commands'));
+      if (!(payload.topCommands || []).length) console.log('  - none');
+      (payload.topCommands || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • runs ${item.total} • success ${Math.round((Number(item.successRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Runs'));
+      if (!(payload.recent || []).length) {
+        console.log('  - none');
+      } else {
+        (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+          const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+          const score = Number.isFinite(event.score) ? ` score=${Number(event.score).toFixed(2)}` : '';
+          const level = event.level ? ` ${event.level}` : '';
+          console.log(`  ${idx + 1}. [${event.success ? 'ok' : 'fail'}] ${event.command}/${event.language} ${event.provider}:${event.model}${level}${score} @ ${ts}`);
+        });
+      }
+    }
+    console.log('');
   });
 
 program.on('command:*', (operands) => {
