@@ -24,6 +24,7 @@ import { buildRagContext } from './rag.js';
 import { runMultiAgentTriage } from './triage.js';
 import { buildSkillsContext } from './skills.js';
 import { buildMemoryContext } from './team-memory.js';
+import { collectSyntaxDiagnostics, buildSyntaxDiagnosticsContext } from './syntax-checkers.js';
 
 function withCacheStats(stats, cached) {
   if (!cached) return stats;
@@ -95,6 +96,15 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         if (Number.isFinite(options.languageHint.confidence)) detection.confidence = options.languageHint.confidence;
       }
     }
+    const syntaxDiagnostics = await collectSyntaxDiagnostics(redacted, {
+      cwd: process.cwd(),
+      languageHint: detection.language,
+    });
+    if (detection.language === 'unknown' && syntaxDiagnostics.language && syntaxDiagnostics.language !== 'unknown') {
+      detection.language = syntaxDiagnostics.language;
+      detection.confidence = Math.max(Number(detection.confidence || 0), 0.72);
+    }
+    const syntaxContext = buildSyntaxDiagnosticsContext(syntaxDiagnostics);
 
     if (detection.language !== 'unknown') {
       if (spinner) {
@@ -149,6 +159,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       pluginContext,
       templateContext,
       options.extraContext,
+      syntaxContext,
       skillsContext.text,
       ragContext.text,
       memoryContext.text,
@@ -239,6 +250,9 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       provider: providerConfig.provider,
       model: providerConfig.model,
     }, cached);
+    stats.syntaxCheckerStatus = syntaxDiagnostics.checkerStatus;
+    stats.syntaxIssueCount = Array.isArray(syntaxDiagnostics.issues) ? syntaxDiagnostics.issues.length : 0;
+    if (syntaxDiagnostics.filePath) stats.syntaxTargetFile = syntaxDiagnostics.filePath;
     const confidence = estimateConfidence(normalized.text);
     const calibratedConfidence = (options.calibrateConfidence ?? getConfig('confidenceCalibrate')) === false
       ? confidence
@@ -297,6 +311,15 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         sources: mcpContext.sources || [],
         calls: mcpContext.calls || [],
         errors: mcpContext.errors || [],
+      },
+      syntaxDiagnostics: {
+        handled: syntaxDiagnostics.handled,
+        reason: syntaxDiagnostics.reason,
+        language: syntaxDiagnostics.language,
+        filePath: syntaxDiagnostics.filePath,
+        checkerStatus: syntaxDiagnostics.checkerStatus,
+        issues: syntaxDiagnostics.issues || [],
+        runs: syntaxDiagnostics.runs || [],
       },
       skills: {
         enabled: skillsContext.enabled,
@@ -380,6 +403,15 @@ export async function analyzeFixDetailed(errorText, options = {}) {
 
     if (spinner) spinner.text = 'Detecting language...';
     const detection = detectLanguage(redacted);
+    const syntaxDiagnostics = await collectSyntaxDiagnostics(redacted, {
+      cwd: process.cwd(),
+      languageHint: detection.language,
+    });
+    if (detection.language === 'unknown' && syntaxDiagnostics.language && syntaxDiagnostics.language !== 'unknown') {
+      detection.language = syntaxDiagnostics.language;
+      detection.confidence = Math.max(Number(detection.confidence || 0), 0.72);
+    }
+    const syntaxContext = buildSyntaxDiagnosticsContext(syntaxDiagnostics);
     if (options.languageHint) {
       if (typeof options.languageHint === 'string') {
         detection.language = options.languageHint;
@@ -442,6 +474,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       pluginContext,
       templateContext,
       options.extraContext,
+      syntaxContext,
       skillsContext.text,
       ragContext.text,
       memoryContext.text,
@@ -526,6 +559,9 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       provider: providerConfig.provider,
       model: providerConfig.model,
     }, cached);
+    stats.syntaxCheckerStatus = syntaxDiagnostics.checkerStatus;
+    stats.syntaxIssueCount = Array.isArray(syntaxDiagnostics.issues) ? syntaxDiagnostics.issues.length : 0;
+    if (syntaxDiagnostics.filePath) stats.syntaxTargetFile = syntaxDiagnostics.filePath;
     const formatted = formatFixResponse(normalized.text, {
       compact: options.compact,
       highlight: options.highlight,
@@ -569,6 +605,15 @@ export async function analyzeFixDetailed(errorText, options = {}) {
         sources: mcpContext.sources || [],
         calls: mcpContext.calls || [],
         errors: mcpContext.errors || [],
+      },
+      syntaxDiagnostics: {
+        handled: syntaxDiagnostics.handled,
+        reason: syntaxDiagnostics.reason,
+        language: syntaxDiagnostics.language,
+        filePath: syntaxDiagnostics.filePath,
+        checkerStatus: syntaxDiagnostics.checkerStatus,
+        issues: syntaxDiagnostics.issues || [],
+        runs: syntaxDiagnostics.runs || [],
       },
       skills: {
         enabled: skillsContext.enabled,

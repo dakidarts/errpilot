@@ -33,6 +33,7 @@ import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot }
 import { buildRagIndex, queryRagIndex, getRagStats, detectRagSources } from '../src/rag.js';
 import { getMcpServers, probeMcpServer, detectMcpSources } from '../src/mcp.js';
 import { detectSkillSources } from '../src/skills.js';
+import { probeSyntaxCheckerCommands } from '../src/syntax-checkers.js';
 import { recordFixOutcome, getConfidenceHistorySummary } from '../src/confidence-calibration.js';
 import { runPolicyChecks } from '../src/policy.js';
 import { buildDiffIntelligence, streamDiffCommentary } from '../src/diff-intel.js';
@@ -416,6 +417,7 @@ async function runDiagnostics({ json = false } = {}) {
     promptCount = 0;
   }
   let providerReady = false;
+  const syntaxProbe = await probeSyntaxCheckerCommands({ timeoutMs: 1200 });
 
   if (!json) {
     console.log('');
@@ -429,6 +431,7 @@ async function runDiagnostics({ json = false } = {}) {
     console.log(`  Cache: ${all.cache ? `enabled (${all.cacheTtlHours}h)` : 'disabled'}`);
     console.log(`  Prompts: ${promptCount} templates`);
     console.log(`  Prompts dir: ${promptDir}`);
+    console.log(`  ${syntaxProbe.checkerStatus}`);
   }
 
   if (resolved.type === 'ollama') {
@@ -478,6 +481,8 @@ async function runDiagnostics({ json = false } = {}) {
       redaction: Boolean(all.redact),
       promptCount,
       promptDir,
+      syntaxCheckerStatus: syntaxProbe.checkerStatus,
+      syntaxCheckers: syntaxProbe.checkers,
     }, null, 2));
   } else {
     console.log('');
@@ -4427,7 +4432,7 @@ program
   .description('Run a quick environment and provider diagnostic')
   .option('--json', 'Output JSON')
   .action(async (options) => {
-    await runDiagnostics({ json: options.json });
+    await runDiagnostics({ json: wantsJsonOutput(options) });
   });
 
 // ─── Themes Command ─────────────────────────────────────

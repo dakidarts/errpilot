@@ -27,6 +27,7 @@ from .skills import build_skills_context
 from .rag import build_rag_context
 from .memory import build_memory_context
 from .mcp import build_mcp_context
+from .syntax_checkers import collect_syntax_diagnostics, build_syntax_diagnostics_context
 
 
 def resolve_provider_config(provider: str | None, model: str | None, base_url: str | None, api_key: str | None, allow_missing: bool = False):
@@ -202,6 +203,15 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     hint = options.get("language_hint")
     if isinstance(hint, dict) and hint.get("language"):
         detection = hint
+    syntax_diagnostics = collect_syntax_diagnostics(
+        redacted,
+        cwd=os.getcwd(),
+        language_hint=str(detection.get("language") or ""),
+    )
+    if detection.get("language") == "unknown" and str(syntax_diagnostics.get("language") or "") not in {"", "unknown"}:
+        detection["language"] = str(syntax_diagnostics.get("language") or "unknown")
+        detection["confidence"] = max(float(detection.get("confidence") or 0.0), 0.72)
+    syntax_context = build_syntax_diagnostics_context(syntax_diagnostics)
     plugin_context = run_plugin(detection["language"], redacted)
     template_context = load_prompt_templates(redacted, options.get("extra_context") or "", options.get("prompt_name"))
     skills_context = build_skills_context(
@@ -248,7 +258,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         max_calls=options.get("mcp_max_calls"),
         servers=options.get("mcp_servers"),
     )
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
     prompt = build_prompt(redacted, detection, plugin_context, combined_context)
 
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
@@ -295,6 +305,10 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     stats["request"]["retries"] = retries
     if cached:
         stats.setdefault("cache", {})["hit"] = True
+    stats["syntaxCheckerStatus"] = str(syntax_diagnostics.get("checker_status") or "Syntax checkers: none yet.")
+    stats["syntaxIssueCount"] = len(syntax_diagnostics.get("issues") or [])
+    if syntax_diagnostics.get("file_path"):
+        stats["syntaxTargetFile"] = syntax_diagnostics.get("file_path")
 
     confidence = estimate_confidence(text)
     search_suggestion = build_search_suggestion(trimmed, detection) if confidence["level"] == "low" else None
@@ -343,6 +357,15 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             "calls": mcp_context.get("calls") or [],
             "errors": mcp_context.get("errors") or [],
         },
+        "syntaxDiagnostics": {
+            "handled": syntax_diagnostics.get("handled"),
+            "reason": syntax_diagnostics.get("reason"),
+            "language": syntax_diagnostics.get("language"),
+            "filePath": syntax_diagnostics.get("file_path"),
+            "checkerStatus": syntax_diagnostics.get("checker_status"),
+            "issues": syntax_diagnostics.get("issues") or [],
+            "runs": syntax_diagnostics.get("runs") or [],
+        },
         "similarFixes": memory_context.get("matches") or [],
         "memory": {
             "enabled": memory_context.get("enabled"),
@@ -387,6 +410,15 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     hint = options.get("language_hint")
     if isinstance(hint, dict) and hint.get("language"):
         detection = hint
+    syntax_diagnostics = collect_syntax_diagnostics(
+        trimmed,
+        cwd=os.getcwd(),
+        language_hint=str(detection.get("language") or ""),
+    )
+    if detection.get("language") == "unknown" and str(syntax_diagnostics.get("language") or "") not in {"", "unknown"}:
+        detection["language"] = str(syntax_diagnostics.get("language") or "unknown")
+        detection["confidence"] = max(float(detection.get("confidence") or 0.0), 0.72)
+    syntax_context = build_syntax_diagnostics_context(syntax_diagnostics)
     plugin_context = run_plugin(detection["language"], trimmed)
     template_context = load_prompt_templates(trimmed, options.get("extra_context") or "", options.get("prompt_name"))
     skills_context = build_skills_context(
@@ -433,7 +465,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         max_calls=options.get("mcp_max_calls"),
         servers=options.get("mcp_servers"),
     )
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
     prompt = build_fix_prompt(trimmed, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
 
@@ -476,6 +508,10 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     stats["request"]["retries"] = retries
     if cached:
         stats.setdefault("cache", {})["hit"] = True
+    stats["syntaxCheckerStatus"] = str(syntax_diagnostics.get("checker_status") or "Syntax checkers: none yet.")
+    stats["syntaxIssueCount"] = len(syntax_diagnostics.get("issues") or [])
+    if syntax_diagnostics.get("file_path"):
+        stats["syntaxTargetFile"] = syntax_diagnostics.get("file_path")
 
     meta = {
         "provider": cfg["provider"],
@@ -516,6 +552,15 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
             "sources": mcp_context.get("sources") or [],
             "calls": mcp_context.get("calls") or [],
             "errors": mcp_context.get("errors") or [],
+        },
+        "syntaxDiagnostics": {
+            "handled": syntax_diagnostics.get("handled"),
+            "reason": syntax_diagnostics.get("reason"),
+            "language": syntax_diagnostics.get("language"),
+            "filePath": syntax_diagnostics.get("file_path"),
+            "checkerStatus": syntax_diagnostics.get("checker_status"),
+            "issues": syntax_diagnostics.get("issues") or [],
+            "runs": syntax_diagnostics.get("runs") or [],
         },
         "similarFixes": memory_context.get("matches") or [],
         "memory": {

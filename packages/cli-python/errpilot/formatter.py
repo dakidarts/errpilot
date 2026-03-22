@@ -151,6 +151,12 @@ def format_stats(meta: dict) -> str:
     perf = stats.get("performance")
     if perf and perf.get("tokensPerSecond"):
         parts.append(f"Speed: {perf['tokensPerSecond']:.1f} tok/s")
+    syntax_status = stats.get("syntaxCheckerStatus")
+    if isinstance(syntax_status, str) and syntax_status.strip():
+        parts.append(syntax_status.strip())
+        syntax_target = stats.get("syntaxTargetFile")
+        if isinstance(syntax_target, str) and syntax_target.strip():
+            parts.append(f"Syntax target: {syntax_target.strip()}")
     return "\n".join(parts)
 
 

@@ -79,6 +79,7 @@ from .memory import (
 from .skills import detect_skill_sources
 from .rag import build_rag_index, query_rag_index, get_rag_stats, detect_rag_sources
 from .mcp import detect_mcp_sources, get_mcp_servers, probe_mcp_server
+from .syntax_checkers import probe_syntax_checker_commands
 
 app = typer.Typer(
     add_completion=False,
@@ -2588,6 +2589,9 @@ def diagnose(json_out: bool = typer.Option(False, "--json")):
         "promptCount": prompt_count,
         "promptDir": prompt_dir,
     }
+    syntax_probe = probe_syntax_checker_commands(timeout_ms=1200)
+    payload["syntaxCheckerStatus"] = syntax_probe.get("checker_status")
+    payload["syntaxCheckers"] = syntax_probe.get("checkers") or []
     if json_out:
         typer.echo(json.dumps(payload, indent=2))
         return
@@ -2603,6 +2607,7 @@ def diagnose(json_out: bool = typer.Option(False, "--json")):
     typer.echo(f"Cache: {'enabled' if cfg.get('cache') else 'disabled'}")
     typer.echo(f"Prompts: {prompt_count} templates")
     typer.echo(f"Prompts dir: {prompt_dir}")
+    typer.echo(str(syntax_probe.get("checker_status") or "Syntax checkers: none yet."))
     typer.echo("")
 
 

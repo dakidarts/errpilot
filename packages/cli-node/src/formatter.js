@@ -398,6 +398,13 @@ function formatStatsLines(stats, palette) {
     lines.push(chalk.hex(palette.muted)(`  ⚡ Speed: ${display} tok/s`));
   }
 
+  if (typeof stats.syntaxCheckerStatus === 'string' && stats.syntaxCheckerStatus.trim()) {
+    lines.push(chalk.hex(palette.muted)(`  🔎 ${stats.syntaxCheckerStatus.trim()}`));
+    if (typeof stats.syntaxTargetFile === 'string' && stats.syntaxTargetFile.trim()) {
+      lines.push(chalk.hex(palette.muted)(`  📄 Syntax target: ${stats.syntaxTargetFile.trim()}`));
+    }
+  }
+
   return lines;
 }
 
