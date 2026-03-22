@@ -26,6 +26,7 @@ from .provider_contract import validate_and_normalize_provider_response
 from .skills import build_skills_context
 from .rag import build_rag_context
 from .memory import build_memory_context
+from .mcp import build_mcp_context
 
 
 def resolve_provider_config(provider: str | None, model: str | None, base_url: str | None, api_key: str | None, allow_missing: bool = False):
@@ -234,7 +235,20 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         environment=options.get("memory_env"),
         custom_paths=options.get("memory_custom_paths"),
     )
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text"), memory_context.get("text")] if c])
+    mcp_enabled = options.get("mcp", options.get("mcp_enabled", get_config("mcp_enabled")))
+    mcp_context = build_mcp_context(
+        redacted,
+        workspace_root=os.getcwd(),
+        enabled=bool(mcp_enabled) if isinstance(mcp_enabled, bool) else None,
+        mode="analyze",
+        environment=options.get("mcp_env"),
+        custom_paths=options.get("mcp_custom_paths"),
+        timeout_ms=options.get("mcp_timeout_ms"),
+        max_context_chars=options.get("mcp_max_context_chars"),
+        max_calls=options.get("mcp_max_calls"),
+        servers=options.get("mcp_servers"),
+    )
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
     prompt = build_prompt(redacted, detection, plugin_context, combined_context)
 
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
@@ -317,6 +331,18 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             "selected": skills_context.get("selected_skills") or [],
             "sources": skills_context.get("sources") or [],
         },
+        "mcp": {
+            "enabled": mcp_context.get("enabled"),
+            "mode": mcp_context.get("mode"),
+            "environment": mcp_context.get("environment"),
+            "requestedEnvironment": mcp_context.get("requested_environment"),
+            "environmentReason": mcp_context.get("environment_reason"),
+            "reason": mcp_context.get("reason"),
+            "selectedServers": mcp_context.get("selected_servers") or [],
+            "sources": mcp_context.get("sources") or [],
+            "calls": mcp_context.get("calls") or [],
+            "errors": mcp_context.get("errors") or [],
+        },
         "similarFixes": memory_context.get("matches") or [],
         "memory": {
             "enabled": memory_context.get("enabled"),
@@ -394,7 +420,20 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         environment=options.get("memory_env"),
         custom_paths=options.get("memory_custom_paths"),
     )
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text"), memory_context.get("text")] if c])
+    mcp_enabled = options.get("mcp", options.get("mcp_enabled", get_config("mcp_enabled")))
+    mcp_context = build_mcp_context(
+        trimmed,
+        workspace_root=os.getcwd(),
+        enabled=bool(mcp_enabled) if isinstance(mcp_enabled, bool) else None,
+        mode="fix",
+        environment=options.get("mcp_env"),
+        custom_paths=options.get("mcp_custom_paths"),
+        timeout_ms=options.get("mcp_timeout_ms"),
+        max_context_chars=options.get("mcp_max_context_chars"),
+        max_calls=options.get("mcp_max_calls"),
+        servers=options.get("mcp_servers"),
+    )
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
     prompt = build_fix_prompt(trimmed, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
 
@@ -465,6 +504,18 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
             "environmentReason": skills_context.get("environment_reason"),
             "selected": skills_context.get("selected_skills") or [],
             "sources": skills_context.get("sources") or [],
+        },
+        "mcp": {
+            "enabled": mcp_context.get("enabled"),
+            "mode": mcp_context.get("mode"),
+            "environment": mcp_context.get("environment"),
+            "requestedEnvironment": mcp_context.get("requested_environment"),
+            "environmentReason": mcp_context.get("environment_reason"),
+            "reason": mcp_context.get("reason"),
+            "selectedServers": mcp_context.get("selected_servers") or [],
+            "sources": mcp_context.get("sources") or [],
+            "calls": mcp_context.get("calls") or [],
+            "errors": mcp_context.get("errors") or [],
         },
         "similarFixes": memory_context.get("matches") or [],
         "memory": {

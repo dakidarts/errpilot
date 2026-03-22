@@ -78,6 +78,7 @@ from .memory import (
 )
 from .skills import detect_skill_sources
 from .rag import build_rag_index, query_rag_index, get_rag_stats, detect_rag_sources
+from .mcp import detect_mcp_sources, get_mcp_servers, probe_mcp_server
 
 app = typer.Typer(
     add_completion=False,
@@ -98,6 +99,7 @@ memory_app = typer.Typer(add_completion=False, context_settings={"help_option_na
 patch_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 skills_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 rag_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+mcp_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
@@ -112,6 +114,7 @@ app.add_typer(memory_app, name="memory")
 app.add_typer(patch_app, name="patch")
 app.add_typer(skills_app, name="skills")
 app.add_typer(rag_app, name="rag")
+app.add_typer(mcp_app, name="mcp")
 
 
 def read_stdin() -> str:
@@ -180,6 +183,7 @@ def render_root_help() -> None:
         ("ci-check <inputs...>", "Runtime-aware CI check for recurring incident patterns"),
         ("metrics", "Show local provider/cache observability metrics"),
         ("config", "Manage ErrPilot configuration"),
+        ("mcp", "Manage MCP server adapters and probing"),
         ("providers", "List and inspect supported providers"),
         ("cache", "Manage response cache"),
         ("themes", "Manage color themes"),
@@ -216,7 +220,12 @@ def render_root_help() -> None:
     option_table.add_row("--quickstart", "Run self-diagnostic and sample analysis")
     option_table.add_row("--context <path...>", "Extra file(s) or project root for context")
     option_table.add_row("--prompt <name>", "Force a prompt template name")
-    option_table.add_row("--mcp", "Enable MCP tool calling for extra context")
+    option_table.add_row("--mcp/--no-mcp", "Enable or disable MCP runtime context")
+    option_table.add_row("--mcp-timeout-ms <ms>", "MCP call timeout in milliseconds")
+    option_table.add_row("--mcp-max-context-chars <n>", "Maximum MCP context characters")
+    option_table.add_row("--mcp-max-calls <n>", "Maximum MCP server calls per run")
+    option_table.add_row("--mcp-env <auto|dev|prod>", "MCP environment mode (auto infers runtime context)")
+    option_table.add_row("--mcp-custom-paths <path...>", "Additional MCP adapter paths")
     option_table.add_row("--rag", "Enable local RAG context from indexed docs/code")
     option_table.add_row("--rag-top-k <n>", "Number of RAG citations to include")
     option_table.add_row("--rag-max-chars <n>", "Maximum RAG context characters")
@@ -282,6 +291,12 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "ci-check": "Runtime-aware CI check for recurring incident patterns",
     "metrics": "Show local provider/cache observability metrics",
     "config": "Manage ErrPilot configuration",
+    "mcp": "Manage MCP server adapters and probing",
+    "mcp/list": "List active MCP runtime servers",
+    "mcp/sources": "List detected MCP adapters and server coverage",
+    "mcp/add": "Add an MCP server configuration entry",
+    "mcp/remove": "Remove an MCP server configuration entry",
+    "mcp/probe": "Probe an MCP server and validate connectivity",
     "providers": "List and inspect supported providers",
     "cache": "Manage response cache",
     "themes": "Manage color themes",
@@ -376,6 +391,12 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "raw": "Output raw LLM response without formatting",
     "cache": "Toggle response cache",
     "cache_ttl": "Cache TTL in hours",
+    "mcp": "Enable or disable MCP runtime context",
+    "mcp_timeout_ms": "MCP call timeout in milliseconds",
+    "mcp_max_context_chars": "Maximum MCP context characters",
+    "mcp_max_calls": "Maximum MCP server calls per run",
+    "mcp_env": "Force MCP environment or infer automatically",
+    "mcp_custom_paths": "Additional MCP adapter paths",
     "memory": "Enable or disable memory runtime context",
     "memory_top_k": "Number of memory matches to include",
     "memory_max_chars": "Maximum memory context characters",
@@ -1343,6 +1364,12 @@ def analyze(
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
+    mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
+    mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
+    mcp_max_calls: int = typer.Option(3, "--mcp-max-calls"),
+    mcp_env: str = typer.Option("auto", "--mcp-env"),
+    mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -1393,6 +1420,12 @@ def analyze(
             "retries": retries,
             "retry_backoff": retry_backoff,
             "prompt_name": prompt,
+            "mcp": mcp,
+            "mcp_timeout_ms": mcp_timeout_ms,
+            "mcp_max_context_chars": mcp_max_context_chars,
+            "mcp_max_calls": mcp_max_calls,
+            "mcp_env": mcp_env,
+            "mcp_custom_paths": mcp_custom_paths,
             "rag": rag,
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
@@ -1509,6 +1542,140 @@ def rag_sources(json_out: bool = typer.Option(False, "--json")):
         typer.echo(f"{source.get('platform')}: {source.get('path')} ({state})")
 
 
+def _get_mcp_config_entries() -> list[dict]:
+    modern = get_config("mcp_server_configs")
+    if isinstance(modern, list) and modern:
+        return [item for item in modern if isinstance(item, dict)]
+    legacy = get_config("mcp_servers")
+    if isinstance(legacy, list):
+        return [item for item in legacy if isinstance(item, dict)]
+    return []
+
+
+def _save_mcp_config_entries(entries: list[dict]) -> None:
+    set_config("mcp_server_configs", entries)
+    set_config("mcp_servers", entries)
+
+
+@mcp_app.command("list")
+def mcp_list(
+    mode: str = typer.Option("analyze", "--mode", help="Runtime mode filter: analyze or fix."),
+    env: str = typer.Option("auto", "--env", help="Environment filter: auto, dev, or prod."),
+    query: str = typer.Option("", "--query", help="Query text used for runtime server ranking."),
+    custom_paths: Optional[list[str]] = typer.Option(None, "--custom-paths", help="Additional MCP adapter paths."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+):
+    sources = detect_mcp_sources(workspace_root=str(Path.cwd()), custom_paths=custom_paths)
+    servers = get_mcp_servers(
+        query=query,
+        workspace_root=str(Path.cwd()),
+        mode=mode,
+        environment=env,
+        custom_paths=custom_paths,
+        max_calls=12,
+    )
+    if json_out:
+        typer.echo(json.dumps({"count": len(servers), "servers": servers, "sources": sources}, indent=2))
+        return
+    if not servers:
+        typer.echo("No callable MCP servers resolved. Add one via `errpilot mcp add ...`.")
+        return
+    typer.echo("Runtime MCP servers (ranked):")
+    for server in servers:
+        args = " ".join([str(item) for item in (server.get("args") or [])])
+        source = f"{server.get('sourcePlatform', 'unknown')}/{server.get('sourceId', 'unknown')}"
+        modes = ",".join([str(item) for item in (server.get("modes") or [])]) if server.get("modes") else "analyze,fix"
+        typer.echo(f"{server.get('name')} -> {server.get('command')} {args}".rstrip())
+        typer.echo(f"  source={source} env={server.get('environment', 'auto')} modes={modes} score={server.get('score', 0)}")
+
+
+@mcp_app.command("sources")
+def mcp_sources(
+    custom_paths: Optional[list[str]] = typer.Option(None, "--custom-paths", help="Additional MCP adapter paths."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+):
+    sources = detect_mcp_sources(workspace_root=str(Path.cwd()), custom_paths=custom_paths)
+    if json_out:
+        typer.echo(json.dumps({"sources": sources}, indent=2))
+        return
+    for source in sources:
+        state = "missing"
+        if source.get("exists"):
+            state = f"{source.get('serverCount', 0)} servers ({source.get('callableCount', 0)} callable)"
+        typer.echo(f"{source.get('platform')}: {source.get('path')} ({state})")
+
+
+@mcp_app.command("add")
+def mcp_add(
+    name: str = typer.Argument(...),
+    command: str = typer.Argument(...),
+    args: Optional[list[str]] = typer.Argument(None),
+    tool: str = typer.Option("", "--tool", help="Preferred MCP tool name."),
+    env: str = typer.Option("auto", "--env", help="Server environment: auto, dev, or prod."),
+    mode: Optional[list[str]] = typer.Option(None, "--mode", help="Allowed runtime modes (repeatable)."),
+    tag: Optional[list[str]] = typer.Option(None, "--tag", help="Ranking hint tags (repeatable)."),
+    cwd: Optional[str] = typer.Option(None, "--cwd", help="Working directory override for this server."),
+    priority: int = typer.Option(0, "--priority", help="Priority boost used during server ranking."),
+    disabled: bool = typer.Option(False, "--disabled", help="Store server as disabled."),
+):
+    current = _get_mcp_config_entries()
+    next_rows = [item for item in current if str(item.get("name") or item.get("id")) != name]
+    normalized_modes = [
+        str(item).strip().lower()
+        for item in (mode or [])
+        if str(item).strip().lower() in {"analyze", "fix"}
+    ]
+    next_rows.append(
+        {
+            "id": name,
+            "name": name,
+            "command": command,
+            "args": [str(item) for item in (args or [])],
+            "tool": tool or "",
+            "enabled": not disabled,
+            "environment": env if env in {"auto", "dev", "prod"} else "auto",
+            "modes": normalized_modes,
+            "tags": [str(item) for item in (tag or [])],
+            "cwd": str(cwd) if cwd else None,
+            "priority": int(priority or 0),
+        }
+    )
+    _save_mcp_config_entries(next_rows)
+    set_config("mcp_enabled", True)
+    typer.echo(f"Added MCP server '{name}'.")
+
+
+@mcp_app.command("remove")
+def mcp_remove(name: str = typer.Argument(...)):
+    current = _get_mcp_config_entries()
+    next_rows = [item for item in current if str(item.get("name") or item.get("id")) != name]
+    _save_mcp_config_entries(next_rows)
+    typer.echo(f"Removed MCP server '{name}'.")
+
+
+@mcp_app.command("probe")
+def mcp_probe(
+    name: str = typer.Argument(...),
+    query: str = typer.Option("MCP health check from ErrPilot", "--query", help="Probe query text."),
+    timeout: int = typer.Option(3500, "--timeout", help="Probe timeout in milliseconds."),
+    cwd: Optional[str] = typer.Option(None, "--cwd", help="Probe working directory override."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+):
+    current = _get_mcp_config_entries()
+    target = next((item for item in current if str(item.get("name") or item.get("id")) == name), None)
+    if target is None:
+        raise typer.BadParameter(f"MCP server '{name}' not found.")
+    result = probe_mcp_server(target, query=query, timeout_ms=max(100, int(timeout or 3500)), cwd=cwd or str(Path.cwd()))
+    if json_out:
+        typer.echo(json.dumps(result, indent=2))
+        return
+    if not result.get("ok"):
+        raise typer.BadParameter(f"{result.get('server')}: {result.get('error')}")
+    typer.echo(f"{result.get('server')} ({result.get('tool')}) reachable")
+    if result.get("text"):
+        typer.echo(str(result.get("text")))
+
+
 @fix_app.callback()
 def fix(
     ctx: typer.Context,
@@ -1560,6 +1727,12 @@ def fix(
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
+    mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
+    mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
+    mcp_max_calls: int = typer.Option(3, "--mcp-max-calls"),
+    mcp_env: str = typer.Option("auto", "--mcp-env"),
+    mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -1784,6 +1957,12 @@ def fix(
                 "retries": retries,
                 "retry_backoff": retry_backoff,
                 "prompt_name": prompt,
+                "mcp": mcp,
+                "mcp_timeout_ms": mcp_timeout_ms,
+                "mcp_max_context_chars": mcp_max_context_chars,
+                "mcp_max_calls": mcp_max_calls,
+                "mcp_env": mcp_env,
+                "mcp_custom_paths": mcp_custom_paths,
                 "rag": rag,
                 "rag_top_k": rag_top_k,
                 "rag_max_chars": rag_max_chars,
@@ -1955,6 +2134,12 @@ def fix_pwd(
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
+    mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
+    mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
+    mcp_max_calls: int = typer.Option(3, "--mcp-max-calls"),
+    mcp_env: str = typer.Option("auto", "--mcp-env"),
+    mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -2008,6 +2193,12 @@ def fix_pwd(
             "retry_backoff": retry_backoff,
             "language_hint": detection if detection.get("language") != "unknown" else None,
             "prompt_name": prompt,
+            "mcp": mcp,
+            "mcp_timeout_ms": mcp_timeout_ms,
+            "mcp_max_context_chars": mcp_max_context_chars,
+            "mcp_max_calls": mcp_max_calls,
+            "mcp_env": mcp_env,
+            "mcp_custom_paths": mcp_custom_paths,
             "rag": rag,
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
@@ -2080,6 +2271,12 @@ def fix_project(
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
+    mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
+    mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
+    mcp_max_calls: int = typer.Option(3, "--mcp-max-calls"),
+    mcp_env: str = typer.Option("auto", "--mcp-env"),
+    mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -2133,6 +2330,12 @@ def fix_project(
             "retry_backoff": retry_backoff,
             "language_hint": detection if detection.get("language") != "unknown" else None,
             "prompt_name": prompt,
+            "mcp": mcp,
+            "mcp_timeout_ms": mcp_timeout_ms,
+            "mcp_max_context_chars": mcp_max_context_chars,
+            "mcp_max_calls": mcp_max_calls,
+            "mcp_env": mcp_env,
+            "mcp_custom_paths": mcp_custom_paths,
             "rag": rag,
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
@@ -2245,6 +2448,12 @@ def run(
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
     rag_env: str = typer.Option("auto", "--rag-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
+    mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
+    mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
+    mcp_max_calls: int = typer.Option(3, "--mcp-max-calls"),
+    mcp_env: str = typer.Option("auto", "--mcp-env"),
+    mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -2296,6 +2505,12 @@ def run(
             "retries": retries,
             "retry_backoff": retry_backoff,
             "prompt_name": prompt,
+            "mcp": mcp,
+            "mcp_timeout_ms": mcp_timeout_ms,
+            "mcp_max_context_chars": mcp_max_context_chars,
+            "mcp_max_calls": mcp_max_calls,
+            "mcp_env": mcp_env,
+            "mcp_custom_paths": mcp_custom_paths,
             "rag": rag,
             "rag_top_k": rag_top_k,
             "rag_max_chars": rag_max_chars,
@@ -4337,6 +4552,12 @@ def incident(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
+    mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
+    mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
+    mcp_max_calls: int = typer.Option(3, "--mcp-max-calls"),
+    mcp_env: str = typer.Option("auto", "--mcp-env"),
+    mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     source_input = maybe_input if input == "from" else input
@@ -4366,6 +4587,12 @@ def incident(
         "api_key": api_key,
         "base_url": base_url,
         "extra_context": prompt,
+        "mcp": mcp,
+        "mcp_timeout_ms": mcp_timeout_ms,
+        "mcp_max_context_chars": mcp_max_context_chars,
+        "mcp_max_calls": mcp_max_calls,
+        "mcp_env": mcp_env,
+        "mcp_custom_paths": mcp_custom_paths,
         "no_spinner": True,
     })
     if json_out:
@@ -4842,6 +5069,12 @@ def main(
     dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--cache/--no-cache"),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
+    mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
+    mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
+    mcp_max_calls: int = typer.Option(3, "--mcp-max-calls"),
+    mcp_env: str = typer.Option("auto", "--mcp-env"),
+    mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
     memory: bool = typer.Option(True, "--memory/--no-memory"),
     memory_top_k: int = typer.Option(5, "--memory-top-k"),
     memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
@@ -4881,6 +5114,12 @@ def main(
                 dry_run=dry_run,
                 cache=cache,
                 cache_ttl=cache_ttl,
+                mcp=mcp,
+                mcp_timeout_ms=mcp_timeout_ms,
+                mcp_max_context_chars=mcp_max_context_chars,
+                mcp_max_calls=mcp_max_calls,
+                mcp_env=mcp_env,
+                mcp_custom_paths=mcp_custom_paths,
                 memory=memory,
                 memory_top_k=memory_top_k,
                 memory_max_chars=memory_max_chars,

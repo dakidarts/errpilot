@@ -31,7 +31,7 @@ import { buildContextFromPaths } from '../src/context.js';
 import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir, getPromptCacheInfo, clearPromptCacheFile, rebuildPromptCache } from '../src/prompts.js';
 import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../src/rollback.js';
 import { buildRagIndex, queryRagIndex, getRagStats, detectRagSources } from '../src/rag.js';
-import { getMcpServers, probeMcpServer } from '../src/mcp.js';
+import { getMcpServers, probeMcpServer, detectMcpSources } from '../src/mcp.js';
 import { detectSkillSources } from '../src/skills.js';
 import { recordFixOutcome, getConfidenceHistorySummary } from '../src/confidence-calibration.js';
 import { runPolicyChecks } from '../src/policy.js';
@@ -60,7 +60,8 @@ const { version, description } = require('../package.json');
 let bannerRendered = false;
 
 function wantsJsonOutput(options = {}) {
-  return Boolean(options?.json || program.opts()?.json);
+  const commandJson = typeof options?.opts === 'function' ? options.opts()?.json : undefined;
+  return Boolean(options?.json || commandJson || program.opts()?.json);
 }
 
 function isTeamMemoryEnabled() {
@@ -159,10 +160,11 @@ const CURATED_HELP_DESCRIPTIONS = {
   'fix/pwd': 'Analyze a codebase and generate a fix patch from selected files',
   heal: 'Self-healing fix loop: propose patch, apply, validate, rollback, retry',
   mcp: 'Manage MCP server integration for context/tool calling',
-  'mcp/list': 'List configured MCP servers',
+  'mcp/list': 'List active MCP runtime servers',
   'mcp/add': 'Add an MCP server configuration',
   'mcp/remove': 'Remove an MCP server configuration',
   'mcp/probe': 'Probe an MCP server and validate connectivity',
+  'mcp/sources': 'List detected MCP adapters and server coverage',
   rag: 'Build and query local lexical RAG index',
   'rag/build': 'Build or refresh local RAG index',
   'rag/query': 'Query local RAG index for contextual citations',
@@ -293,6 +295,11 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['--context <path...>', 'Extra file(s) or project root for context'],
     ['--prompt <name>', 'Force a prompt template name'],
     ['--mcp', 'Enable MCP tool calling for extra context'],
+    ['--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds'],
+    ['--mcp-max-context-chars <n>', 'Maximum MCP context characters'],
+    ['--mcp-max-calls <n>', 'Maximum MCP server calls per run'],
+    ['--mcp-env <env>', 'MCP environment: auto, dev, or prod'],
+    ['--mcp-custom-paths <path...>', 'Additional MCP adapter paths'],
     ['--rag', 'Enable local RAG context from indexed docs/code'],
     ['--rag-top-k <n>', 'Number of RAG citations to include'],
     ['--rag-max-chars <n>', 'Maximum RAG context characters'],
@@ -1447,6 +1454,12 @@ program
   .option('--context <path...>', 'Extra file(s) or project root for context')
   .option('--prompt <name>', 'Force a prompt template name')
   .option('--mcp', 'Enable MCP tool calling for extra context')
+  .option('--no-mcp', 'Disable MCP tool calling for extra context')
+  .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
+  .option('--mcp-max-context-chars <n>', 'Maximum MCP context characters', parseInt)
+  .option('--mcp-max-calls <n>', 'Maximum MCP server calls per run', parseInt)
+  .option('--mcp-env <env>', 'MCP environment: auto, dev, or prod')
+  .option('--mcp-custom-paths <path...>', 'Additional MCP adapter paths')
   .option('--rag', 'Enable local RAG context from indexed docs/code')
   .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
@@ -1659,6 +1672,12 @@ const fixCmd = program
   .option('--context-lines <n>', 'Context lines around the error line', parseInt)
   .option('--prompt <name>', 'Force a prompt template name')
   .option('--mcp', 'Enable MCP tool calling for extra context')
+  .option('--no-mcp', 'Disable MCP tool calling for extra context')
+  .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
+  .option('--mcp-max-context-chars <n>', 'Maximum MCP context characters', parseInt)
+  .option('--mcp-max-calls <n>', 'Maximum MCP server calls per run', parseInt)
+  .option('--mcp-env <env>', 'MCP environment: auto, dev, or prod')
+  .option('--mcp-custom-paths <path...>', 'Additional MCP adapter paths')
   .option('--rag', 'Enable local RAG context from indexed docs/code')
   .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
@@ -2148,6 +2167,12 @@ fixCmd
   .option('--context-lines <n>', 'Context lines when snippetting', parseInt)
   .option('--prompt <name>', 'Force a prompt template name')
   .option('--mcp', 'Enable MCP tool calling for extra context')
+  .option('--no-mcp', 'Disable MCP tool calling for extra context')
+  .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
+  .option('--mcp-max-context-chars <n>', 'Maximum MCP context characters', parseInt)
+  .option('--mcp-max-calls <n>', 'Maximum MCP server calls per run', parseInt)
+  .option('--mcp-env <env>', 'MCP environment: auto, dev, or prod')
+  .option('--mcp-custom-paths <path...>', 'Additional MCP adapter paths')
   .option('--rag', 'Enable local RAG context from indexed docs/code')
   .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
@@ -2369,6 +2394,12 @@ program
   .option('--api-key <key>', 'Override API key')
   .option('--base-url <url>', 'Override API base URL')
   .option('--mcp', 'Enable MCP tool context')
+  .option('--no-mcp', 'Disable MCP tool context')
+  .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
+  .option('--mcp-max-context-chars <n>', 'Maximum MCP context characters', parseInt)
+  .option('--mcp-max-calls <n>', 'Maximum MCP server calls per run', parseInt)
+  .option('--mcp-env <env>', 'MCP environment: auto, dev, or prod')
+  .option('--mcp-custom-paths <path...>', 'Additional MCP adapter paths')
   .option('--rag', 'Enable local RAG context')
   .option('--rag-top-k <n>', 'Number of RAG citations', parseInt)
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
@@ -2390,7 +2421,13 @@ program
     if (options.model) args.push('--model', String(options.model));
     if (options.apiKey) args.push('--api-key', String(options.apiKey));
     if (options.baseUrl) args.push('--base-url', String(options.baseUrl));
-    if (options.mcp) args.push('--mcp');
+    if (options.mcp === true) args.push('--mcp');
+    if (options.mcp === false) args.push('--no-mcp');
+    if (Number.isFinite(options.mcpTimeoutMs)) args.push('--mcp-timeout-ms', String(options.mcpTimeoutMs));
+    if (Number.isFinite(options.mcpMaxContextChars)) args.push('--mcp-max-context-chars', String(options.mcpMaxContextChars));
+    if (Number.isFinite(options.mcpMaxCalls)) args.push('--mcp-max-calls', String(options.mcpMaxCalls));
+    if (options.mcpEnv) args.push('--mcp-env', String(options.mcpEnv));
+    if (Array.isArray(options.mcpCustomPaths) && options.mcpCustomPaths.length > 0) args.push('--mcp-custom-paths', ...options.mcpCustomPaths.map((entry) => String(entry)));
     if (options.rag) args.push('--rag');
     if (Number.isFinite(options.ragTopK)) args.push('--rag-top-k', String(options.ragTopK));
     if (Number.isFinite(options.ragMaxChars)) args.push('--rag-max-chars', String(options.ragMaxChars));
@@ -2410,45 +2447,114 @@ program
 
 // ─── MCP Command ─────────────────────────────────────────
 
+function getMcpConfigEntries() {
+  const modern = Array.isArray(getConfig('mcpServerConfigs')) ? getConfig('mcpServerConfigs') : [];
+  if (modern.length > 0) return modern;
+  return Array.isArray(getConfig('mcpServers')) ? getConfig('mcpServers') : [];
+}
+
+function saveMcpConfigEntries(entries) {
+  setConfig('mcpServerConfigs', entries);
+  setConfig('mcpServers', entries);
+}
+
+function normalizeMcpEnvironment(value) {
+  return value === 'dev' || value === 'prod' || value === 'auto' ? value : 'auto';
+}
+
 const mcpCmd = program
   .command('mcp')
   .description('Manage MCP server integration for context/tool calling');
 
 mcpCmd
   .command('list')
-  .description('List configured MCP servers')
+  .description('List active MCP runtime servers')
   .option('--json', 'Output JSON')
+  .option('--mode <mode>', 'Runtime mode filter: analyze or fix', 'analyze')
+  .option('--env <env>', 'Environment filter: auto, dev, or prod', 'auto')
+  .option('--query <text>', 'Query text used for runtime server ranking', '')
+  .option('--custom-paths <path...>', 'Additional MCP adapter paths')
   .action((options) => {
-    const servers = getMcpServers({});
-    if (options.json) {
-      console.log(JSON.stringify({ count: servers.length, servers }, null, 2));
+    const customPaths = Array.isArray(options.customPaths) ? options.customPaths : [];
+    const sources = detectMcpSources({ rootDir: process.cwd(), customPaths });
+    const servers = getMcpServers({
+      rootDir: process.cwd(),
+      mode: options.mode,
+      mcpEnv: options.env,
+      query: options.query,
+      mcpCustomPaths: customPaths,
+      mcpMaxCalls: 12,
+    });
+    if (wantsJsonOutput(options)) {
+      console.log(JSON.stringify({ count: servers.length, servers, sources }, null, 2));
       return;
     }
     if (!servers.length) {
-      console.log('No MCP servers configured. Set config key mcpServers.');
+      console.log('No callable MCP servers resolved. Add one via `errpilot mcp add ...`.');
       return;
     }
+    console.log('Runtime MCP servers (ranked):');
     servers.forEach((server) => {
-      console.log(`${server.name} -> ${server.command} ${server.args.join(' ')}`.trim());
+      const source = `${server.sourcePlatform || 'unknown'}/${server.sourceId || 'unknown'}`;
+      const modeText = Array.isArray(server.modes) && server.modes.length ? server.modes.join(',') : 'analyze,fix';
+      const envText = server.environment || 'auto';
+      console.log(`${server.name} -> ${server.command} ${(server.args || []).join(' ')}`.trim());
+      console.log(`  source=${source} env=${envText} modes=${modeText} score=${server.score ?? 0}`);
     });
+  });
+
+mcpCmd
+  .command('sources')
+  .description('List detected MCP adapters and server coverage')
+  .option('--json', 'Output JSON')
+  .option('--custom-paths <path...>', 'Additional MCP adapter paths')
+  .action((options) => {
+    const customPaths = Array.isArray(options.customPaths) ? options.customPaths : [];
+    const sources = detectMcpSources({ rootDir: process.cwd(), customPaths });
+    if (wantsJsonOutput(options)) {
+      console.log(JSON.stringify({ sources }, null, 2));
+      return;
+    }
+    for (const source of sources) {
+      const state = source.exists
+        ? `${source.serverCount || 0} servers (${source.callableCount || 0} callable)`
+        : 'missing';
+      console.log(`${source.platform}: ${source.path} (${state})`);
+    }
   });
 
 mcpCmd
   .command('add <name> <command> [args...]')
   .description('Add MCP server config entry')
   .option('--tool <tool>', 'Preferred tool name')
+  .option('--env <env>', 'Environment: auto, dev, or prod', 'auto')
+  .option('--mode <mode...>', 'Allowed runtime modes (analyze fix)')
+  .option('--tag <tag...>', 'Optional tags for ranking hints')
+  .option('--cwd <path>', 'Working directory override for this server')
+  .option('--priority <n>', 'Priority boost for runtime ranking', parseInt, 0)
+  .option('--disabled', 'Add server in disabled state')
   .action((name, command, args = [], options) => {
-    const current = Array.isArray(getConfig('mcpServers')) ? getConfig('mcpServers') : [];
+    const current = getMcpConfigEntries();
     const next = current.filter((item) => String(item?.name || item?.id) !== name);
+    const rawModes = Array.isArray(options.mode) ? options.mode : [];
+    const modes = rawModes
+      .map((entry) => String(entry || '').trim().toLowerCase())
+      .filter((entry) => entry === 'analyze' || entry === 'fix');
     next.push({
       id: name,
       name,
       command,
       args: Array.isArray(args) ? args : [],
       tool: options.tool || '',
-      enabled: true,
+      enabled: !options.disabled,
+      environment: normalizeMcpEnvironment(options.env),
+      modes,
+      tags: Array.isArray(options.tag) ? options.tag.map((entry) => String(entry)) : [],
+      cwd: options.cwd ? String(options.cwd) : undefined,
+      priority: Number.isFinite(options.priority) ? Number(options.priority) : 0,
     });
-    setConfig('mcpServers', next);
+    saveMcpConfigEntries(next);
+    setConfig('mcpEnabled', true);
     formatSuccess(`Added MCP server "${name}".`);
   });
 
@@ -2456,9 +2562,9 @@ mcpCmd
   .command('remove <name>')
   .description('Remove MCP server by name')
   .action((name) => {
-    const current = Array.isArray(getConfig('mcpServers')) ? getConfig('mcpServers') : [];
+    const current = getMcpConfigEntries();
     const next = current.filter((item) => String(item?.name || item?.id) !== name);
-    setConfig('mcpServers', next);
+    saveMcpConfigEntries(next);
     formatSuccess(`Removed MCP server "${name}".`);
   });
 
@@ -2467,14 +2573,15 @@ mcpCmd
   .description('Probe one MCP server by name')
   .option('--query <text>', 'Probe query text', 'MCP health check from ErrPilot')
   .option('--timeout <ms>', 'Probe timeout in ms', parseInt, 3500)
+  .option('--cwd <path>', 'Probe working directory override')
   .option('--json', 'Output JSON')
   .action(async (name, options) => {
-    const servers = getMcpServers({});
-    const target = servers.find((server) => server.name === name || server.id === name);
+    const servers = getMcpConfigEntries();
+    const target = servers.find((server) => server?.name === name || server?.id === name);
     if (!target) {
       throw new Error(`MCP server "${name}" not found.`);
     }
-    const result = await probeMcpServer(target, { query: options.query, timeoutMs: options.timeout });
+    const result = await probeMcpServer(target, { query: options.query, timeoutMs: options.timeout, cwd: options.cwd || process.cwd() });
     if (options.json) {
       console.log(JSON.stringify(result, null, 2));
       return;
@@ -2609,6 +2716,12 @@ program
   .option('--base-url <url>', 'Override API base URL')
   .option('--json', 'Output JSON')
   .option('--mcp', 'Enable MCP context')
+  .option('--no-mcp', 'Disable MCP context')
+  .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
+  .option('--mcp-max-context-chars <n>', 'Maximum MCP context characters', parseInt)
+  .option('--mcp-max-calls <n>', 'Maximum MCP server calls per run', parseInt)
+  .option('--mcp-env <env>', 'MCP environment: auto, dev, or prod')
+  .option('--mcp-custom-paths <path...>', 'Additional MCP adapter paths')
   .option('--rag', 'Enable RAG context')
   .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--memory', 'Enable memory runtime context from team fix outcomes')
@@ -2944,6 +3057,12 @@ program
   .option('--context <path...>', 'Extra file(s) or project root for context')
   .option('--prompt <name>', 'Force a prompt template name')
   .option('--mcp', 'Enable MCP tool calling for extra context')
+  .option('--no-mcp', 'Disable MCP tool calling for extra context')
+  .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
+  .option('--mcp-max-context-chars <n>', 'Maximum MCP context characters', parseInt)
+  .option('--mcp-max-calls <n>', 'Maximum MCP server calls per run', parseInt)
+  .option('--mcp-env <env>', 'MCP environment: auto, dev, or prod')
+  .option('--mcp-custom-paths <path...>', 'Additional MCP adapter paths')
   .option('--rag', 'Enable local RAG context from indexed docs/code')
   .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
   .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)

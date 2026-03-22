@@ -135,7 +135,16 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       environment: options.memoryEnv ?? getConfig('memoryEnvironment'),
       customPaths: options.memoryCustomPaths,
     });
-    const mcpContext = await buildMcpContext(redacted, options);
+    const mcpContext = await buildMcpContext(redacted, {
+      ...options,
+      mode: 'analyze',
+      rootDir: process.cwd(),
+      mcpEnv: options.mcpEnv ?? getConfig('mcpEnvironment'),
+      mcpTimeoutMs: Number(options.mcpTimeoutMs ?? getConfig('mcpTimeoutMs') ?? 3500),
+      mcpMaxContextChars: Number(options.mcpMaxContextChars ?? getConfig('mcpMaxContextChars') ?? 5000),
+      mcpMaxCalls: Number(options.mcpMaxCalls ?? getConfig('mcpMaxCalls') ?? 3),
+      mcpCustomPaths: options.mcpCustomPaths,
+    });
     const combinedContext = [
       pluginContext,
       templateContext,
@@ -278,6 +287,14 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         sources: ragContext.sources || [],
       },
       mcp: {
+        enabled: mcpContext.enabled,
+        mode: mcpContext.mode || 'analyze',
+        environment: mcpContext.environment || null,
+        requestedEnvironment: mcpContext.requestedEnvironment || null,
+        environmentReason: mcpContext.environmentReason || null,
+        reason: mcpContext.reason || null,
+        selectedServers: mcpContext.selectedServers || [],
+        sources: mcpContext.sources || [],
         calls: mcpContext.calls || [],
         errors: mcpContext.errors || [],
       },
@@ -411,7 +428,16 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       environment: options.memoryEnv ?? getConfig('memoryEnvironment'),
       customPaths: options.memoryCustomPaths,
     });
-    const mcpContext = await buildMcpContext(redacted, options);
+    const mcpContext = await buildMcpContext(redacted, {
+      ...options,
+      mode: 'fix',
+      rootDir: process.cwd(),
+      mcpEnv: options.mcpEnv ?? getConfig('mcpEnvironment'),
+      mcpTimeoutMs: Number(options.mcpTimeoutMs ?? getConfig('mcpTimeoutMs') ?? 3500),
+      mcpMaxContextChars: Number(options.mcpMaxContextChars ?? getConfig('mcpMaxContextChars') ?? 5000),
+      mcpMaxCalls: Number(options.mcpMaxCalls ?? getConfig('mcpMaxCalls') ?? 3),
+      mcpCustomPaths: options.mcpCustomPaths,
+    });
     const combinedContext = [
       pluginContext,
       templateContext,
@@ -533,6 +559,14 @@ export async function analyzeFixDetailed(errorText, options = {}) {
         sources: ragContext.sources || [],
       },
       mcp: {
+        enabled: mcpContext.enabled,
+        mode: mcpContext.mode || 'fix',
+        environment: mcpContext.environment || null,
+        requestedEnvironment: mcpContext.requestedEnvironment || null,
+        environmentReason: mcpContext.environmentReason || null,
+        reason: mcpContext.reason || null,
+        selectedServers: mcpContext.selectedServers || [],
+        sources: mcpContext.sources || [],
         calls: mcpContext.calls || [],
         errors: mcpContext.errors || [],
       },

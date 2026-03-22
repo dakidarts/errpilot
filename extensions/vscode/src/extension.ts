@@ -20,6 +20,7 @@ import { buildDiffIntelligence } from '../../../packages/cli-node/src/diff-intel
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../packages/cli-node/src/incident.js';
 import { runEvalBench } from '../../../packages/cli-node/src/eval-bench.js';
 import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../../../packages/cli-node/src/team-memory.js';
+import { probeMcpServer, detectMcpSources } from '../../../packages/cli-node/src/mcp.js';
 import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations } from '../../../packages/cli-node/src/runtime-intel.js';
 import { parseStructuredResponse } from '../../../packages/cli-node/src/formatter.js';
 import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../../../packages/cli-node/src/rollback.js';
@@ -3461,6 +3462,11 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
             }
           }
         }
+        if (message.key === 'mcpCustomPaths') {
+          value = typeof message.value === 'string'
+            ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
+            : [];
+        }
         if (message.key === 'skillsCustomPaths') {
           value = typeof message.value === 'string'
             ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
@@ -3549,6 +3555,11 @@ function getSettingsSnapshot() {
     baseUrl: cfg.get('baseUrl', ''),
     mcpEnabled: cfg.get('mcpEnabled', false),
     mcpServerConfigs: JSON.stringify(cfg.get('mcpServerConfigs', [])),
+    mcpTimeoutMs: cfg.get('mcpTimeoutMs', 3500),
+    mcpMaxContextChars: cfg.get('mcpMaxContextChars', 5000),
+    mcpEnvironment: cfg.get('mcpEnvironment', 'auto'),
+    mcpMaxCalls: cfg.get('mcpMaxCalls', 3),
+    mcpCustomPaths: (cfg.get<string[]>('mcpCustomPaths', []) || []).join(', '),
     ragEnabled: cfg.get('ragEnabled', false),
     ragTopK: cfg.get('ragTopK', 4),
     ragMaxChars: cfg.get('ragMaxChars', 3500),
@@ -4282,7 +4293,8 @@ async function probeMcpServers() {
     void vscode.window.showWarningMessage('No MCP servers configured.');
     return;
   }
-  const checks = await Promise.all(servers.map((server) => probeMcpServer(server, { timeoutMs: 3000 })));
+  const timeoutMs = Number(cfg.get<number>('mcpTimeoutMs', 3500)) || 3500;
+  const checks = await Promise.all(servers.map((server) => probeMcpServer(server, { timeoutMs })));
   const ok = checks.filter((check) => check.ok).length;
   const failed = checks.length - ok;
   if (failed === 0) {
@@ -4580,23 +4592,28 @@ function buildInsightsPayload(meta: any) {
   const triage = meta?.triage || null;
   const citations = Array.isArray(meta?.ragCitations) ? meta.ragCitations : [];
   const rag = meta?.rag || null;
+  const mcp = meta?.mcp || null;
   const memory = meta?.memory || null;
   const policy = meta?.policy || null;
   const diffIntelligence = meta?.diffIntelligence || null;
   const similarFixes = Array.isArray(meta?.similarFixes) ? meta.similarFixes : [];
   const cfg = vscode.workspace.getConfiguration('errpilot');
   const memoryCustomPaths = cfg.get<string[]>('memoryCustomPaths') || [];
+  const mcpCustomPaths = cfg.get<string[]>('mcpCustomPaths') || [];
+  const mcpSources = detectMcpSources({ rootDir: getWorkspaceRoot() || process.cwd(), customPaths: mcpCustomPaths });
   const memoryStats = getTeamMemoryStats({ rootDir: getWorkspaceRoot() || process.cwd(), customPaths: memoryCustomPaths });
   return {
     confidence,
     confidenceReason: calibration?.reason || '',
     triage,
     rag,
+    mcp,
     memory,
     citations,
     policy,
     diffIntelligence,
     similarFixes,
+    mcpSources,
     memoryStats,
   };
 }
@@ -4648,6 +4665,11 @@ function buildEngineOptions() {
     baseUrl: cfg.get<string>('baseUrl'),
     mcpEnabled: cfg.get<boolean>('mcpEnabled'),
     mcpServers: cfg.get<any[]>('mcpServerConfigs'),
+    mcpTimeoutMs: cfg.get<number>('mcpTimeoutMs'),
+    mcpMaxContextChars: cfg.get<number>('mcpMaxContextChars'),
+    mcpMaxCalls: cfg.get<number>('mcpMaxCalls'),
+    mcpEnv: cfg.get<string>('mcpEnvironment'),
+    mcpCustomPaths: cfg.get<string[]>('mcpCustomPaths'),
     ragEnabled: cfg.get<boolean>('ragEnabled'),
     ragTopK: cfg.get<number>('ragTopK'),
     ragMaxChars: cfg.get<number>('ragMaxChars'),

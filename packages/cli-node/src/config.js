@@ -215,6 +215,10 @@ const CONFIG_SCHEMA = {
       type: 'array',
       default: [],
     },
+    mcpServerConfigs: {
+      type: 'array',
+      default: [],
+    },
     mcpTimeoutMs: {
       type: 'number',
       default: 3500,
@@ -222,6 +226,19 @@ const CONFIG_SCHEMA = {
     mcpMaxContextChars: {
       type: 'number',
       default: 5000,
+    },
+    mcpEnvironment: {
+      type: 'string',
+      default: 'auto',
+      enum: ['auto', 'dev', 'prod'],
+    },
+    mcpMaxCalls: {
+      type: 'number',
+      default: 3,
+    },
+    mcpCustomPaths: {
+      type: 'array',
+      default: [],
     },
     ragEnabled: {
       type: 'boolean',

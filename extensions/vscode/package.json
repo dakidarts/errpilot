@@ -111,7 +111,37 @@
         "errpilot.mcpServerConfigs": {
           "type": "array",
           "default": [],
-          "description": "Workspace MCP servers. Each entry: { name, command, args, tool, enabled }."
+          "description": "Workspace MCP servers. Each entry: { name, command, args, tool, enabled, environment, modes, tags, priority }."
+        },
+        "errpilot.mcpTimeoutMs": {
+          "type": "number",
+          "default": 3500,
+          "description": "MCP call timeout in milliseconds."
+        },
+        "errpilot.mcpMaxContextChars": {
+          "type": "number",
+          "default": 5000,
+          "description": "Maximum MCP context characters injected per run."
+        },
+        "errpilot.mcpEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "description": "Choose MCP environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.mcpMaxCalls": {
+          "type": "number",
+          "default": 3,
+          "description": "Maximum MCP server calls per run."
+        },
+        "errpilot.mcpCustomPaths": {
+          "type": "array",
+          "default": [],
+          "description": "Additional directories/files for MCP adapter discovery."
         },
         "errpilot.ragEnabled": {
           "type": "boolean",

@@ -21,6 +21,8 @@ type State = {
   confidence: { score?: number; level?: string } | null;
   confidenceReason: string;
   triage: { lanes?: Record<string, string>; failedLanes?: number; laneCount?: number } | null;
+  mcp: { environment?: string; reason?: string; calls?: Array<{ server?: string; tool?: string; sourcePlatform?: string; sourceId?: string }>; errors?: Array<{ server?: string; error?: string }> } | null;
+  mcpSources: Array<{ platform?: string; path?: string; serverCount?: number; callableCount?: number; exists?: boolean }>;
   citations: Array<{ filePath: string; startLine: number; endLine: number; score: number; excerpt: string }>;
   policy: { summary?: { total?: number; high?: number; medium?: number; low?: number }; violations?: Array<{ id: string; severity: string; filePath: string; message: string; suggestion: string }> } | null;
   diffIntelligence: { summary?: { totalHunks?: number; highRisk?: number; mediumRisk?: number; lowRisk?: number }; hunks?: Array<{ commentary: string; risk: string; filePath: string; header: string }> } | null;
@@ -90,6 +92,8 @@ const initialState: State = {
   confidence: null,
   confidenceReason: '',
   triage: null,
+  mcp: null,
+  mcpSources: [],
   citations: [],
   policy: null,
   diffIntelligence: null,
@@ -231,6 +235,8 @@ const updateSetting = (key: string, value: any) => {
           next.confidence = message.confidence || null;
           next.confidenceReason = message.confidenceReason || '';
           next.triage = message.triage || null;
+          next.mcp = message.mcp || null;
+          next.mcpSources = Array.isArray(message.mcpSources) ? message.mcpSources : [];
           next.citations = Array.isArray(message.citations) ? message.citations : [];
           next.policy = message.policy || null;
           next.diffIntelligence = message.diffIntelligence || null;
@@ -616,6 +622,22 @@ const updateSetting = (key: string, value: any) => {
             <div className="settings-grid">
               {renderToggle('mcpEnabled', 'MCP Enabled', state.settings, updateSetting, 'Use configured MCP servers for context/tool calls.')}
               {renderInput('mcpServerConfigs', 'MCP Server Configs (JSON)', state.settings, updateSetting, 'text', 'JSON array: [{\"name\":\"filesystem\",\"command\":\"npx\",\"args\":[\"-y\",\"@modelcontextprotocol/server-filesystem\"]}]')}
+              {renderInput('mcpTimeoutMs', 'MCP Timeout (ms)', state.settings, updateSetting, 'number', 'MCP call timeout in milliseconds.')}
+              {renderInput('mcpMaxContextChars', 'MCP Max Chars', state.settings, updateSetting, 'number', 'Maximum MCP context characters per run.')}
+              {renderInput('mcpMaxCalls', 'MCP Max Calls', state.settings, updateSetting, 'number', 'Maximum MCP server calls per run.')}
+              <label className="setting">
+                <span className="setting-label">MCP Environment</span>
+                <select
+                  className="input"
+                  value={String(state.settings?.mcpEnvironment || 'auto')}
+                  onChange={(event) => updateSetting('mcpEnvironment', event.target.value)}
+                >
+                  <option value="auto">auto</option>
+                  <option value="dev">dev</option>
+                  <option value="prod">prod</option>
+                </select>
+              </label>
+              {renderInput('mcpCustomPaths', 'MCP Custom Paths (CSV)', state.settings, updateSetting, 'text', 'Comma-separated directories or JSON files for MCP adapter discovery.')}
               {renderToggle('triageEnabled', 'Multi-Agent Triage', state.settings, updateSetting, 'Run root-cause/fix/risk lanes and merge consensus.')}
               {renderToggle('ragEnabled', 'RAG Enabled', state.settings, updateSetting, 'Include local code/docs citations in context.')}
               {renderInput('ragTopK', 'RAG Top K', state.settings, updateSetting, 'number')}
@@ -1240,6 +1262,19 @@ const updateSetting = (key: string, value: any) => {
         <div className="card" data-section="analysis">
           <div className="card-title">Triage Lanes</div>
           <pre className="mono">{state.triage?.lanes ? Object.entries(state.triage.lanes).map(([k, v]) => `${k}\n${String(v).slice(0, 500)}`).join('\n\n') : 'No triage lanes yet.'}</pre>
+        </div>
+        <div className="card" data-section="analysis">
+          <div className="card-title">MCP Runtime</div>
+          <pre className="mono">
+            {state.mcp
+              ? `Env: ${state.mcp.environment || 'auto'}\nReason: ${state.mcp.reason || 'n/a'}\nCalls: ${(state.mcp.calls || []).length}\nErrors: ${(state.mcp.errors || []).length}\n\n${(state.mcp.calls || []).slice(0, 8).map((call, idx) => `${idx + 1}. ${call.server || 'unknown'}#${call.tool || ''} [${call.sourcePlatform || 'unknown'}/${call.sourceId || 'unknown'}]`).join('\n') || 'No successful calls.'}${(state.mcp.errors || []).length ? `\n\n${(state.mcp.errors || []).slice(0, 6).map((err, idx) => `E${idx + 1}. ${err.server || 'unknown'}: ${err.error || 'error'}`).join('\n')}` : ''}`
+              : 'No MCP metadata yet.'}
+          </pre>
+          {state.mcpSources.length > 0 && (
+            <div className="provider-output-meta">
+              Sources: {state.mcpSources.filter((item) => item.exists).length}/{state.mcpSources.length} · callable {(state.mcpSources || []).reduce((acc, item) => acc + Number(item.callableCount || 0), 0)}
+            </div>
+          )}
         </div>
         <div className="card" data-section="analysis">
           <div className="card-title">RAG Citations</div>
