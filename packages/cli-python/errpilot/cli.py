@@ -80,6 +80,7 @@ from .skills import detect_skill_sources
 from .rag import build_rag_index, query_rag_index, get_rag_stats, detect_rag_sources
 from .mcp import detect_mcp_sources, get_mcp_servers, probe_mcp_server
 from .syntax_checkers import probe_syntax_checker_commands
+from .eval_bench import run_eval_bench, parse_variant_spec, list_eval_reports, load_eval_report
 
 app = typer.Typer(
     add_completion=False,
@@ -101,6 +102,7 @@ patch_app = typer.Typer(add_completion=False, context_settings={"help_option_nam
 skills_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 rag_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 mcp_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+eval_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
@@ -116,6 +118,7 @@ app.add_typer(patch_app, name="patch")
 app.add_typer(skills_app, name="skills")
 app.add_typer(rag_app, name="rag")
 app.add_typer(mcp_app, name="mcp")
+app.add_typer(eval_app, name="eval")
 
 
 def read_stdin() -> str:
@@ -186,6 +189,7 @@ def render_root_help() -> None:
         ("timeline <incidentId>", "Show incident timeline with spikes and blast radius"),
         ("share <incidentId>", "Export redacted incident report + fix plan"),
         ("ci-check <inputs...>", "Runtime-aware CI check for recurring incident patterns"),
+        ("eval", "Run regression bench over golden corpus"),
         ("metrics", "Show local provider/cache observability metrics"),
         ("config", "Manage ErrPilot configuration"),
         ("mcp", "Manage MCP server adapters and probing"),
@@ -295,6 +299,9 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "timeline": "Show incident timeline with spikes and blast radius",
     "share": "Export redacted incident report + fix plan",
     "ci-check": "Runtime-aware CI check for recurring incident patterns",
+    "eval": "Run regression bench over golden corpus",
+    "eval/run": "Run eval harness against corpus and emit benchmark summary",
+    "eval/report": "List or load persisted eval reports",
     "metrics": "Show local provider/cache observability metrics",
     "config": "Manage ErrPilot configuration",
     "mcp": "Manage MCP server adapters and probing",
@@ -465,6 +472,11 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "recommend": "Include continuous learning recommendations",
     "fail_known": "Fail CI when recurring known fingerprints are detected",
     "baseline": "Git baseline ref used for recurring fingerprint compare",
+    "variant": "Compare provider/model variants (repeatable: name=provider:model)",
+    "profile": "Eval profile (quick|standard|exhaustive)",
+    "persist": "Persist eval report under .errpilot/eval-reports",
+    "timestamp": "Eval report timestamp/id to load",
+    "list_only": "List saved eval reports instead of loading one",
 }
 
 HELP_ARGUMENT_DESCRIPTIONS: dict[str, str] = {
@@ -479,6 +491,7 @@ HELP_ARGUMENT_DESCRIPTIONS: dict[str, str] = {
     "inputs": "One or more input log files (`-` for stdin)",
     "command": "Command to execute and analyze",
     "log_file": "Runtime log file to analyze",
+    "corpus_file": "Eval corpus JSON path",
 }
 
 def _fallback_description(name: str, path: list[str] | None = None, kind: str = "command") -> str:
@@ -1693,6 +1706,109 @@ def mcp_probe(
     typer.echo(f"{result.get('server')} ({result.get('tool')}) reachable")
     if result.get("text"):
         typer.echo(str(result.get("text")))
+
+
+@eval_app.command("run")
+def eval_run(
+    corpus_file: Path = typer.Argument(..., exists=True),
+    mode: str = typer.Option("analyze", "--mode", help="Eval mode: analyze or fix."),
+    provider: str = typer.Option("", "--provider", help="Provider override for evaluated runs."),
+    model: str = typer.Option("", "--model", help="Model override for evaluated runs."),
+    profile: str = typer.Option("standard", "--profile", help="Eval profile: quick, standard, or exhaustive."),
+    env: str = typer.Option("auto", "--env", help="Eval environment: auto, dev, or prod."),
+    variant: Optional[list[str]] = typer.Option(None, "--variant", help="Compare variants: name=provider:model (repeatable)."),
+    out: Optional[Path] = typer.Option(None, "--out", help="Write eval report JSON to path."),
+    persist: bool = typer.Option(True, "--persist/--no-persist", help="Persist report in .errpilot/eval-reports."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+):
+    try:
+        report = run_eval_bench(
+            corpus_file=str(corpus_file),
+            mode=mode,
+            profile=profile,
+            environment=env,
+            options={
+                **({"provider": provider} if provider else {}),
+                **({"model": model} if model else {}),
+            },
+            variants=[parse_variant_spec(item) for item in (variant or [])],
+            root_dir=str(Path.cwd()),
+            persist=bool(persist),
+            report_file=str(out.resolve()) if out else "",
+        )
+    except Exception as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1)
+
+    if json_out:
+        typer.echo(json.dumps(report, indent=2))
+        return
+
+    typer.echo("\n📊 Eval Bench Results")
+    typer.echo(f"Corpus size: {report.get('corpusSize', 0)} (executed {report.get('executedCases', 0)}) • Mode: {report.get('mode')} • Profile: {report.get('profile')}")
+    env_meta = report.get("environment") or {}
+    typer.echo(f"Environment: {env_meta.get('resolved', 'dev')} ({env_meta.get('reason', 'default-dev')})")
+    for idx, item in enumerate(report.get("variants") or [], start=1):
+        pass_pct = round(float(item.get("passRate", 0)) * 100)
+        typer.echo(f"{idx}. {item.get('name', 'variant')} -> score {item.get('score', 0)} • pass {pass_pct}%")
+    winner = report.get("winner") or {}
+    if winner:
+        typer.echo(f"Winner: {winner.get('name', 'n/a')} ({winner.get('score', 0)})")
+    if report.get("reportPath"):
+        typer.echo(f"Report: {report.get('reportPath')}")
+
+
+@eval_app.command("report")
+def eval_report(
+    last: bool = typer.Option(False, "--last", help="Load most recent report."),
+    timestamp: str = typer.Option("", "--timestamp", help="Load report by timestamp/report id."),
+    list_only: bool = typer.Option(False, "--list", help="List recent reports."),
+    limit: int = typer.Option(20, "--limit", help="Max reports for --list."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+):
+    try:
+        if list_only:
+            reports = list_eval_reports(root_dir=str(Path.cwd()), limit=max(1, int(limit or 20)))
+            if json_out:
+                typer.echo(json.dumps({"reports": reports}, indent=2))
+                return
+            if not reports:
+                typer.echo("No eval reports found.")
+                return
+            typer.echo("\n🗂 Eval Reports")
+            for idx, item in enumerate(reports, start=1):
+                pass_pct = round(float(item.get("passRate", 0)) * 100)
+                typer.echo(
+                    f"{idx}. {item.get('id')} • {item.get('mode')}/{item.get('profile')} • score {float(item.get('score', 0)):.3f} • pass {pass_pct}%"
+                )
+                typer.echo(f"   {item.get('path')}")
+            return
+
+        report = load_eval_report(
+            root_dir=str(Path.cwd()),
+            timestamp=timestamp,
+            last=bool(last or not timestamp),
+        )
+        if json_out:
+            typer.echo(json.dumps(report, indent=2))
+            return
+
+        typer.echo("\n📊 Eval Report")
+        typer.echo(f"Report: {report.get('reportId', 'latest')}")
+        typer.echo(f"Corpus size: {report.get('corpusSize', 0)} (executed {report.get('executedCases', 0)}) • Mode: {report.get('mode')} • Profile: {report.get('profile')}")
+        env_meta = report.get("environment") or {}
+        typer.echo(f"Environment: {env_meta.get('resolved', 'dev')} ({env_meta.get('reason', 'default-dev')})")
+        for idx, item in enumerate(report.get("variants") or [], start=1):
+            pass_pct = round(float(item.get("passRate", 0)) * 100)
+            typer.echo(f"{idx}. {item.get('name', 'variant')} -> score {item.get('score', 0)} • pass {pass_pct}%")
+        winner = report.get("winner") or {}
+        if winner:
+            typer.echo(f"Winner: {winner.get('name', 'n/a')} ({winner.get('score', 0)})")
+        if report.get("reportPath"):
+            typer.echo(f"Path: {report.get('reportPath')}")
+    except Exception as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1)
 
 
 @fix_app.callback()

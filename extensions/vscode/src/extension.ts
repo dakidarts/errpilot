@@ -19,7 +19,7 @@ import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '../
 import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
 import { buildDiffIntelligence } from '../../../packages/cli-node/src/diff-intel.js';
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../packages/cli-node/src/incident.js';
-import { runEvalBench } from '../../../packages/cli-node/src/eval-bench.js';
+import { runEvalBench, loadEvalReport, listEvalReports, parseVariantSpec } from '../../../packages/cli-node/src/eval-bench.js';
 import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../../../packages/cli-node/src/team-memory.js';
 import { probeMcpServer, detectMcpSources } from '../../../packages/cli-node/src/mcp.js';
 import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations } from '../../../packages/cli-node/src/runtime-intel.js';
@@ -3005,29 +3005,121 @@ async function runEvalBenchFromWorkspace() {
   if (!picks || picks.length === 0) return;
   const modePick = await vscode.window.showQuickPick(['analyze', 'fix'], { placeHolder: 'Eval mode' });
   const mode = modePick === 'fix' ? 'fix' : 'analyze';
+  const profilePick = await vscode.window.showQuickPick(['standard', 'quick', 'exhaustive'], { placeHolder: 'Eval profile' });
+  if (!profilePick) return;
+  const environmentPick = await vscode.window.showQuickPick(['auto', 'dev', 'prod'], { placeHolder: 'Eval environment' });
+  if (!environmentPick) return;
+  const variantRaw = await vscode.window.showInputBox({
+    prompt: 'Optional variants (comma/newline separated): name=provider:model',
+    placeHolder: 'fast=openai:gpt-4.1-mini, quality=anthropic:claude-3.7-sonnet',
+  });
+  const variants = String(variantRaw || '')
+    .split(/[\n,]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => parseVariantSpec(item));
+  const rootDir = getRunCwd(picks[0].fsPath) || getWorkspaceRoot() || process.cwd();
   setStatus('Running eval bench...');
   try {
     const report = await runEvalBench({
       corpusFile: picks[0].fsPath,
       mode,
       options: buildEngineOptions(),
-      variants: [],
+      variants,
+      profile: profilePick,
+      environment: environmentPick,
+      rootDir,
+      persist: true,
     });
     if (extensionContext) {
       await extensionContext.workspaceState.update('errpilot.evalReport', report);
     }
-    const lines = [
-      `Eval Mode: ${report.mode}`,
-      `Corpus Size: ${report.corpusSize}`,
-      '',
-      ...report.variants.map((variant: any, idx: number) => `${idx + 1}. ${variant.name} -> ${variant.score}`),
-    ];
-    postToOpenViews({ type: 'diagnostics:data', report: lines.join('\n'), checkerStatus: buildDiagnosticsCheckerStatusLine() });
+    postToOpenViews({
+      type: 'diagnostics:data',
+      report: formatEvalReportForDiagnostics(report),
+      checkerStatus: buildDiagnosticsCheckerStatusLine(),
+    });
     setStatus('Eval bench complete');
     void vscode.window.showInformationMessage(`Eval complete. Winner: ${report.winner?.name || 'n/a'}`);
   } catch (err: any) {
     setStatus('Eval bench failed');
     void vscode.window.showErrorMessage(err?.message || 'Eval bench failed.');
+  }
+}
+
+function formatEvalReportForDiagnostics(report: any): string {
+  const env = report?.environment || {};
+  const variants = Array.isArray(report?.variants) ? report.variants : [];
+  const lines = [
+    `Eval Mode: ${report?.mode || 'analyze'}`,
+    `Profile: ${report?.profile || 'standard'}`,
+    `Environment: ${env.resolved || 'dev'} (${env.reason || 'default-dev'})`,
+    `Corpus Size: ${Number(report?.corpusSize || 0)} (executed ${Number(report?.executedCases || 0)})`,
+    `Duration: ${Number(report?.durationMs || 0)}ms`,
+    report?.reportPath ? `Report Path: ${report.reportPath}` : '',
+    '',
+  ].filter(Boolean);
+  variants.forEach((variant: any, idx: number) => {
+    const score = Number(variant?.score || 0).toFixed(3);
+    const passPct = Math.round(Number(variant?.passRate || 0) * 100);
+    lines.push(`${idx + 1}. ${variant?.name || 'variant'} -> score ${score} • pass ${passPct}% • ${Number(variant?.durationMs || 0)}ms`);
+  });
+  if (report?.winner?.name) {
+    lines.push('', `Winner: ${report.winner.name} (${Number(report.winner.score || 0).toFixed(3)})`);
+  }
+  return lines.join('\n');
+}
+
+async function runEvalReportFromWorkspace() {
+  const rootDir = getRunCwd() || getWorkspaceRoot() || process.cwd();
+  const action = await vscode.window.showQuickPick(
+    [
+      { label: 'Latest', value: 'latest' as const, description: 'Load most recent persisted eval report' },
+      { label: 'Pick Report ID', value: 'pick' as const, description: 'Choose from recent persisted reports' },
+      { label: 'Last In-Memory', value: 'memory' as const, description: 'Use last report stored in workspace state' },
+    ],
+    { placeHolder: 'Eval report source' }
+  );
+  if (!action) return;
+  setStatus('Loading eval report...');
+  try {
+    let report: any = null;
+    if (action.value === 'memory') {
+      report = extensionContext?.workspaceState.get<any>('errpilot.evalReport') || null;
+      if (!report) {
+        throw new Error('No in-memory eval report found. Run Eval Bench first.');
+      }
+    } else if (action.value === 'pick') {
+      const reports = listEvalReports({ rootDir, limit: 20 });
+      if (!reports.length) {
+        throw new Error('No persisted eval reports found. Run Eval Bench first.');
+      }
+      const picked = await vscode.window.showQuickPick(
+        reports.map((item: any) => ({
+          label: String(item.id || ''),
+          description: `${item.mode || 'analyze'}/${item.profile || 'standard'} • score ${Number(item.score || 0).toFixed(3)} • pass ${Math.round(Number(item.passRate || 0) * 100)}%`,
+          detail: String(item.path || ''),
+        })),
+        { placeHolder: 'Select eval report id' }
+      );
+      if (!picked) return;
+      report = loadEvalReport({ rootDir, timestamp: picked.label, last: false });
+    } else {
+      report = loadEvalReport({ rootDir, last: true });
+    }
+    if (extensionContext) {
+      await extensionContext.workspaceState.update('errpilot.evalReport', report);
+    }
+    postToOpenViews({
+      type: 'diagnostics:data',
+      report: formatEvalReportForDiagnostics(report),
+      checkerStatus: buildDiagnosticsCheckerStatusLine(),
+    });
+    setStatus('Eval report loaded');
+    void vscode.window.showInformationMessage(`Eval report loaded. Winner: ${report?.winner?.name || 'n/a'}`);
+  } catch (err: any) {
+    setStatus('Eval report load failed');
+    void vscode.window.showErrorMessage(err?.message || 'Failed to load eval report.');
   }
 }
 
@@ -3248,6 +3340,9 @@ class ErrPilotPanel {
       if (message?.type === 'action:evalBench') {
         void runEvalBenchFromWorkspace();
       }
+      if (message?.type === 'action:evalReport') {
+        void runEvalReportFromWorkspace();
+      }
       if (message?.type === 'action:liveFix') {
         void vscode.commands.executeCommand('errpilot.liveFix');
       }
@@ -3392,6 +3487,9 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'action:evalBench') {
         void runEvalBenchFromWorkspace();
+      }
+      if (message?.type === 'action:evalReport') {
+        void runEvalReportFromWorkspace();
       }
       if (message?.type === 'action:liveFix') {
         void vscode.commands.executeCommand('errpilot.liveFix');
@@ -5676,6 +5774,12 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.runEvalBench', async () => {
       await runEvalBenchFromWorkspace();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.evalReport', async () => {
+      await runEvalReportFromWorkspace();
     })
   );
 

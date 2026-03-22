@@ -42,6 +42,7 @@ ErrPilot turns runtime failures into an autonomous, developer-first workflow:
 ### 4) Team intelligence and governance
 - `ErrPilot: Memory Suggest`
 - `ErrPilot: Run Eval Bench`
+- `ErrPilot: Show Eval Report`
 - `ErrPilot: Pilot CI Check`
 - `ErrPilot: Providers Doctor`
 

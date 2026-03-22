@@ -38,7 +38,7 @@ import { recordFixOutcome, getConfidenceHistorySummary } from '../src/confidence
 import { runPolicyChecks } from '../src/policy.js';
 import { buildDiffIntelligence, streamDiffCommentary } from '../src/diff-intel.js';
 import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
-import { runEvalBench } from '../src/eval-bench.js';
+import { runEvalBench, parseVariantSpec, listEvalReports, loadEvalReport } from '../src/eval-bench.js';
 import { recordTeamMemory, searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../src/team-memory.js';
 import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations } from '../src/runtime-intel.js';
 import {
@@ -187,6 +187,7 @@ const CURATED_HELP_DESCRIPTIONS = {
   incident: 'Ingest incident payload/log (file or URL) and generate failing-test-first fix plan',
   eval: 'Run regression bench over golden corpus',
   'eval/run': 'Run eval harness against corpus and emit benchmark summary',
+  'eval/report': 'List or load persisted eval reports',
   memory: 'Team fix memory store and retrieval',
   'memory/stats': 'Show team memory acceptance statistics',
   'memory/search': 'Search team memory for similar fixes',
@@ -2790,40 +2791,108 @@ evalCmd
   .option('--mode <mode>', 'analyze or fix', 'analyze')
   .option('--provider <provider>', 'LLM provider')
   .option('--model <model>', 'LLM model')
+  .option('--profile <profile>', 'Eval profile: quick, standard, or exhaustive', 'standard')
+  .option('--env <env>', 'Eval environment: auto, dev, or prod', 'auto')
   .option('--variant <name=provider:model...>', 'Compare variants, repeatable', (value, acc = []) => {
     acc.push(value);
     return acc;
   }, [])
+  .option('--out <file>', 'Write eval report JSON to this path')
+  .option('--no-persist', 'Do not persist report in .errpilot/eval-reports')
   .option('--json', 'Output JSON')
   .action(async (corpusFile, options) => {
-    const variants = (options.variant || []).map((line) => {
-      const [name, spec = ''] = String(line).split('=');
-      const [provider = '', model = ''] = spec.split(':');
-      return {
-        name: name || `${provider}:${model}`,
-        options: {
-          ...(provider ? { provider } : {}),
-          ...(model ? { model } : {}),
-        },
-      };
-    });
-    const report = await runEvalBench({
-      corpusFile,
-      mode: options.mode === 'fix' ? 'fix' : 'analyze',
-      options,
-      variants,
-    });
-    if (options.json) {
-      console.log(JSON.stringify(report, null, 2));
-      return;
+    try {
+      const variants = (options.variant || []).map((line) => parseVariantSpec(line));
+      const report = await runEvalBench({
+        corpusFile,
+        mode: options.mode === 'fix' ? 'fix' : 'analyze',
+        options,
+        variants,
+        profile: options.profile,
+        environment: options.env,
+        rootDir: process.cwd(),
+        persist: options.persist !== false,
+        reportFile: options.out || '',
+      });
+
+      if (options.json) {
+        console.log(JSON.stringify(report, null, 2));
+        return;
+      }
+
+      console.log(chalk.bold('\n📊 Eval Bench Results'));
+      console.log(`Corpus size: ${report.corpusSize} (executed ${report.executedCases}) • Mode: ${report.mode} • Profile: ${report.profile}`);
+      console.log(`Environment: ${report.environment?.resolved || 'dev'} (${report.environment?.reason || 'default-dev'})`);
+      report.variants.forEach((variant, idx) => {
+        console.log(`${idx + 1}. ${variant.name} -> score ${variant.score} • pass ${Math.round((variant.passRate || 0) * 100)}%`);
+      });
+      if (report.winner) {
+        formatSuccess(`Winner: ${report.winner.name} (${report.winner.score})`);
+      }
+      if (report.reportPath) {
+        console.log(chalk.dim(`Report: ${report.reportPath}`));
+      }
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
     }
-    console.log(chalk.bold('\n📊 Eval Bench Results'));
-    console.log(`Corpus size: ${report.corpusSize} • Mode: ${report.mode}`);
-    report.variants.forEach((variant, idx) => {
-      console.log(`${idx + 1}. ${variant.name} -> score ${variant.score}`);
-    });
-    if (report.winner) {
-      formatSuccess(`Winner: ${report.winner.name} (${report.winner.score})`);
+  });
+
+evalCmd
+  .command('report')
+  .description('List or load persisted eval reports')
+  .option('--last', 'Load the most recent report')
+  .option('--timestamp <id>', 'Load report by timestamp/report id')
+  .option('--list', 'List recent reports')
+  .option('--limit <n>', 'Max reports for --list', parseInt, 20)
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    try {
+      if (options.list) {
+        const reports = listEvalReports({ rootDir: process.cwd(), limit: options.limit });
+        if (options.json) {
+          console.log(JSON.stringify({ reports }, null, 2));
+          return;
+        }
+        if (!reports.length) {
+          formatWarning('No eval reports found.');
+          return;
+        }
+        console.log(chalk.bold('\n🗂 Eval Reports'));
+        reports.forEach((item, idx) => {
+          const score = Number(item.score || 0).toFixed(3);
+          const passPct = Math.round((Number(item.passRate || 0)) * 100);
+          console.log(`${idx + 1}. ${item.id} • ${item.mode}/${item.profile} • score ${score} • pass ${passPct}%`);
+          console.log(chalk.dim(`   ${item.path}`));
+        });
+        return;
+      }
+
+      const report = loadEvalReport({
+        rootDir: process.cwd(),
+        timestamp: options.timestamp || '',
+        last: Boolean(options.last || !options.timestamp),
+      });
+      if (options.json) {
+        console.log(JSON.stringify(report, null, 2));
+        return;
+      }
+      console.log(chalk.bold('\n📊 Eval Report'));
+      console.log(`Report: ${report.reportId || 'latest'}`);
+      console.log(`Corpus size: ${report.corpusSize} (executed ${report.executedCases}) • Mode: ${report.mode} • Profile: ${report.profile}`);
+      console.log(`Environment: ${report.environment?.resolved || 'dev'} (${report.environment?.reason || 'default-dev'})`);
+      (report.variants || []).forEach((variant, idx) => {
+        console.log(`${idx + 1}. ${variant.name} -> score ${variant.score} • pass ${Math.round((variant.passRate || 0) * 100)}%`);
+      });
+      if (report.winner) {
+        formatSuccess(`Winner: ${report.winner.name} (${report.winner.score})`);
+      }
+      if (report.reportPath) {
+        console.log(chalk.dim(`Path: ${report.reportPath}`));
+      }
+    } catch (error) {
+      formatError(error.message);
+      process.exit(1);
     }
   });
 

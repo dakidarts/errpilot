@@ -516,6 +516,7 @@ const updateSetting = (key: string, value: any) => {
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:selfHeal' })}>Self Heal</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:incident' })}>Incident URL</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })}>Eval Bench</button>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalReport' })}>Eval Report</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotStart' })}>Pilot Start</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTail' })}>Pilot Tail</button>
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTailLive' })}>Live Feed</button>
@@ -907,6 +908,8 @@ const updateSetting = (key: string, value: any) => {
             )}
             <div className="settings-actions">
               <button onClick={() => vscode.postMessage({ type: 'diagnostics:run' })}>Run Health Checks</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })}>Run Eval Bench</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalReport' })}>Show Eval Report</button>
               <button className="secondary" title="Copy the human-readable diagnostics report" onClick={() => vscode.postMessage({ type: 'diagnostics:copy' })}>Copy</button>
               <button className="secondary" title="Copy structured JSON for scripts and bug reports" onClick={() => vscode.postMessage({ type: 'diagnostics:copyJson' })}>Copy JSON</button>
               <button className="secondary" title="Copy CSV for spreadsheets and quick filters" onClick={() => vscode.postMessage({ type: 'diagnostics:copyCsv' })}>Copy CSV</button>

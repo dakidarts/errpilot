@@ -578,15 +578,17 @@ echo "✓ Quality check passed"
 
 ### Commands
 
-- **ErrPilot: Run Eval Benchmark** — Run evaluation from corpus file
+- **ErrPilot: Run Eval Bench** — Run evaluation from corpus file with mode/profile/environment and optional variants
+- **ErrPilot: Show Eval Report** — Load latest or pick a persisted eval report and render it in Diagnostics
 
 ### Usage
 
 1. **Open Command Palette**
-2. **Run: ErrPilot: Run Eval Benchmark**
+2. **Run: ErrPilot: Run Eval Bench**
 3. **Select corpus JSON file**
-4. **Choose mode (analyze/fix)**
-5. **View results in panel**
+4. **Choose mode/profile/environment** and optional variants
+5. **View results in Diagnostics** (includes report path and per-variant pass rate)
+6. **Run: ErrPilot: Show Eval Report** to reload latest/picked persisted report
 
 ---
 
