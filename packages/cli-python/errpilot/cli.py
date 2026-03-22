@@ -71,6 +71,7 @@ from .runtime_intel import (
     build_memory_recommendations,
 )
 from .skills import detect_skill_sources
+from .rag import build_rag_index, query_rag_index, get_rag_stats, detect_rag_sources
 
 app = typer.Typer(
     add_completion=False,
@@ -90,6 +91,7 @@ pilot_app = typer.Typer(add_completion=False, context_settings={"help_option_nam
 memory_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 patch_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 skills_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+rag_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
@@ -103,6 +105,7 @@ app.add_typer(pilot_app, name="pilot")
 app.add_typer(memory_app, name="memory")
 app.add_typer(patch_app, name="patch")
 app.add_typer(skills_app, name="skills")
+app.add_typer(rag_app, name="rag")
 
 
 def read_stdin() -> str:
@@ -176,6 +179,7 @@ def render_root_help() -> None:
         ("themes", "Manage color themes"),
         ("plugins", "List available language plugins"),
         ("prompts", "List and inspect prompt templates"),
+        ("rag", "Build and query local RAG adapters/indexes"),
         ("pilot", "Runtime pilot mode for production-like error ingestion and triage"),
         ("memory", "Team fix memory store and retrieval"),
         ("patch", "Patch workflows for incident-driven preview and risk planning"),
@@ -209,6 +213,8 @@ def render_root_help() -> None:
     option_table.add_row("--mcp", "Enable MCP tool calling for extra context")
     option_table.add_row("--rag", "Enable local RAG context from indexed docs/code")
     option_table.add_row("--rag-top-k <n>", "Number of RAG citations to include")
+    option_table.add_row("--rag-max-chars <n>", "Maximum RAG context characters")
+    option_table.add_row("--rag-env <auto|dev|prod>", "RAG environment mode (auto infers runtime context)")
     option_table.add_row("--multi-agent", "Enable parallel triage lanes with consensus merge")
     option_table.add_row("--no-calibrate-confidence", "Disable historical confidence calibration")
     option_table.add_row("--skills/--no-skills", "Enable or disable skills runtime context")
@@ -272,6 +278,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "plugins": "List available language plugins",
     "fix": "Generate patched code and diff from an error log or project context",
     "prompts": "List and inspect prompt templates",
+    "rag": "Build and query local RAG adapters/indexes",
     "pilot": "Runtime pilot mode for production-like error ingestion and triage",
     "memory": "Team fix memory store and retrieval",
     "patch": "Patch workflows for incident-driven preview and risk planning",
@@ -1402,6 +1409,10 @@ def analyze(
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    rag: bool = typer.Option(False, "--rag/--no-rag"),
+    rag_top_k: int = typer.Option(4, "--rag-top-k"),
+    rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
+    rag_env: str = typer.Option("auto", "--rag-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
@@ -1449,6 +1460,10 @@ def analyze(
             "retries": retries,
             "retry_backoff": retry_backoff,
             "prompt_name": prompt,
+            "rag": rag,
+            "rag_top_k": rag_top_k,
+            "rag_max_chars": rag_max_chars,
+            "rag_env": rag_env,
             "skills": skills,
             "skills_env": skills_env,
         })
@@ -1492,6 +1507,69 @@ def skills_list(json_out: bool = typer.Option(False, "--json")):
         names = source.get("skills") or []
         if names:
             typer.echo("  " + ", ".join([str(name) for name in names[:10]]))
+
+
+@rag_app.command("build")
+def rag_build(
+    path: Optional[list[str]] = typer.Option(None, "--path"),
+    max_files: int = typer.Option(500, "--max-files"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    include_paths = path if path else (get_config("rag_paths") or ["docs", "README.md", "runbooks"])
+    result = build_rag_index(workspace_root=str(Path.cwd()), include_paths=list(include_paths), max_files=max_files)
+    if json_out:
+        typer.echo(json.dumps(result, indent=2))
+        return
+    index = result.get("index") or {}
+    typer.echo(f"RAG index built at {result.get('outPath')} ({index.get('filesIndexed', 0)} files, {index.get('chunksIndexed', 0)} chunks)")
+
+
+@rag_app.command("query")
+def rag_query(
+    text: list[str] = typer.Argument(...),
+    top_k: int = typer.Option(4, "--top-k", "-k"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    query = " ".join(text).strip()
+    result = query_rag_index(query, workspace_root=str(Path.cwd()), top_k=top_k)
+    if json_out:
+        typer.echo(json.dumps(result, indent=2))
+        return
+    hits = result.get("hits") or []
+    if not hits:
+        typer.echo("No RAG hits found. Build an index first: errpilot rag build")
+        return
+    for idx, hit in enumerate(hits, start=1):
+        typer.echo(f"#{idx} {hit.get('filePath')}:{hit.get('startLine')}-{hit.get('endLine')} score={hit.get('score')}")
+        preview = str(hit.get("text") or "").splitlines()[:8]
+        typer.echo("\n".join(preview))
+        typer.echo("")
+
+
+@rag_app.command("stats")
+def rag_stats(json_out: bool = typer.Option(False, "--json")):
+    stats = get_rag_stats(workspace_root=str(Path.cwd()))
+    if json_out:
+        typer.echo(json.dumps(stats, indent=2))
+        return
+    if not stats.get("indexed"):
+        typer.echo("RAG index not found. Run errpilot rag build")
+        return
+    typer.echo(f"Indexed: {stats.get('filesIndexed')} files, {stats.get('chunksIndexed')} chunks")
+    typer.echo(f"Generated: {stats.get('generatedAt')}")
+
+
+@rag_app.command("sources")
+def rag_sources(json_out: bool = typer.Option(False, "--json")):
+    sources = detect_rag_sources(workspace_root=str(Path.cwd()))
+    if json_out:
+        typer.echo(json.dumps({"sources": sources}, indent=2))
+        return
+    for source in sources:
+        state = "missing"
+        if source.get("exists"):
+            state = f"{source.get('filesIndexed', 0)} files, {source.get('chunksIndexed', 0)} chunks"
+        typer.echo(f"{source.get('platform')}: {source.get('path')} ({state})")
 
 
 @fix_app.callback()
@@ -1540,6 +1618,10 @@ def fix(
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    rag: bool = typer.Option(False, "--rag/--no-rag"),
+    rag_top_k: int = typer.Option(4, "--rag-top-k"),
+    rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
+    rag_env: str = typer.Option("auto", "--rag-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
@@ -1761,6 +1843,10 @@ def fix(
                 "retries": retries,
                 "retry_backoff": retry_backoff,
                 "prompt_name": prompt,
+                "rag": rag,
+                "rag_top_k": rag_top_k,
+                "rag_max_chars": rag_max_chars,
+                "rag_env": rag_env,
                 "skills": skills,
                 "skills_env": skills_env,
             })
@@ -1919,6 +2005,10 @@ def fix_pwd(
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    rag: bool = typer.Option(False, "--rag/--no-rag"),
+    rag_top_k: int = typer.Option(4, "--rag-top-k"),
+    rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
+    rag_env: str = typer.Option("auto", "--rag-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
@@ -1969,6 +2059,10 @@ def fix_pwd(
             "retry_backoff": retry_backoff,
             "language_hint": detection if detection.get("language") != "unknown" else None,
             "prompt_name": prompt,
+            "rag": rag,
+            "rag_top_k": rag_top_k,
+            "rag_max_chars": rag_max_chars,
+            "rag_env": rag_env,
             "skills": skills,
             "skills_env": skills_env,
         })
@@ -2028,6 +2122,10 @@ def fix_project(
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    rag: bool = typer.Option(False, "--rag/--no-rag"),
+    rag_top_k: int = typer.Option(4, "--rag-top-k"),
+    rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
+    rag_env: str = typer.Option("auto", "--rag-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
@@ -2078,6 +2176,10 @@ def fix_project(
             "retry_backoff": retry_backoff,
             "language_hint": detection if detection.get("language") != "unknown" else None,
             "prompt_name": prompt,
+            "rag": rag,
+            "rag_top_k": rag_top_k,
+            "rag_max_chars": rag_max_chars,
+            "rag_env": rag_env,
             "skills": skills,
             "skills_env": skills_env,
         })
@@ -2177,6 +2279,10 @@ def run(
     timeout: Optional[float] = typer.Option(None, "--timeout"),
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    rag: bool = typer.Option(False, "--rag/--no-rag"),
+    rag_top_k: int = typer.Option(4, "--rag-top-k"),
+    rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
+    rag_env: str = typer.Option("auto", "--rag-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
@@ -2225,6 +2331,10 @@ def run(
             "retries": retries,
             "retry_backoff": retry_backoff,
             "prompt_name": prompt,
+            "rag": rag,
+            "rag_top_k": rag_top_k,
+            "rag_max_chars": rag_max_chars,
+            "rag_env": rag_env,
             "skills": skills,
             "skills_env": skills_env,
         })

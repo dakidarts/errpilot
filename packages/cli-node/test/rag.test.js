@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildRagIndex, queryRagIndex, getRagStats } from '../src/rag.js';
+import { buildRagIndex, queryRagIndex, getRagStats, detectRagSources, buildRagContext } from '../src/rag.js';
 
 test('rag build/query returns hits for indexed content', () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'errpilot-rag-'));
@@ -19,4 +19,25 @@ test('rag build/query returns hits for indexed content', () => {
 
   const stats = getRagStats({ rootDir: root });
   assert.equal(stats.indexed, true);
+});
+
+test('detectRagSources includes builtin adapter', () => {
+  const sources = detectRagSources({ rootDir: process.cwd() });
+  const builtin = sources.find((source) => source.id === 'errpilot-builtin-rag');
+  assert.ok(builtin);
+  assert.equal(builtin.exists, true);
+  assert.ok((builtin.chunksIndexed || 0) > 0);
+});
+
+test('buildRagContext infers production environment from incident query', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'errpilot-rag-prod-'));
+  const ctx = buildRagContext('SEV1 production incident with rollback and 5xx', {
+    rootDir: root,
+    topK: 3,
+    mode: 'fix',
+    environment: 'auto',
+  });
+  assert.equal(ctx.environment, 'prod');
+  assert.ok(Array.isArray(ctx.citations));
+  assert.ok(ctx.text.includes('environment=prod'));
 });

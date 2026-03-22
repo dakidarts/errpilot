@@ -619,6 +619,21 @@ const updateSetting = (key: string, value: any) => {
               {renderToggle('triageEnabled', 'Multi-Agent Triage', state.settings, updateSetting, 'Run root-cause/fix/risk lanes and merge consensus.')}
               {renderToggle('ragEnabled', 'RAG Enabled', state.settings, updateSetting, 'Include local code/docs citations in context.')}
               {renderInput('ragTopK', 'RAG Top K', state.settings, updateSetting, 'number')}
+              {renderInput('ragMaxChars', 'RAG Max Chars', state.settings, updateSetting, 'number', 'Maximum citation context characters per run.')}
+              <label className="setting">
+                <span className="setting-label">RAG Environment</span>
+                <select
+                  className="input"
+                  value={String(state.settings?.ragEnvironment || 'auto')}
+                  onChange={(event) => updateSetting('ragEnvironment', event.target.value)}
+                >
+                  <option value="auto">auto</option>
+                  <option value="dev">dev</option>
+                  <option value="prod">prod</option>
+                </select>
+              </label>
+              {renderToggle('ragAutoBuild', 'RAG Auto Build', state.settings, updateSetting, 'Build workspace RAG index automatically when missing.')}
+              {renderInput('ragCustomPaths', 'RAG Custom Paths (CSV)', state.settings, updateSetting, 'text', 'Comma-separated directories or index files for extra RAG sources.')}
               {renderToggle('selfHealEnabled', 'Self-Heal Enabled', state.settings, updateSetting, 'Enable one-click Apply + Validate loop.')}
               {renderInput('selfHealMaxAttempts', 'Self-Heal Attempts', state.settings, updateSetting, 'number')}
               {renderInput('selfHealValidateCommand', 'Validate Command', state.settings, updateSetting, 'text', 'Validation command (example: npm test).')}

@@ -24,6 +24,7 @@ from .redact import redact_text
 from .telemetry import send_telemetry
 from .provider_contract import validate_and_normalize_provider_response
 from .skills import build_skills_context
+from .rag import build_rag_context
 
 
 def resolve_provider_config(provider: str | None, model: str | None, base_url: str | None, api_key: str | None, allow_missing: bool = False):
@@ -209,7 +210,19 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         environment=options.get("skills_env"),
         error_text=redacted,
     )
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text")] if c])
+    rag_enabled = options.get("rag", options.get("rag_enabled", get_config("rag_enabled")))
+    rag_context = build_rag_context(
+        redacted,
+        workspace_root=os.getcwd(),
+        enabled=bool(rag_enabled),
+        top_k=options.get("rag_top_k"),
+        max_chars=options.get("rag_max_chars"),
+        mode="analyze",
+        environment=options.get("rag_env"),
+        custom_paths=options.get("rag_custom_paths"),
+        auto_build=options.get("rag_auto_build"),
+    ) if bool(rag_enabled) else {"text": "", "citations": [], "sources": [], "reason": "disabled"}
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text")] if c])
     prompt = build_prompt(redacted, detection, plugin_context, combined_context)
 
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
@@ -273,6 +286,16 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "stats": stats,
         "analysisConfidence": confidence,
         "searchSuggestion": search_suggestion,
+        "ragCitations": rag_context.get("citations") or [],
+        "rag": {
+            "enabled": bool(rag_enabled),
+            "mode": rag_context.get("mode"),
+            "environment": rag_context.get("environment"),
+            "requestedEnvironment": rag_context.get("requested_environment"),
+            "environmentReason": rag_context.get("environment_reason"),
+            "reason": rag_context.get("reason"),
+            "sources": rag_context.get("sources") or [],
+        },
         "skills": {
             "enabled": skills_context.get("enabled"),
             "mode": skills_context.get("mode"),
@@ -325,7 +348,19 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         environment=options.get("skills_env"),
         error_text=trimmed,
     )
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text")] if c])
+    rag_enabled = options.get("rag", options.get("rag_enabled", get_config("rag_enabled")))
+    rag_context = build_rag_context(
+        trimmed,
+        workspace_root=os.getcwd(),
+        enabled=bool(rag_enabled),
+        top_k=options.get("rag_top_k"),
+        max_chars=options.get("rag_max_chars"),
+        mode="fix",
+        environment=options.get("rag_env"),
+        custom_paths=options.get("rag_custom_paths"),
+        auto_build=options.get("rag_auto_build"),
+    ) if bool(rag_enabled) else {"text": "", "citations": [], "sources": [], "reason": "disabled"}
+    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), skills_context.get("text"), rag_context.get("text")] if c])
     prompt = build_fix_prompt(trimmed, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
 
@@ -378,6 +413,16 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "cached": cached,
         "promptVersion": FIX_PROMPT_VERSION,
         "stats": stats,
+        "ragCitations": rag_context.get("citations") or [],
+        "rag": {
+            "enabled": bool(rag_enabled),
+            "mode": rag_context.get("mode"),
+            "environment": rag_context.get("environment"),
+            "requestedEnvironment": rag_context.get("requested_environment"),
+            "environmentReason": rag_context.get("environment_reason"),
+            "reason": rag_context.get("reason"),
+            "sources": rag_context.get("sources") or [],
+        },
         "skills": {
             "enabled": skills_context.get("enabled"),
             "mode": skills_context.get("mode"),

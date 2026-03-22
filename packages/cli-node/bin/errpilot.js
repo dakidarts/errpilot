@@ -30,7 +30,7 @@ import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '../sr
 import { buildContextFromPaths } from '../src/context.js';
 import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir, getPromptCacheInfo, clearPromptCacheFile, rebuildPromptCache } from '../src/prompts.js';
 import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../src/rollback.js';
-import { buildRagIndex, queryRagIndex, getRagStats } from '../src/rag.js';
+import { buildRagIndex, queryRagIndex, getRagStats, detectRagSources } from '../src/rag.js';
 import { getMcpServers, probeMcpServer } from '../src/mcp.js';
 import { detectSkillSources } from '../src/skills.js';
 import { recordFixOutcome, getConfidenceHistorySummary } from '../src/confidence-calibration.js';
@@ -58,6 +58,10 @@ import {
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
 let bannerRendered = false;
+
+function wantsJsonOutput(options = {}) {
+  return Boolean(options?.json || program.opts()?.json);
+}
 
 function shouldRenderBanner(options = {}) {
   if (options.json || options.raw || options.compact) return false;
@@ -157,6 +161,7 @@ const CURATED_HELP_DESCRIPTIONS = {
   'rag/build': 'Build or refresh local RAG index',
   'rag/query': 'Query local RAG index for contextual citations',
   'rag/stats': 'Show local RAG index statistics',
+  'rag/sources': 'List detected RAG adapters and source coverage',
   skills: 'Discover configured skills across ErrPilot/Codex/Claude/VS Code/custom paths',
   'skills/list': 'List discovered skills from configured sources',
   incident: 'Ingest incident payload/log (file or URL) and generate failing-test-first fix plan',
@@ -283,6 +288,8 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['--mcp', 'Enable MCP tool calling for extra context'],
     ['--rag', 'Enable local RAG context from indexed docs/code'],
     ['--rag-top-k <n>', 'Number of RAG citations to include'],
+    ['--rag-max-chars <n>', 'Maximum RAG context characters'],
+    ['--rag-env <env>', 'RAG environment: auto, dev, or prod'],
     ['--multi-agent', 'Enable parallel triage lanes with consensus merge'],
     ['--no-calibrate-confidence', 'Disable historical confidence calibration'],
     ['--no-skills', 'Disable skills auto-detection context'],
@@ -1431,6 +1438,8 @@ program
   .option('--mcp', 'Enable MCP tool calling for extra context')
   .option('--rag', 'Enable local RAG context from indexed docs/code')
   .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
+  .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
+  .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')
@@ -1636,6 +1645,8 @@ const fixCmd = program
   .option('--mcp', 'Enable MCP tool calling for extra context')
   .option('--rag', 'Enable local RAG context from indexed docs/code')
   .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
+  .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
+  .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -2118,6 +2129,8 @@ fixCmd
   .option('--mcp', 'Enable MCP tool calling for extra context')
   .option('--rag', 'Enable local RAG context from indexed docs/code')
   .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
+  .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
+  .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--no-skills', 'Disable skills auto-detection context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -2332,6 +2345,8 @@ program
   .option('--mcp', 'Enable MCP tool context')
   .option('--rag', 'Enable local RAG context')
   .option('--rag-top-k <n>', 'Number of RAG citations', parseInt)
+  .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
+  .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable multi-agent triage merge')
   .option('--no-skills', 'Disable skills context')
   .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
@@ -2347,6 +2362,8 @@ program
     if (options.mcp) args.push('--mcp');
     if (options.rag) args.push('--rag');
     if (Number.isFinite(options.ragTopK)) args.push('--rag-top-k', String(options.ragTopK));
+    if (Number.isFinite(options.ragMaxChars)) args.push('--rag-max-chars', String(options.ragMaxChars));
+    if (options.ragEnv) args.push('--rag-env', String(options.ragEnv));
     if (options.multiAgent) args.push('--multi-agent');
     if (options.skills === false) args.push('--no-skills');
     if (options.skillsEnv) args.push('--skills-env', String(options.skillsEnv));
@@ -2465,7 +2482,7 @@ ragCmd
     const query = textParts.join(' ').trim();
     const topK = Number(options.topK || getConfig('ragTopK') || 4);
     const result = queryRagIndex(query, { rootDir: process.cwd(), topK });
-    if (options.json) {
+    if (wantsJsonOutput(options)) {
       console.log(JSON.stringify(result, null, 2));
       return;
     }
@@ -2486,7 +2503,7 @@ ragCmd
   .option('--json', 'Output JSON')
   .action((options) => {
     const stats = getRagStats({ rootDir: process.cwd() });
-    if (options.json) {
+    if (wantsJsonOutput(options)) {
       console.log(JSON.stringify(stats, null, 2));
       return;
     }
@@ -2496,6 +2513,24 @@ ragCmd
     }
     console.log(`Indexed: ${stats.filesIndexed} files, ${stats.chunksIndexed} chunks`);
     console.log(`Generated: ${stats.generatedAt}`);
+  });
+
+ragCmd
+  .command('sources')
+  .description('List detected RAG adapters/sources')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const sources = detectRagSources({ rootDir: process.cwd() });
+    if (wantsJsonOutput(options)) {
+      console.log(JSON.stringify({ sources }, null, 2));
+      return;
+    }
+    for (const source of sources) {
+      const state = source.exists
+        ? `${source.filesIndexed || 0} files, ${source.chunksIndexed || 0} chunks`
+        : 'missing';
+      console.log(`${source.platform}: ${source.path} (${state})`);
+    }
   });
 
 // ─── Skills Command ──────────────────────────────────────
@@ -2511,7 +2546,7 @@ skillsCmd
   .action((options) => {
     const sources = detectSkillSources({ workspaceRoot: process.cwd() });
     const summary = getConfidenceHistorySummary();
-    if (options.json) {
+    if (wantsJsonOutput(options)) {
       console.log(JSON.stringify({ sources, confidenceHistory: summary }, null, 2));
       return;
     }
@@ -2539,6 +2574,7 @@ program
   .option('--json', 'Output JSON')
   .option('--mcp', 'Enable MCP context')
   .option('--rag', 'Enable RAG context')
+  .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable multi-agent triage')
   .action(async (input, maybeInput, options) => {
     const sourceInput = input === 'from' ? maybeInput : input;
@@ -2837,6 +2873,8 @@ program
   .option('--mcp', 'Enable MCP tool calling for extra context')
   .option('--rag', 'Enable local RAG context from indexed docs/code')
   .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
+  .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
+  .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
   .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--no-skills', 'Disable skills auto-detection context')

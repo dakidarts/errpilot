@@ -3448,6 +3448,11 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
             ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
             : [];
         }
+        if (message.key === 'ragCustomPaths') {
+          value = typeof message.value === 'string'
+            ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
+            : [];
+        }
         void cfg.update(message.key, value, vscode.ConfigurationTarget.Global);
       }
       if (message?.type === 'settings:request') {
@@ -3523,6 +3528,10 @@ function getSettingsSnapshot() {
     mcpServerConfigs: JSON.stringify(cfg.get('mcpServerConfigs', [])),
     ragEnabled: cfg.get('ragEnabled', false),
     ragTopK: cfg.get('ragTopK', 4),
+    ragMaxChars: cfg.get('ragMaxChars', 3500),
+    ragEnvironment: cfg.get('ragEnvironment', 'auto'),
+    ragAutoBuild: cfg.get('ragAutoBuild', true),
+    ragCustomPaths: (cfg.get<string[]>('ragCustomPaths', []) || []).join(', '),
     triageEnabled: cfg.get('triageEnabled', false),
     selfHealEnabled: cfg.get('selfHealEnabled', false),
     selfHealMaxAttempts: cfg.get('selfHealMaxAttempts', 3),
@@ -4540,6 +4549,7 @@ function buildInsightsPayload(meta: any) {
   const calibration = confidence?.calibration || null;
   const triage = meta?.triage || null;
   const citations = Array.isArray(meta?.ragCitations) ? meta.ragCitations : [];
+  const rag = meta?.rag || null;
   const policy = meta?.policy || null;
   const diffIntelligence = meta?.diffIntelligence || null;
   const similarFixes = Array.isArray(meta?.similarFixes) ? meta.similarFixes : [];
@@ -4548,6 +4558,7 @@ function buildInsightsPayload(meta: any) {
     confidence,
     confidenceReason: calibration?.reason || '',
     triage,
+    rag,
     citations,
     policy,
     diffIntelligence,
@@ -4605,6 +4616,10 @@ function buildEngineOptions() {
     mcpServers: cfg.get<any[]>('mcpServerConfigs'),
     ragEnabled: cfg.get<boolean>('ragEnabled'),
     ragTopK: cfg.get<number>('ragTopK'),
+    ragMaxChars: cfg.get<number>('ragMaxChars'),
+    ragEnv: cfg.get<string>('ragEnvironment'),
+    ragAutoBuild: cfg.get<boolean>('ragAutoBuild'),
+    ragCustomPaths: cfg.get<string[]>('ragCustomPaths'),
     triage: cfg.get<boolean>('triageEnabled'),
     multiAgent: cfg.get<boolean>('triageEnabled'),
     calibrateConfidence: cfg.get<boolean>('confidenceCalibrate'),

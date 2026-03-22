@@ -123,6 +123,31 @@
           "default": 4,
           "description": "Number of top RAG citations to include."
         },
+        "errpilot.ragMaxChars": {
+          "type": "number",
+          "default": 3500,
+          "description": "Maximum RAG context characters injected per run."
+        },
+        "errpilot.ragEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "description": "Choose RAG environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.ragAutoBuild": {
+          "type": "boolean",
+          "default": true,
+          "description": "Auto-build local workspace RAG index when missing."
+        },
+        "errpilot.ragCustomPaths": {
+          "type": "array",
+          "default": [],
+          "description": "Additional directories or index files for RAG adapters."
+        },
         "errpilot.triageEnabled": {
           "type": "boolean",
           "default": false,

@@ -118,6 +118,11 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       ? buildRagContext(redacted, {
         rootDir: process.cwd(),
         topK: Number(options.ragTopK ?? getConfig('ragTopK') ?? 4),
+        maxChars: Number(options.ragMaxChars ?? getConfig('ragMaxChars') ?? 3500),
+        mode: 'analyze',
+        environment: options.ragEnv ?? getConfig('ragEnvironment'),
+        customPaths: options.ragCustomPaths,
+        autoBuild: typeof options.ragAutoBuild === 'boolean' ? options.ragAutoBuild : undefined,
       })
       : { text: '', citations: [] };
     const mcpContext = await buildMcpContext(redacted, options);
@@ -252,6 +257,15 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       analysisConfidence: calibratedConfidence,
       searchSuggestion,
       ragCitations: ragContext.citations || [],
+      rag: {
+        enabled: ragEnabled,
+        mode: ragContext.mode || 'analyze',
+        environment: ragContext.environment || null,
+        requestedEnvironment: ragContext.requestedEnvironment || null,
+        environmentReason: ragContext.environmentReason || null,
+        reason: ragContext.reason || null,
+        sources: ragContext.sources || [],
+      },
       mcp: {
         calls: mcpContext.calls || [],
         errors: mcpContext.errors || [],
@@ -359,6 +373,11 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       ? buildRagContext(redacted, {
         rootDir: process.cwd(),
         topK: Number(options.ragTopK ?? getConfig('ragTopK') ?? 4),
+        maxChars: Number(options.ragMaxChars ?? getConfig('ragMaxChars') ?? 3500),
+        mode: 'fix',
+        environment: options.ragEnv ?? getConfig('ragEnvironment'),
+        customPaths: options.ragCustomPaths,
+        autoBuild: typeof options.ragAutoBuild === 'boolean' ? options.ragAutoBuild : undefined,
       })
       : { text: '', citations: [] };
     const mcpContext = await buildMcpContext(redacted, options);
@@ -472,6 +491,15 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       timestamp: new Date().toISOString(),
       stats,
       ragCitations: ragContext.citations || [],
+      rag: {
+        enabled: ragEnabled,
+        mode: ragContext.mode || 'fix',
+        environment: ragContext.environment || null,
+        requestedEnvironment: ragContext.requestedEnvironment || null,
+        environmentReason: ragContext.environmentReason || null,
+        reason: ragContext.reason || null,
+        sources: ragContext.sources || [],
+      },
       mcp: {
         calls: mcpContext.calls || [],
         errors: mcpContext.errors || [],

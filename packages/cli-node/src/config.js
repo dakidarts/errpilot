@@ -231,6 +231,23 @@ const CONFIG_SCHEMA = {
       type: 'number',
       default: 4,
     },
+    ragMaxChars: {
+      type: 'number',
+      default: 3500,
+    },
+    ragEnvironment: {
+      type: 'string',
+      default: 'auto',
+      enum: ['auto', 'dev', 'prod'],
+    },
+    ragAutoBuild: {
+      type: 'boolean',
+      default: true,
+    },
+    ragCustomPaths: {
+      type: 'array',
+      default: [],
+    },
     ragPaths: {
       type: 'array',
       default: ['docs', 'README.md', 'runbooks'],
