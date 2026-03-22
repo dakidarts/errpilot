@@ -954,6 +954,8 @@ const updateSetting = (key: string, value: any) => {
               <button onClick={() => vscode.postMessage({ type: 'diagnostics:run' })}>Run Health Checks</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:metrics' })}>Metrics Snapshot</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:metricsClear' })}>Clear Metrics</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:summary' })}>Summary Snapshot</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:summaryClear' })}>Clear Summary</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:confidence' })}>Confidence Snapshot</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:confidenceClear' })}>Clear Confidence</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:triage' })}>Triage Snapshot</button>

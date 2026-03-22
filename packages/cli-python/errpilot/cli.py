@@ -32,6 +32,7 @@ from .metrics import get_provider_metrics, get_observability_metrics, clear_metr
 from .confidence_calibration import get_confidence_observability, clear_confidence_history, record_fix_outcome
 from .triage import get_triage_observability, clear_triage_history
 from .telemetry import get_telemetry_observability, clear_telemetry_history
+from .summary import summarize_analyses, get_summary_observability, clear_summary_history
 from .diff_intel import build_diff_intelligence, format_diff_intelligence_report
 from . import __version__
 from .providers import (
@@ -200,6 +201,7 @@ def render_root_help() -> None:
         ("eval", "Run regression bench over golden corpus"),
         ("diff-intel [diff_file]", "Analyze a unified diff for risk hotspots and hunk-level intelligence"),
         ("metrics", "Show local provider/cache observability metrics"),
+        ("summary", "Inspect and manage batch summary observability history"),
         ("telemetry", "Inspect and manage telemetry delivery observability history"),
         ("confidence", "Inspect and manage confidence calibration history"),
         ("triage", "Inspect and manage multi-agent triage observability history"),
@@ -328,12 +330,16 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "eval/report": "List or load persisted eval reports",
     "diff-intel": "Analyze a unified diff for risk hotspots and hunk-level intelligence",
     "metrics": "Show local provider/cache observability metrics",
+    "summary": "Inspect and manage batch summary observability history",
     "telemetry": "Inspect and manage telemetry delivery observability history",
     "confidence": "Inspect and manage confidence calibration history",
     "triage": "Inspect and manage multi-agent triage observability history",
     "telemetry/summary": "Show telemetry delivery summary and top events",
     "telemetry/recent": "Show recent telemetry delivery events",
     "telemetry/clear": "Clear telemetry delivery history",
+    "summary/summary": "Show batch summary rollup and workload trends",
+    "summary/recent": "Show recent batch summary runs",
+    "summary/clear": "Clear batch summary history",
     "triage/summary": "Show triage summary and top breakdowns",
     "triage/recent": "Show recent triage runs",
     "triage/clear": "Clear triage history",
@@ -4074,6 +4080,10 @@ def batch(
     dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--cache/--no-cache"),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    prompt: Optional[str] = typer.Option(None, "--prompt"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -4117,15 +4127,33 @@ def batch(
                 "prompt_name": prompt,
                 "extra_context": security_note if security_note else None,
             })
-            results.append({"block": block, "result": result})
+            sections = parse_structured_response(result.get("raw") or "")
+            location = extract_location(block)
+            results.append({
+                "block": block,
+                "result": result,
+                "meta": result.get("meta") or {},
+                "raw": result.get("raw") or "",
+                "sections": sections,
+                "location": location,
+            })
         except Exception as exc:
             errors += 1
             render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
+    ci_adapter = resolve_ci_mode(ci, ci_provider)
+    ci_mode = bool(ci_adapter.get("enabled"))
+    summary = summarize_analyses(
+        [{"meta": item.get("meta"), "sections": item.get("sections"), "location": item.get("location")} for item in results],
+        command="batch",
+        mode="analyze",
+        provider=str(provider or ""),
+        model=str(model or ""),
+        ci=ci_mode,
+        source="cli-python",
+    )
+    summary["ciRuntime"] = ci_adapter.get("runtime")
     if json_out:
-        ci_adapter = resolve_ci_mode(ci, ci_provider)
-        payload = {"results": results}
-        if ci_adapter.get("enabled"):
-            payload["ciRuntime"] = ci_adapter.get("runtime")
+        payload = {"summary": summary, "results": results}
         typer.echo(json.dumps(payload, indent=2))
     else:
         theme_name = theme or get_config("theme")
@@ -4138,40 +4166,39 @@ def batch(
         typer.echo(f"\n🧾 Batch Summary ({len(results)} errors)")
         if errors:
             typer.echo(f"Skipped: {errors} blocks failed to analyze")
-        error_counts = {}
-        lang_counts = {}
-        for entry in results:
-            sections = parse_structured_response(entry["result"]["raw"])
-            err = sections.get("error_detected") or "Unknown"
-            error_counts[err] = error_counts.get(err, 0) + 1
-            lang = entry["result"]["meta"].get("language") or "unknown"
-            lang_counts[lang] = lang_counts.get(lang, 0) + 1
-        if error_counts:
-            top = ", ".join([f"{k} ({v})" for k, v in sorted(error_counts.items(), key=lambda x: x[1], reverse=True)[:3]])
+        if summary.get("topErrorTypes"):
+            top = ", ".join([f"{item.get('key')} ({item.get('count')})" for item in (summary.get("topErrorTypes") or [])[:3]])
             typer.echo(f"Top errors: {top}")
-        if lang_counts:
-            top = ", ".join([f"{k} ({v})" for k, v in sorted(lang_counts.items(), key=lambda x: x[1], reverse=True)[:3]])
+        if summary.get("topLanguages"):
+            top = ", ".join([f"{item.get('key')} ({item.get('count')})" for item in (summary.get("topLanguages") or [])[:3]])
             typer.echo(f"Top languages: {top}")
+        if summary.get("topFiles"):
+            top = ", ".join([f"{item.get('key')} ({item.get('count')})" for item in (summary.get("topFiles") or [])[:3]])
+            typer.echo(f"Top files: {top}")
+        if summary.get("confidenceSamples"):
+            typer.echo(f"Average confidence: {float(summary.get('avgConfidenceScore') or 0):.2f}")
         typer.echo("")
-        ci_adapter = resolve_ci_mode(ci, ci_provider)
-        if ci_adapter.get("enabled"):
+        if ci_mode:
             for entry in results:
-                sections = parse_structured_response(entry["result"]["raw"])
-                loc = extract_location(entry["block"])
+                sections = entry.get("sections") or {}
+                loc = entry.get("location") or {}
                 title = sections.get("error_detected") or "Error detected"
-                detail = (sections.get("what_happened") or "").split("\n")[0].strip()
+                detail = str(sections.get("what_happened") or "").split("\n")[0].strip()
                 message = f"{title} — {detail}" if detail else title
                 typer.echo(build_annotation("error", message, provider=ci_adapter.get("provider"), **loc))
+            top_errors = ", ".join([f"{item.get('key')} ({item.get('count')})" for item in (summary.get("topErrorTypes") or [])[:3]])
+            notice = f"ErrPilot analyzed {summary.get('total', 0)} errors. Top: {top_errors}" if top_errors else f"ErrPilot analyzed {summary.get('total', 0)} errors."
+            typer.echo(build_annotation("notice", notice, provider=ci_adapter.get("provider")))
             typer.echo(build_annotation("notice", build_ci_runtime_status_line(ci_adapter.get("runtime")), provider=ci_adapter.get("provider")))
             raise typer.Exit(1)
         if not summary_only:
             for entry in results:
                 if raw:
-                    typer.echo(entry["result"]["raw"])
+                    typer.echo(entry.get("raw") or "")
                 else:
-                    formatted = format_response(entry["result"]["raw"], entry["result"]["meta"], theme_name)
+                    formatted = format_response(entry.get("raw") or "", entry.get("meta") or {}, theme_name)
                     if debug:
-                        formatted += "\n\n🧪 Debug\n" + format_debug(entry["result"]["meta"])
+                        formatted += "\n\n🧪 Debug\n" + format_debug(entry.get("meta") or {})
                     render_output(formatted, theme_name, compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
 
@@ -5687,6 +5714,133 @@ def metrics(
     if clear:
         clear_metrics()
         typer.echo("Metrics cleared.")
+
+
+@app.command()
+def summary(
+    section: str = typer.Option("all", "--section", help="Section: all, summary, commands, modes, providers, models, recent, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent events to include."),
+    command: str = typer.Option("", "--command", help="Filter by command (exact)."),
+    mode: str = typer.Option("", "--mode", help="Filter by mode (analyze|fix)."),
+    provider: str = typer.Option("", "--provider", help="Filter by provider (exact)."),
+    model: str = typer.Option("", "--model", help="Filter by model (exact)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear summary history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "commands", "modes", "providers", "models", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_summary_history()
+    payload = get_summary_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        command=str(command or ""),
+        mode=str(mode or ""),
+        provider=str(provider or ""),
+        model=str(model or ""),
+    )
+    if json_out:
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "summary": payload.get("summary"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "commands":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byCommand": payload.get("byCommand"), "topCommands": payload.get("topCommands"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "modes":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byMode": payload.get("byMode"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "providers":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byProvider": payload.get("byProvider"), "topProviders": payload.get("topProviders"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "models":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byModel": payload.get("byModel"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "recent":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "recent": payload.get("recent"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "topCommands": payload.get("topCommands"), "topProviders": payload.get("topProviders"), "filters": payload.get("filters")}, indent=2))
+        else:
+            typer.echo(json.dumps(payload, indent=2))
+        return
+
+    summary_row = payload.get("summary") or {}
+    typer.echo("\n🧾 Summary Observability")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: summary history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Runs: {summary_row.get('totalRuns', 0)} • items: {summary_row.get('totalItems', 0)} • avg/run {summary_row.get('avgItemsPerRun', 0)}"
+        )
+        typer.echo(
+            f"Avg confidence: {float(summary_row.get('avgConfidenceScore', 0)):.2f} • CI runs: {summary_row.get('ciRuns', 0)} ({int(round(float(summary_row.get('ciRate', 0)) * 100))}%)"
+        )
+        typer.echo(
+            f"Commands: {summary_row.get('commands', 0)} • Modes: {summary_row.get('modes', 0)} • Providers: {summary_row.get('providers', 0)} • Models: {summary_row.get('models', 0)}"
+        )
+        if summary_row.get("lastSeen"):
+            typer.echo(f"Last seen: {summary_row.get('lastSeen')}")
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Commands")
+        top_commands = payload.get("topCommands") or []
+        if not top_commands:
+            typer.echo("- none")
+        for idx, item in enumerate(top_commands, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • runs {item.get('totalRuns', 0)} • items {item.get('totalItems', 0)} • avg/run {item.get('avgItemsPerRun', 0)}"
+            )
+        typer.echo("\nTop Providers")
+        top_providers = payload.get("topProviders") or []
+        if not top_providers:
+            typer.echo("- none")
+        for idx, item in enumerate(top_providers, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • runs {item.get('totalRuns', 0)} • avg confidence {float(item.get('avgConfidenceScore', 0)):.2f}"
+            )
+    if section_key in {"all", "commands"}:
+        typer.echo("\nCommand Breakdown")
+        rows = payload.get("byCommand") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: runs {item.get('totalRuns', 0)} • items {item.get('totalItems', 0)} • avg/run {item.get('avgItemsPerRun', 0)}"
+            )
+    if section_key in {"all", "modes"}:
+        typer.echo("\nMode Breakdown")
+        rows = payload.get("byMode") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: runs {item.get('totalRuns', 0)} • items {item.get('totalItems', 0)} • avg confidence {float(item.get('avgConfidenceScore', 0)):.2f}"
+            )
+    if section_key in {"all", "providers"}:
+        typer.echo("\nProvider Breakdown")
+        rows = payload.get("byProvider") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: runs {item.get('totalRuns', 0)} • items {item.get('totalItems', 0)} • avg confidence {float(item.get('avgConfidenceScore', 0)):.2f}"
+            )
+    if section_key in {"all", "models"}:
+        typer.echo("\nModel Breakdown")
+        rows = payload.get("byModel") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: runs {item.get('totalRuns', 0)} • items {item.get('totalItems', 0)} • avg confidence {float(item.get('avgConfidenceScore', 0)):.2f}"
+            )
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Runs")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, event in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            typer.echo(
+                f"{idx}. {event.get('command')}/{event.get('mode')} {event.get('provider')}:{event.get('model')} • total {event.get('total', 0)} • confidence {float(event.get('avgConfidenceScore', 0)):.2f} @ {ts}"
+            )
+    typer.echo("")
 
 
 @app.command()

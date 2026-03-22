@@ -46,6 +46,8 @@
     "onCommand:errpilot.openDiagnostics",
     "onCommand:errpilot.metricsSnapshot",
     "onCommand:errpilot.metricsClear",
+    "onCommand:errpilot.summarySnapshot",
+    "onCommand:errpilot.summaryClear",
     "onCommand:errpilot.confidenceSnapshot",
     "onCommand:errpilot.confidenceClear",
     "onCommand:errpilot.triageSnapshot",
@@ -633,6 +635,14 @@
       {
         "command": "errpilot.metricsClear",
         "title": "ErrPilot: Clear Metrics"
+      },
+      {
+        "command": "errpilot.summarySnapshot",
+        "title": "ErrPilot: Summary Snapshot"
+      },
+      {
+        "command": "errpilot.summaryClear",
+        "title": "ErrPilot: Clear Summary History"
       },
       {
         "command": "errpilot.confidenceSnapshot",

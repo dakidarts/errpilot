@@ -16,7 +16,11 @@ import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFi
 import { isOllamaAvailable } from '../src/providers/ollama.js';
 import { clearCache } from '../src/cache.js';
 import { extractErrorBlocks } from '../src/batch.js';
-import { summarizeAnalyses } from '../src/summary.js';
+import {
+  summarizeAnalyses,
+  getSummaryObservability,
+  clearSummaryHistory,
+} from '../src/summary.js';
 import { extractLocation, buildAnnotation, resolveCiAdapter, buildCiRuntimeStatusLine, detectCiRuntime } from '../src/ci.js';
 import { readFile, stat } from 'node:fs/promises';
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -253,8 +257,12 @@ const CURATED_HELP_DESCRIPTIONS = {
   'diff-intel': 'Analyze a unified diff for risk hotspots and hunk-level intelligence',
   confidence: 'Inspect and manage confidence calibration history across providers/models/commands',
   triage: 'Inspect and manage multi-agent triage observability history',
+  summary: 'Inspect and manage batch summary observability history',
   telemetry: 'Inspect and manage telemetry delivery observability history',
   metrics: 'Show local provider/cache observability metrics',
+  'summary/summary': 'Show batch summary rollup and workload trends',
+  'summary/recent': 'Show recent batch summary runs',
+  'summary/clear': 'Clear batch summary history',
   'triage/summary': 'Show triage summary and top breakdowns',
   'triage/recent': 'Show recent triage runs',
   'triage/clear': 'Clear triage history',
@@ -6508,9 +6516,16 @@ program
         });
       }
 
-      const summary = summarizeAnalyses(results);
       const ciAdapter = resolveCiMode(options);
       const ciMode = ciAdapter.enabled;
+      const summary = summarizeAnalyses(results, {
+        command: 'batch',
+        mode: 'analyze',
+        provider: options.provider || '',
+        model: options.model || '',
+        ci: ciMode,
+        source: 'cli-node',
+      });
       summary.ciRuntime = ciAdapter.runtime;
 
       if (options.raw) {
@@ -6568,6 +6583,117 @@ program
       formatError(error.message);
       process.exit(1);
     }
+  });
+
+program
+  .command('summary')
+  .description('Inspect and manage batch summary observability history')
+  .option('--section <section>', 'Section: all, summary, commands, modes, providers, models, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--command <name>', 'Filter by command (exact)')
+  .option('--mode <mode>', 'Filter by mode (analyze|fix)')
+  .option('--provider <name>', 'Filter by provider (exact)')
+  .option('--model <name>', 'Filter by model (exact)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear summary history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearSummaryHistory();
+    }
+    const payload = getSummaryObservability({
+      top: topN,
+      recent: recentN,
+      command: options.command || '',
+      mode: options.mode || '',
+      provider: options.provider || '',
+      model: options.model || '',
+    });
+    if (jsonOut) {
+      if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      else if (section === 'commands') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byCommand: payload.byCommand, topCommands: payload.topCommands, filters: payload.filters }, null, 2));
+      else if (section === 'modes') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byMode: payload.byMode, filters: payload.filters }, null, 2));
+      else if (section === 'providers') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byProvider: payload.byProvider, topProviders: payload.topProviders, filters: payload.filters }, null, 2));
+      else if (section === 'models') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byModel: payload.byModel, filters: payload.filters }, null, 2));
+      else if (section === 'recent') console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      else if (section === 'top') console.log(JSON.stringify({ generatedAt: payload.generatedAt, topCommands: payload.topCommands, topProviders: payload.topProviders, filters: payload.filters }, null, 2));
+      else console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+    const summary = payload.summary || {};
+    console.log('');
+    console.log(chalk.bold.white('  🧾 Summary Observability'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: summary history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(40)));
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Runs: ${summary.totalRuns || 0} • items: ${summary.totalItems || 0} • avg/run ${summary.avgItemsPerRun || 0}`);
+      console.log(`  Avg confidence: ${(Number(summary.avgConfidenceScore) || 0).toFixed(2)} • CI runs: ${summary.ciRuns || 0} (${Math.round((Number(summary.ciRate) || 0) * 100)}%)`);
+      console.log(`  Commands: ${summary.commands || 0} • Modes: ${summary.modes || 0} • Providers: ${summary.providers || 0} • Models: ${summary.models || 0}`);
+      if (summary.lastSeen) console.log(`  Last seen: ${summary.lastSeen}`);
+    }
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Commands'));
+      if (!(payload.topCommands || []).length) console.log('  - none');
+      (payload.topCommands || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • runs ${item.totalRuns} • items ${item.totalItems} • avg/run ${item.avgItemsPerRun}`);
+      });
+      console.log(chalk.bold('\n  Top Providers'));
+      if (!(payload.topProviders || []).length) console.log('  - none');
+      (payload.topProviders || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • runs ${item.totalRuns} • avg confidence ${Number(item.avgConfidenceScore || 0).toFixed(2)}`);
+      });
+    }
+    if (section === 'all' || section === 'commands') {
+      console.log(chalk.bold('\n  Command Breakdown'));
+      const rows = Object.entries(payload.byCommand || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: runs ${item.totalRuns || 0} • items ${item.totalItems || 0} • avg/run ${item.avgItemsPerRun || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'modes') {
+      console.log(chalk.bold('\n  Mode Breakdown'));
+      const rows = Object.entries(payload.byMode || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: runs ${item.totalRuns || 0} • items ${item.totalItems || 0} • avg confidence ${Number(item.avgConfidenceScore || 0).toFixed(2)}`);
+      });
+    }
+    if (section === 'all' || section === 'providers') {
+      console.log(chalk.bold('\n  Provider Breakdown'));
+      const rows = Object.entries(payload.byProvider || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: runs ${item.totalRuns || 0} • items ${item.totalItems || 0} • avg confidence ${Number(item.avgConfidenceScore || 0).toFixed(2)}`);
+      });
+    }
+    if (section === 'all' || section === 'models') {
+      console.log(chalk.bold('\n  Model Breakdown'));
+      const rows = Object.entries(payload.byModel || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: runs ${item.totalRuns || 0} • items ${item.totalItems || 0} • avg confidence ${Number(item.avgConfidenceScore || 0).toFixed(2)}`);
+      });
+    }
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Runs'));
+      if (!(payload.recent || []).length) {
+        console.log('  - none');
+      } else {
+        (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+          const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+          console.log(`  ${idx + 1}. ${event.command}/${event.mode} ${event.provider}:${event.model} • total ${event.total} • confidence ${Number(event.avgConfidenceScore || 0).toFixed(2)} @ ${ts}`);
+        });
+      }
+    }
+    console.log('');
   });
 
 program

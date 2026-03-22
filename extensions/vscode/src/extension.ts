@@ -8,6 +8,7 @@ import { analyzeErrorDetailed } from '../../../packages/cli-node/src/engine.js';
 import { analyzeFixDetailed } from '../../../packages/cli-node/src/engine.js';
 import { resolveProviderConfig, getConfig } from '../../../packages/cli-node/src/config.js';
 import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '../../../packages/cli-node/src/metrics.js';
+import { getSummaryObservability, clearSummaryHistory } from '../../../packages/cli-node/src/summary.js';
 import { getConfidenceObservability, clearConfidenceHistory } from '../../../packages/cli-node/src/confidence-calibration.js';
 import { getTriageObservability, clearTriageHistory } from '../../../packages/cli-node/src/triage.js';
 import { getTelemetryObservability, clearTelemetryHistory } from '../../../packages/cli-node/src/telemetry.js';
@@ -4122,6 +4123,12 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:metricsClear') {
         runMetricsSnapshot({ clear: true });
       }
+      if (message?.type === 'diagnostics:summary') {
+        runSummarySnapshot();
+      }
+      if (message?.type === 'diagnostics:summaryClear') {
+        runSummarySnapshot({ clear: true });
+      }
       if (message?.type === 'diagnostics:confidence') {
         runConfidenceSnapshot();
       }
@@ -5324,6 +5331,22 @@ function buildTriageStatusLine(): string {
   }
 }
 
+function buildSummaryStatusLine(): string {
+  try {
+    const payload = getSummaryObservability({ top: 1, recent: 1 });
+    const summary = payload?.summary || {};
+    const runs = Number(summary.totalRuns || 0);
+    if (!runs) return 'Summary: no history yet.';
+    const avgItems = Number(summary.avgItemsPerRun || 0);
+    const topCommand = Array.isArray(payload?.topCommands) && payload.topCommands.length
+      ? String(payload.topCommands[0]?.name || '')
+      : '';
+    return `Summary: ${runs} runs • avg items ${avgItems.toFixed(1)}${topCommand ? ` • top ${topCommand}` : ''}`;
+  } catch {
+    return 'Summary: unavailable';
+  }
+}
+
 function buildTelemetryStatusLine(): string {
   try {
     const payload = getTelemetryObservability({ top: 1, recent: 1 });
@@ -5342,7 +5365,7 @@ function buildTelemetryStatusLine(): string {
 }
 
 function buildDiagnosticsCheckerStatusLine(): string {
-  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()}`;
+  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildSummaryStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()}`;
 }
 
 function postSyntaxCheckerStatusToViews() {
@@ -5406,6 +5429,72 @@ function runMetricsSnapshot(options: { clear?: boolean } = {}) {
     void vscode.window.showInformationMessage('ErrPilot metrics cleared.');
   }
   setStatus(options.clear ? 'Metrics cleared' : 'Metrics snapshot ready');
+}
+
+function formatSummarySnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
+  const summary = payload?.summary || {};
+  const topCommands = Array.isArray(payload?.topCommands) ? payload.topCommands : [];
+  const topProviders = Array.isArray(payload?.topProviders) ? payload.topProviders : [];
+  const recent = Array.isArray(payload?.recent) ? payload.recent : [];
+  const lines: string[] = [];
+  lines.push('Summary Observability Snapshot');
+  lines.push(`Generated at: ${payload?.generatedAt || new Date().toISOString()}`);
+  if (options.cleared) {
+    lines.push('State: summary history cleared before snapshot');
+  }
+  lines.push('');
+  lines.push('Summary:');
+  lines.push(`- Runs: ${summary.totalRuns || 0} • total items=${summary.totalItems || 0} • avg/run=${summary.avgItemsPerRun || 0}`);
+  lines.push(`- Avg confidence: ${Number(summary.avgConfidenceScore || 0).toFixed(2)} • CI runs=${summary.ciRuns || 0} (${Math.round(Number(summary.ciRate || 0) * 100)}%)`);
+  lines.push(`- Commands: ${summary.commands || 0} • Modes: ${summary.modes || 0} • Providers: ${summary.providers || 0} • Models: ${summary.models || 0}`);
+  if (summary.lastSeen) lines.push(`- Last seen: ${summary.lastSeen}`);
+  lines.push('');
+  lines.push('Top Commands:');
+  if (!topCommands.length) {
+    lines.push('- none');
+  } else {
+    topCommands.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'command'} • runs ${item?.totalRuns || 0} • items ${item?.totalItems || 0} • avg/run ${item?.avgItemsPerRun || 0}`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Providers:');
+  if (!topProviders.length) {
+    lines.push('- none');
+  } else {
+    topProviders.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'provider'} • runs ${item?.totalRuns || 0} • avg confidence ${Number(item?.avgConfidenceScore || 0).toFixed(2)}`);
+    });
+  }
+  lines.push('');
+  lines.push('Recent:');
+  if (!recent.length) {
+    lines.push('- none');
+  } else {
+    recent.slice(0, 12).forEach((event: any, idx: number) => {
+      const ts = String(event?.ts || '').replace('T', ' ').replace('Z', ' UTC');
+      lines.push(`${idx + 1}. ${event?.command || 'batch'}/${event?.mode || 'analyze'} ${event?.provider || 'mixed'}:${event?.model || 'mixed'} • total ${event?.total || 0} • confidence ${Number(event?.avgConfidenceScore || 0).toFixed(2)} @ ${ts}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function runSummarySnapshot(options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    clearSummaryHistory();
+  }
+  const payload = getSummaryObservability({ top: 5, recent: 20 });
+  const report = formatSummarySnapshotReport(payload, { cleared: Boolean(options.clear) });
+  const checkerStatus = buildDiagnosticsCheckerStatusLine();
+  if (diagnosticsProvider) {
+    diagnosticsProvider.postReport(report, checkerStatus);
+  } else {
+    postToOpenViews({ type: 'diagnostics:data', report, checkerStatus });
+  }
+  if (options.clear) {
+    void vscode.window.showInformationMessage('ErrPilot summary history cleared.');
+  }
+  setStatus(options.clear ? 'Summary history cleared' : 'Summary snapshot ready');
 }
 
 function formatConfidenceSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
@@ -6270,6 +6359,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.metricsClear', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       runMetricsSnapshot({ clear: true });
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.summarySnapshot', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runSummarySnapshot();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.summaryClear', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runSummarySnapshot({ clear: true });
     })
   );
   context.subscriptions.push(
