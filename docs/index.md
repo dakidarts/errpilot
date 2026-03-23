@@ -110,6 +110,8 @@ errpilot fix error.log
 | [Provider Setup](guides/provider-setup.md) | Detailed setup for all providers |
 | [CI Integration](guides/ci-integration.md) | GitHub Actions and CI workflows |
 | [Fix Mode Workflow](guides/fix-mode.md) | Complete fix mode guide |
+| [Runtime Monitoring](guides/runtime-monitoring.md) | Production-style monitoring and incident workflows |
+| [Eval Best Practices](guides/eval-best-practices.md) | Build reliable eval corpora and quality gates |
 | [Plugins](guides/plugins.md) | Plugin system overview |
 
 ### Contributing

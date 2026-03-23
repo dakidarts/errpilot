@@ -8,6 +8,8 @@ import crypto from 'node:crypto';
 const MAX_HISTORY_ENTRIES = 1500;
 const HISTORY_KEY = 'history';
 const INDEX_KEY = 'index';
+const CACHE_STATS_PROJECT_NAME = 'errpilot-cache-stats';
+const LEGACY_CACHE_STATS_PROJECT_NAME = 'errpilot-cache-observability';
 
 let cacheStore = null;
 let cacheObservabilityStore = null;
@@ -58,12 +60,38 @@ function getCacheObservabilityStore() {
   }
   try {
     cacheObservabilityStore = new Conf({
-      projectName: 'errpilot-cache-observability',
+      projectName: CACHE_STATS_PROJECT_NAME,
     });
+    migrateLegacyCacheStatsStore(cacheObservabilityStore);
   } catch {
     cacheObservabilityStore = createFallbackStore();
   }
   return cacheObservabilityStore;
+}
+
+function hasStoreData(store) {
+  const history = store.get(HISTORY_KEY);
+  if (Array.isArray(history) && history.length > 0) return true;
+  const index = store.get(INDEX_KEY);
+  return Boolean(index && typeof index === 'object' && Object.keys(index).length > 0);
+}
+
+function migrateLegacyCacheStatsStore(store) {
+  if (!store || hasStoreData(store)) return;
+  try {
+    const legacyStore = new Conf({ projectName: LEGACY_CACHE_STATS_PROJECT_NAME });
+    if (!hasStoreData(legacyStore)) return;
+    const legacyHistory = legacyStore.get(HISTORY_KEY);
+    const legacyIndex = legacyStore.get(INDEX_KEY);
+    if (Array.isArray(legacyHistory) && legacyHistory.length > 0) {
+      store.set(HISTORY_KEY, legacyHistory);
+    }
+    if (legacyIndex && typeof legacyIndex === 'object' && Object.keys(legacyIndex).length > 0) {
+      store.set(INDEX_KEY, legacyIndex);
+    }
+  } catch {
+    // Best-effort migration only.
+  }
 }
 
 function toFiniteNumber(value, fallback = 0) {

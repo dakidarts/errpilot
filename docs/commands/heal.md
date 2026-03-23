@@ -400,7 +400,7 @@ fi
 
 - [Fix Command](fix.md) — Manual patch generation
 - [Eval Command](eval.md) — Benchmark fix quality
-- [VS Code Features](../extensions/vscode/docs/features.md) — In-editor self-heal
+- [VS Code Features](../../extensions/vscode/docs/features.md) — In-editor self-heal
 
 ---
 
