@@ -1,19 +1,11 @@
 import json
 from pathlib import Path
 
-import pytest
 from typer.testing import CliRunner
 
 import errpilot.config as config
 import errpilot.engine as engine
 from errpilot.cli import app
-
-
-@pytest.fixture(autouse=True)
-def _clear_provider_fallback_env(monkeypatch):
-    monkeypatch.delenv("ERRPILOT_PROVIDER_FALLBACKS", raising=False)
-    monkeypatch.delenv("ERRPILOT_PROVIDER_AUTO_FALLBACK", raising=False)
-
 
 def test_providers_doctor_json(tmp_path: Path, monkeypatch):
     config.CONFIG_DIR = tmp_path
