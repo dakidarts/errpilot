@@ -8,7 +8,7 @@
 
 ```bash
 errpilot cache clear
-errpilot cache-observability [options]
+errpilot cache-stats [options]
 ```
 
 ---
@@ -18,14 +18,14 @@ errpilot cache-observability [options]
 The cache subsystem now has two command surfaces:
 
 - `errpilot cache clear` for clearing cached responses.
-- `errpilot cache-observability` for inspecting hit/miss/write behavior over time.
+- `errpilot cache-stats` for inspecting hit/miss/write behavior over time.
 
 **Subcommands:**
 
 | Command | Description |
 |---------|-------------|
 | `cache clear` | Clear the response cache |
-| `cache-observability` | Inspect cache hit/miss/write history |
+| `cache-stats` | Inspect cache hit/miss/write history |
 
 ---
 
@@ -40,9 +40,9 @@ errpilot cache clear
 ### Inspect Cache Observability
 
 ```bash
-errpilot cache-observability --section summary
-errpilot cache-observability --section recent --json
-errpilot cache-observability --clear
+errpilot cache-stats --section summary
+errpilot cache-stats --section recent --json
+errpilot cache-stats --clear
 ```
 
 ---
@@ -166,7 +166,7 @@ errpilot "error"
 | Command | Description |
 |---------|-------------|
 | [`errpilot config`](config.md) | Configure cache settings |
-| `errpilot cache-observability` | Inspect cache hit/miss/write trends |
+| `errpilot cache-stats` | Inspect cache hit/miss/write trends |
 | [`errpilot diagnose`](diagnose.md) | Run diagnostics |
 
 ---

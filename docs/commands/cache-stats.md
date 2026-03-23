@@ -1,21 +1,21 @@
-# `errpilot cache-observability`
+# `errpilot cache-stats`
 
 Inspect and manage cache observability history.
 
 ## Synopsis
 
 ```bash
-errpilot cache-observability
-errpilot cache-observability --section summary
-errpilot cache-observability --section recent --recent 25
-errpilot cache-observability --op get --result miss
-errpilot cache-observability --clear
-errpilot cache-observability --json
+errpilot cache-stats
+errpilot cache-stats --section summary
+errpilot cache-stats --section recent --recent 25
+errpilot cache-stats --op get --result miss
+errpilot cache-stats --clear
+errpilot cache-stats --json
 ```
 
 ## Description
 
-The `cache-observability` command provides comprehensive visibility into the response caching system. It tracks cache operations (get/set/clear), hit/miss rates, TTL management, and inventory statistics across all providers, models, and commands.
+The `cache-stats` command provides comprehensive visibility into the response caching system. It tracks cache operations (get/set/clear), hit/miss rates, TTL management, and inventory statistics across all providers, models, and commands.
 
 ## Key Options
 
@@ -156,43 +156,43 @@ Filter by any combination of:
 ### Monitor Cache Performance
 ```bash
 # Get overall cache statistics
-errpilot cache-observability --section summary
+errpilot cache-stats --section summary
 ```
 
 ### Analyze Hit Rates by Provider
 ```bash
 # View cache performance by provider
-errpilot cache-observability --section providers
+errpilot cache-stats --section providers
 ```
 
 ### Debug Cache Misses
 ```bash
 # Filter to see only cache misses
-errpilot cache-observability --op get --result miss
+errpilot cache-stats --op get --result miss
 ```
 
 ### Track Expired Entries
 ```bash
 # View expired cache entries
-errpilot cache-observability --result expired --section recent
+errpilot cache-stats --result expired --section recent
 ```
 
 ### Identify High-Value Cache Keys
 ```bash
 # See which commands use caching most
-errpilot cache-observability --section commands
+errpilot cache-stats --section commands
 ```
 
 ### Monitor Cache Inventory
 ```bash
 # View current cache inventory stats
-errpilot cache-observability --section summary | grep -A 5 "activeEntries"
+errpilot cache-stats --section summary | grep -A 5 "activeEntries"
 ```
 
 ### Export for Analysis
 ```bash
 # Export full cache observability as JSON
-errpilot cache-observability --json > cache-metrics.json
+errpilot cache-stats --json > cache-metrics.json
 ```
 
 ## Recorded Metrics
@@ -230,7 +230,7 @@ The cache maintains an index with:
 ## Storage
 
 Cache observability data is stored in:
-- **Default**: `~/.config/errpilot-cache-observability` (Conf store)
+- **Default**: `~/.config/errpilot-cache-stats` (Conf store)
 - **Cache Data**: `~/.config/errpilot-cache` (Conf store)
 - **Fallback**: In-memory Map if Conf store unavailable
 - **Force Fallback**: Set `ERRPILOT_CACHE_FORCE_FALLBACK=1` to use in-memory only

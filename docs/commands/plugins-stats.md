@@ -1,22 +1,22 @@
-# `errpilot plugins-observability`
+# `errpilot plugins-stats`
 
 Inspect and manage plugin runtime observability history.
 
 ## Synopsis
 
 ```bash
-errpilot plugins-observability
-errpilot plugins-observability --section summary
-errpilot plugins-observability --section recent --recent 25
-errpilot plugins-observability --language javascript --source vscode
-errpilot plugins-observability --plugin python --matched true
-errpilot plugins-observability --clear
-errpilot plugins-observability --json
+errpilot plugins-stats
+errpilot plugins-stats --section summary
+errpilot plugins-stats --section recent --recent 25
+errpilot plugins-stats --language javascript --source vscode
+errpilot plugins-stats --plugin python --matched true
+errpilot plugins-stats --clear
+errpilot plugins-stats --json
 ```
 
 ## Description
 
-The `plugins-observability` command provides comprehensive visibility into language plugin execution across all runtime surfaces (Node CLI, Python CLI, VS Code extension). It tracks plugin matching behavior, context generation, and execution success rates for each supported programming language.
+The `plugins-stats` command provides comprehensive visibility into language plugin execution across all runtime surfaces (Node CLI, Python CLI, VS Code extension). It tracks plugin matching behavior, context generation, and execution success rates for each supported programming language.
 
 ## Key Options
 
@@ -181,43 +181,43 @@ Filter by any combination of:
 ### Monitor Plugin Health
 ```bash
 # Get overall plugin statistics
-errpilot plugins-observability --section summary
+errpilot plugins-stats --section summary
 ```
 
 ### Analyze Language Coverage
 ```bash
 # View plugin performance by language
-errpilot plugins-observability --section languages
+errpilot plugins-stats --section languages
 ```
 
 ### Debug VS Code Plugin Behavior
 ```bash
 # Filter to VS Code extension only
-errpilot plugins-observability --source vscode --section recent
+errpilot plugins-stats --source vscode --section recent
 ```
 
 ### Track JavaScript/TypeScript Activity
 ```bash
 # View all JavaScript plugin runs (includes TypeScript)
-errpilot plugins-observability --language javascript --section recent
+errpilot plugins-stats --language javascript --section recent
 ```
 
 ### Find Unmatched Errors
 ```bash
 # View operations where no plugin matched
-errpilot plugins-observability --matched false --section recent
+errpilot plugins-stats --matched false --section recent
 ```
 
 ### Identify Low-Return Plugins
 ```bash
 # See which plugins match but don't return context
-errpilot plugins-observability --matched true --returned false --section plugins
+errpilot plugins-stats --matched true --returned false --section plugins
 ```
 
 ### Export for Analysis
 ```bash
 # Export full plugin data as JSON
-errpilot plugins-observability --json > plugin-metrics.json
+errpilot plugins-stats --json > plugin-metrics.json
 ```
 
 ## Recorded Metrics

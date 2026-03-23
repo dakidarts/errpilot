@@ -256,9 +256,9 @@ errpilot batch build.log --json | jq '.summary'
 Use the new observability command to inspect extraction quality and parser trends:
 
 ```bash
-errpilot batch-observability --section summary
-errpilot batch-observability --section recent --json
-errpilot batch-observability --clear
+errpilot batch-stats --section summary
+errpilot batch-stats --section recent --json
+errpilot batch-stats --clear
 ```
 
 ### Faster Repeat Analysis

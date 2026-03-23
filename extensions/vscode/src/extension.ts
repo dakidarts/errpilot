@@ -2617,7 +2617,9 @@ async function runPatchPreviewFromIncident() {
     verifyTimeoutSec: Number(cfg.get('patchPreviewVerifyTimeout', 300)),
     workspaceRoot,
   });
-  const touchedFiles = diffBody ? getTouchedDiffPaths(diffBody) : [];
+  const touchedFiles = diffBody
+    ? getTouchedDiffPaths(diffBody, { command: 'patch', mode: 'fix', source: 'vscode', record: false })
+    : [];
   const rollbackLines = [
     '1. Save patch artifact from this preview output.',
     '2. Apply patch in feature branch and run validate command.',

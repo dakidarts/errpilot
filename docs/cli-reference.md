@@ -510,16 +510,16 @@ See [Plugins Command](commands/plugins.md) for details.
 
 ---
 
-### `errpilot plugins-observability`
+### `errpilot plugins-stats`
 
 Inspect and manage plugin runtime observability history.
 
 ```bash
-errpilot plugins-observability
-errpilot plugins-observability --section summary
-errpilot plugins-observability --source vscode --section recent
-errpilot plugins-observability --language javascript --matched true
-errpilot plugins-observability --clear
+errpilot plugins-stats
+errpilot plugins-stats --section summary
+errpilot plugins-stats --source vscode --section recent
+errpilot plugins-stats --language javascript --matched true
+errpilot plugins-stats --clear
 ```
 
 **Options:**
@@ -540,20 +540,20 @@ errpilot plugins-observability --clear
 | `--json` | Output JSON |
 | `--clear` | Clear plugin history before snapshot |
 
-See [Plugins Observability Command](commands/plugins-observability.md) for details.
+See [Plugins Observability Command](commands/plugins-stats.md) for details.
 
 ---
 
-### `errpilot rollback-observability`
+### `errpilot rollback-stats`
 
 Inspect and manage rollback extraction/snapshot/restore observability history.
 
 ```bash
-errpilot rollback-observability
-errpilot rollback-observability --section summary
-errpilot rollback-observability --op restore --source vscode
-errpilot rollback-observability --success false --section recent
-errpilot rollback-observability --clear
+errpilot rollback-stats
+errpilot rollback-stats --section summary
+errpilot rollback-stats --op restore --source vscode
+errpilot rollback-stats --success false --section recent
+errpilot rollback-stats --clear
 ```
 
 **Options:**
@@ -572,7 +572,7 @@ errpilot rollback-observability --clear
 | `--json` | Output JSON |
 | `--clear` | Clear rollback history before snapshot |
 
-See [Rollback Observability Command](commands/rollback-observability.md) for details.
+See [Rollback Observability Command](commands/rollback-stats.md) for details.
 
 ---
 

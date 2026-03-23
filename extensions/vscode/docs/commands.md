@@ -362,6 +362,27 @@ Runs the quickstart tutorial.
 
 ## Utility Commands
 
+### Diagnostics Snapshot Commands
+
+These commands are available from both the Command Palette and the Diagnostics panel action bar.
+
+| Command ID | Purpose |
+|------------|---------|
+| `errpilot.metricsSnapshot` / `errpilot.metricsClear` | Metrics observability snapshot / clear |
+| `errpilot.cacheSnapshot` / `errpilot.cacheClear` | Cache observability snapshot / clear |
+| `errpilot.contextSnapshot` / `errpilot.contextClear` | Context observability snapshot / clear |
+| `errpilot.summarySnapshot` / `errpilot.summaryClear` | Summary observability snapshot / clear |
+| `errpilot.batchSnapshot` / `errpilot.batchClear` | Batch observability snapshot / clear |
+| `errpilot.incidentSnapshot` / `errpilot.incidentClear` | Incident observability snapshot / clear |
+| `errpilot.confidenceSnapshot` / `errpilot.confidenceClear` | Confidence observability snapshot / clear |
+| `errpilot.triageSnapshot` / `errpilot.triageClear` | Triage observability snapshot / clear |
+| `errpilot.telemetrySnapshot` / `errpilot.telemetryClear` | Telemetry observability snapshot / clear |
+| `errpilot.redactSnapshot` / `errpilot.redactClear` | Redaction observability snapshot / clear |
+| `errpilot.pluginsSnapshot` / `errpilot.pluginsClear` | Plugin observability snapshot / clear |
+| `errpilot.rollbackSnapshot` / `errpilot.rollbackClear` | Rollback observability snapshot / clear |
+
+---
+
 ### `ErrPilot: Plugin Snapshot`
 
 **Command ID:** `errpilot.pluginsSnapshot`

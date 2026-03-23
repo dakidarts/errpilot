@@ -213,10 +213,10 @@ const CURATED_HELP_DESCRIPTIONS = {
   skills: 'Discover configured skills across ErrPilot/Codex/Claude/VS Code/custom paths',
   'skills/list': 'List discovered skills from configured sources',
   incident: 'Ingest incident payload/log (file or URL) and generate failing-test-first fix plan',
-  'incident-observability': 'Inspect and manage incident observability history',
-  'incident-observability/summary': 'Show incident ingest/fix rollup and reliability trends',
-  'incident-observability/recent': 'Show recent incident operations',
-  'incident-observability/clear': 'Clear incident observability history',
+  'incident-stats': 'Inspect and manage incident observability history',
+  'incident-stats/summary': 'Show incident ingest/fix rollup and reliability trends',
+  'incident-stats/recent': 'Show recent incident operations',
+  'incident-stats/clear': 'Clear incident observability history',
   eval: 'Run regression bench over golden corpus',
   'eval/run': 'Run eval harness against corpus and emit benchmark summary',
   'eval/report': 'List or load persisted eval reports',
@@ -250,27 +250,27 @@ const CURATED_HELP_DESCRIPTIONS = {
   'prompts/cache/clear': 'Delete prompt cache index',
   cache: 'Manage the response cache',
   'cache/clear': 'Clear response cache entries',
-  'cache-observability': 'Inspect and manage cache observability history',
-  'cache-observability/summary': 'Show cache hit/miss rollup and active entries',
-  'cache-observability/recent': 'Show recent cache operations',
-  'cache-observability/clear': 'Clear cache observability history',
-  'context-observability': 'Inspect and manage context builder observability history',
-  'context-observability/summary': 'Show context build usage and sizing trends',
-  'context-observability/recent': 'Show recent context build operations',
-  'context-observability/clear': 'Clear context observability history',
-  'redact-observability': 'Inspect and manage redaction observability history',
-  'redact-observability/summary': 'Show redaction usage and hit-rate trends',
-  'redact-observability/recent': 'Show recent redaction operations',
-  'redact-observability/clear': 'Clear redaction observability history',
+  'cache-stats': 'Inspect and manage cache observability history',
+  'cache-stats/summary': 'Show cache hit/miss rollup and active entries',
+  'cache-stats/recent': 'Show recent cache operations',
+  'cache-stats/clear': 'Clear cache observability history',
+  'context-stats': 'Inspect and manage context builder observability history',
+  'context-stats/summary': 'Show context build usage and sizing trends',
+  'context-stats/recent': 'Show recent context build operations',
+  'context-stats/clear': 'Clear context observability history',
+  'redact-stats': 'Inspect and manage redaction observability history',
+  'redact-stats/summary': 'Show redaction usage and hit-rate trends',
+  'redact-stats/recent': 'Show recent redaction operations',
+  'redact-stats/clear': 'Clear redaction observability history',
   providers: 'List and inspect supported providers',
-  'plugins-observability': 'Inspect and manage plugin runtime observability history',
-  'plugins-observability/summary': 'Show plugin match/return/success rollup',
-  'plugins-observability/recent': 'Show recent plugin runtime operations',
-  'plugins-observability/clear': 'Clear plugin runtime observability history',
-  'rollback-observability': 'Inspect and manage rollback snapshot/restore observability history',
-  'rollback-observability/summary': 'Show rollback extraction/capture/restore rollup',
-  'rollback-observability/recent': 'Show recent rollback operations',
-  'rollback-observability/clear': 'Clear rollback observability history',
+  'plugins-stats': 'Inspect and manage plugin runtime observability history',
+  'plugins-stats/summary': 'Show plugin match/return/success rollup',
+  'plugins-stats/recent': 'Show recent plugin runtime operations',
+  'plugins-stats/clear': 'Clear plugin runtime observability history',
+  'rollback-stats': 'Inspect and manage rollback snapshot/restore observability history',
+  'rollback-stats/summary': 'Show rollback extraction/capture/restore rollup',
+  'rollback-stats/recent': 'Show recent rollback operations',
+  'rollback-stats/clear': 'Clear rollback observability history',
   'providers/doctor': 'Run provider connectivity and model checks',
   diagnose: 'Run a quick environment and provider diagnostic',
   themes: 'Manage color themes',
@@ -295,7 +295,7 @@ const CURATED_HELP_DESCRIPTIONS = {
   'ci-check': 'Runtime-aware CI check (severity threshold + recurring pattern detection)',
   check: 'CI guardrails: fail if critical errors remain',
   batch: 'Analyze many errors from log files and summarize',
-  'batch-observability': 'Inspect and manage batch extraction observability history',
+  'batch-stats': 'Inspect and manage batch extraction observability history',
   'diff-intel': 'Analyze a unified diff for risk hotspots and hunk-level intelligence',
   confidence: 'Inspect and manage confidence calibration history across providers/models/commands',
   triage: 'Inspect and manage multi-agent triage observability history',
@@ -305,9 +305,9 @@ const CURATED_HELP_DESCRIPTIONS = {
   'summary/summary': 'Show batch summary rollup and workload trends',
   'summary/recent': 'Show recent batch summary runs',
   'summary/clear': 'Clear batch summary history',
-  'batch-observability/summary': 'Show batch extraction rollup and parser trends',
-  'batch-observability/recent': 'Show recent batch extraction runs',
-  'batch-observability/clear': 'Clear batch extraction history',
+  'batch-stats/summary': 'Show batch extraction rollup and parser trends',
+  'batch-stats/recent': 'Show recent batch extraction runs',
+  'batch-stats/clear': 'Clear batch extraction history',
   'triage/summary': 'Show triage summary and top breakdowns',
   'triage/recent': 'Show recent triage runs',
   'triage/clear': 'Clear triage history',
@@ -685,14 +685,30 @@ function tryGuardedAutoPatch(diffSection = '', {
     };
   }
 
-  const touched = getTouchedDiffPaths(diffBody);
-  const rollbackState = captureRollbackSnapshot(touched, { baseDir: workspaceRoot });
+  const touched = getTouchedDiffPaths(diffBody, {
+    command: 'attach',
+    mode: 'fix',
+    source: 'cli-node',
+    record: false,
+  });
+  const rollbackState = captureRollbackSnapshot(touched, {
+    baseDir: workspaceRoot,
+    command: 'attach',
+    mode: 'fix',
+    source: 'cli-node',
+  });
   const patchPath = path.join(tmpdir(), `errpilot-attach-${Date.now()}.patch`);
   writeFileSync(patchPath, `${diffBody}\n`, 'utf8');
   const applyRun = spawnSync('git', ['apply', patchPath], { cwd: workspaceRoot, encoding: 'utf8' });
   if (applyRun.status !== 0) {
     if (rollbackState) {
-      restoreRollbackSnapshot(rollbackState, { baseDir: workspaceRoot, unstage: Boolean(applyStage) });
+      restoreRollbackSnapshot(rollbackState, {
+        baseDir: workspaceRoot,
+        unstage: Boolean(applyStage),
+        command: 'attach',
+        mode: 'fix',
+        source: 'cli-node',
+      });
     }
     return {
       ok: false,
@@ -710,7 +726,13 @@ function tryGuardedAutoPatch(diffSection = '', {
     });
     if (validateRun.status !== 0) {
       if (rollbackState) {
-        restoreRollbackSnapshot(rollbackState, { baseDir: workspaceRoot, unstage: Boolean(applyStage) });
+        restoreRollbackSnapshot(rollbackState, {
+          baseDir: workspaceRoot,
+          unstage: Boolean(applyStage),
+          command: 'attach',
+          mode: 'fix',
+          source: 'cli-node',
+        });
       }
       return {
         ok: false,
@@ -1083,7 +1105,12 @@ function buildIncidentTimeline(incidentId, workspaceRoot = process.cwd(), {
 }
 
 function buildRollbackPlan(diffBody = '') {
-  const files = getTouchedDiffPaths(diffBody || '');
+  const files = getTouchedDiffPaths(diffBody || '', {
+    command: 'patch',
+    mode: 'fix',
+    source: 'cli-node',
+    record: false,
+  });
   return {
     files,
     steps: [
@@ -1110,8 +1137,12 @@ function runPatchPreviewVerification({
   }
 
   const timeoutMs = Math.max(1, Math.floor(Number(verifyTimeoutSec) || 300)) * 1000;
-  const touched = getTouchedDiffPaths(diffBody);
-  const rollbackState = captureRollbackSnapshot(touched, { baseDir: workspaceRoot });
+  const rollbackState = captureRollbackSnapshot(diffBody, {
+    baseDir: workspaceRoot,
+    command: 'patch',
+    mode: 'fix',
+    source: 'cli-node',
+  });
 
   let applyCheck = { ok: false, output: '', status: 'not-run' };
   let validate = { ok: false, output: '', status: 'not-run', exitCode: null };
@@ -1165,7 +1196,12 @@ function runPatchPreviewVerification({
       validate,
     };
   } finally {
-    restoreRollbackSnapshot(rollbackState, { unstage: false });
+    restoreRollbackSnapshot(rollbackState, {
+      unstage: false,
+      command: 'patch',
+      mode: 'fix',
+      source: 'cli-node',
+    });
   }
 }
 
@@ -1912,8 +1948,17 @@ const fixCmd = program
         }
           const rollbackSnapshot = applyOptions.applyCheck
           ? null
-          : captureRollbackSnapshot(diffBody, process.cwd());
-        const touchedPaths = getTouchedDiffPaths(diffBody);
+          : captureRollbackSnapshot(diffBody, process.cwd(), {
+            command: applyOptions.rollbackCommand || 'fix',
+            mode: applyOptions.rollbackMode || 'fix',
+            source: applyOptions.rollbackSource || 'cli-node',
+          });
+        const touchedPaths = getTouchedDiffPaths(diffBody, {
+          command: applyOptions.rollbackCommand || 'fix',
+          mode: applyOptions.rollbackMode || 'fix',
+          source: applyOptions.rollbackSource || 'cli-node',
+          record: false,
+        });
         const applyArgs = applyOptions.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
         const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
         if (applyResult.status !== 0) {
@@ -2094,7 +2139,12 @@ const fixCmd = program
             });
             if (exitCode !== 0) {
               if (options.applyRollback) {
-                restoreRollbackSnapshot(rollbackSnapshot, { unstage: Boolean(options.applyStage) });
+                restoreRollbackSnapshot(rollbackSnapshot, {
+                  unstage: Boolean(options.applyStage),
+                  command: 'fix',
+                  mode: 'fix',
+                  source: 'cli-node',
+                });
                 formatWarning('Tests failed; changes rolled back.');
               }
               if (options.memory !== false && isTeamMemoryEnabled()) {
@@ -2149,7 +2199,14 @@ const fixCmd = program
             throw new Error('Self-heal failed: no diff produced by model.');
           }
 
-          const rollbackSnapshot = applyDiffBody(diffBody, { ...options, applyCheck: false, applyStage: false });
+          const rollbackSnapshot = applyDiffBody(diffBody, {
+            ...options,
+            applyCheck: false,
+            applyStage: false,
+            rollbackCommand: 'self-heal',
+            rollbackMode: 'fix',
+            rollbackSource: 'cli-node',
+          });
           const testResult = spawnSync(validateCommand, {
             encoding: 'utf8',
             shell: true,
@@ -2182,7 +2239,12 @@ const fixCmd = program
               });
             }
             if (options.applyStage) {
-              const touchedPaths = getTouchedDiffPaths(diffBody);
+              const touchedPaths = getTouchedDiffPaths(diffBody, {
+                command: 'self-heal',
+                mode: 'fix',
+                source: 'cli-node',
+                record: false,
+              });
               const stageArgs = touchedPaths.length > 0 ? ['add', '--', ...touchedPaths] : ['add', '-A'];
               const stageResult = spawnSync('git', stageArgs, { encoding: 'utf8' });
               if (stageResult.status !== 0) {
@@ -2194,7 +2256,12 @@ const fixCmd = program
             return;
           }
 
-          restoreRollbackSnapshot(rollbackSnapshot, { unstage: false });
+          restoreRollbackSnapshot(rollbackSnapshot, {
+            unstage: false,
+            command: 'self-heal',
+            mode: 'fix',
+            source: 'cli-node',
+          });
           if (options.memory !== false && isTeamMemoryEnabled()) {
             recordTeamMemory({
               signature: result?.raw?.slice(0, 120) || '',
@@ -2457,8 +2524,17 @@ fixCmd
         }
         rollbackSnapshot = options.applyCheck
           ? null
-          : captureRollbackSnapshot(diffBody, process.cwd());
-        const touchedPaths = getTouchedDiffPaths(diffBody);
+          : captureRollbackSnapshot(diffBody, process.cwd(), {
+            command: 'fix pwd',
+            mode: 'fix',
+            source: 'cli-node',
+          });
+        const touchedPaths = getTouchedDiffPaths(diffBody, {
+          command: 'fix pwd',
+          mode: 'fix',
+          source: 'cli-node',
+          record: false,
+        });
         const applyArgs = options.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
         const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
         if (applyResult.status !== 0) {
@@ -2506,7 +2582,12 @@ fixCmd
           });
           if (exitCode !== 0) {
             if (options.applyRollback) {
-              restoreRollbackSnapshot(rollbackSnapshot, { unstage: Boolean(options.applyStage) });
+              restoreRollbackSnapshot(rollbackSnapshot, {
+                unstage: Boolean(options.applyStage),
+                command: 'fix pwd',
+                mode: 'fix',
+                source: 'cli-node',
+              });
               formatWarning('Tests failed; changes rolled back.');
             }
             process.exitCode = exitCode;
@@ -2984,7 +3065,8 @@ program
   });
 
 program
-  .command('incident-observability')
+  .command('incident-stats')
+  .alias('incident-observability')
   .description('Inspect and manage incident observability history')
   .option('--section <section>', 'Section: all, summary, stages, source-types, providers, models, commands, sources, recent, top', 'all')
   .option('--top <n>', 'Top rows for list sections', parseInt, 5)
@@ -4011,7 +4093,8 @@ program
   });
 
 program
-  .command('plugins-observability')
+  .command('plugins-stats')
+  .alias('plugins-observability')
   .description('Inspect and manage plugin runtime observability history')
   .option('--section <section>', 'Section: all, summary, commands, modes, sources, languages, plugins, recent, top', 'all')
   .option('--top <n>', 'Top rows for list sections', parseInt, 5)
@@ -4146,7 +4229,8 @@ program
   });
 
 program
-  .command('rollback-observability')
+  .command('rollback-stats')
+  .alias('rollback-observability')
   .description('Inspect and manage rollback snapshot/restore observability history')
   .option('--section <section>', 'Section: all, summary, operations, commands, modes, sources, recent, top', 'all')
   .option('--top <n>', 'Top rows for list sections', parseInt, 5)
@@ -5352,7 +5436,8 @@ program
   });
 
 program
-  .command('cache-observability')
+  .command('cache-stats')
+  .alias('cache-observability')
   .description('Inspect and manage cache observability history')
   .option('--section <section>', 'Section: all, summary, providers, models, commands, modes, sources, operations, results, recent, top', 'all')
   .option('--top <n>', 'Top rows for list sections', parseInt, 5)
@@ -5484,7 +5569,8 @@ program
   });
 
 program
-  .command('context-observability')
+  .command('context-stats')
+  .alias('context-observability')
   .description('Inspect and manage context builder observability history')
   .option('--section <section>', 'Section: all, summary, commands, modes, sources, strategies, recent, top', 'all')
   .option('--top <n>', 'Top rows for list sections', parseInt, 5)
@@ -5602,7 +5688,8 @@ program
   });
 
 program
-  .command('redact-observability')
+  .command('redact-stats')
+  .alias('redact-observability')
   .description('Inspect and manage redaction observability history')
   .option('--section <section>', 'Section: all, summary, commands, modes, sources, rules, recent, top', 'all')
   .option('--top <n>', 'Top rows for list sections', parseInt, 5)
@@ -7507,7 +7594,8 @@ program
   });
 
 program
-  .command('batch-observability')
+  .command('batch-stats')
+  .alias('batch-observability')
   .description('Inspect and manage batch extraction observability history')
   .option('--section <section>', 'Section: all, summary, commands, modes, sources, recent, top', 'all')
   .option('--top <n>', 'Top rows for list sections', parseInt, 5)

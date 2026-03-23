@@ -21,7 +21,7 @@ Plugins provide:
 - Language-specific error parsing
 - Enhanced context for LLM analysis
 - Better fix suggestions for specific languages
-- Runtime observability via `errpilot plugins-observability`
+- Runtime observability via `errpilot plugins-stats`
 
 ---
 
@@ -225,7 +225,7 @@ Check the plugin code for syntax errors.
 |---------|-------------|
 | [`errpilot`](analyze.md) | Analyze errors |
 | [`errpilot fix`](fix.md) | Generate fixes |
-| [`errpilot plugins-observability`](plugins-observability.md) | Inspect plugin runtime observability history |
+| [`errpilot plugins-stats`](plugins-stats.md) | Inspect plugin runtime observability history |
 | [Contributing](../contributing.md) | How to contribute |
 
 ---

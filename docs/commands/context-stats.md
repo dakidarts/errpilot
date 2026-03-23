@@ -1,22 +1,22 @@
-# `errpilot context-observability`
+# `errpilot context-stats`
 
 Inspect and manage context builder observability history.
 
 ## Synopsis
 
 ```bash
-errpilot context-observability
-errpilot context-observability --section summary
-errpilot context-observability --section recent --recent 25
-errpilot context-observability --strategy directories
-errpilot context-observability --success false
-errpilot context-observability --clear
-errpilot context-observability --json
+errpilot context-stats
+errpilot context-stats --section summary
+errpilot context-stats --section recent --recent 25
+errpilot context-stats --strategy directories
+errpilot context-stats --success false
+errpilot context-stats --clear
+errpilot context-stats --json
 ```
 
 ## Description
 
-The `context-observability` command provides comprehensive visibility into context building operations for analyze/fix workflows. It tracks how files and directories are collected, processed, and included in context, with detailed metrics on file inclusion strategies, sizing, and success rates.
+The `context-stats` command provides comprehensive visibility into context building operations for analyze/fix workflows. It tracks how files and directories are collected, processed, and included in context, with detailed metrics on file inclusion strategies, sizing, and success rates.
 
 ## Key Options
 
@@ -195,37 +195,37 @@ Filter by any combination of:
 ### Monitor Context Building Health
 ```bash
 # Get overall context statistics
-errpilot context-observability --section summary
+errpilot context-stats --section summary
 ```
 
 ### Analyze Strategy Performance
 ```bash
 # View success rates by strategy
-errpilot context-observability --section strategies
+errpilot context-stats --section strategies
 ```
 
 ### Debug Missing Files
 ```bash
 # View operations with missing files
-errpilot context-observability --section recent --recent 50
+errpilot context-stats --section recent --recent 50
 ```
 
 ### Track Directory-Based Context
 ```bash
 # Filter to directory strategy operations
-errpilot context-observability --strategy directories --section summary
+errpilot context-stats --strategy directories --section summary
 ```
 
 ### Debug Failed Operations
 ```bash
 # View only failed context builds
-errpilot context-observability --success false --section recent
+errpilot context-stats --success false --section recent
 ```
 
 ### Export for Analysis
 ```bash
 # Export full context observability as JSON
-errpilot context-observability --json > context-metrics.json
+errpilot context-stats --json > context-metrics.json
 ```
 
 ## Recorded Metrics

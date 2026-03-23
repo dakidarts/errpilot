@@ -88,12 +88,19 @@ errpilot fix error.log
 | [`errpilot providers`](commands/providers.md) | List and diagnose providers |
 | [`errpilot themes`](commands/themes.md) | Manage color themes |
 | [`errpilot plugins`](commands/plugins.md) | List language plugins |
-| [`errpilot plugins-observability`](commands/plugins-observability.md) | Inspect plugin runtime observability history |
-| [`errpilot rollback-observability`](commands/rollback-observability.md) | Inspect rollback extraction/snapshot/restore observability history |
+| [`errpilot plugins-stats`](commands/plugins-stats.md) | Inspect plugin runtime observability history |
+| [`errpilot rollback-stats`](commands/rollback-stats.md) | Inspect rollback extraction/snapshot/restore observability history |
 | [`errpilot prompts`](commands/prompts.md) | Manage prompt templates |
 | [`errpilot cache`](commands/cache.md) | Manage response cache |
-| [`errpilot context-observability`](commands/context-observability.md) | Inspect context builder history |
-| [`errpilot redact-observability`](commands/redact-observability.md) | Inspect redaction observability history |
+| [`errpilot cache-stats`](commands/cache-stats.md) | Inspect cache observability history |
+| [`errpilot batch-stats`](commands/batch-stats.md) | Inspect batch extraction observability history |
+| [`errpilot incident-stats`](commands/incident-stats.md) | Inspect incident observability history |
+| [`errpilot summary`](commands/summary.md) | Inspect batch summary observability history |
+| [`errpilot telemetry`](commands/telemetry.md) | Inspect telemetry observability history |
+| [`errpilot confidence`](commands/confidence.md) | Inspect confidence calibration observability history |
+| [`errpilot triage`](commands/triage.md) | Inspect triage observability history |
+| [`errpilot context-stats`](commands/context-stats.md) | Inspect context builder history |
+| [`errpilot redact-stats`](commands/redact-stats.md) | Inspect redaction observability history |
 | [`errpilot diagnose`](commands/diagnose.md) | Run diagnostics |
 
 ### Guides

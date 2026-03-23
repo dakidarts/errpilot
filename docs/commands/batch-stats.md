@@ -1,20 +1,20 @@
-# `errpilot batch-observability`
+# `errpilot batch-stats`
 
 Inspect and manage batch extraction observability history.
 
 ## Synopsis
 
 ```bash
-errpilot batch-observability
-errpilot batch-observability --section summary
-errpilot batch-observability --section recent --recent 25
-errpilot batch-observability --clear
-errpilot batch-observability --json
+errpilot batch-stats
+errpilot batch-stats --section summary
+errpilot batch-stats --section recent --recent 25
+errpilot batch-stats --clear
+errpilot batch-stats --json
 ```
 
 ## Description
 
-The `batch-observability` command provides comprehensive visibility into batch log ingestion operations. It tracks error block extraction statistics, pattern matching performance, and processing efficiency across all batch operations.
+The `batch-stats` command provides comprehensive visibility into batch log ingestion operations. It tracks error block extraction statistics, pattern matching performance, and processing efficiency across all batch operations.
 
 ## Key Options
 
@@ -111,31 +111,31 @@ Filter observability data by:
 ### Monitor Batch Processing Health
 ```bash
 # Get overall batch processing statistics
-errpilot batch-observability --section summary
+errpilot batch-stats --section summary
 ```
 
 ### Analyze Extraction Efficiency
 ```bash
 # View recent batch operations with extraction details
-errpilot batch-observability --section recent --recent 50
+errpilot batch-stats --section recent --recent 50
 ```
 
 ### Compare Command Performance
 ```bash
 # See breakdown by command
-errpilot batch-observability --section commands
+errpilot batch-stats --section commands
 ```
 
 ### Debug Pattern Matching Issues
 ```bash
 # Filter by specific command to investigate extraction behavior
-errpilot batch-observability --command batch --section recent
+errpilot batch-stats --command batch --section recent
 ```
 
 ### Export for Analysis
 ```bash
 # Export full observability data as JSON
-errpilot batch-observability --json > batch-metrics.json
+errpilot batch-stats --json > batch-metrics.json
 ```
 
 ## Recorded Metrics

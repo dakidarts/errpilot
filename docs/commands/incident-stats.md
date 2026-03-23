@@ -1,21 +1,21 @@
-# `errpilot incident-observability`
+# `errpilot incident-stats`
 
 Inspect and manage incident observability history across ingest/fix/timeline/share flows.
 
 ## Synopsis
 
 ```bash
-errpilot incident-observability
-errpilot incident-observability --section summary
-errpilot incident-observability --section recent --recent 25
-errpilot incident-observability --stage fix --source-type url
-errpilot incident-observability --clear
-errpilot incident-observability --json
+errpilot incident-stats
+errpilot incident-stats --section summary
+errpilot incident-stats --section recent --recent 25
+errpilot incident-stats --stage fix --source-type url
+errpilot incident-stats --clear
+errpilot incident-stats --json
 ```
 
 ## Description
 
-The `incident-observability` command provides comprehensive visibility into incident processing workflows. It tracks all stages of incident handling from ingestion through fix generation, timeline creation, and sharing, with detailed metrics on success rates, latency, and confidence scores.
+The `incident-stats` command provides comprehensive visibility into incident processing workflows. It tracks all stages of incident handling from ingestion through fix generation, timeline creation, and sharing, with detailed metrics on success rates, latency, and confidence scores.
 
 ## Key Options
 
@@ -198,43 +198,43 @@ Filter by any combination of:
 ### Monitor Incident Processing Health
 ```bash
 # Get overall incident processing statistics
-errpilot incident-observability --section summary
+errpilot incident-stats --section summary
 ```
 
 ### Analyze Stage Performance
 ```bash
 # View success rates by stage
-errpilot incident-observability --section stages
+errpilot incident-stats --section stages
 ```
 
 ### Debug URL Fetch Issues
 ```bash
 # Filter to URL-sourced incidents
-errpilot incident-observability --source-type url
+errpilot incident-stats --source-type url
 ```
 
 ### Track Fix Stage Success
 ```bash
 # View fix stage operations
-errpilot incident-observability --stage fix --section recent
+errpilot incident-stats --stage fix --section recent
 ```
 
 ### Analyze Provider Performance
 ```bash
 # See which providers handle incidents best
-errpilot incident-observability --section providers
+errpilot incident-stats --section providers
 ```
 
 ### Monitor Critical Incidents
 ```bash
 # Filter to successful operations only
-errpilot incident-observability --success true --section recent
+errpilot incident-stats --success true --section recent
 ```
 
 ### Export for Analysis
 ```bash
 # Export full incident observability as JSON
-errpilot incident-observability --json > incident-metrics.json
+errpilot incident-stats --json > incident-metrics.json
 ```
 
 ## Recorded Metrics

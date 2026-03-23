@@ -1,22 +1,22 @@
-# `errpilot rollback-observability`
+# `errpilot rollback-stats`
 
 Inspect and manage rollback extraction/snapshot/restore observability history.
 
 ## Synopsis
 
 ```bash
-errpilot rollback-observability
-errpilot rollback-observability --section summary
-errpilot rollback-observability --section recent --recent 25
-errpilot rollback-observability --op restore --source vscode
-errpilot rollback-observability --success false
-errpilot rollback-observability --clear
-errpilot rollback-observability --json
+errpilot rollback-stats
+errpilot rollback-stats --section summary
+errpilot rollback-stats --section recent --recent 25
+errpilot rollback-stats --op restore --source vscode
+errpilot rollback-stats --success false
+errpilot rollback-stats --clear
+errpilot rollback-stats --json
 ```
 
 ## Description
 
-The `rollback-observability` command provides comprehensive visibility into rollback lifecycle operations. It tracks the complete rollback workflow from diff path extraction through snapshot capture to state restoration, ensuring safe fix application and recovery capabilities across all runtime surfaces.
+The `rollback-stats` command provides comprehensive visibility into rollback lifecycle operations. It tracks the complete rollback workflow from diff path extraction through snapshot capture to state restoration, ensuring safe fix application and recovery capabilities across all runtime surfaces.
 
 ## Key Options
 
@@ -190,43 +190,43 @@ Filter by any combination of:
 ### Monitor Rollback Health
 ```bash
 # Get overall rollback statistics
-errpilot rollback-observability --section summary
+errpilot rollback-stats --section summary
 ```
 
 ### Analyze Operation Performance
 ```bash
 # View breakdown by operation type
-errpilot rollback-observability --section operations
+errpilot rollback-stats --section operations
 ```
 
 ### Debug VS Code Rollback Behavior
 ```bash
 # Filter to VS Code extension only
-errpilot rollback-observability --source vscode --section recent
+errpilot rollback-stats --source vscode --section recent
 ```
 
 ### Track Failed Restores
 ```bash
 # View failed restore operations
-errpilot rollback-observability --op restore --success false --section recent
+errpilot rollback-stats --op restore --success false --section recent
 ```
 
 ### Monitor Capture Efficiency
 ```bash
 # View capture operation metrics
-errpilot rollback-observability --op capture --section summary
+errpilot rollback-stats --op capture --section summary
 ```
 
 ### Track Git Unstage Operations
 ```bash
 # View operations with git unstage
-errpilot rollback-observability --unstage true --section recent
+errpilot rollback-stats --unstage true --section recent
 ```
 
 ### Export for Analysis
 ```bash
 # Export full rollback data as JSON
-errpilot rollback-observability --json > rollback-metrics.json
+errpilot rollback-stats --json > rollback-metrics.json
 ```
 
 ## Recorded Metrics

@@ -271,4 +271,4 @@ Summary observability data is stored in:
 ## Related Commands
 
 - `errpilot batch` - Execute batch analysis
-- `errpilot batch-observability` - View batch extraction metrics
+- `errpilot batch-stats` - View batch extraction metrics
