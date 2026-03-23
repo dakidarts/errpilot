@@ -443,7 +443,7 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "log_file": "Error log file path",
     "incident_id": "Runtime incident/event id from pilot store",
     "stdin": "Read error log from stdin",
-    "block": "Which error block to use (0-based)",
+    "block": "Which error block to use (1-based; 0 also selects the first block)",
     "max_blocks": "Max error blocks to detect",
     "max_lines_per_block": "Max lines per error block",
     "max_files": "Max files to include for patching",

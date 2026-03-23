@@ -115,8 +115,15 @@ def build_fix_context(
     snippet_only: bool = False,
 ):
     blocks = extract_error_blocks(log_text, max_blocks=max_blocks, max_lines_per_block=max_lines_per_block)
-    block_index = max(0, block_index)
-    error_block = blocks[block_index] if blocks else log_text.strip()
+    requested_block = max(0, int(block_index or 0))
+    if blocks:
+        # Treat block selectors as user-facing one-based indices, while remaining
+        # backward compatible with zero selecting the first block.
+        selected_block_index = 0 if requested_block == 0 else min(len(blocks) - 1, requested_block - 1)
+        error_block = blocks[selected_block_index]
+    else:
+        selected_block_index = 0
+        error_block = log_text.strip()
 
     refs = dedupe_file_refs(extract_file_refs(error_block))
     include = include or []
@@ -152,7 +159,7 @@ def build_fix_context(
 
     lines = [
         f"Working directory: {base_dir}",
-        f"Selected error block: {block_index + 1} of {len(blocks) or 1}",
+        f"Selected error block: {selected_block_index + 1} of {len(blocks) or 1}",
     ]
     if not contexts:
         lines.append("No file references detected.")
