@@ -656,9 +656,16 @@ errpilot plugins-observability --section summary
 errpilot plugins-observability --source cli-python --recent 25
 errpilot plugins-observability --language javascript --matched false
 errpilot plugins-observability --clear
+
+# Inspect rollback snapshot/restore behavior
+errpilot rollback-observability --section summary
+errpilot rollback-observability --op restore --success false
+errpilot rollback-observability --source cli-python --recent 25
+errpilot rollback-observability --clear
 ```
 
 `plugins-observability` tracks plugin match, return, and success rates by command/mode/source/language/plugin so you can validate plugin coverage in development and production-style runs.
+`rollback-observability` tracks extract/capture/restore operations, touched/restored/removed files, and rollback reliability trends.
 
 ---
 

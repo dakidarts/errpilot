@@ -386,6 +386,30 @@ Clears plugin observability history and posts a fresh empty snapshot.
 
 ---
 
+### `ErrPilot: Rollback Snapshot`
+
+**Command ID:** `errpilot.rollbackSnapshot`
+
+Renders rollback observability snapshot (extract/capture/restore activity) in the diagnostics panel.
+
+**Usage:**
+1. Run the command from the Command Palette, or click `Rollback Snapshot` in Diagnostics
+2. Review rollback operation rates, touched files, and restore/remove totals
+
+---
+
+### `ErrPilot: Clear Rollback History`
+
+**Command ID:** `errpilot.rollbackClear`
+
+Clears rollback observability history and posts a fresh empty snapshot.
+
+**Usage:**
+1. Run the command from the Command Palette, or click `Clear Rollback` in Diagnostics
+2. Confirm the status line updates to `Rollback: no history yet.`
+
+---
+
 ### Workspace Trust
 
 **Command ID:** `workbench.trust.manage`

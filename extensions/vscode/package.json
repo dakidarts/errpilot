@@ -66,6 +66,8 @@
     "onCommand:errpilot.redactClear",
     "onCommand:errpilot.pluginsSnapshot",
     "onCommand:errpilot.pluginsClear",
+    "onCommand:errpilot.rollbackSnapshot",
+    "onCommand:errpilot.rollbackClear",
     "onCommand:errpilot.openRuntime",
     "onCommand:errpilot.openPrompts",
     "onCommand:errpilot.summarizeTerminal",
@@ -727,6 +729,14 @@
       {
         "command": "errpilot.pluginsClear",
         "title": "ErrPilot: Clear Plugin History"
+      },
+      {
+        "command": "errpilot.rollbackSnapshot",
+        "title": "ErrPilot: Rollback Snapshot"
+      },
+      {
+        "command": "errpilot.rollbackClear",
+        "title": "ErrPilot: Clear Rollback History"
       },
       {
         "command": "errpilot.openRuntime",

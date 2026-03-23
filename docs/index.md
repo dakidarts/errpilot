@@ -89,6 +89,7 @@ errpilot fix error.log
 | [`errpilot themes`](commands/themes.md) | Manage color themes |
 | [`errpilot plugins`](commands/plugins.md) | List language plugins |
 | [`errpilot plugins-observability`](commands/plugins-observability.md) | Inspect plugin runtime observability history |
+| [`errpilot rollback-observability`](commands/rollback-observability.md) | Inspect rollback extraction/snapshot/restore observability history |
 | [`errpilot prompts`](commands/prompts.md) | Manage prompt templates |
 | [`errpilot cache`](commands/cache.md) | Manage response cache |
 | [`errpilot context-observability`](commands/context-observability.md) | Inspect context builder history |

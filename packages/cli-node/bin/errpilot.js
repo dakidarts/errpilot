@@ -38,7 +38,13 @@ import {
   clearContextHistory,
 } from '../src/context.js';
 import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir, getPromptCacheInfo, clearPromptCacheFile, rebuildPromptCache } from '../src/prompts.js';
-import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../src/rollback.js';
+import {
+  getTouchedDiffPaths,
+  captureRollbackSnapshot,
+  restoreRollbackSnapshot,
+  getRollbackObservability,
+  clearRollbackHistory,
+} from '../src/rollback.js';
 import { buildRagIndex, queryRagIndex, getRagStats, detectRagSources } from '../src/rag.js';
 import { getMcpServers, probeMcpServer, detectMcpSources } from '../src/mcp.js';
 import { detectSkillSources } from '../src/skills.js';
@@ -261,6 +267,10 @@ const CURATED_HELP_DESCRIPTIONS = {
   'plugins-observability/summary': 'Show plugin match/return/success rollup',
   'plugins-observability/recent': 'Show recent plugin runtime operations',
   'plugins-observability/clear': 'Clear plugin runtime observability history',
+  'rollback-observability': 'Inspect and manage rollback snapshot/restore observability history',
+  'rollback-observability/summary': 'Show rollback extraction/capture/restore rollup',
+  'rollback-observability/recent': 'Show recent rollback operations',
+  'rollback-observability/clear': 'Clear rollback observability history',
   'providers/doctor': 'Run provider connectivity and model checks',
   diagnose: 'Run a quick environment and provider diagnostic',
   themes: 'Manage color themes',
@@ -4130,6 +4140,127 @@ program
         const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
         const plugin = event.pluginId || 'none';
         console.log(`  ${idx + 1}. ${event.command || 'analyze'}/${event.mode || 'analyze'} ${event.source || 'cli-node'} • ${event.resolvedLanguage || 'unknown'} • ${plugin} • matched ${event.matched ? 'yes' : 'no'} • returned ${event.returned ? 'yes' : 'no'} • ${event.success ? 'ok' : 'fail'} @ ${ts}`);
+      });
+    }
+    console.log('');
+  });
+
+program
+  .command('rollback-observability')
+  .description('Inspect and manage rollback snapshot/restore observability history')
+  .option('--section <section>', 'Section: all, summary, operations, commands, modes, sources, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--op <name>', 'Filter by rollback op (extract|capture|restore)')
+  .option('--command <name>', 'Filter by command (exact)')
+  .option('--mode <mode>', 'Filter by mode (exact)')
+  .option('--source <name>', 'Filter by source (exact)')
+  .option('--success <state>', 'Filter by success (true|false)')
+  .option('--unstage <state>', 'Filter by unstage flag (true|false)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear rollback observability history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearRollbackHistory();
+    }
+    const payload = getRollbackObservability({
+      top: topN,
+      recent: recentN,
+      op: options.op || '',
+      command: options.command || '',
+      mode: options.mode || '',
+      source: options.source || '',
+      success: options.success || '',
+      unstage: options.unstage || '',
+    });
+
+    if (jsonOut) {
+      if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      else if (section === 'operations') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byOp: payload.byOp, topOperations: payload.topOperations, filters: payload.filters }, null, 2));
+      else if (section === 'commands') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byCommand: payload.byCommand, topCommands: payload.topCommands, filters: payload.filters }, null, 2));
+      else if (section === 'modes') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byMode: payload.byMode, filters: payload.filters }, null, 2));
+      else if (section === 'sources') console.log(JSON.stringify({ generatedAt: payload.generatedAt, bySource: payload.bySource, topSources: payload.topSources, filters: payload.filters }, null, 2));
+      else if (section === 'recent') console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      else if (section === 'top') console.log(JSON.stringify({ generatedAt: payload.generatedAt, topOperations: payload.topOperations, topCommands: payload.topCommands, topSources: payload.topSources, filters: payload.filters }, null, 2));
+      else console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+
+    const summary = payload.summary || {};
+    console.log('');
+    console.log(chalk.bold.white('  ↩ Rollback Observability'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: rollback observability history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(40)));
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Events: ${summary.total || 0} • success ${summary.success || 0} • failed ${summary.failed || 0} • success ${Math.round((Number(summary.successRate) || 0) * 100)}%`);
+      console.log(`  Touched: ${summary.totalTouched || 0} • restored ${summary.totalRestored || 0} • removed ${summary.totalRemoved || 0}`);
+      console.log(`  Bytes captured: ${summary.totalBytesCaptured || 0} • bytes restored: ${summary.totalBytesRestored || 0}`);
+      console.log(`  Avg touched/event: ${summary.avgTouched || 0} • avg duration ${summary.avgDurationMs || 0}ms`);
+      console.log(`  Ops: ${summary.operations || 0} • Commands: ${summary.commands || 0} • Modes: ${summary.modes || 0} • Sources: ${summary.sources || 0}`);
+      if (summary.lastSeen) console.log(`  Last seen: ${summary.lastSeen}`);
+    }
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Operations'));
+      if (!(payload.topOperations || []).length) console.log('  - none');
+      (payload.topOperations || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name || 'capture'} • total ${item.total || 0} • success ${Math.round((Number(item.successRate) || 0) * 100)}% • avg touched ${item.avgTouched || 0}`);
+      });
+      console.log(chalk.bold('\n  Top Commands'));
+      if (!(payload.topCommands || []).length) console.log('  - none');
+      (payload.topCommands || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name || 'fix'} • total ${item.total || 0} • success ${Math.round((Number(item.successRate) || 0) * 100)}%`);
+      });
+      console.log(chalk.bold('\n  Top Sources'));
+      if (!(payload.topSources || []).length) console.log('  - none');
+      (payload.topSources || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name || 'cli-node'} • total ${item.total || 0} • success ${Math.round((Number(item.successRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'operations') {
+      console.log(chalk.bold('\n  Operation Breakdown'));
+      const rows = Object.entries(payload.byOp || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${item.success || 0} • failed ${item.failed || 0} • touched ${item.totalTouched || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'commands') {
+      console.log(chalk.bold('\n  Command Breakdown'));
+      const rows = Object.entries(payload.byCommand || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${item.success || 0} • failed ${item.failed || 0} • bytes restored ${item.totalBytesRestored || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'modes') {
+      console.log(chalk.bold('\n  Mode Breakdown'));
+      const rows = Object.entries(payload.byMode || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${item.success || 0} • failed ${item.failed || 0} • avg duration ${item.avgDurationMs || 0}ms`);
+      });
+    }
+    if (section === 'all' || section === 'sources') {
+      console.log(chalk.bold('\n  Source Breakdown'));
+      const rows = Object.entries(payload.bySource || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${item.success || 0} • failed ${item.failed || 0} • avg touched ${item.avgTouched || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Events'));
+      if (!(payload.recent || []).length) console.log('  - none');
+      (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+        const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+        console.log(`  ${idx + 1}. ${event.op || 'capture'} ${event.command || 'fix'}/${event.mode || 'fix'} ${event.source || 'cli-node'} • touched ${event.touched || 0} • restored ${event.restored || 0} • removed ${event.removed || 0} • ${event.success ? 'ok' : 'fail'} @ ${ts}`);
       });
     }
     console.log('');

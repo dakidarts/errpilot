@@ -65,7 +65,13 @@ from .providers import (
 from .batch import extract_batch_from_inputs, get_batch_observability, clear_batch_history
 from .plugins import list_plugins, get_plugin_observability, clear_plugin_history
 from .prompt import list_prompt_template_meta, get_prompt_template, get_prompts_dir, get_prompt_cache_info, clear_prompt_cache_file, rebuild_prompt_cache
-from .rollback import extract_diff_paths, capture_snapshot, restore_snapshot
+from .rollback import (
+    extract_diff_paths,
+    capture_snapshot,
+    restore_snapshot,
+    get_rollback_observability,
+    clear_rollback_history,
+)
 from .pilot import (
     get_pilot_state,
     set_pilot_state,
@@ -223,6 +229,7 @@ def render_root_help() -> None:
         ("confidence", "Inspect and manage confidence calibration history"),
         ("triage", "Inspect and manage multi-agent triage observability history"),
         ("plugins-observability", "Inspect and manage plugin runtime observability history"),
+        ("rollback-observability", "Inspect and manage rollback snapshot/restore observability history"),
         ("config", "Manage ErrPilot configuration"),
         ("mcp", "Manage MCP server adapters and probing"),
         ("providers", "List and inspect supported providers"),
@@ -361,6 +368,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "confidence": "Inspect and manage confidence calibration history",
     "triage": "Inspect and manage multi-agent triage observability history",
     "plugins-observability": "Inspect and manage plugin runtime observability history",
+    "rollback-observability": "Inspect and manage rollback snapshot/restore observability history",
     "telemetry/summary": "Show telemetry delivery summary and top events",
     "telemetry/recent": "Show recent telemetry delivery events",
     "telemetry/clear": "Clear telemetry delivery history",
@@ -385,6 +393,9 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "plugins-observability/summary": "Show plugin match/return/success rollup",
     "plugins-observability/recent": "Show recent plugin runtime operations",
     "plugins-observability/clear": "Clear plugin runtime observability history",
+    "rollback-observability/summary": "Show rollback extraction/capture/restore rollup",
+    "rollback-observability/recent": "Show recent rollback operations",
+    "rollback-observability/clear": "Clear rollback observability history",
     "config": "Manage ErrPilot configuration",
     "mcp": "Manage MCP server adapters and probing",
     "mcp/list": "List active MCP runtime servers",
@@ -3880,6 +3891,151 @@ def plugins_observability(
             ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
             typer.echo(
                 f"{idx}. {event.get('command')}/{event.get('mode')} {event.get('source')} • {event.get('resolvedLanguage')} • {event.get('pluginId') or 'none'} • matched {'yes' if event.get('matched') else 'no'} • returned {'yes' if event.get('returned') else 'no'} • {'ok' if event.get('success') else 'fail'} @ {ts}"
+            )
+    typer.echo("")
+
+
+@app.command("rollback-observability")
+def rollback_observability(
+    section: str = typer.Option("all", "--section", help="Section: all, summary, operations, commands, modes, sources, recent, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent events to include."),
+    op: str = typer.Option("", "--op", help="Filter by rollback op (extract|capture|restore)."),
+    command: str = typer.Option("", "--command", help="Filter by command (exact)."),
+    mode: str = typer.Option("", "--mode", help="Filter by mode (exact)."),
+    source: str = typer.Option("", "--source", help="Filter by source (exact)."),
+    success: str = typer.Option("", "--success", help="Filter by success (true|false)."),
+    unstage: str = typer.Option("", "--unstage", help="Filter by unstage flag (true|false)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear rollback observability history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "operations", "commands", "modes", "sources", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_rollback_history()
+    payload = get_rollback_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        op=str(op or ""),
+        command=str(command or ""),
+        mode=str(mode or ""),
+        source=str(source or ""),
+        success=str(success or ""),
+        unstage=str(unstage or ""),
+    )
+    if json_out:
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "summary": payload.get("summary"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "operations":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byOp": payload.get("byOp"), "topOperations": payload.get("topOperations"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "commands":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byCommand": payload.get("byCommand"), "topCommands": payload.get("topCommands"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "modes":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byMode": payload.get("byMode"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "sources":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "bySource": payload.get("bySource"), "topSources": payload.get("topSources"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "recent":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "recent": payload.get("recent"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "topOperations": payload.get("topOperations"), "topCommands": payload.get("topCommands"), "topSources": payload.get("topSources"), "filters": payload.get("filters")}, indent=2))
+        else:
+            typer.echo(json.dumps(payload, indent=2))
+        return
+
+    summary_row = payload.get("summary") or {}
+    typer.echo("\n↩ Rollback Observability")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: rollback observability history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Events: {summary_row.get('total', 0)} • success {summary_row.get('success', 0)} • failed {summary_row.get('failed', 0)} • success {int(round(float(summary_row.get('successRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Touched: {summary_row.get('totalTouched', 0)} • restored {summary_row.get('totalRestored', 0)} • removed {summary_row.get('totalRemoved', 0)}"
+        )
+        typer.echo(
+            f"Bytes captured: {summary_row.get('totalBytesCaptured', 0)} • bytes restored: {summary_row.get('totalBytesRestored', 0)}"
+        )
+        typer.echo(
+            f"Avg touched/event: {summary_row.get('avgTouched', 0)} • avg duration {summary_row.get('avgDurationMs', 0)}ms"
+        )
+        typer.echo(
+            f"Ops: {summary_row.get('operations', 0)} • Commands: {summary_row.get('commands', 0)} • Modes: {summary_row.get('modes', 0)} • Sources: {summary_row.get('sources', 0)}"
+        )
+        if summary_row.get("lastSeen"):
+            typer.echo(f"Last seen: {summary_row.get('lastSeen')}")
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Operations")
+        top_ops = payload.get("topOperations") or []
+        if not top_ops:
+            typer.echo("- none")
+        for idx, item in enumerate(top_ops, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name') or 'capture'} • total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}% • avg touched {item.get('avgTouched', 0)}"
+            )
+        typer.echo("\nTop Commands")
+        top_commands = payload.get("topCommands") or []
+        if not top_commands:
+            typer.echo("- none")
+        for idx, item in enumerate(top_commands, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name') or 'fix'} • total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}%"
+            )
+        typer.echo("\nTop Sources")
+        top_sources = payload.get("topSources") or []
+        if not top_sources:
+            typer.echo("- none")
+        for idx, item in enumerate(top_sources, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name') or 'cli-python'} • total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "operations"}:
+        typer.echo("\nOperation Breakdown")
+        rows = payload.get("byOp") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {item.get('success', 0)} • failed {item.get('failed', 0)} • touched {item.get('totalTouched', 0)}"
+            )
+    if section_key in {"all", "commands"}:
+        typer.echo("\nCommand Breakdown")
+        rows = payload.get("byCommand") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {item.get('success', 0)} • failed {item.get('failed', 0)} • bytes restored {item.get('totalBytesRestored', 0)}"
+            )
+    if section_key in {"all", "modes"}:
+        typer.echo("\nMode Breakdown")
+        rows = payload.get("byMode") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {item.get('success', 0)} • failed {item.get('failed', 0)} • avg duration {item.get('avgDurationMs', 0)}ms"
+            )
+    if section_key in {"all", "sources"}:
+        typer.echo("\nSource Breakdown")
+        rows = payload.get("bySource") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {item.get('success', 0)} • failed {item.get('failed', 0)} • avg touched {item.get('avgTouched', 0)}"
+            )
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Events")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, event in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            typer.echo(
+                f"{idx}. {event.get('op') or 'capture'} {event.get('command') or 'fix'}/{event.get('mode') or 'fix'} {event.get('source') or 'cli-python'} • touched {event.get('touched', 0)} • restored {event.get('restored', 0)} • removed {event.get('removed', 0)} • {'ok' if event.get('success') else 'fail'} @ {ts}"
             )
     typer.echo("")
 

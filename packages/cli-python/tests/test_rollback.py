@@ -1,6 +1,13 @@
+import os
 from pathlib import Path
 
-from errpilot.rollback import extract_diff_paths, capture_snapshot, restore_snapshot
+from errpilot.rollback import (
+    extract_diff_paths,
+    capture_snapshot,
+    restore_snapshot,
+    get_rollback_observability,
+    clear_rollback_history,
+)
 
 
 def test_extract_diff_paths_from_unified_diff():
@@ -51,3 +58,49 @@ def test_capture_and_restore_snapshot(tmp_path: Path):
 
     assert existing.read_text() == "x = 1\n"
     assert not created.exists()
+
+
+def test_rollback_observability_records_and_clears(tmp_path: Path):
+    history_file = tmp_path / "rollback-history.json"
+    prev_history = os.getenv("ERRPILOT_ROLLBACK_HISTORY_FILE")
+    os.environ["ERRPILOT_ROLLBACK_HISTORY_FILE"] = str(history_file)
+    try:
+        clear_rollback_history()
+        src_dir = tmp_path / "src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        existing = src_dir / "a.py"
+        created = tmp_path / "new.txt"
+        existing.write_text("x = 1\n")
+        diff = "\n".join([
+            "diff --git a/src/a.py b/src/a.py",
+            "--- a/src/a.py",
+            "+++ b/src/a.py",
+            "@@ -1 +1 @@",
+            "-x = 1",
+            "+x = 2",
+            "diff --git a/new.txt b/new.txt",
+            "--- /dev/null",
+            "+++ b/new.txt",
+            "@@ -0,0 +1 @@",
+            "+hello",
+        ])
+        paths = extract_diff_paths(diff, command="fix", mode="fix", source="test-python")
+        snapshot = capture_snapshot(paths, tmp_path, command="fix", mode="fix", source="test-python")
+        existing.write_text("x = 2\n")
+        created.write_text("hello\n")
+        restore_snapshot(snapshot, unstage=False, command="fix", mode="fix", source="test-python")
+        payload = get_rollback_observability(source="test-python", top=5, recent=5)
+        assert payload["summary"]["total"] == 3
+        assert payload["summary"]["success"] == 3
+        assert payload["summary"]["failed"] == 0
+        assert payload["byOp"]["extract"]["total"] >= 1
+        assert payload["byOp"]["capture"]["total"] >= 1
+        assert payload["byOp"]["restore"]["total"] >= 1
+        clear_rollback_history()
+        empty = get_rollback_observability(source="test-python")
+        assert empty["summary"]["total"] == 0
+    finally:
+        if prev_history is None:
+            os.environ.pop("ERRPILOT_ROLLBACK_HISTORY_FILE", None)
+        else:
+            os.environ["ERRPILOT_ROLLBACK_HISTORY_FILE"] = prev_history

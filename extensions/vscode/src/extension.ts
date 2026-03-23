@@ -38,7 +38,13 @@ import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../
 import { probeMcpServer, detectMcpSources } from '../../../packages/cli-node/src/mcp.js';
 import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations, computeRuntimeIntelSnapshot } from '../../../packages/cli-node/src/runtime-intel.js';
 import { parseStructuredResponse } from '../../../packages/cli-node/src/formatter.js';
-import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../../../packages/cli-node/src/rollback.js';
+import {
+  getTouchedDiffPaths,
+  captureRollbackSnapshot,
+  restoreRollbackSnapshot,
+  getRollbackObservability,
+  clearRollbackHistory,
+} from '../../../packages/cli-node/src/rollback.js';
 import {
   ingestRuntimeText,
   ingestRuntimeEvents,
@@ -2496,8 +2502,8 @@ async function runPatchPreviewVerification({
     return { enabled: true, status: 'skipped', reason: 'No diff body generated for preview.' };
   }
   const timeoutMs = Math.max(1, Math.floor(Number(verifyTimeoutSec) || 300)) * 1000;
-  const touched = getTouchedDiffPaths(diffBody);
-  const rollbackState = captureRollbackSnapshot(touched, { baseDir: workspaceRoot });
+  const touched = getTouchedDiffPaths(diffBody, { command: 'patch', mode: 'fix', source: 'vscode' });
+  const rollbackState = captureRollbackSnapshot(touched, { baseDir: workspaceRoot, command: 'patch', mode: 'fix', source: 'vscode' });
   let applyCheck: any = { ok: false, status: 'not-run', output: '' };
   let validate: any = { ok: false, status: 'not-run', exitCode: null, output: '' };
   try {
@@ -2544,7 +2550,7 @@ async function runPatchPreviewVerification({
       validate,
     };
   } finally {
-    restoreRollbackSnapshot(rollbackState, { unstage: false });
+    restoreRollbackSnapshot(rollbackState, { unstage: false, command: 'patch', mode: 'fix', source: 'vscode' });
   }
 }
 
@@ -4242,6 +4248,12 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:pluginsClear') {
         runPluginsSnapshot({ clear: true });
       }
+      if (message?.type === 'diagnostics:rollback') {
+        runRollbackSnapshot();
+      }
+      if (message?.type === 'diagnostics:rollbackClear') {
+        runRollbackSnapshot({ clear: true });
+      }
       if (message?.type === 'diagnostics:copy') {
         if (this.lastReport) {
           void vscode.env.clipboard.writeText(this.lastReport);
@@ -5540,8 +5552,24 @@ function buildPluginsStatusLine(): string {
   }
 }
 
+function buildRollbackStatusLine(): string {
+  try {
+    const payload = getRollbackObservability({ top: 1, recent: 1 });
+    const summary = payload?.summary || {};
+    const total = Number(summary.total || 0);
+    if (!total) return 'Rollback: no history yet.';
+    const success = Math.round(Number(summary.successRate || 0) * 100);
+    const topOp = Array.isArray(payload?.topOperations) && payload.topOperations.length
+      ? String(payload.topOperations[0]?.name || '')
+      : '';
+    return `Rollback: ${total} events • success ${success}%${topOp ? ` • top ${topOp}` : ''}`;
+  } catch {
+    return 'Rollback: unavailable';
+  }
+}
+
 function buildDiagnosticsCheckerStatusLine(): string {
-  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildCacheStatusLine()} | ${buildBatchStatusLine()} | ${buildSummaryStatusLine()} | ${buildIncidentStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()} | ${buildRedactStatusLine()} | ${buildPluginsStatusLine()}`;
+  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildCacheStatusLine()} | ${buildBatchStatusLine()} | ${buildSummaryStatusLine()} | ${buildIncidentStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()} | ${buildRedactStatusLine()} | ${buildPluginsStatusLine()} | ${buildRollbackStatusLine()}`;
 }
 
 function postSyntaxCheckerStatusToViews() {
@@ -6360,6 +6388,86 @@ function runPluginsSnapshot(options: { clear?: boolean } = {}) {
   setStatus(options.clear ? 'Plugin history cleared' : 'Plugin snapshot ready');
 }
 
+function formatRollbackSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
+  const summary = payload?.summary || {};
+  const topOperations = Array.isArray(payload?.topOperations) ? payload.topOperations : [];
+  const topCommands = Array.isArray(payload?.topCommands) ? payload.topCommands : [];
+  const topSources = Array.isArray(payload?.topSources) ? payload.topSources : [];
+  const recent = Array.isArray(payload?.recent) ? payload.recent : [];
+  const lines: string[] = [];
+  lines.push('Rollback Observability Snapshot');
+  lines.push(`Generated at: ${payload?.generatedAt || new Date().toISOString()}`);
+  if (options.cleared) {
+    lines.push('State: rollback observability history cleared before snapshot');
+  }
+  lines.push('');
+  lines.push('Summary:');
+  lines.push(`- Events: ${summary.total || 0} • success=${summary.success || 0} • failed=${summary.failed || 0} • success=${Math.round(Number(summary.successRate || 0) * 100)}%`);
+  lines.push(`- Touched: ${summary.totalTouched || 0} • restored=${summary.totalRestored || 0} • removed=${summary.totalRemoved || 0}`);
+  lines.push(`- Bytes captured: ${summary.totalBytesCaptured || 0} • bytes restored=${summary.totalBytesRestored || 0}`);
+  lines.push(`- Avg touched: ${summary.avgTouched || 0} • avg duration=${summary.avgDurationMs || 0}ms`);
+  lines.push(`- Ops: ${summary.operations || 0} • Commands: ${summary.commands || 0} • Modes: ${summary.modes || 0} • Sources: ${summary.sources || 0}`);
+  if (summary.lastSeen) {
+    lines.push(`- Last seen: ${summary.lastSeen}`);
+  }
+  lines.push('');
+  lines.push('Top Operations:');
+  if (!topOperations.length) {
+    lines.push('- none');
+  } else {
+    topOperations.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'capture'} • total ${item?.total || 0} • success ${Math.round(Number(item?.successRate || 0) * 100)}% • avg touched ${item?.avgTouched || 0}`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Commands:');
+  if (!topCommands.length) {
+    lines.push('- none');
+  } else {
+    topCommands.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'fix'} • total ${item?.total || 0} • success ${Math.round(Number(item?.successRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Sources:');
+  if (!topSources.length) {
+    lines.push('- none');
+  } else {
+    topSources.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'source'} • total ${item?.total || 0} • success ${Math.round(Number(item?.successRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Recent:');
+  if (!recent.length) {
+    lines.push('- none');
+  } else {
+    recent.slice(0, 12).forEach((event: any, idx: number) => {
+      const ts = String(event?.ts || '').replace('T', ' ').replace('Z', ' UTC');
+      lines.push(`${idx + 1}. ${event?.op || 'capture'} ${event?.command || 'fix'}/${event?.mode || 'fix'} ${event?.source || 'vscode'} • touched ${event?.touched || 0} • restored ${event?.restored || 0} • removed ${event?.removed || 0} • ${event?.success ? 'ok' : 'fail'} @ ${ts}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function runRollbackSnapshot(options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    clearRollbackHistory();
+  }
+  const payload = getRollbackObservability({ top: 5, recent: 20 });
+  const report = formatRollbackSnapshotReport(payload, { cleared: Boolean(options.clear) });
+  const checkerStatus = buildDiagnosticsCheckerStatusLine();
+  if (diagnosticsProvider) {
+    diagnosticsProvider.postReport(report, checkerStatus);
+  } else {
+    postToOpenViews({ type: 'diagnostics:data', report, checkerStatus });
+  }
+  if (options.clear) {
+    void vscode.window.showInformationMessage('ErrPilot rollback observability history cleared.');
+  }
+  setStatus(options.clear ? 'Rollback history cleared' : 'Rollback snapshot ready');
+}
+
 async function buildDiagnosticsReport(force = false): Promise<string> {
   const snapshot = await buildDiagnosticsSnapshot(force);
   return formatDiagnosticsReport(snapshot);
@@ -7129,6 +7237,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.pluginsClear', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       runPluginsSnapshot({ clear: true });
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.rollbackSnapshot', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runRollbackSnapshot();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.rollbackClear', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runRollbackSnapshot({ clear: true });
     })
   );
   context.subscriptions.push(

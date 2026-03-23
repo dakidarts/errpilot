@@ -544,6 +544,38 @@ See [Plugins Observability Command](commands/plugins-observability.md) for detai
 
 ---
 
+### `errpilot rollback-observability`
+
+Inspect and manage rollback extraction/snapshot/restore observability history.
+
+```bash
+errpilot rollback-observability
+errpilot rollback-observability --section summary
+errpilot rollback-observability --op restore --source vscode
+errpilot rollback-observability --success false --section recent
+errpilot rollback-observability --clear
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--section <all\|summary\|operations\|commands\|modes\|sources\|recent\|top>` | Restrict output to one section |
+| `--op <extract\|capture\|restore>` | Filter by rollback operation |
+| `--command <name>` | Filter by command |
+| `--mode <mode>` | Filter by mode |
+| `--source <name>` | Filter by source (`cli-node`, `cli-python`, `vscode`) |
+| `--success <true\|false>` | Filter by operation success |
+| `--unstage <true\|false>` | Filter by restore unstage flag |
+| `--top <n>` | Top rows for ranking sections |
+| `--recent <n>` | Number of recent events |
+| `--json` | Output JSON |
+| `--clear` | Clear rollback history before snapshot |
+
+See [Rollback Observability Command](commands/rollback-observability.md) for details.
+
+---
+
 ### `errpilot prompts`
 
 List, search, and inspect prompt templates.

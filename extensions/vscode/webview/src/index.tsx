@@ -974,6 +974,8 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:redactClear' })}>Clear Redaction</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:plugins' })}>Plugin Snapshot</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:pluginsClear' })}>Clear Plugins</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:rollback' })}>Rollback Snapshot</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:rollbackClear' })}>Clear Rollback</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })}>Run Eval Bench</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalReport' })}>Show Eval Report</button>
               <button className="secondary" title="Copy the human-readable diagnostics report" onClick={() => vscode.postMessage({ type: 'diagnostics:copy' })}>Copy</button>
