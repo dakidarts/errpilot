@@ -275,6 +275,7 @@ errpilot --no-cache "error"
 | [`errpilot run`](run.md) | Execute a command and analyze errors |
 | [`errpilot fix`](fix.md) | Generate patches from error logs |
 | [`errpilot batch`](batch.md) | Analyze multiple error logs |
+| `errpilot context-observability` | Inspect context builder usage and sizing trends |
 
 ---
 

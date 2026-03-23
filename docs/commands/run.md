@@ -270,6 +270,7 @@ errpilot run npm test 2>&1 | errpilot
 | [`errpilot`](analyze.md) | Analyze an error message |
 | [`errpilot fix`](fix.md) | Generate fixes from error logs |
 | [`errpilot batch`](batch.md) | Analyze multiple logs |
+| `errpilot context-observability` | Inspect context builder usage and sizing trends |
 
 ---
 

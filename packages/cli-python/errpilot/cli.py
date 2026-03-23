@@ -21,7 +21,12 @@ from rich import box
 
 from .cache import clear_cache, get_cache_observability, clear_cache_history
 from .config import get_config, set_config, get_all_config, reset_config
-from .context import build_context, discover_project_files
+from .context import (
+    build_context,
+    discover_project_files,
+    get_context_observability,
+    clear_context_history,
+)
 from .engine import analyze_error_detailed, analyze_fix_detailed, resolve_provider_config
 from .detector import detect_language
 from .fix import build_fix_context
@@ -197,6 +202,7 @@ def render_root_help() -> None:
         ("batch <inputs...>", "Analyze many errors from log files and summarize"),
         ("batch-observability", "Inspect and manage batch extraction observability history"),
         ("cache-observability", "Inspect and manage cache observability history"),
+        ("context-observability", "Inspect and manage context builder observability history"),
         ("check <inputs...>", "CI guardrails: fail if critical errors remain"),
         ("attach", "Auto-attach to a running workspace process and analyze incidents"),
         ("tail [source]", "Show recent runtime failures from pilot store or ingest a log source"),
@@ -324,6 +330,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "batch": "Analyze many errors from log files and summarize",
     "batch-observability": "Inspect and manage batch extraction observability history",
     "cache-observability": "Inspect and manage cache observability history",
+    "context-observability": "Inspect and manage context builder observability history",
     "check": "CI guardrails: fail if critical errors remain",
     "attach": "Auto-attach to a running workspace process and analyze incidents",
     "tail": "Show recent runtime failures from pilot store or ingest a log source",
@@ -361,6 +368,9 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "cache-observability/summary": "Show cache hit/miss rollup and active entries",
     "cache-observability/recent": "Show recent cache operations",
     "cache-observability/clear": "Clear cache observability history",
+    "context-observability/summary": "Show context build usage and sizing trends",
+    "context-observability/recent": "Show recent context build operations",
+    "context-observability/clear": "Clear context observability history",
     "triage/summary": "Show triage summary and top breakdowns",
     "triage/recent": "Show recent triage runs",
     "triage/clear": "Clear triage history",
@@ -540,6 +550,7 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "recent": "Number of recent events to include",
     "stage": "Filter by stage (for incident observability)",
     "source_type": "Filter by source type (for incident observability)",
+    "strategy": "Filter by strategy (for context observability)",
     "success": "Filter by success status (true|false)",
     "risk": "Include diff risk hotspot analysis",
     "rollback_plan": "Include rollback planning steps",
@@ -1491,7 +1502,16 @@ def analyze(
         render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
     extra_context = None
     if context:
-        extra_context = build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)["context_text"]
+        extra_context = build_context(
+            context,
+            Path.cwd(),
+            context_max_files,
+            context_lines,
+            context_max_bytes,
+            command="analyze",
+            mode="analyze",
+            source="cli-python",
+        )["context_text"]
     if security:
         note = "Security mode: Focus on defensive security hardening and safe fixes."
         extra_context = f"{extra_context}\n\n{note}" if extra_context else note
@@ -2573,7 +2593,16 @@ def fix_pwd(
     if not files and not dirs:
         render_error("No files provided. Use --file, --dir, or --discover.", theme or get_config("theme"))
         raise typer.Exit(1)
-    ctx = build_context(files + dirs, Path.cwd(), max_files, context_lines, max_file_bytes)
+    ctx = build_context(
+        files + dirs,
+        Path.cwd(),
+        max_files,
+        context_lines,
+        max_file_bytes,
+        command="fix/pwd",
+        mode="fix",
+        source="cli-python",
+    )
     context_text = ctx["context_text"]
     detection_text = build_detection_text(ctx.get("files", []))
     detection = detect_language(detection_text)
@@ -2729,7 +2758,16 @@ def fix_project(
     files = discover_project_files(Path.cwd(), max_files)
     inferred = infer_language_from_files(files)
     files = prioritize_files(files, inferred)
-    ctx = build_context([str(p) for p in files], Path.cwd(), max_files, context_lines, max_file_bytes)
+    ctx = build_context(
+        [str(p) for p in files],
+        Path.cwd(),
+        max_files,
+        context_lines,
+        max_file_bytes,
+        command="fix/project",
+        mode="fix",
+        source="cli-python",
+    )
     context_text = ctx["context_text"]
     detection_text = build_detection_text(ctx.get("files", []))
     detection = detect_language(detection_text)
@@ -2939,7 +2977,16 @@ def run(
     if should_render_banner(json_out, raw, compact):
         render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
     if context:
-        extra_context += "\n\n" + build_context(context, Path.cwd(), context_max_files, context_lines, context_max_bytes)["context_text"]
+        extra_context += "\n\n" + build_context(
+            context,
+            Path.cwd(),
+            context_max_files,
+            context_lines,
+            context_max_bytes,
+            command="run",
+            mode="analyze",
+            source="cli-python",
+        )["context_text"]
     if security:
         extra_context += "\n\nSecurity mode: Focus on defensive security hardening and safe fixes."
 
@@ -6306,6 +6353,154 @@ def cache_observability(
             key_suffix = f" key={key[:8]}" if key else ""
             typer.echo(
                 f"{idx}. {event.get('op')}/{event.get('result')} {event.get('command')} {event.get('provider')}:{event.get('model')}{key_suffix} @ {ts}"
+            )
+    typer.echo("")
+
+
+@app.command("context-observability")
+def context_observability(
+    section: str = typer.Option("all", "--section", help="Section: all, summary, commands, modes, sources, strategies, recent, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent events to include."),
+    command: str = typer.Option("", "--command", help="Filter by command (exact)."),
+    mode: str = typer.Option("", "--mode", help="Filter by mode (exact)."),
+    source: str = typer.Option("", "--source", help="Filter by source (exact)."),
+    strategy: str = typer.Option("", "--strategy", help="Filter by strategy (none|files|directories|mixed)."),
+    success: str = typer.Option("", "--success", help="Filter by success (true|false)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear context observability history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "commands", "modes", "sources", "strategies", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_context_history()
+    payload = get_context_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        command=str(command or ""),
+        mode=str(mode or ""),
+        source=str(source or ""),
+        strategy=str(strategy or ""),
+        success=str(success or ""),
+    )
+    if json_out:
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "summary": payload.get("summary"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "commands":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byCommand": payload.get("byCommand"), "topCommands": payload.get("topCommands"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "modes":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byMode": payload.get("byMode"), "topModes": payload.get("topModes"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "sources":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "bySource": payload.get("bySource"), "topSources": payload.get("topSources"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "strategies":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byStrategy": payload.get("byStrategy"), "topStrategies": payload.get("topStrategies"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "recent":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "recent": payload.get("recent"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({
+                "generatedAt": payload.get("generatedAt"),
+                "topCommands": payload.get("topCommands"),
+                "topModes": payload.get("topModes"),
+                "topSources": payload.get("topSources"),
+                "topStrategies": payload.get("topStrategies"),
+                "filters": payload.get("filters"),
+            }, indent=2))
+        else:
+            typer.echo(json.dumps(payload, indent=2))
+        return
+
+    summary_row = payload.get("summary") or {}
+    typer.echo("\n🧩 Context Observability")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: context observability history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Runs: {summary_row.get('total', 0)} • success {summary_row.get('success', 0)} • failed {summary_row.get('failed', 0)} • success rate {int(round(float(summary_row.get('successRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Files included: {summary_row.get('totalFilesIncluded', 0)} • missing: {summary_row.get('totalMissing', 0)} • bytes: {summary_row.get('totalBytes', 0)}"
+        )
+        typer.echo(
+            f"Avg files/run: {summary_row.get('avgFilesPerRun', 0)} • avg missing/run: {summary_row.get('avgMissingPerRun', 0)} • avg bytes/run: {summary_row.get('avgBytesPerRun', 0)}"
+        )
+        typer.echo(
+            f"Avg duration: {summary_row.get('avgDurationMs', 0)}ms • Commands: {summary_row.get('commands', 0)} • Modes: {summary_row.get('modes', 0)} • Sources: {summary_row.get('sources', 0)} • Strategies: {summary_row.get('strategies', 0)}"
+        )
+        if summary_row.get("lastSeen"):
+            typer.echo(f"Last seen: {summary_row.get('lastSeen')}")
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Commands")
+        top_commands = payload.get("topCommands") or []
+        if not top_commands:
+            typer.echo("- none")
+        for idx, item in enumerate(top_commands, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}% • avg files {item.get('avgFilesIncluded', 0)}"
+            )
+        typer.echo("\nTop Sources")
+        top_sources = payload.get("topSources") or []
+        if not top_sources:
+            typer.echo("- none")
+        for idx, item in enumerate(top_sources, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}% • avg duration {item.get('avgDurationMs', 0)}ms"
+            )
+        typer.echo("\nTop Strategies")
+        top_strategies = payload.get("topStrategies") or []
+        if not top_strategies:
+            typer.echo("- none")
+        for idx, item in enumerate(top_strategies, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • avg files {item.get('avgFilesIncluded', 0)} • avg bytes {item.get('avgBytesPerRun', 0)}"
+            )
+    if section_key in {"all", "commands"}:
+        typer.echo("\nCommand Breakdown")
+        rows = payload.get("byCommand") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {item.get('success', 0)} • failed {item.get('failed', 0)} • avg files {item.get('avgFilesIncluded', 0)}"
+            )
+    if section_key in {"all", "modes"}:
+        typer.echo("\nMode Breakdown")
+        rows = payload.get("byMode") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {item.get('success', 0)} • failed {item.get('failed', 0)} • avg bytes {item.get('avgBytesPerRun', 0)}"
+            )
+    if section_key in {"all", "sources"}:
+        typer.echo("\nSource Breakdown")
+        rows = payload.get("bySource") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {item.get('success', 0)} • failed {item.get('failed', 0)} • avg duration {item.get('avgDurationMs', 0)}ms"
+            )
+    if section_key in {"all", "strategies"}:
+        typer.echo("\nStrategy Breakdown")
+        rows = payload.get("byStrategy") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {item.get('success', 0)} • failed {item.get('failed', 0)} • avg files {item.get('avgFilesIncluded', 0)}"
+            )
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Runs")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, event in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            state = "ok" if bool(event.get("success")) else "fail"
+            typer.echo(
+                f"{idx}. {event.get('command')}/{event.get('mode')} {event.get('source')} • {event.get('strategy')} • files {event.get('filesIncluded', 0)} • missing {event.get('missing', 0)} • {state} @ {ts}"
             )
     typer.echo("")
 

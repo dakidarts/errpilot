@@ -90,6 +90,7 @@ errpilot fix error.log
 | [`errpilot plugins`](commands/plugins.md) | List language plugins |
 | [`errpilot prompts`](commands/prompts.md) | Manage prompt templates |
 | [`errpilot cache`](commands/cache.md) | Manage response cache |
+| [`errpilot context-observability`](commands/context-observability.md) | Inspect context builder history |
 | [`errpilot diagnose`](commands/diagnose.md) | Run diagnostics |
 
 ### Guides

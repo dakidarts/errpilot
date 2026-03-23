@@ -20,6 +20,7 @@ import { buildPwdContext } from '../../../packages/cli-node/src/fix.js';
 import { detectLanguage } from '../../../packages/cli-node/src/detector.js';
 import { extractErrorBlocks, extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '../../../packages/cli-node/src/batch.js';
 import { clearCache, getCacheObservability, clearCacheHistory } from '../../../packages/cli-node/src/cache.js';
+import { getContextObservability, clearContextHistory } from '../../../packages/cli-node/src/context.js';
 import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '../../../packages/cli-node/src/ci.js';
 import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
 import { buildDiffIntelligence, formatDiffIntelligenceReport } from '../../../packages/cli-node/src/diff-intel.js';
@@ -4185,6 +4186,12 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:cacheClear') {
         runCacheSnapshot({ clear: true });
       }
+      if (message?.type === 'diagnostics:context') {
+        runContextSnapshot();
+      }
+      if (message?.type === 'diagnostics:contextClear') {
+        runContextSnapshot({ clear: true });
+      }
       if (message?.type === 'diagnostics:summary') {
         runSummarySnapshot();
       }
@@ -5631,6 +5638,83 @@ function runCacheSnapshot(options: { clear?: boolean } = {}) {
   setStatus(options.clear ? 'Cache cleared' : 'Cache snapshot ready');
 }
 
+function formatContextSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
+  const summary = payload?.summary || {};
+  const topCommands = Array.isArray(payload?.topCommands) ? payload.topCommands : [];
+  const topSources = Array.isArray(payload?.topSources) ? payload.topSources : [];
+  const topStrategies = Array.isArray(payload?.topStrategies) ? payload.topStrategies : [];
+  const recent = Array.isArray(payload?.recent) ? payload.recent : [];
+  const lines: string[] = [];
+  lines.push('Context Observability Snapshot');
+  lines.push(`Generated at: ${payload?.generatedAt || new Date().toISOString()}`);
+  if (options.cleared) {
+    lines.push('State: context observability history cleared before snapshot');
+  }
+  lines.push('');
+  lines.push('Summary:');
+  lines.push(`- Runs: ${summary.total || 0} • success=${summary.success || 0} • failed=${summary.failed || 0} • success=${Math.round(Number(summary.successRate || 0) * 100)}%`);
+  lines.push(`- Files included: ${summary.totalFilesIncluded || 0} • missing=${summary.totalMissing || 0} • bytes=${summary.totalBytes || 0}`);
+  lines.push(`- Avg files/run: ${summary.avgFilesPerRun || 0} • avg missing/run: ${summary.avgMissingPerRun || 0} • avg bytes/run: ${summary.avgBytesPerRun || 0}`);
+  lines.push(`- Avg duration: ${summary.avgDurationMs || 0}ms • Commands: ${summary.commands || 0} • Modes: ${summary.modes || 0} • Sources: ${summary.sources || 0} • Strategies: ${summary.strategies || 0}`);
+  if (summary.lastSeen) lines.push(`- Last seen: ${summary.lastSeen}`);
+  lines.push('');
+  lines.push('Top Commands:');
+  if (!topCommands.length) {
+    lines.push('- none');
+  } else {
+    topCommands.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'command'} • total ${item?.total || 0} • success ${Math.round(Number(item?.successRate || 0) * 100)}% • avg files ${item?.avgFilesIncluded || 0}`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Sources:');
+  if (!topSources.length) {
+    lines.push('- none');
+  } else {
+    topSources.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'source'} • total ${item?.total || 0} • success ${Math.round(Number(item?.successRate || 0) * 100)}% • avg duration ${item?.avgDurationMs || 0}ms`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Strategies:');
+  if (!topStrategies.length) {
+    lines.push('- none');
+  } else {
+    topStrategies.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'strategy'} • total ${item?.total || 0} • avg files ${item?.avgFilesIncluded || 0} • avg bytes ${item?.avgBytesPerRun || 0}`);
+    });
+  }
+  lines.push('');
+  lines.push('Recent:');
+  if (!recent.length) {
+    lines.push('- none');
+  } else {
+    recent.slice(0, 12).forEach((event: any, idx: number) => {
+      const ts = String(event?.ts || '').replace('T', ' ').replace('Z', ' UTC');
+      lines.push(`${idx + 1}. ${event?.command || 'analyze'}/${event?.mode || 'analyze'} ${event?.source || 'vscode'} • ${event?.strategy || 'none'} • files ${event?.filesIncluded || 0} • missing ${event?.missing || 0} • ${event?.success ? 'ok' : 'fail'} @ ${ts}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function runContextSnapshot(options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    clearContextHistory();
+  }
+  const payload = getContextObservability({ top: 5, recent: 20 });
+  const report = formatContextSnapshotReport(payload, { cleared: Boolean(options.clear) });
+  const checkerStatus = buildDiagnosticsCheckerStatusLine();
+  if (diagnosticsProvider) {
+    diagnosticsProvider.postReport(report, checkerStatus);
+  } else {
+    postToOpenViews({ type: 'diagnostics:data', report, checkerStatus });
+  }
+  if (options.clear) {
+    void vscode.window.showInformationMessage('ErrPilot context observability history cleared.');
+  }
+  setStatus(options.clear ? 'Context observability history cleared' : 'Context snapshot ready');
+}
+
 function formatBatchSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
   const summary = payload?.summary || {};
   const topCommands = Array.isArray(payload?.topCommands) ? payload.topCommands : [];
@@ -6728,6 +6812,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.cacheClear', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       runCacheSnapshot({ clear: true });
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.contextSnapshot', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runContextSnapshot();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.contextClear', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runContextSnapshot({ clear: true });
     })
   );
   context.subscriptions.push(

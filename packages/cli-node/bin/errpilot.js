@@ -31,7 +31,11 @@ import { buildFixContext, buildPwdContext } from '../src/fix.js';
 import { detectLanguage } from '../src/detector.js';
 import { listProviderPresets } from '../src/providers/presets.js';
 import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '../src/metrics.js';
-import { buildContextFromPaths } from '../src/context.js';
+import {
+  buildContextFromPaths,
+  getContextObservability,
+  clearContextHistory,
+} from '../src/context.js';
 import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir, getPromptCacheInfo, clearPromptCacheFile, rebuildPromptCache } from '../src/prompts.js';
 import { getTouchedDiffPaths, captureRollbackSnapshot, restoreRollbackSnapshot } from '../src/rollback.js';
 import { buildRagIndex, queryRagIndex, getRagStats, detectRagSources } from '../src/rag.js';
@@ -243,6 +247,10 @@ const CURATED_HELP_DESCRIPTIONS = {
   'cache-observability/summary': 'Show cache hit/miss rollup and active entries',
   'cache-observability/recent': 'Show recent cache operations',
   'cache-observability/clear': 'Clear cache observability history',
+  'context-observability': 'Inspect and manage context builder observability history',
+  'context-observability/summary': 'Show context build usage and sizing trends',
+  'context-observability/recent': 'Show recent context build operations',
+  'context-observability/clear': 'Clear context observability history',
   providers: 'List and inspect supported providers',
   'providers/doctor': 'Run provider connectivity and model checks',
   diagnose: 'Run a quick environment and provider diagnostic',
@@ -1698,7 +1706,11 @@ program
       const ciMode = ciAdapter.enabled;
       const contextPaths = Array.isArray(options.context) ? options.context : (options.context ? [options.context] : []);
       const contextInfo = contextPaths.length
-        ? await buildContextFromPaths({ paths: contextPaths, baseDir: process.cwd(), options })
+        ? await buildContextFromPaths({
+          paths: contextPaths,
+          baseDir: process.cwd(),
+          options: { ...options, contextCommand: 'analyze', contextMode: 'analyze', contextSource: 'cli-node' },
+        })
         : null;
       if (shouldRenderBanner(options)) {
         waveStop = startWaveAnimation('✧ ErrPilot — Self-Healing Runtime Incident Responder', { theme: options.theme, customThemes, customThemesOnly });
@@ -3790,7 +3802,11 @@ program
         const ciMode = ciAdapter.enabled;
         const contextPaths = Array.isArray(options.context) ? options.context : (options.context ? [options.context] : []);
         const contextInfo = contextPaths.length
-          ? await buildContextFromPaths({ paths: contextPaths, baseDir: process.cwd(), options })
+          ? await buildContextFromPaths({
+            paths: contextPaths,
+            baseDir: process.cwd(),
+            options: { ...options, contextCommand: 'run', contextMode: 'analyze', contextSource: 'cli-node' },
+          })
           : null;
         const mergedContext = contextInfo?.contextText
           ? `${extraContext}\n\n${contextInfo.contextText}${securityNote}`
@@ -5187,6 +5203,124 @@ program
         const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
         const key = event.key ? ` key=${String(event.key).slice(0, 8)}` : '';
         console.log(`  ${idx + 1}. ${event.op || 'get'}/${event.result || 'none'} ${event.command || 'unknown'} ${event.provider || 'unknown'}:${event.model || 'unknown'}${key} @ ${ts}`);
+      });
+    }
+    console.log('');
+  });
+
+program
+  .command('context-observability')
+  .description('Inspect and manage context builder observability history')
+  .option('--section <section>', 'Section: all, summary, commands, modes, sources, strategies, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--command <name>', 'Filter by command (exact)')
+  .option('--mode <mode>', 'Filter by mode (exact)')
+  .option('--source <name>', 'Filter by source (exact)')
+  .option('--strategy <name>', 'Filter by strategy (none|files|directories|mixed)')
+  .option('--success <state>', 'Filter by success (true|false)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear context observability history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearContextHistory();
+    }
+    const payload = getContextObservability({
+      top: topN,
+      recent: recentN,
+      command: options.command || '',
+      mode: options.mode || '',
+      source: options.source || '',
+      strategy: options.strategy || '',
+      success: options.success || '',
+    });
+
+    if (jsonOut) {
+      if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      else if (section === 'commands') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byCommand: payload.byCommand, topCommands: payload.topCommands, filters: payload.filters }, null, 2));
+      else if (section === 'modes') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byMode: payload.byMode, topModes: payload.topModes, filters: payload.filters }, null, 2));
+      else if (section === 'sources') console.log(JSON.stringify({ generatedAt: payload.generatedAt, bySource: payload.bySource, topSources: payload.topSources, filters: payload.filters }, null, 2));
+      else if (section === 'strategies') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byStrategy: payload.byStrategy, topStrategies: payload.topStrategies, filters: payload.filters }, null, 2));
+      else if (section === 'recent') console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      else if (section === 'top') console.log(JSON.stringify({ generatedAt: payload.generatedAt, topCommands: payload.topCommands, topModes: payload.topModes, topSources: payload.topSources, topStrategies: payload.topStrategies, filters: payload.filters }, null, 2));
+      else console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+
+    const summary = payload.summary || {};
+    console.log('');
+    console.log(chalk.bold.white('  🧩 Context Observability'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: context observability history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(40)));
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Runs: ${summary.total || 0} • success ${summary.success || 0} • failed ${summary.failed || 0} • success rate ${Math.round((Number(summary.successRate) || 0) * 100)}%`);
+      console.log(`  Files included: ${summary.totalFilesIncluded || 0} • missing: ${summary.totalMissing || 0} • bytes: ${summary.totalBytes || 0}`);
+      console.log(`  Avg files/run: ${summary.avgFilesPerRun || 0} • avg missing/run: ${summary.avgMissingPerRun || 0} • avg bytes/run: ${summary.avgBytesPerRun || 0}`);
+      console.log(`  Avg duration: ${summary.avgDurationMs || 0}ms • commands: ${summary.commands || 0} • modes: ${summary.modes || 0} • sources: ${summary.sources || 0} • strategies: ${summary.strategies || 0}`);
+      if (summary.lastSeen) console.log(`  Last seen: ${summary.lastSeen}`);
+    }
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Commands'));
+      if (!(payload.topCommands || []).length) console.log('  - none');
+      (payload.topCommands || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • success ${Math.round((Number(item.successRate) || 0) * 100)}% • avg files ${item.avgFilesIncluded || 0}`);
+      });
+      console.log(chalk.bold('\n  Top Sources'));
+      if (!(payload.topSources || []).length) console.log('  - none');
+      (payload.topSources || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • success ${Math.round((Number(item.successRate) || 0) * 100)}% • avg duration ${item.avgDurationMs || 0}ms`);
+      });
+      console.log(chalk.bold('\n  Top Strategies'));
+      if (!(payload.topStrategies || []).length) console.log('  - none');
+      (payload.topStrategies || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • avg files ${item.avgFilesIncluded || 0} • avg bytes ${item.avgBytesPerRun || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'commands') {
+      console.log(chalk.bold('\n  Command Breakdown'));
+      const rows = Object.entries(payload.byCommand || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${item.success || 0} • failed ${item.failed || 0} • avg files ${item.avgFilesIncluded || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'modes') {
+      console.log(chalk.bold('\n  Mode Breakdown'));
+      const rows = Object.entries(payload.byMode || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${item.success || 0} • failed ${item.failed || 0} • avg bytes ${item.avgBytesPerRun || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'sources') {
+      console.log(chalk.bold('\n  Source Breakdown'));
+      const rows = Object.entries(payload.bySource || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${item.success || 0} • failed ${item.failed || 0} • avg duration ${item.avgDurationMs || 0}ms`);
+      });
+    }
+    if (section === 'all' || section === 'strategies') {
+      console.log(chalk.bold('\n  Strategy Breakdown'));
+      const rows = Object.entries(payload.byStrategy || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${item.success || 0} • failed ${item.failed || 0} • avg files ${item.avgFilesIncluded || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Runs'));
+      if (!(payload.recent || []).length) console.log('  - none');
+      (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+        const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+        console.log(`  ${idx + 1}. ${event.command || 'analyze'}/${event.mode || 'analyze'} ${event.source || 'cli-node'} • ${event.strategy || 'none'} • files ${event.filesIncluded || 0} • missing ${event.missing || 0} • ${event.success ? 'ok' : 'fail'} @ ${ts}`);
       });
     }
     console.log('');

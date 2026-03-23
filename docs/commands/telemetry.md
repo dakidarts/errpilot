@@ -15,7 +15,7 @@ errpilot telemetry --json
 
 ## Description
 
-The `telemetry` command provides comprehensive visibility into opt-in telemetry delivery. It tracks all telemetry events, delivery status, success rates, payload sizes, and latency across different environments and event types.
+The `telemetry` command provides comprehensive visibility into opt-in telemetry delivery. It tracks all telemetry events, delivery status, success rates, and payload statistics across different environments and event types.
 
 ## Key Options
 
@@ -41,9 +41,9 @@ Shows aggregate telemetry statistics including:
 - **skipped**: Events skipped (disabled, missing endpoint)
 - **dropped**: Events dropped (sampling, oversize)
 - **attempts**: Total delivery attempts (sent + failed)
-- **successRate**: Success rate of delivery attempts (sent/attempts)
-- **deliveryRate**: Overall delivery rate (sent/total)
-- **avgDurationMs**: Average delivery latency in milliseconds
+- **successRate**: Success rate of delivery attempts
+- **deliveryRate**: Ratio of sent events to total events
+- **avgDurationMs**: Average delivery duration in milliseconds
 - **events**: Number of unique event types
 - **statuses**: Number of unique status types
 - **environments**: Number of unique environments
@@ -51,16 +51,16 @@ Shows aggregate telemetry statistics including:
 
 ### `events`
 Breakdown by event name (e.g., `fix`, `analyze`, `incident`), showing:
-- Total events of each type
+- Total events of this type
 - Sent, failed, skipped, dropped counts
-- Success rate and delivery rate
+- Success rate
 - Average delivery duration
 - Last seen timestamp
 
 ### `status`
 Breakdown by delivery status:
 - **sent**: Successfully delivered
-- **failed**: Delivery failed (HTTP error, timeout)
+- **failed**: Delivery failed (HTTP error, network issue)
 - **skipped**: Skipped (disabled, missing endpoint)
 - **dropped**: Dropped (sampling, oversize payload)
 
@@ -68,13 +68,15 @@ Breakdown by delivery status:
 Breakdown by environment:
 - **dev**: Development environment
 - **prod**: Production environment
-- Shows event counts and delivery metrics per environment
+- **auto**: Auto-detected environment
+
+Each shows event counts, delivery stats, and success rates.
 
 ### `recent`
 Lists the most recent telemetry events with full details:
 - Timestamp
 - Event name
-- Delivery status and status group
+- Delivery status and group
 - Environment
 - Endpoint URL
 - Provider and model (if applicable)
@@ -82,7 +84,7 @@ Lists the most recent telemetry events with full details:
 - Cached flag
 - Duration in milliseconds
 - Payload size in bytes
-- HTTP status code (if applicable)
+- HTTP status code
 - Error message (if failed)
 - Source identifier
 
@@ -91,64 +93,54 @@ Shows the top events, statuses, and environments ranked by total count.
 
 ## Features
 
-### Opt-In Telemetry
-
-Telemetry is opt-in and controlled by configuration:
-- **Config**: `telemetry: true` in errpilot config
-- **Environment**: `ERRPILOT_TELEMETRY=1` to enable
-- **Default**: Disabled if not explicitly configured
-
 ### Environment Inference
 
-Automatic environment detection based on context:
+Automatic environment detection based on runtime signals:
 
-| Condition | Environment | Reason |
-|-----------|-------------|--------|
-| Explicit `dev` or `prod` | As specified | User configuration |
-| CI runtime (`CI=true`) | prod | CI/CD pipeline |
-| Fix mode execution | prod | Production impact |
-| Local provider (Ollama, LM Studio) | dev | Local development |
-| Default | dev | Safe default |
+| Signal | Environment | Reason |
+|--------|-------------|--------|
+| `CI=true` or CI in event/mode | prod | ci-runtime |
+| mode=fix or event=fix | prod | fix-mode |
+| provider=ollama/lmstudio | dev | local-provider |
+| NODE_ENV=production | prod | environment-vars |
+| KUBERNETES_SERVICE_HOST | prod | runtime-platform |
+| Default | dev | default-dev |
+
+### Status Groups
+
+Events are categorized into status groups:
+- **sent**: Successfully delivered (status = 'sent')
+- **failed**: Delivery failed (status = 'failed')
+- **skipped**: Skipped delivery (status starts with 'skipped_')
+- **dropped**: Dropped before sending (status starts with 'dropped_')
+- **other**: All other statuses
 
 ### Sampling Support
 
-Configurable sampling rate to reduce telemetry volume:
-- **Sample Rate**: 0.0 to 1.0 (default: 1.0 = all events)
-- **Random Sampling**: Uniform random distribution
-- **Record All**: Skipped/dropped events still recorded locally
+Configurable sample rate for telemetry:
+- **sampleRate**: 0.0 to 1.0 (default: 1.0 = send all)
+- Random sampling applied before sending
+- Dropped events recorded with status 'dropped_sampled'
 
 ### Payload Size Limits
 
 Automatic payload size validation:
-- **Max Payload**: Configurable limit (default: 24KB)
-- **Oversize Detection**: Drop and record oversized payloads
-- **Byte Counting**: Accurate UTF-8 byte length calculation
+- **maxPayloadBytes**: Maximum payload size (default: 24,000 bytes)
+- Oversize payloads dropped with status 'dropped_oversize'
+- Payload size recorded for each event
 
 ### Timeout Management
 
-Configurable request timeouts:
-- **Default Timeout**: 2000ms (2 seconds)
-- **Minimum Timeout**: 250ms
-- **AbortSignal**: Uses AbortSignal.timeout for clean cancellation
-
-### Status Classification
-
-Events are classified into status groups:
-
-| Status | Group | Description |
-|--------|-------|-------------|
-| `sent` | sent | Successfully delivered |
-| `failed` | failed | Delivery failed |
-| `skipped_disabled` | skipped | Telemetry disabled |
-| `skipped_missing_endpoint` | skipped | No endpoint configured |
-| `dropped_sampled` | dropped | Dropped by sampling |
-| `dropped_oversize` | dropped | Payload too large |
+Configurable request timeout:
+- **timeoutMs**: Request timeout in milliseconds (default: 2,000ms)
+- Minimum timeout: 250ms
+- Timeout failures recorded with error message
 
 ### Comprehensive Filtering
 
 Filter by any combination of:
 - **Event**: Specific event name
-- **Status**: Delivery status
+- **Status**: Specific delivery status
 - **Environment**: dev, prod, or auto
 
 ### History Management
@@ -177,16 +169,16 @@ errpilot telemetry --status failed --section recent
 errpilot telemetry --section events
 ```
 
-### Debug Environment Issues
+### Monitor Environment Distribution
 ```bash
-# Filter to production events
-errpilot telemetry --environment prod
+# View events by environment
+errpilot telemetry --section environments
 ```
 
-### Monitor Sampling Impact
+### Debug Specific Events
 ```bash
-# View dropped events
-errpilot telemetry --status dropped --section recent
+# Filter to fix events
+errpilot telemetry --event fix --section recent
 ```
 
 ### Export for Analysis
@@ -204,7 +196,7 @@ Each telemetry event records:
 | `event` | Event name (e.g., fix, analyze, incident) |
 | `status` | Delivery status |
 | `group` | Status group: sent, failed, skipped, dropped, other |
-| `environment` | Environment: dev, prod |
+| `environment` | Target environment: dev, prod |
 | `endpoint` | Telemetry endpoint URL |
 | `provider` | LLM provider (if applicable) |
 | `model` | Model name (if applicable) |
@@ -217,54 +209,56 @@ Each telemetry event records:
 | `error` | Error message (if failed) |
 | `source` | Source identifier |
 
-## Telemetry API
+## Telemetry Sending API
 
 ### `sendTelemetry(event, payload, overrides)`
 
-Send a telemetry event:
+Send a telemetry event with full control:
 
 ```javascript
 const sent = await sendTelemetry('fix', {
-  language: 'python',
-  errorType: 'TypeError',
-  confidenceScore: 0.85,
+  provider: 'openai',
+  model: 'gpt-4.1-mini',
+  command: 'fix',
+  mode: 'fix',
+  cached: false,
+  ci: true,
 }, {
   enabled: true,
   endpoint: 'https://telemetry.example.com/ingest',
   environment: 'prod',
   timeoutMs: 3000,
   sampleRate: 0.5,
-  maxPayloadBytes: 32000,
+  maxPayloadBytes: 30000,
   source: 'cli-node',
 });
 ```
 
 Returns `true` if sent successfully, `false` otherwise.
 
-### `resolveTelemetrySettings(overrides)`
+### Configuration Resolution
 
-Resolve telemetry configuration with priority:
-1. Explicit overrides
+Telemetry settings resolved in order:
+1. Explicit overrides in `sendTelemetry` call
 2. Environment variables
-3. Config file
+3. Config file settings
 4. Defaults
-
-### `inferTelemetryEnvironment(options)`
-
-Infer environment from context:
-
-```javascript
-const env = inferTelemetryEnvironment({
-  requestedEnvironment: 'auto',
-  event: 'fix',
-  payload: { mode: 'fix', provider: 'ollama' },
-});
-// Returns: { environment: 'dev', reason: 'local-provider' }
-```
 
 ## Configuration
 
-### Config File Options
+### Environment Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `ERRPILOT_TELEMETRY` | Enable/disable telemetry (1/0, true/false) | config value |
+| `ERRPILOT_TELEMETRY_URL` | Telemetry endpoint URL | - |
+| `ERRPILOT_TELEMETRY_ENDPOINT` | Alternative endpoint variable | - |
+| `ERRPILOT_TELEMETRY_ENV` | Target environment (dev/prod/auto) | auto |
+| `ERRPILOT_TELEMETRY_TIMEOUT_MS` | Request timeout in ms | 2000 |
+| `ERRPILOT_TELEMETRY_SAMPLE_RATE` | Sample rate (0.0-1.0) | 1.0 |
+| `ERRPILOT_TELEMETRY_MAX_PAYLOAD_BYTES` | Max payload size in bytes | 24000 |
+
+### Config File Settings
 
 ```yaml
 telemetry: true
@@ -275,17 +269,16 @@ telemetrySampleRate: 1.0
 telemetryMaxPayloadBytes: 24000
 ```
 
-### Environment Variables
+## Skip Reasons
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `ERRPILOT_TELEMETRY` | Enable telemetry (1/0, true/false) | false |
-| `ERRPILOT_TELEMETRY_URL` | Telemetry endpoint URL | - |
-| `ERRPILOT_TELEMETRY_ENDPOINT` | Alternative endpoint variable | - |
-| `ERRPILOT_TELEMETRY_ENV` | Environment (dev/prod/auto) | auto |
-| `ERRPILOT_TELEMETRY_TIMEOUT_MS` | Request timeout in ms | 2000 |
-| `ERRPILOT_TELEMETRY_SAMPLE_RATE` | Sampling rate (0.0-1.0) | 1.0 |
-| `ERRPILOT_TELEMETRY_MAX_PAYLOAD_BYTES` | Max payload size | 24000 |
+Events may be skipped for various reasons:
+
+| Status | Reason |
+|--------|--------|
+| `skipped_disabled` | Telemetry disabled |
+| `skipped_missing_endpoint` | No endpoint configured |
+| `dropped_sampled` | Random sampling |
+| `dropped_oversize` | Payload exceeds size limit |
 
 ## Storage
 
@@ -295,4 +288,5 @@ Telemetry observability data is stored in:
 
 ## Related Commands
 
-- `errpilot config` - Configure telemetry settings
+- `errpilot fix` - Apply fixes (sends telemetry)
+- `errpilot incident` - Process incidents (sends telemetry)

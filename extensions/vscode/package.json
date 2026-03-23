@@ -48,6 +48,8 @@
     "onCommand:errpilot.metricsClear",
     "onCommand:errpilot.cacheSnapshot",
     "onCommand:errpilot.cacheClear",
+    "onCommand:errpilot.contextSnapshot",
+    "onCommand:errpilot.contextClear",
     "onCommand:errpilot.summarySnapshot",
     "onCommand:errpilot.summaryClear",
     "onCommand:errpilot.batchSnapshot",
@@ -649,6 +651,14 @@
       {
         "command": "errpilot.cacheClear",
         "title": "ErrPilot: Clear Cache"
+      },
+      {
+        "command": "errpilot.contextSnapshot",
+        "title": "ErrPilot: Context Snapshot"
+      },
+      {
+        "command": "errpilot.contextClear",
+        "title": "ErrPilot: Clear Context History"
       },
       {
         "command": "errpilot.summarySnapshot",

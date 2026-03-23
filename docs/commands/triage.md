@@ -15,7 +15,7 @@ errpilot triage --json
 
 ## Description
 
-The `triage` command provides comprehensive visibility into multi-agent triage operations. It tracks the execution of parallel specialist agents (lanes) that analyze different aspects of incidents, consensus generation, and overall triage performance across providers, models, environments, and profiles.
+The `triage` command provides comprehensive visibility into multi-agent triage operations. It tracks the parallel lane execution, consensus generation, and success rates across different providers, models, profiles, and environments.
 
 ## Key Options
 
@@ -27,7 +27,7 @@ The `triage` command provides comprehensive visibility into multi-agent triage o
 - `--environment <auto|dev|prod>` - Filter by environment
 - `--top <n>` - Number of top items to display (default: 5)
 - `--recent <n>` - Number of recent history entries to show (default: 25)
-- `--clear` - Clear all triage observability history
+- `--clear` - Clear all triage history
 - `--json` - Output in JSON format
 
 ## Sections
@@ -39,7 +39,7 @@ Displays the complete observability snapshot including summary, breakdowns by al
 Shows aggregate triage statistics including:
 - **total**: Total triage operations recorded
 - **withFailures**: Operations with at least one failed lane
-- **laneCount**: Total lanes executed
+- **laneCount**: Total lanes executed across all operations
 - **failedLanes**: Total lanes that failed
 - **laneFailureRate**: Ratio of failed lanes to total lanes
 - **modes**: Number of unique modes tracked
@@ -51,28 +51,34 @@ Shows aggregate triage statistics including:
 
 ### `providers`
 Breakdown by LLM provider (e.g., `openai`, `anthropic`, `ollama`), showing:
-- Total triage operations per provider
-- Total lanes executed
+- Total triage operations
 - Failed lanes count
+- Total lane count
 - Lane failure rate
 
 ### `modes`
 Breakdown by operation mode:
-- **analyze**: Diagnostic and root cause analysis mode
-- **fix**: Fix generation and implementation mode
+- **analyze**: Diagnostic and analysis mode
+- **fix**: Fix generation mode
+
+Each shows operation counts, lane failures, and failure rates.
 
 ### `profiles`
 Breakdown by triage profile:
-- **auto**: Automatic profile selection based on context
-- **lean**: Minimal lanes for fast analysis
-- **standard**: Balanced lanes for typical incidents
-- **deep**: Comprehensive lanes for complex incidents
+- **auto**: Automatic profile selection
+- **lean**: Minimal lanes (root_cause, fix_plan)
+- **standard**: Default lanes (root_cause, fix_plan, risk_review)
+- **deep**: Full lanes (all 6 lanes)
+
+Each shows operation counts, lane failures, and failure rates.
 
 ### `environments`
 Breakdown by environment:
-- **auto**: Automatic environment detection
+- **auto**: Auto-detected environment
 - **dev**: Development environment
 - **prod**: Production environment
+
+Each shows operation counts, lane failures, and failure rates.
 
 ### `recent`
 Lists the most recent triage operations with full details:
@@ -89,87 +95,81 @@ Lists the most recent triage operations with full details:
 - Status (ok/partial)
 
 ### `top`
-Shows the top modes, profiles, and providers ranked by total operations.
+Shows the top modes, profiles, environments, and providers ranked by total operations.
 
 ## Features
 
 ### Multi-Agent Lane Architecture
 
-The triage system uses specialist agents (lanes) that run in parallel:
+The triage system uses parallel "lanes" for comprehensive incident analysis:
 
 | Lane | Description | Prompt Focus |
 |------|-------------|--------------|
-| `root_cause` | Root Cause Analysis | Identify likely root causes, evidence, and reproduction checks |
-| `fix_plan` | Fix Plan | Propose minimal-risk fix with ordered steps |
-| `risk_review` | Risk Assessment | Assess regression/security risk and safeguards |
-| `validation_gates` | Validation Gates | Define concrete validation checks (syntax/lint/tests) |
-| `rollout_strategy` | Rollout Strategy | Staged rollout, rollback triggers, handoff notes |
-| `observability_checks` | Observability | Specify logs/metrics/traces/alerts |
+| `root_cause` | Root Cause Lane | Identify likely root cause(s), strongest evidence, and deterministic reproduction checks |
+| `fix_plan` | Fix Plan Lane | Propose a minimal-risk fix plan with ordered implementation steps and quick verification |
+| `risk_review` | Risk Review Lane | Assess regression/security risk and mandatory pre/post-change safeguards |
+| `validation_gates` | Validation Gates Lane | Define concrete validation gates (syntax/lint/tests/runtime checks) before and after applying changes |
+| `rollout_strategy` | Rollout Strategy Lane | Define staged rollout, rollback triggers, and operational handoff notes for safe deployment |
+| `observability_checks` | Observability Lane | Specify logs/metrics/traces/alerts to confirm mitigation and prevent recurrence |
 
-### Profile-Based Lane Selection
+### Profile System
 
-Different profiles activate different lane combinations:
+Profiles determine which lanes are executed:
 
-#### Lean Profile
-- `root_cause`
-- `fix_plan`
+#### `lean` Profile
+- root_cause
+- fix_plan
 
-Fast analysis for simple incidents or clear error types.
+#### `standard` Profile (default)
+- root_cause
+- fix_plan
+- risk_review
 
-#### Standard Profile
-- `root_cause`
-- `fix_plan`
-- `risk_review`
+#### `deep` Profile
+- root_cause
+- fix_plan
+- risk_review
+- validation_gates
+- rollout_strategy
+- observability_checks
 
-Balanced analysis for typical incidents.
+### Automatic Profile Selection
 
-#### Deep Profile
-- `root_cause`
-- `fix_plan`
-- `risk_review`
-- `validation_gates`
-- `rollout_strategy` (prod + fix mode)
-- `observability_checks`
-
-Comprehensive analysis for complex or production incidents.
-
-### Automatic Profile Inference
-
-The system automatically selects profiles based on context:
+The system automatically selects profiles based on signals:
 
 | Condition | Profile | Reason |
 |-----------|---------|--------|
-| Explicit profile | As specified | User configuration |
-| Production environment | deep | Production requires thoroughness |
-| Fix mode + incident signals | deep | Critical incidents need depth |
-| Syntax/compilation errors | lean | Fast-fail for clear errors |
-| Default | standard | Balanced approach |
+| environment = prod | deep | prod-default |
+| mode = fix AND incident/rollback/outage in text | deep | runtime-signals |
+| syntaxerror/compilation/cannot find module | lean | fast-fail |
+| Default | standard | default-standard |
 
-### Automatic Environment Inference
+### Environment Inference
 
-Intelligent environment detection from error signals:
+Automatic environment detection from error text signals:
 
 | Signal | Environment | Reason |
-|--------|-------------|---------|
-| Explicit env | As specified | User configuration |
-| Production keywords | prod | outage, incident, sev0-2, customer impact, 5xx, rollback |
-| Production env vars | prod | NODE_ENV=production, etc. |
-| Kubernetes/AWS Lambda | prod | Runtime platform detection |
-| Default | dev | Safe default |
+|--------|-------------|--------|
+| production, outage, incident, sev0/sev1, pagerduty, on-call, customer impact, 5xx, SLO, rollback, degraded, latency | prod | runtime-signals |
+| NODE_ENV/ENV/APP_ENV/etc = production | prod | environment-vars |
+| KUBERNETES_SERVICE_HOST or AWS_LAMBDA_FUNCTION_NAME present | prod | runtime-platform |
+| Default | dev | default-dev |
 
 ### Consensus Generation
 
-After all lanes complete:
-1. **Lane Outputs**: Each lane produces independent analysis
-2. **Consensus Prompt**: Merges all lane outputs into unified report
-3. **Fallback**: If consensus fails, summarizes lane outputs
+After parallel lane execution:
+1. Each lane produces independent output
+2. Consensus prompt merges all lane outputs
+3. Final consensus response generated
+4. Fallback to lane summary if consensus fails
 
 ### Lane Execution
 
-Lanes execute in parallel using `Promise.all`:
-- **Timeout**: Handled by provider timeout configuration
-- **Failure Isolation**: Individual lane failures don't block others
-- **Error Recording**: Failed lanes recorded with error messages
+Lanes execute in parallel using `Promise.all()`:
+- Each lane runs independently
+- Failures are isolated (don't block other lanes)
+- Failed lanes recorded with error messages
+- Consensus generation handles missing lane outputs
 
 ### Comprehensive Filtering
 
@@ -194,27 +194,27 @@ Filter by any combination of:
 errpilot triage --section summary
 ```
 
-### Analyze Provider Reliability
+### Analyze Lane Failure Rates
 ```bash
 # View lane failure rates by provider
 errpilot triage --section providers
 ```
 
-### Debug Profile Behavior
+### Debug Deep Profile Operations
 ```bash
-# Filter to deep profile operations
+# Filter to deep profile triage
 errpilot triage --profile deep --section recent
 ```
 
-### Track Production Incidents
+### Track Production Triage
 ```bash
-# View production triage operations
-errpilot triage --environment prod
+# View production environment triage
+errpilot triage --environment prod --section summary
 ```
 
-### Compare Analyze vs Fix Modes
+### Compare Mode Performance
 ```bash
-# See breakdown by mode
+# Compare analyze vs fix modes
 errpilot triage --section modes
 ```
 
@@ -240,22 +240,28 @@ Each triage operation records:
 | `latencyMs` | Total triage latency in milliseconds |
 | `consensusChars` | Size of consensus output in characters |
 | `laneNames` | Array of lane names executed |
-| `status` | Overall status: ok, partial |
+| `status` | Operation status: ok, partial |
 
 ## Triage API
 
 ### `runMultiAgentTriage(options)`
 
-Execute multi-agent triage:
+Execute multi-agent triage with full control:
 
 ```javascript
 const result = await runMultiAgentTriage({
-  errorText: 'TypeError: Cannot read property "foo" of undefined',
-  detection: { language: 'javascript', framework: 'node' },
-  context: 'Additional context about the incident',
+  errorText: 'TypeError: Cannot read property...',
+  detection: {
+    language: 'javascript',
+    framework: 'node',
+  },
+  context: 'Additional context about the error...',
   mode: 'fix',
   queryProvider: queryProviderFn,
-  providerConfig: { provider: 'openai', model: 'gpt-4.1-mini' },
+  providerConfig: {
+    provider: 'openai',
+    model: 'gpt-4.1-mini',
+  },
   triageEnvironment: 'auto',
   triageProfile: 'auto',
 });
@@ -263,85 +269,38 @@ const result = await runMultiAgentTriage({
 
 Returns:
 - **lanes**: Object with lane name → output mapping
-- **consensus**: Merged consensus report
-- **stats**: Execution statistics
+- **consensus**: Merged consensus response
+- **stats**: Execution statistics including lane count, failures, environment, profile
 
-### `inferTriageEnvironment(options)`
-
-Infer environment from context:
+### Lane Output Structure
 
 ```javascript
-const env = inferTriageEnvironment({
-  requestedEnvironment: 'auto',
-  errorText: 'Production outage: 5xx errors on /api/users',
-});
-// Returns: { requested: 'auto', resolved: 'prod', reason: 'runtime-signals' }
-```
-
-### `inferTriageProfile(options)`
-
-Infer profile from context:
-
-```javascript
-const profile = inferTriageProfile({
-  requestedProfile: 'auto',
-  mode: 'fix',
-  environment: 'prod',
-  errorText: 'SyntaxError: Unexpected token',
-});
-// Returns: { requested: 'auto', resolved: 'standard', reason: 'default-standard' }
-```
-
-## Lane Prompt Structure
-
-Each lane receives a specialized prompt:
-
-```
-Lane: {Lane Title} ({lane_name})
-{Lane-specific prompt}
-Profile: {profile}
-Environment: {environment}
-{Mode hint}
-{Environment hint}
-Language: {language}
-Framework: {framework}
-
-Error log:
-{error_text}
-
-{Additional context}
-
-Return sections: Findings, Evidence, Actions.
-```
-
-## Consensus Prompt Structure
-
-The consensus prompt merges all lane outputs:
-
-```
-You merge multiple expert lanes into a single consensus report.
-{Mode-specific instruction}
-Environment: {environment}
-Profile: {profile}
-
-Error log:
-{error_text}
-
-Lane outputs:
-{Lane 1 Title}:
-{output}
-
-{Lane 2 Title}:
-{output}
-
-...
-
-Include: consensus, rationale, and confidence notes.
+{
+  lanes: {
+    root_cause: 'Findings, Evidence, Actions...',
+    fix_plan: 'Fix plan with steps...',
+    risk_review: 'Risk assessment...',
+    // ... other lanes
+  },
+  consensus: 'Merged consensus response...',
+  stats: {
+    laneCount: 6,
+    failedLanes: 0,
+    mode: 'fix',
+    lanes: ['root_cause', 'fix_plan', ...],
+    environment: 'prod',
+    requestedEnvironment: 'auto',
+    environmentReason: 'runtime-signals',
+    profile: 'deep',
+    requestedProfile: 'auto',
+    profileReason: 'prod-default',
+  }
+}
 ```
 
 ## Storage
 
-Triage observability data is stored in:
+Triage history is stored in:
 - **Default**: `~/.errpilot/triage-history.json`
 - **Override**: Set `ERRPILOT_TRIAGE_HISTORY_FILE` to use custom path
 
@@ -353,5 +312,6 @@ Triage observability data is stored in:
 
 ## Related Commands
 
-- `errpilot triage` - Execute multi-agent triage (if available as command)
-- `errpilot incident` - Process incidents that may trigger triage
+- `errpilot triage` - Execute multi-agent triage
+- `errpilot analyze` - Analyze errors
+- `errpilot fix` - Apply fixes
