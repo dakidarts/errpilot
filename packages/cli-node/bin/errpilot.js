@@ -48,7 +48,13 @@ import { getTriageObservability, clearTriageHistory } from '../src/triage.js';
 import { getTelemetryObservability, clearTelemetryHistory } from '../src/telemetry.js';
 import { runPolicyChecks } from '../src/policy.js';
 import { buildDiffIntelligence, streamDiffCommentary, formatDiffIntelligenceReport } from '../src/diff-intel.js';
-import { loadIncidentInput, buildFailingTestFirstPrompt } from '../src/incident.js';
+import {
+  loadIncidentInput,
+  buildFailingTestFirstPrompt,
+  recordIncidentEvent,
+  getIncidentObservability,
+  clearIncidentHistory,
+} from '../src/incident.js';
 import { runEvalBench, parseVariantSpec, listEvalReports, loadEvalReport } from '../src/eval-bench.js';
 import { recordTeamMemory, searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../src/team-memory.js';
 import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations, computeRuntimeIntelSnapshot } from '../src/runtime-intel.js';
@@ -196,6 +202,10 @@ const CURATED_HELP_DESCRIPTIONS = {
   skills: 'Discover configured skills across ErrPilot/Codex/Claude/VS Code/custom paths',
   'skills/list': 'List discovered skills from configured sources',
   incident: 'Ingest incident payload/log (file or URL) and generate failing-test-first fix plan',
+  'incident-observability': 'Inspect and manage incident observability history',
+  'incident-observability/summary': 'Show incident ingest/fix rollup and reliability trends',
+  'incident-observability/recent': 'Show recent incident operations',
+  'incident-observability/clear': 'Clear incident observability history',
   eval: 'Run regression bench over golden corpus',
   'eval/run': 'Run eval harness against corpus and emit benchmark summary',
   'eval/report': 'List or load persisted eval reports',
@@ -2868,32 +2878,230 @@ program
   .option('--telemetry-max-payload-bytes <n>', 'Telemetry max payload bytes', parseInt)
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .action(async (input, maybeInput, options) => {
+    const startedAt = Date.now();
     const sourceInput = input === 'from' ? maybeInput : input;
     if (!sourceInput) {
       throw new Error('Missing incident source. Use `errpilot incident from <url|json>` or `errpilot incident <url|json>`.');
     }
-    const incident = await loadIncidentInput(sourceInput);
-    let prompt = buildFailingTestFirstPrompt(incident);
-    if (options.repro || options.testFirst) {
-      prompt += '\n\nPriority:\n- Output a minimal reproducible failing test first.\n- Then provide the smallest safe patch.\n';
+    try {
+      const incident = await loadIncidentInput(sourceInput, {
+        command: 'incident',
+        mode: 'fix',
+        source: 'cli-node',
+        stdinText: sourceInput === '-' ? await readStdin() : undefined,
+      });
+      let prompt = buildFailingTestFirstPrompt(incident);
+      if (options.repro || options.testFirst) {
+        prompt += '\n\nPriority:\n- Output a minimal reproducible failing test first.\n- Then provide the smallest safe patch.\n';
+      }
+      const result = await analyzeFixDetailed(incident.errorText || incident.raw, {
+        ...options,
+        extraContext: prompt,
+        noSpinner: true,
+      });
+      const diff = extractDiff(result.raw || '');
+      recordIncidentEvent({
+        stage: 'fix',
+        command: 'incident',
+        mode: 'fix',
+        source: 'cli-node',
+        sourceType: incident.sourceType || 'unknown',
+        payloadFormat: incident.payloadFormat || 'unknown',
+        provider: result.meta?.provider || options.provider || 'unknown',
+        model: result.meta?.model || options.model || 'unknown',
+        severity: incident.severity || 'unknown',
+        rawChars: String(incident.raw || '').length,
+        errorChars: String(incident.errorText || '').length,
+        errorLines: String(incident.errorText || '').split('\n').filter(Boolean).length,
+        incidentId: incident.incidentId || '',
+        hasPayload: Boolean(incident.payload),
+        hasErrorText: Boolean(incident.errorText),
+        confidenceScore: result.meta?.analysisConfidence?.score,
+        diffDetected: Boolean(diff),
+        success: true,
+        latencyMs: Date.now() - startedAt,
+      });
+      if (options.json) {
+        console.log(formatFixJsonResponse(result.raw, {
+          ...result.meta,
+          incident: {
+            source: incident.source,
+            sourceType: incident.sourceType,
+            severity: incident.severity,
+            payloadFormat: incident.payloadFormat,
+          },
+        }));
+        return;
+      }
+      console.log(chalk.bold('\n🚨 Incident-to-Fix'));
+      console.log(`Source: ${incident.source}`);
+      console.log(result.formatted);
+    } catch (error) {
+      recordIncidentEvent({
+        stage: 'fix',
+        command: 'incident',
+        mode: 'fix',
+        source: 'cli-node',
+        sourceType: /^https?:\/\//i.test(String(sourceInput || '')) ? 'url' : (sourceInput === '-' ? 'stdin' : 'unknown'),
+        success: false,
+        error: error?.message || String(error),
+        latencyMs: Date.now() - startedAt,
+      });
+      formatError(error.message);
+      process.exit(1);
     }
-    const result = await analyzeFixDetailed(incident.errorText || incident.raw, {
-      ...options,
-      extraContext: prompt,
-      noSpinner: true,
+  });
+
+program
+  .command('incident-observability')
+  .description('Inspect and manage incident observability history')
+  .option('--section <section>', 'Section: all, summary, stages, source-types, providers, models, commands, sources, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--stage <name>', 'Filter by stage (ingest|fix|timeline|share|preview)')
+  .option('--source-type <name>', 'Filter by source type (url|file|raw|stdin)')
+  .option('--provider <name>', 'Filter by provider (exact)')
+  .option('--model <name>', 'Filter by model (exact)')
+  .option('--command <name>', 'Filter by command (exact)')
+  .option('--mode <mode>', 'Filter by mode (exact)')
+  .option('--source <name>', 'Filter by source (exact)')
+  .option('--success <bool>', 'Filter by success (true|false)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear incident observability history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearIncidentHistory();
+    }
+    const payload = getIncidentObservability({
+      top: topN,
+      recent: recentN,
+      stage: options.stage || '',
+      sourceType: options.sourceType || '',
+      provider: options.provider || '',
+      model: options.model || '',
+      command: options.command || '',
+      mode: options.mode || '',
+      source: options.source || '',
+      success: options.success || '',
     });
-    if (options.json) {
-      console.log(formatFixJsonResponse(result.raw, {
-        ...result.meta,
-        incident: {
-          source: incident.source,
-        },
-      }));
+    if (jsonOut) {
+      if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      else if (section === 'stages') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byStage: payload.byStage, topStages: payload.topStages, filters: payload.filters }, null, 2));
+      else if (section === 'source-types') console.log(JSON.stringify({ generatedAt: payload.generatedAt, bySourceType: payload.bySourceType, topSourceTypes: payload.topSourceTypes, filters: payload.filters }, null, 2));
+      else if (section === 'providers') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byProvider: payload.byProvider, topProviders: payload.topProviders, filters: payload.filters }, null, 2));
+      else if (section === 'models') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byModel: payload.byModel, filters: payload.filters }, null, 2));
+      else if (section === 'commands') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byCommand: payload.byCommand, topCommands: payload.topCommands, filters: payload.filters }, null, 2));
+      else if (section === 'sources') console.log(JSON.stringify({ generatedAt: payload.generatedAt, bySource: payload.bySource, filters: payload.filters }, null, 2));
+      else if (section === 'recent') console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      else if (section === 'top') console.log(JSON.stringify({ generatedAt: payload.generatedAt, topStages: payload.topStages, topSourceTypes: payload.topSourceTypes, topProviders: payload.topProviders, topModels: payload.topModels, topCommands: payload.topCommands, topSources: payload.topSources, filters: payload.filters }, null, 2));
+      else console.log(JSON.stringify(payload, null, 2));
       return;
     }
-    console.log(chalk.bold('\n🚨 Incident-to-Fix'));
-    console.log(`Source: ${incident.source}`);
-    console.log(result.formatted);
+    const summary = payload.summary || {};
+    console.log('');
+    console.log(chalk.bold.white('  🚨 Incident Observability'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: incident observability history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(42)));
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Events: ${summary.total || 0} • success ${summary.success || 0} • failed ${summary.failed || 0} • success rate ${Math.round((Number(summary.successRate) || 0) * 100)}%`);
+      console.log(`  Ingests: ${summary.ingests || 0} • fixes: ${summary.fixes || 0} • timelines: ${summary.timelines || 0} • shares: ${summary.shares || 0}`);
+      console.log(`  Avg raw chars: ${summary.avgRawChars || 0} • avg error chars: ${summary.avgErrorChars || 0} • avg confidence: ${Number(summary.avgConfidenceScore || 0).toFixed(2)}`);
+      console.log(`  Source types: ${summary.sourceTypes || 0} • Providers: ${summary.providers || 0} • Models: ${summary.models || 0} • Commands: ${summary.commands || 0}`);
+      if (summary.lastSeen) console.log(`  Last seen: ${summary.lastSeen}`);
+    }
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Stages'));
+      if (!(payload.topStages || []).length) console.log('  - none');
+      (payload.topStages || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • success ${Math.round((Number(item.successRate) || 0) * 100)}%`);
+      });
+      console.log(chalk.bold('\n  Top Source Types'));
+      if (!(payload.topSourceTypes || []).length) console.log('  - none');
+      (payload.topSourceTypes || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • success ${Math.round((Number(item.successRate) || 0) * 100)}%`);
+      });
+      console.log(chalk.bold('\n  Top Providers'));
+      if (!(payload.topProviders || []).length) console.log('  - none');
+      (payload.topProviders || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • avg confidence ${Number(item.avgConfidenceScore || 0).toFixed(2)}`);
+      });
+      console.log(chalk.bold('\n  Top Models'));
+      if (!(payload.topModels || []).length) console.log('  - none');
+      (payload.topModels || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • avg confidence ${Number(item.avgConfidenceScore || 0).toFixed(2)}`);
+      });
+      console.log(chalk.bold('\n  Top Sources'));
+      if (!(payload.topSources || []).length) console.log('  - none');
+      (payload.topSources || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • success ${Math.round((Number(item.successRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'stages') {
+      console.log(chalk.bold('\n  Stage Breakdown'));
+      const rows = Object.entries(payload.byStage || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${item.success || 0} • failed ${item.failed || 0} • success ${Math.round((Number(item.successRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'source-types') {
+      console.log(chalk.bold('\n  Source Type Breakdown'));
+      const rows = Object.entries(payload.bySourceType || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${Math.round((Number(item.successRate) || 0) * 100)}% • avg raw chars ${item.avgRawChars || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'providers') {
+      console.log(chalk.bold('\n  Provider Breakdown'));
+      const rows = Object.entries(payload.byProvider || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${Math.round((Number(item.successRate) || 0) * 100)}% • avg confidence ${Number(item.avgConfidenceScore || 0).toFixed(2)}`);
+      });
+    }
+    if (section === 'all' || section === 'models') {
+      console.log(chalk.bold('\n  Model Breakdown'));
+      const rows = Object.entries(payload.byModel || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${Math.round((Number(item.successRate) || 0) * 100)}% • avg confidence ${Number(item.avgConfidenceScore || 0).toFixed(2)}`);
+      });
+    }
+    if (section === 'all' || section === 'commands') {
+      console.log(chalk.bold('\n  Command Breakdown'));
+      const rows = Object.entries(payload.byCommand || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${Math.round((Number(item.successRate) || 0) * 100)}% • avg raw chars ${item.avgRawChars || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'sources') {
+      console.log(chalk.bold('\n  Source Breakdown'));
+      const rows = Object.entries(payload.bySource || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • success ${Math.round((Number(item.successRate) || 0) * 100)}% • avg raw chars ${item.avgRawChars || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Events'));
+      if (!(payload.recent || []).length) console.log('  - none');
+      (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+        const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+        const conf = Number.isFinite(Number(event.confidenceScore)) ? ` • conf ${Number(event.confidenceScore).toFixed(2)}` : '';
+        const incidentId = event.incidentId ? ` • incident ${event.incidentId}` : '';
+        console.log(`  ${idx + 1}. [${event.success ? 'ok' : 'fail'}] ${event.stage || 'ingest'} ${event.sourceType || 'unknown'} ${event.provider || 'unknown'}:${event.model || 'unknown'}${conf}${incidentId} @ ${ts}`);
+      });
+    }
+    console.log('');
   });
 
 // ─── Eval Command ────────────────────────────────────────

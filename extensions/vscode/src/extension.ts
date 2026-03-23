@@ -23,7 +23,13 @@ import { clearCache, getCacheObservability, clearCacheHistory } from '../../../p
 import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '../../../packages/cli-node/src/ci.js';
 import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
 import { buildDiffIntelligence, formatDiffIntelligenceReport } from '../../../packages/cli-node/src/diff-intel.js';
-import { loadIncidentInput, buildFailingTestFirstPrompt } from '../../../packages/cli-node/src/incident.js';
+import {
+  loadIncidentInput,
+  buildFailingTestFirstPrompt,
+  recordIncidentEvent,
+  getIncidentObservability,
+  clearIncidentHistory,
+} from '../../../packages/cli-node/src/incident.js';
 import { runEvalBench, loadEvalReport, listEvalReports, parseVariantSpec } from '../../../packages/cli-node/src/eval-bench.js';
 import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../../../packages/cli-node/src/team-memory.js';
 import { probeMcpServer, detectMcpSources } from '../../../packages/cli-node/src/mcp.js';
@@ -3126,8 +3132,13 @@ async function runFromIncidentUrl() {
   if (!input) return;
   const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
   setStatus('Loading incident...');
+  const startedAt = Date.now();
   try {
-    const incident = await loadIncidentInput(input);
+    const incident = await loadIncidentInput(input, {
+      command: 'incident',
+      mode: 'fix',
+      source: 'vscode',
+    });
     const extra = buildFailingTestFirstPrompt(incident);
     const options = buildEngineOptions();
     const result = await analyzeFixDetailed(incident.errorText || incident.raw, {
@@ -3137,6 +3148,27 @@ async function runFromIncidentUrl() {
       highlight: false,
     });
     const diff = extractDiff(result.raw);
+    recordIncidentEvent({
+      stage: 'fix',
+      command: 'incident',
+      mode: 'fix',
+      source: 'vscode',
+      sourceType: incident.sourceType || 'unknown',
+      payloadFormat: incident.payloadFormat || 'unknown',
+      provider: result.meta?.provider || options.provider || 'unknown',
+      model: result.meta?.model || options.model || 'unknown',
+      severity: incident.severity || 'unknown',
+      rawChars: String(incident.raw || '').length,
+      errorChars: String(incident.errorText || '').length,
+      errorLines: String(incident.errorText || '').split('\n').filter(Boolean).length,
+      incidentId: incident.incidentId || '',
+      hasPayload: Boolean(incident.payload),
+      hasErrorText: Boolean(incident.errorText),
+      confidenceScore: result.meta?.analysisConfidence?.score,
+      diffDetected: Boolean(diff),
+      success: true,
+      latencyMs: Date.now() - startedAt,
+    });
     lastDiff = diff ? { text: diff, baseDir: getRunCwd() } : null;
     postToOpenViews({
       ...withFixSafety({ type: 'result', text: result.formatted, diff: diff || 'No diff found.', diffFiles: parsePatchBlocks(diff || '', getFileStats) }, result.raw),
@@ -3148,6 +3180,16 @@ async function runFromIncidentUrl() {
     recordRun(panel, 'Incident Fix', 'Done');
     setStatus('Incident analysis complete');
   } catch (err: any) {
+    recordIncidentEvent({
+      stage: 'fix',
+      command: 'incident',
+      mode: 'fix',
+      source: 'vscode',
+      sourceType: /^https?:\/\//i.test(String(input || '')) ? 'url' : 'unknown',
+      success: false,
+      error: err?.message || String(err),
+      latencyMs: Date.now() - startedAt,
+    });
     setStatus('Incident analysis failed');
     void vscode.window.showErrorMessage(err?.message || 'Failed to process incident.');
   }
@@ -4154,6 +4196,12 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'diagnostics:batchClear') {
         runBatchSnapshot({ clear: true });
+      }
+      if (message?.type === 'diagnostics:incident') {
+        runIncidentSnapshot();
+      }
+      if (message?.type === 'diagnostics:incidentClear') {
+        runIncidentSnapshot({ clear: true });
       }
       if (message?.type === 'diagnostics:confidence') {
         runConfidenceSnapshot();
@@ -5403,6 +5451,22 @@ function buildBatchStatusLine(): string {
   }
 }
 
+function buildIncidentStatusLine(): string {
+  try {
+    const payload = getIncidentObservability({ top: 1, recent: 1 });
+    const summary = payload?.summary || {};
+    const total = Number(summary.total || 0);
+    if (!total) return 'Incident: no history yet.';
+    const successRate = Math.round(Number(summary.successRate || 0) * 100);
+    const topStage = Array.isArray(payload?.topStages) && payload.topStages.length
+      ? String(payload.topStages[0]?.name || '')
+      : '';
+    return `Incident: ${total} events • success ${successRate}%${topStage ? ` • top ${topStage}` : ''}`;
+  } catch {
+    return 'Incident: unavailable';
+  }
+}
+
 function buildTelemetryStatusLine(): string {
   try {
     const payload = getTelemetryObservability({ top: 1, recent: 1 });
@@ -5421,7 +5485,7 @@ function buildTelemetryStatusLine(): string {
 }
 
 function buildDiagnosticsCheckerStatusLine(): string {
-  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildCacheStatusLine()} | ${buildBatchStatusLine()} | ${buildSummaryStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()}`;
+  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildCacheStatusLine()} | ${buildBatchStatusLine()} | ${buildSummaryStatusLine()} | ${buildIncidentStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()}`;
 }
 
 function postSyntaxCheckerStatusToViews() {
@@ -5697,6 +5761,97 @@ function runSummarySnapshot(options: { clear?: boolean } = {}) {
     void vscode.window.showInformationMessage('ErrPilot summary history cleared.');
   }
   setStatus(options.clear ? 'Summary history cleared' : 'Summary snapshot ready');
+}
+
+function formatIncidentSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
+  const summary = payload?.summary || {};
+  const topStages = Array.isArray(payload?.topStages) ? payload.topStages : [];
+  const topSourceTypes = Array.isArray(payload?.topSourceTypes) ? payload.topSourceTypes : [];
+  const topProviders = Array.isArray(payload?.topProviders) ? payload.topProviders : [];
+  const topCommands = Array.isArray(payload?.topCommands) ? payload.topCommands : [];
+  const recent = Array.isArray(payload?.recent) ? payload.recent : [];
+  const lines: string[] = [];
+  lines.push('Incident Observability Snapshot');
+  lines.push(`Generated at: ${payload?.generatedAt || new Date().toISOString()}`);
+  if (options.cleared) {
+    lines.push('State: incident observability history cleared before snapshot');
+  }
+  lines.push('');
+  lines.push('Summary:');
+  lines.push(`- Events: ${summary.total || 0} • success=${summary.success || 0} • failed=${summary.failed || 0} • success=${Math.round(Number(summary.successRate || 0) * 100)}%`);
+  lines.push(`- Ingests: ${summary.ingests || 0} • fixes: ${summary.fixes || 0} • timelines: ${summary.timelines || 0} • shares: ${summary.shares || 0}`);
+  lines.push(`- Avg raw chars: ${summary.avgRawChars || 0} • avg error chars: ${summary.avgErrorChars || 0} • avg confidence: ${Number(summary.avgConfidenceScore || 0).toFixed(2)}`);
+  lines.push(`- Source types: ${summary.sourceTypes || 0} • Providers: ${summary.providers || 0} • Models: ${summary.models || 0} • Commands: ${summary.commands || 0}`);
+  if (summary.lastSeen) {
+    lines.push(`- Last seen: ${summary.lastSeen}`);
+  }
+  lines.push('');
+  lines.push('Top Stages:');
+  if (!topStages.length) {
+    lines.push('- none');
+  } else {
+    topStages.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'stage'} • total ${item?.total || 0} • success ${Math.round(Number(item?.successRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Source Types:');
+  if (!topSourceTypes.length) {
+    lines.push('- none');
+  } else {
+    topSourceTypes.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'source-type'} • total ${item?.total || 0} • success ${Math.round(Number(item?.successRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Providers:');
+  if (!topProviders.length) {
+    lines.push('- none');
+  } else {
+    topProviders.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'provider'} • total ${item?.total || 0} • avg confidence ${Number(item?.avgConfidenceScore || 0).toFixed(2)}`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Commands:');
+  if (!topCommands.length) {
+    lines.push('- none');
+  } else {
+    topCommands.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'command'} • total ${item?.total || 0} • success ${Math.round(Number(item?.successRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Recent:');
+  if (!recent.length) {
+    lines.push('- none');
+  } else {
+    recent.slice(0, 12).forEach((event: any, idx: number) => {
+      const ts = String(event?.ts || '').replace('T', ' ').replace('Z', ' UTC');
+      const confidence = Number.isFinite(Number(event?.confidenceScore)) ? ` • conf ${Number(event.confidenceScore).toFixed(2)}` : '';
+      const incidentId = event?.incidentId ? ` • incident ${event.incidentId}` : '';
+      lines.push(`${idx + 1}. [${event?.success ? 'ok' : 'fail'}] ${event?.stage || 'ingest'} ${event?.sourceType || 'unknown'} ${event?.provider || 'unknown'}:${event?.model || 'unknown'}${confidence}${incidentId} @ ${ts}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function runIncidentSnapshot(options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    clearIncidentHistory();
+  }
+  const payload = getIncidentObservability({ top: 5, recent: 20 });
+  const report = formatIncidentSnapshotReport(payload, { cleared: Boolean(options.clear) });
+  const checkerStatus = buildDiagnosticsCheckerStatusLine();
+  if (diagnosticsProvider) {
+    diagnosticsProvider.postReport(report, checkerStatus);
+  } else {
+    postToOpenViews({ type: 'diagnostics:data', report, checkerStatus });
+  }
+  if (options.clear) {
+    void vscode.window.showInformationMessage('ErrPilot incident observability history cleared.');
+  }
+  setStatus(options.clear ? 'Incident history cleared' : 'Incident snapshot ready');
 }
 
 function formatConfidenceSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
@@ -6597,6 +6752,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.batchClear', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       runBatchSnapshot({ clear: true });
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.incidentSnapshot', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runIncidentSnapshot();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.incidentClear', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runIncidentSnapshot({ clear: true });
     })
   );
   context.subscriptions.push(

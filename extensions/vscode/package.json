@@ -52,6 +52,8 @@
     "onCommand:errpilot.summaryClear",
     "onCommand:errpilot.batchSnapshot",
     "onCommand:errpilot.batchClear",
+    "onCommand:errpilot.incidentSnapshot",
+    "onCommand:errpilot.incidentClear",
     "onCommand:errpilot.confidenceSnapshot",
     "onCommand:errpilot.confidenceClear",
     "onCommand:errpilot.triageSnapshot",
@@ -663,6 +665,14 @@
       {
         "command": "errpilot.batchClear",
         "title": "ErrPilot: Clear Batch History"
+      },
+      {
+        "command": "errpilot.incidentSnapshot",
+        "title": "ErrPilot: Incident Snapshot"
+      },
+      {
+        "command": "errpilot.incidentClear",
+        "title": "ErrPilot: Clear Incident History"
       },
       {
         "command": "errpilot.confidenceSnapshot",

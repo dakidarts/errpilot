@@ -11,7 +11,6 @@ import time
 import re
 from pathlib import Path
 from typing import Any, Optional, get_args, get_origin
-from urllib.request import urlopen, Request
 
 import typer
 from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
@@ -33,6 +32,13 @@ from .confidence_calibration import get_confidence_observability, clear_confiden
 from .triage import get_triage_observability, clear_triage_history
 from .telemetry import get_telemetry_observability, clear_telemetry_history
 from .summary import summarize_analyses, get_summary_observability, clear_summary_history
+from .incident import (
+    load_incident_input,
+    build_failing_test_first_prompt,
+    record_incident_event,
+    get_incident_observability,
+    clear_incident_history,
+)
 from .diff_intel import build_diff_intelligence, format_diff_intelligence_report
 from . import __version__
 from .providers import (
@@ -196,6 +202,7 @@ def render_root_help() -> None:
         ("tail [source]", "Show recent runtime failures from pilot store or ingest a log source"),
         ("explain [target]", "Explain the last runtime error (or event id) with fix guidance"),
         ("incident <input>", "Ingest incident payload/log and generate reproducible failing-test-first plan"),
+        ("incident-observability", "Inspect and manage incident observability history"),
         ("timeline <incidentId>", "Show incident timeline with spikes and blast radius"),
         ("share <incidentId>", "Export redacted incident report + fix plan"),
         ("ci-check <inputs...>", "Runtime-aware CI check for recurring incident patterns"),
@@ -322,6 +329,10 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "tail": "Show recent runtime failures from pilot store or ingest a log source",
     "explain": "Explain the last runtime error (or event id) with fix guidance",
     "incident": "Ingest incident payload/log and generate reproducible failing-test-first plan",
+    "incident-observability": "Inspect and manage incident observability history",
+    "incident-observability/summary": "Show incident ingest/fix rollup and reliability trends",
+    "incident-observability/recent": "Show recent incident operations",
+    "incident-observability/clear": "Clear incident observability history",
     "timeline": "Show incident timeline with spikes and blast radius",
     "share": "Export redacted incident report + fix plan",
     "ci-check": "Runtime-aware CI check for recurring incident patterns",
@@ -524,6 +535,12 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "why_confidence": "Explain confidence calibration deltas",
     "repro": "Prioritize a minimal reproducible failing test",
     "test_first": "Generate failing test before patch plan",
+    "section": "Output section to display for observability commands",
+    "top": "Top rows to include in leaderboard sections",
+    "recent": "Number of recent events to include",
+    "stage": "Filter by stage (for incident observability)",
+    "source_type": "Filter by source type (for incident observability)",
+    "success": "Filter by success status (true|false)",
     "risk": "Include diff risk hotspot analysis",
     "rollback_plan": "Include rollback planning steps",
     "verify": "Temporarily apply preview diff, run validation command, then rollback",
@@ -5123,48 +5140,389 @@ def incident(
     mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
     json_out: bool = typer.Option(False, "--json"),
 ):
+    started_at = time.time()
     source_input = maybe_input if input == "from" else input
     if not source_input:
         raise typer.BadParameter("Missing incident source. Use `errpilot incident from <url|json>`.")
-    raw = ""
-    source = source_input
-    source_path = Path(source_input)
-    if source_path.exists():
-        raw = source_path.read_text()
-    elif source_input.startswith("http://") or source_input.startswith("https://"):
-        req = Request(source_input, headers={"User-Agent": "errpilot-python-cli"})
-        with urlopen(req, timeout=20) as response:
-            raw = response.read().decode("utf-8", errors="replace")
-    else:
-        raw = source_input
+    try:
+        incident_payload = load_incident_input(
+            source_input,
+            command="incident",
+            mode="fix",
+            source="cli-python",
+            stdin_text=read_stdin() if source_input == "-" else None,
+        )
+        prompt = build_failing_test_first_prompt(incident_payload)
+        if repro or test_first:
+            prompt += "\n\nPriority:\n- Output a minimal reproducible failing test first.\n- Then provide the smallest safe patch.\n"
+        result = analyze_fix_detailed(incident_payload.get("errorText") or incident_payload.get("raw") or "", {
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "calibrate_confidence": not no_calibrate_confidence,
+            "extra_context": prompt,
+            "mcp": mcp,
+            "mcp_timeout_ms": mcp_timeout_ms,
+            "mcp_max_context_chars": mcp_max_context_chars,
+            "mcp_max_calls": mcp_max_calls,
+            "mcp_env": mcp_env,
+            "mcp_custom_paths": mcp_custom_paths,
+            "no_spinner": True,
+        })
+        raw_output = str(result.get("raw") or "")
+        diff_detected = "```diff" in raw_output or "\ndiff --git " in raw_output
+        record_incident_event(
+            {
+                "stage": "fix",
+                "command": "incident",
+                "mode": "fix",
+                "source": "cli-python",
+                "sourceType": incident_payload.get("sourceType") or "unknown",
+                "payloadFormat": incident_payload.get("payloadFormat") or "unknown",
+                "provider": (result.get("meta") or {}).get("provider") or provider or "unknown",
+                "model": (result.get("meta") or {}).get("model") or model or "unknown",
+                "severity": incident_payload.get("severity") or "unknown",
+                "rawChars": len(str(incident_payload.get("raw") or "")),
+                "errorChars": len(str(incident_payload.get("errorText") or "")),
+                "errorLines": len([line for line in str(incident_payload.get("errorText") or "").splitlines() if line.strip()]),
+                "incidentId": incident_payload.get("incidentId") or "",
+                "hasPayload": incident_payload.get("payload") is not None,
+                "hasErrorText": bool(incident_payload.get("errorText")),
+                "confidenceScore": ((result.get("meta") or {}).get("analysisConfidence") or {}).get("score"),
+                "diffDetected": bool(diff_detected),
+                "success": True,
+                "latencyMs": int(round((time.time() - started_at) * 1000)),
+            }
+        )
+        if json_out:
+            typer.echo(
+                json.dumps(
+                    {
+                        "source": incident_payload.get("source") or source_input,
+                        "raw": result.get("raw", ""),
+                        "meta": result.get("meta", {}),
+                        "incident": {
+                            "sourceType": incident_payload.get("sourceType"),
+                            "severity": incident_payload.get("severity"),
+                            "payloadFormat": incident_payload.get("payloadFormat"),
+                        },
+                    },
+                    indent=2,
+                )
+            )
+            return
+        typer.echo("\n🚨 Incident-to-Fix")
+        typer.echo(f"Source: {incident_payload.get('source') or source_input}")
+        typer.echo(result.get("formatted") or result.get("raw") or "")
+    except Exception as err:
+        record_incident_event(
+            {
+                "stage": "fix",
+                "command": "incident",
+                "mode": "fix",
+                "source": "cli-python",
+                "sourceType": "url" if str(source_input or "").startswith(("http://", "https://")) else ("stdin" if source_input == "-" else "unknown"),
+                "success": False,
+                "error": str(err),
+                "latencyMs": int(round((time.time() - started_at) * 1000)),
+            }
+        )
+        raise
 
-    prompt = (
-        "You are in Incident-to-Fix mode. Generate a failing test first, then the minimal safe patch.\n"
-        "Return root cause, test, and unified diff.\n"
+
+@app.command("incident-observability")
+def incident_observability(
+    section: str = typer.Option(
+        "all",
+        "--section",
+        help="Section: all, summary, stages, source-types, providers, models, commands, sources, recent, top.",
+    ),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent events to include."),
+    stage: str = typer.Option("", "--stage", help="Filter by stage (ingest|fix|timeline|share|preview)."),
+    source_type: str = typer.Option("", "--source-type", help="Filter by source type (url|file|raw|stdin)."),
+    provider: str = typer.Option("", "--provider", help="Filter by provider (exact)."),
+    model: str = typer.Option("", "--model", help="Filter by model (exact)."),
+    command: str = typer.Option("", "--command", help="Filter by command (exact)."),
+    mode: str = typer.Option("", "--mode", help="Filter by mode (exact)."),
+    source: str = typer.Option("", "--source", help="Filter by source (exact)."),
+    success: str = typer.Option("", "--success", help="Filter by success (true|false)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear incident observability history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "stages", "source-types", "providers", "models", "commands", "sources", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_incident_history()
+    payload = get_incident_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        stage=str(stage or ""),
+        source_type=str(source_type or ""),
+        provider=str(provider or ""),
+        model=str(model or ""),
+        command=str(command or ""),
+        mode=str(mode or ""),
+        source=str(source or ""),
+        success=str(success or ""),
     )
-    if repro or test_first:
-        prompt += "Prioritize a minimal reproducible failing test before patch.\n"
-    result = analyze_fix_detailed(raw, {
-        "provider": provider,
-        "model": model,
-        "api_key": api_key,
-        "base_url": base_url,
-        "calibrate_confidence": not no_calibrate_confidence,
-        "extra_context": prompt,
-        "mcp": mcp,
-        "mcp_timeout_ms": mcp_timeout_ms,
-        "mcp_max_context_chars": mcp_max_context_chars,
-        "mcp_max_calls": mcp_max_calls,
-        "mcp_env": mcp_env,
-        "mcp_custom_paths": mcp_custom_paths,
-        "no_spinner": True,
-    })
     if json_out:
-        typer.echo(json.dumps({"source": source, "raw": result.get("raw", ""), "meta": result.get("meta", {})}, indent=2))
+        if section_key == "summary":
+            typer.echo(
+                json.dumps(
+                    {
+                        "generatedAt": payload.get("generatedAt"),
+                        "summary": payload.get("summary"),
+                        "filters": payload.get("filters"),
+                    },
+                    indent=2,
+                )
+            )
+        elif section_key == "stages":
+            typer.echo(
+                json.dumps(
+                    {
+                        "generatedAt": payload.get("generatedAt"),
+                        "byStage": payload.get("byStage"),
+                        "topStages": payload.get("topStages"),
+                        "filters": payload.get("filters"),
+                    },
+                    indent=2,
+                )
+            )
+        elif section_key == "source-types":
+            typer.echo(
+                json.dumps(
+                    {
+                        "generatedAt": payload.get("generatedAt"),
+                        "bySourceType": payload.get("bySourceType"),
+                        "topSourceTypes": payload.get("topSourceTypes"),
+                        "filters": payload.get("filters"),
+                    },
+                    indent=2,
+                )
+            )
+        elif section_key == "providers":
+            typer.echo(
+                json.dumps(
+                    {
+                        "generatedAt": payload.get("generatedAt"),
+                        "byProvider": payload.get("byProvider"),
+                        "topProviders": payload.get("topProviders"),
+                        "filters": payload.get("filters"),
+                    },
+                    indent=2,
+                )
+            )
+        elif section_key == "models":
+            typer.echo(
+                json.dumps(
+                    {
+                        "generatedAt": payload.get("generatedAt"),
+                        "byModel": payload.get("byModel"),
+                        "topModels": payload.get("topModels"),
+                        "filters": payload.get("filters"),
+                    },
+                    indent=2,
+                )
+            )
+        elif section_key == "commands":
+            typer.echo(
+                json.dumps(
+                    {
+                        "generatedAt": payload.get("generatedAt"),
+                        "byCommand": payload.get("byCommand"),
+                        "topCommands": payload.get("topCommands"),
+                        "filters": payload.get("filters"),
+                    },
+                    indent=2,
+                )
+            )
+        elif section_key == "sources":
+            typer.echo(
+                json.dumps(
+                    {
+                        "generatedAt": payload.get("generatedAt"),
+                        "bySource": payload.get("bySource"),
+                        "topSources": payload.get("topSources"),
+                        "filters": payload.get("filters"),
+                    },
+                    indent=2,
+                )
+            )
+        elif section_key == "recent":
+            typer.echo(
+                json.dumps(
+                    {
+                        "generatedAt": payload.get("generatedAt"),
+                        "recent": payload.get("recent"),
+                        "filters": payload.get("filters"),
+                    },
+                    indent=2,
+                )
+            )
+        elif section_key == "top":
+            typer.echo(
+                json.dumps(
+                    {
+                        "generatedAt": payload.get("generatedAt"),
+                        "topStages": payload.get("topStages"),
+                        "topSourceTypes": payload.get("topSourceTypes"),
+                        "topProviders": payload.get("topProviders"),
+                        "topModels": payload.get("topModels"),
+                        "topCommands": payload.get("topCommands"),
+                        "topSources": payload.get("topSources"),
+                        "filters": payload.get("filters"),
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            typer.echo(json.dumps(payload, indent=2))
         return
-    typer.echo("\n🚨 Incident-to-Fix")
-    typer.echo(f"Source: {source}")
-    typer.echo(result.get("formatted") or result.get("raw") or "")
+
+    summary_row = payload.get("summary") or {}
+    typer.echo("\n🚨 Incident Observability")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: incident observability history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Events: {summary_row.get('total', 0)} • success {summary_row.get('success', 0)} • failed {summary_row.get('failed', 0)} • success rate {int(round(float(summary_row.get('successRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Ingests: {summary_row.get('ingests', 0)} • fixes: {summary_row.get('fixes', 0)} • timelines: {summary_row.get('timelines', 0)} • shares: {summary_row.get('shares', 0)}"
+        )
+        typer.echo(
+            f"Avg raw chars: {summary_row.get('avgRawChars', 0)} • avg error chars: {summary_row.get('avgErrorChars', 0)} • avg confidence: {float(summary_row.get('avgConfidenceScore', 0)):.2f}"
+        )
+        typer.echo(
+            f"Source types: {summary_row.get('sourceTypes', 0)} • Providers: {summary_row.get('providers', 0)} • Models: {summary_row.get('models', 0)} • Commands: {summary_row.get('commands', 0)}"
+        )
+        if summary_row.get("lastSeen"):
+            typer.echo(f"Last seen: {summary_row.get('lastSeen')}")
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Stages")
+        top_stages = payload.get("topStages") or []
+        if not top_stages:
+            typer.echo("- none")
+        for idx, item in enumerate(top_stages, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}%"
+            )
+        typer.echo("\nTop Source Types")
+        top_source_types = payload.get("topSourceTypes") or []
+        if not top_source_types:
+            typer.echo("- none")
+        for idx, item in enumerate(top_source_types, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}%"
+            )
+        typer.echo("\nTop Providers")
+        top_providers = payload.get("topProviders") or []
+        if not top_providers:
+            typer.echo("- none")
+        for idx, item in enumerate(top_providers, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • avg confidence {float(item.get('avgConfidenceScore', 0)):.2f}"
+            )
+        typer.echo("\nTop Models")
+        top_models = payload.get("topModels") or []
+        if not top_models:
+            typer.echo("- none")
+        for idx, item in enumerate(top_models, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • avg confidence {float(item.get('avgConfidenceScore', 0)):.2f}"
+            )
+        typer.echo("\nTop Commands")
+        top_commands = payload.get("topCommands") or []
+        if not top_commands:
+            typer.echo("- none")
+        for idx, item in enumerate(top_commands, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}%"
+            )
+        typer.echo("\nTop Sources")
+        top_sources = payload.get("topSources") or []
+        if not top_sources:
+            typer.echo("- none")
+        for idx, item in enumerate(top_sources, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "stages"}:
+        typer.echo("\nStage Breakdown")
+        rows = payload.get("byStage") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {item.get('success', 0)} • failed {item.get('failed', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "source-types"}:
+        typer.echo("\nSource Type Breakdown")
+        rows = payload.get("bySourceType") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}% • avg raw chars {item.get('avgRawChars', 0)}"
+            )
+    if section_key in {"all", "providers"}:
+        typer.echo("\nProvider Breakdown")
+        rows = payload.get("byProvider") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}% • avg confidence {float(item.get('avgConfidenceScore', 0)):.2f}"
+            )
+    if section_key in {"all", "models"}:
+        typer.echo("\nModel Breakdown")
+        rows = payload.get("byModel") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}% • avg confidence {float(item.get('avgConfidenceScore', 0)):.2f}"
+            )
+    if section_key in {"all", "commands"}:
+        typer.echo("\nCommand Breakdown")
+        rows = payload.get("byCommand") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}% • avg raw chars {item.get('avgRawChars', 0)}"
+            )
+    if section_key in {"all", "sources"}:
+        typer.echo("\nSource Breakdown")
+        rows = payload.get("bySource") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • success {int(round(float(item.get('successRate', 0)) * 100))}% • avg raw chars {item.get('avgRawChars', 0)}"
+            )
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Events")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, event in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            confidence_suffix = (
+                f" • conf {float(event.get('confidenceScore', 0)):.2f}"
+                if event.get("confidenceScore") is not None
+                else ""
+            )
+            incident_suffix = f" • incident {event.get('incidentId')}" if event.get("incidentId") else ""
+            typer.echo(
+                f"{idx}. [{'ok' if event.get('success') else 'fail'}] {event.get('stage') or 'ingest'} {event.get('sourceType') or 'unknown'} {event.get('provider') or 'unknown'}:{event.get('model') or 'unknown'}{confidence_suffix}{incident_suffix} @ {ts}"
+            )
+    typer.echo("")
 
 
 @app.command()
