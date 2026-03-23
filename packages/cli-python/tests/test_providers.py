@@ -106,3 +106,23 @@ def test_resolve_provider_config_reads_fallback_env(monkeypatch, tmp_path: Path)
     resolved = engine.resolve_provider_config(None, None, None, None, allow_missing=True)
     assert resolved["provider_fallbacks"] == ["openai", "anthropic"]
     assert resolved["provider_auto_fallback"] is False
+
+
+def test_resolve_provider_config_ignores_empty_fallback_env(monkeypatch, tmp_path: Path):
+    config.CONFIG_DIR = tmp_path
+    config.CONFIG_FILE = tmp_path / "config.toml"
+    data = config.DEFAULTS.copy()
+    data.update(
+        {
+            "provider": "ollama",
+            "provider_fallbacks": ["openai", "anthropic"],
+            "provider_auto_fallback": False,
+        }
+    )
+    config._save(data)
+    monkeypatch.setenv("ERRPILOT_PROVIDER_FALLBACKS", "")
+    monkeypatch.setenv("ERRPILOT_PROVIDER_AUTO_FALLBACK", "")
+
+    resolved = engine.resolve_provider_config(None, None, None, None, allow_missing=True)
+    assert resolved["provider_fallbacks"] == ["openai", "anthropic"]
+    assert resolved["provider_auto_fallback"] is False

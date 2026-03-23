@@ -140,8 +140,16 @@ def resolve_provider_config(
     provider_auto_fallback: Any = None,
 ):
     selected_provider = provider or get_config("provider")
-    env_fallbacks = os.getenv("ERRPILOT_PROVIDER_FALLBACKS")
-    env_auto_fallback = os.getenv("ERRPILOT_PROVIDER_AUTO_FALLBACK")
+    env_fallbacks_raw = os.getenv("ERRPILOT_PROVIDER_FALLBACKS")
+    env_auto_fallback_raw = os.getenv("ERRPILOT_PROVIDER_AUTO_FALLBACK")
+    env_fallbacks = env_fallbacks_raw.strip() if isinstance(env_fallbacks_raw, str) else env_fallbacks_raw
+    env_auto_fallback = (
+        env_auto_fallback_raw.strip() if isinstance(env_auto_fallback_raw, str) else env_auto_fallback_raw
+    )
+    if env_fallbacks == "":
+        env_fallbacks = None
+    if env_auto_fallback == "":
+        env_auto_fallback = None
     fallback_input = (
         provider_fallbacks
         if provider_fallbacks is not None
