@@ -1,8 +1,18 @@
 from __future__ import annotations
 
+import ast
+import re
 from typing import Any, Dict
 
 from platformdirs import user_config_path
+
+try:  # Python 3.11+
+    import tomllib as _toml_reader  # type: ignore[attr-defined]
+except ModuleNotFoundError:  # Python 3.10 and older
+    try:
+        import tomli as _toml_reader  # type: ignore[no-redef]
+    except ModuleNotFoundError:
+        _toml_reader = None  # type: ignore[assignment]
 
 DEFAULTS: Dict[str, Any] = {
     "provider": "ollama",
@@ -102,13 +112,62 @@ CONFIG_DIR = user_config_path("errpilot")
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 
 
+def _parse_basic_toml(text: str) -> Dict[str, Any]:
+    parsed: Dict[str, Any] = {}
+    lines = text.splitlines()
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx].strip()
+        if not line or line.startswith("#") or line.startswith("["):
+            idx += 1
+            continue
+        if "=" not in line:
+            idx += 1
+            continue
+        key, raw_value = line.split("=", 1)
+        key = key.strip()
+        value = raw_value.strip()
+        if not key:
+            idx += 1
+            continue
+        if (value.startswith("[") and not value.endswith("]")) or (value.startswith("{") and not value.endswith("}")):
+            balance = (
+                value.count("[") - value.count("]") + value.count("{") - value.count("}")
+            )
+            while balance > 0 and idx + 1 < len(lines):
+                idx += 1
+                cont = lines[idx].strip()
+                value = f"{value} {cont}"
+                balance += cont.count("[") - cont.count("]") + cont.count("{") - cont.count("}")
+        if value.lower() == "true":
+            parsed[key] = True
+            idx += 1
+            continue
+        if value.lower() == "false":
+            parsed[key] = False
+            idx += 1
+            continue
+        normalized = re.sub(r"\btrue\b", "True", value, flags=re.IGNORECASE)
+        normalized = re.sub(r"\bfalse\b", "False", normalized, flags=re.IGNORECASE)
+        normalized = re.sub(r"\bnull\b", "None", normalized, flags=re.IGNORECASE)
+        try:
+            parsed[key] = ast.literal_eval(normalized)
+        except Exception:
+            parsed[key] = value.strip("\"'")
+        idx += 1
+    return parsed
+
+
 def _load() -> Dict[str, Any]:
     if not CONFIG_FILE.exists():
         return DEFAULTS.copy()
     data: Dict[str, Any] = {}
     try:
-        import tomllib
-        data = tomllib.loads(CONFIG_FILE.read_text())
+        raw = CONFIG_FILE.read_text()
+        if _toml_reader is not None:
+            data = _toml_reader.loads(raw)
+        else:
+            data = _parse_basic_toml(raw)
     except Exception:
         data = {}
     merged = DEFAULTS.copy()
