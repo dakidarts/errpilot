@@ -78,6 +78,7 @@ ErrPilot turns runtime failures into an autonomous, developer-first workflow:
 
 Configure from VS Code Settings (`errpilot.*`):
 - model/provider routing and auth
+- provider fallback chain (`providerFallbacks`) and auto fallback mode (`providerAutoFallback`)
 - MCP server configs per workspace
 - RAG and prompt-template behavior
 - runtime semantic clustering thresholds

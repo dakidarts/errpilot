@@ -44,6 +44,35 @@ function withCacheStats(stats, cached) {
   return next;
 }
 
+function getProviderExecutionMeta(payload) {
+  const stats = payload && typeof payload === 'object' ? payload.stats : null;
+  const execution = stats && typeof stats === 'object' ? stats.providerExecution : null;
+  if (!execution || typeof execution !== 'object') return null;
+  return execution;
+}
+
+function recordProviderAttempts(attempts, fallback = {}) {
+  if (!Array.isArray(attempts) || attempts.length === 0) {
+    if (fallback.provider) {
+      recordProviderMetric({
+        provider: fallback.provider,
+        model: fallback.model,
+        ok: Boolean(fallback.ok),
+        latencyMs: Number.isFinite(fallback.latencyMs) ? fallback.latencyMs : 0,
+      });
+    }
+    return;
+  }
+  for (const attempt of attempts) {
+    recordProviderMetric({
+      provider: attempt?.provider || fallback.provider,
+      model: attempt?.model || fallback.model,
+      ok: Boolean(attempt?.ok),
+      latencyMs: Number.isFinite(attempt?.latencyMs) ? attempt.latencyMs : 0,
+    });
+  }
+}
+
 /**
  * Analyze an error message and return a human-friendly explanation.
  * @param {string} errorText - The raw error text
@@ -257,14 +286,15 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         const start = Date.now();
         try {
           response = await queryProvider(providerConfig, prompt);
-          recordProviderMetric({
+          const execution = getProviderExecutionMeta(response);
+          recordProviderAttempts(execution?.attempts, {
             provider: providerConfig.provider,
             model: providerConfig.model,
             ok: true,
             latencyMs: Date.now() - start,
           });
         } catch (err) {
-          recordProviderMetric({
+          recordProviderAttempts(err?.attempts, {
             provider: providerConfig.provider,
             model: providerConfig.model,
             ok: false,
@@ -288,10 +318,13 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
 
     // Step 7: Format and return
     const normalized = validateAndNormalizeProviderResponse(response);
+    const execution = getProviderExecutionMeta(normalized);
+    const runtimeProvider = execution?.selectedProvider || providerConfig.provider;
+    const runtimeModel = execution?.selectedModel || providerConfig.model;
     const stats = withCacheStats({
       ...normalized.stats,
-      provider: providerConfig.provider,
-      model: providerConfig.model,
+      provider: runtimeProvider,
+      model: runtimeModel,
     }, cached);
     stats.syntaxCheckerStatus = syntaxDiagnostics.checkerStatus;
     stats.syntaxIssueCount = Array.isArray(syntaxDiagnostics.issues) ? syntaxDiagnostics.issues.length : 0;
@@ -301,8 +334,8 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       ? confidence
       : calibrateConfidence(confidence, {
         language: detection.language,
-        provider: providerConfig.provider,
-        model: providerConfig.model,
+        provider: runtimeProvider,
+        model: runtimeModel,
         command: 'analyze',
       });
     const searchSuggestion = calibratedConfidence.level === 'low'
@@ -321,8 +354,10 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       searchSuggestion,
     });
     const meta = {
-      provider: providerConfig.provider,
-      model: providerConfig.model,
+      provider: runtimeProvider,
+      model: runtimeModel,
+      requestedProvider: providerConfig.provider,
+      requestedModel: providerConfig.model,
       language: detection.language,
       framework: detection.framework,
       confidence: detection.confidence,
@@ -409,8 +444,8 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       mode: 'analyze',
       errorType: sections.error_detected || null,
       language: detection.language,
-      provider: providerConfig.provider,
-      model: providerConfig.model,
+      provider: runtimeProvider,
+      model: runtimeModel,
       confidence: calibratedConfidence.level,
       cached,
       ci: Boolean(options.ci),
@@ -425,8 +460,8 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     });
     recordCommandMetric({
       command: 'analyze',
-      provider: providerConfig.provider,
-      model: providerConfig.model,
+      provider: runtimeProvider,
+      model: runtimeModel,
       cached,
       durationMs: Date.now() - startedAt,
     });
@@ -634,14 +669,15 @@ export async function analyzeFixDetailed(errorText, options = {}) {
         const start = Date.now();
         try {
           response = await queryProvider(providerConfig, prompt);
-          recordProviderMetric({
+          const execution = getProviderExecutionMeta(response);
+          recordProviderAttempts(execution?.attempts, {
             provider: providerConfig.provider,
             model: providerConfig.model,
             ok: true,
             latencyMs: Date.now() - start,
           });
         } catch (err) {
-          recordProviderMetric({
+          recordProviderAttempts(err?.attempts, {
             provider: providerConfig.provider,
             model: providerConfig.model,
             ok: false,
@@ -664,10 +700,13 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     if (spinner) spinner.stop();
 
     const normalized = validateAndNormalizeProviderResponse(response);
+    const execution = getProviderExecutionMeta(normalized);
+    const runtimeProvider = execution?.selectedProvider || providerConfig.provider;
+    const runtimeModel = execution?.selectedModel || providerConfig.model;
     const stats = withCacheStats({
       ...normalized.stats,
-      provider: providerConfig.provider,
-      model: providerConfig.model,
+      provider: runtimeProvider,
+      model: runtimeModel,
     }, cached);
     stats.syntaxCheckerStatus = syntaxDiagnostics.checkerStatus;
     stats.syntaxIssueCount = Array.isArray(syntaxDiagnostics.issues) ? syntaxDiagnostics.issues.length : 0;
@@ -677,8 +716,8 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       ? confidence
       : calibrateConfidence(confidence, {
         language: detection.language,
-        provider: providerConfig.provider,
-        model: providerConfig.model,
+        provider: runtimeProvider,
+        model: runtimeModel,
         command: 'fix',
       });
     const searchSuggestion = calibratedConfidence.level === 'low'
@@ -695,8 +734,10 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     });
 
     const meta = {
-      provider: providerConfig.provider,
-      model: providerConfig.model,
+      provider: runtimeProvider,
+      model: runtimeModel,
+      requestedProvider: providerConfig.provider,
+      requestedModel: providerConfig.model,
       language: detection.language,
       framework: detection.framework,
       confidence: detection.confidence,
@@ -781,8 +822,8 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       command: 'fix',
       mode: 'fix',
       language: detection.language,
-      provider: providerConfig.provider,
-      model: providerConfig.model,
+      provider: runtimeProvider,
+      model: runtimeModel,
       confidence: calibratedConfidence.level,
       cached,
       ci: Boolean(options.ci),
@@ -797,8 +838,8 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     });
     recordCommandMetric({
       command: 'fix',
-      provider: providerConfig.provider,
-      model: providerConfig.model,
+      provider: runtimeProvider,
+      model: runtimeModel,
       cached,
       durationMs: Date.now() - startedAt,
     });

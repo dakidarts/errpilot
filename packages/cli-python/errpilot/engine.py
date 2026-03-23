@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from typing import Any, Dict
 
@@ -31,54 +32,205 @@ from .mcp import build_mcp_context
 from .triage import run_multi_agent_triage
 from .syntax_checkers import collect_syntax_diagnostics, build_syntax_diagnostics_context
 
+AUTO_FALLBACK_ORDER = [
+    "ollama",
+    "lmstudio",
+    "openai",
+    "anthropic",
+    "google",
+    "mistral",
+    "deepseek",
+    "xai",
+    "zai",
+    "alibaba",
+    "kimi",
+    "minimax",
+    "nvidia",
+    "meta-llama",
+    "meta",
+    "nemotron",
+    "openai-compatible",
+]
 
-def resolve_provider_config(provider: str | None, model: str | None, base_url: str | None, api_key: str | None, allow_missing: bool = False):
-    provider = provider or get_config("provider")
+
+def _parse_bool_like(value: Any, fallback: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"1", "true", "yes", "on"}:
+            return True
+        if normalized in {"0", "false", "no", "off"}:
+            return False
+    return fallback
+
+
+def _parse_provider_fallbacks(value: Any) -> list[str]:
+    if isinstance(value, list):
+        out: list[str] = []
+        for item in value:
+            parts = re.split(r"[,\n]", str(item))
+            out.extend([part.strip() for part in parts if part.strip()])
+        return out
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return []
+        return [part.strip() for part in re.split(r"[,\n]", raw) if part.strip()]
+    return []
+
+
+def _resolve_single_provider_config(
+    provider: str,
+    model: str | None = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    allow_missing: bool = False,
+) -> Dict[str, Any]:
     preset = get_preset(provider)
     if not preset:
         raise ValueError(f"Unknown provider: {provider}")
+
+    model_override = model or get_config("model")
+    resolved_model = model_override or (get_config(preset.model_config) if preset.model_config else None)
+    resolved_host = None
+    if preset.type == "ollama":
+        resolved_host = get_config("ollama_host")
+        if not resolved_model:
+            resolved_model = get_config("ollama_model")
+    if preset.type == "lmstudio":
+        resolved_host = get_config("lmstudio_host")
+        if not resolved_model:
+            resolved_model = get_config("lmstudio_model")
+
+    resolved_api_key = (
+        api_key
+        or (os.getenv(preset.api_key_env) if preset.api_key_env else None)
+        or (get_config(preset.api_key_config) if preset.api_key_config else None)
+    )
+    resolved_base_url = base_url or preset.base_url
     cfg = {
         "provider": provider,
         "type": preset.type,
-        "base_url": base_url or preset.base_url,
-        "api_key": api_key or (os.getenv(preset.api_key_env) if preset.api_key_env else None) or get_config(preset.api_key_config) if preset.api_key_config else None,
-        "model": model or get_config(preset.model_config) or get_config("model"),
-        "host": None,
+        "base_url": resolved_base_url,
+        "api_key": resolved_api_key,
+        "model": resolved_model,
+        "host": resolved_host,
         "api_key_env": preset.api_key_env,
+        "api_key_config": preset.api_key_config,
+        "model_config": preset.model_config,
     }
-    if preset.type == "ollama":
-        cfg["host"] = get_config("ollama_host")
-        if not cfg["model"]:
-            cfg["model"] = get_config("ollama_model")
-    if preset.type == "lmstudio":
-        cfg["host"] = get_config("lmstudio_host")
-        if not cfg["model"]:
-            cfg["model"] = get_config("lmstudio_model")
     if not allow_missing:
-        if preset.type not in ("ollama", "lmstudio"):
-            if not cfg.get("api_key"):
-                raise ValueError(f"API key is required for provider '{provider}'.")
+        if preset.type not in ("ollama", "lmstudio") and not cfg.get("api_key"):
+            raise ValueError(f"API key is required for provider '{provider}'.")
         if not cfg.get("model"):
             raise ValueError(f"Model is required for provider '{provider}'.")
     return cfg
+
+
+def resolve_provider_config(
+    provider: str | None,
+    model: str | None,
+    base_url: str | None,
+    api_key: str | None,
+    allow_missing: bool = True,
+    provider_fallbacks: Any = None,
+    provider_auto_fallback: Any = None,
+):
+    selected_provider = provider or get_config("provider")
+    env_fallbacks = os.getenv("ERRPILOT_PROVIDER_FALLBACKS")
+    env_auto_fallback = os.getenv("ERRPILOT_PROVIDER_AUTO_FALLBACK")
+    fallback_input = (
+        provider_fallbacks
+        if provider_fallbacks is not None
+        else (env_fallbacks if env_fallbacks is not None else get_config("provider_fallbacks"))
+    )
+    auto_input = (
+        provider_auto_fallback
+        if provider_auto_fallback is not None
+        else (env_auto_fallback if env_auto_fallback is not None else get_config("provider_auto_fallback"))
+    )
+    manual_fallbacks = _parse_provider_fallbacks(fallback_input)
+    auto_fallback_enabled = _parse_bool_like(auto_input, True)
+    if selected_provider in manual_fallbacks:
+        manual_fallbacks = [item for item in manual_fallbacks if item != selected_provider]
+    unknown = [item for item in manual_fallbacks if not get_preset(item)]
+    if unknown:
+        raise ValueError(f"Unknown fallback provider(s): {', '.join(unknown)}")
+    auto_fallbacks = [item for item in AUTO_FALLBACK_ORDER if item != selected_provider] if auto_fallback_enabled else []
+    provider_fallbacks: list[str] = []
+    for item in [*manual_fallbacks, *auto_fallbacks]:
+        if item not in provider_fallbacks:
+            provider_fallbacks.append(item)
+
+    primary = _resolve_single_provider_config(
+        selected_provider,
+        model=model,
+        base_url=base_url,
+        api_key=api_key,
+        allow_missing=allow_missing,
+    )
+    fallbacks = [
+        _resolve_single_provider_config(item, allow_missing=True)
+        for item in provider_fallbacks
+        if item != selected_provider
+    ]
+    primary["provider_fallbacks"] = provider_fallbacks
+    primary["provider_auto_fallback"] = auto_fallback_enabled
+    primary["fallbacks"] = fallbacks
+    return primary
 
 
 def _normalize_response(text: str, stats: Dict[str, Any]) -> Dict[str, Any]:
     return {"text": text or "", "stats": stats or {}}
 
 class ProviderError(Exception):
-    def __init__(self, message: str, provider: str, base_url: str | None = None, retryable: bool = False):
+    def __init__(
+        self,
+        message: str,
+        provider: str,
+        base_url: str | None = None,
+        retryable: bool = False,
+        attempts: list[dict[str, Any]] | None = None,
+        reason: str = "",
+    ):
         super().__init__(message)
         self.provider = provider
         self.base_url = base_url
         self.retryable = retryable
+        self.attempts = attempts or []
+        self.reason = reason
 
     def __str__(self) -> str:
         host = f" ({self.base_url})" if self.base_url else ""
         return f"{self.provider} request failed{host}: {super().__str__()}"
 
 
-def query_provider(cfg: Dict[str, Any], prompt: Dict[str, str], timeout: float, retries: int, backoff: float) -> Dict[str, Any]:
+def _classify_fallback_error(exc: Exception) -> tuple[bool, str]:
+    message = str(exc or "").strip().lower()
+    match = re.search(r"\b(?:api error|http)\s*\(?(\d{3})\)?", message)
+    status = int(match.group(1)) if match else None
+    if status is not None:
+        if status >= 500:
+            return True, f"http-{status}"
+        if status in {401, 403, 404, 408, 409, 425, 429}:
+            return True, f"http-{status}"
+    patterns: list[tuple[str, str]] = [
+        ("missing-api-key", r"api key is required|missing api key|no api key"),
+        ("missing-model", r"model is required|model .*not found|unknown model"),
+        ("connectivity", r"cannot connect|not reachable|connection refused|econnrefused|enotfound|network|fetch failed|socket hang up|timed out|timeout"),
+        ("rate-limit", r"rate limit|too many requests"),
+        ("provider-unavailable", r"service unavailable|temporarily unavailable|gateway timeout"),
+    ]
+    for reason, pattern in patterns:
+        if re.search(pattern, message):
+            return True, reason
+    return False, "non-fallback-error"
+
+
+def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout: float, retries: int, backoff: float) -> Dict[str, Any]:
     attempt = 0
     last_error: Exception | None = None
     while attempt <= retries:
@@ -180,9 +332,94 @@ def query_provider(cfg: Dict[str, Any], prompt: Dict[str, str], timeout: float, 
                 time.sleep(backoff * (2 ** attempt))
                 attempt += 1
                 continue
-            raise ProviderError(str(exc), cfg["provider"], cfg.get("base_url"), retryable=False)
-    raise ProviderError(str(last_error) if last_error else "Unknown error", cfg["provider"], cfg.get("base_url"))
-    raise ProviderError("Unknown provider type", cfg["provider"], cfg.get("base_url"))
+            fallback_ok, reason = _classify_fallback_error(exc)
+            raise ProviderError(str(exc), cfg["provider"], cfg.get("base_url"), retryable=fallback_ok, reason=reason)
+    fallback_ok, reason = _classify_fallback_error(last_error or Exception("Unknown error"))
+    raise ProviderError(str(last_error) if last_error else "Unknown error", cfg["provider"], cfg.get("base_url"), retryable=fallback_ok, reason=reason)
+
+
+def query_provider(cfg: Dict[str, Any], prompt: Dict[str, str], timeout: float, retries: int, backoff: float) -> Dict[str, Any]:
+    chain = [cfg, *(cfg.get("fallbacks") or [])]
+    attempts: list[dict[str, Any]] = []
+    last_error: Exception | None = None
+    for index, candidate in enumerate(chain):
+        started = time.monotonic()
+        try:
+            response = _query_provider_single(candidate, prompt, timeout=timeout, retries=retries, backoff=backoff)
+            latency_ms = int((time.monotonic() - started) * 1000)
+            attempts.append({
+                "provider": str(candidate.get("provider") or ""),
+                "model": str(candidate.get("model") or ""),
+                "ok": True,
+                "latencyMs": latency_ms,
+            })
+            stats = dict(response.get("stats") or {})
+            stats["providerExecution"] = {
+                "selectedProvider": str(candidate.get("provider") or ""),
+                "selectedModel": str(candidate.get("model") or ""),
+                "usedFallback": bool(index > 0),
+                "attemptCount": len(attempts),
+                "attempts": [dict(item) for item in attempts],
+            }
+            response["stats"] = stats
+            return response
+        except Exception as exc:
+            last_error = exc
+            latency_ms = int((time.monotonic() - started) * 1000)
+            should_fallback, reason = _classify_fallback_error(exc)
+            attempts.append({
+                "provider": str(candidate.get("provider") or ""),
+                "model": str(candidate.get("model") or ""),
+                "ok": False,
+                "latencyMs": latency_ms,
+                "error": str(exc).replace("\n", " ").strip(),
+                "fallbackReason": reason,
+            })
+            if should_fallback and index < (len(chain) - 1):
+                continue
+            summary = " | ".join([
+                f"{item.get('provider')}({item.get('model')})={'ok' if item.get('ok') else 'fail'}"
+                for item in attempts
+            ])
+            raise ProviderError(
+                f"All provider attempts failed: {str(exc)}. Attempts: {summary}",
+                str(candidate.get("provider") or cfg.get("provider") or "unknown"),
+                str(candidate.get("base_url") or cfg.get("base_url") or "") or None,
+                retryable=should_fallback,
+                attempts=[dict(item) for item in attempts],
+                reason=reason,
+            ) from exc
+    summary = " | ".join([
+        f"{item.get('provider')}({item.get('model')})={'ok' if item.get('ok') else 'fail'}"
+        for item in attempts
+    ])
+    raise ProviderError(
+        f"All provider attempts failed: {str(last_error) if last_error else 'Unknown error'}. Attempts: {summary}",
+        str(cfg.get("provider") or "unknown"),
+        str(cfg.get("base_url") or "") or None,
+        retryable=False,
+        attempts=[dict(item) for item in attempts],
+        reason="exhausted",
+    )
+
+
+def _record_provider_attempts(attempts: Any, fallback_provider: str, fallback_model: str, ok: bool, latency_ms: float) -> None:
+    rows = attempts if isinstance(attempts, list) else []
+    if rows:
+        for item in rows:
+            record_provider_metric(
+                str(item.get("provider") or fallback_provider or "unknown"),
+                str(item.get("model") or fallback_model or "unknown"),
+                bool(item.get("ok")),
+                float(item.get("latencyMs") or 0),
+            )
+        return
+    record_provider_metric(
+        str(fallback_provider or "unknown"),
+        str(fallback_model or "unknown"),
+        bool(ok),
+        float(latency_ms or 0),
+    )
 
 
 def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, Any]:
@@ -286,18 +523,21 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     combined_context = "\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
     prompt = build_prompt(redacted, detection, plugin_context, combined_context)
 
-    cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
+    cfg = resolve_provider_config(
+        options.get("provider"),
+        options.get("model"),
+        options.get("base_url"),
+        options.get("api_key"),
+        provider_fallbacks=options.get("provider_fallbacks", options.get("providerFallbacks")),
+        provider_auto_fallback=options.get("provider_auto_fallback", options.get("providerAutoFallback")),
+    )
     cache_enabled = options.get("cache", get_config("cache"))
     ttl_hours = options.get("cache_ttl_hours", get_config("cache_ttl_hours"))
     timeout_raw = options.get("timeout")
     retries_raw = options.get("retries")
-    backoff_raw = options.get("retry_backoff")
     timeout = float(timeout_raw if timeout_raw is not None else (get_config("request_timeout") or 30))
     retries = int(retries_raw if retries_raw is not None else (get_config("request_retries") or 0))
-    backoff = float(backoff_raw if backoff_raw is not None else (get_config("retry_backoff") or 0.2))
     backoff_raw = options.get("retry_backoff")
-    timeout = float(timeout_raw if timeout_raw is not None else (get_config("request_timeout") or 30))
-    retries = int(retries_raw if retries_raw is not None else (get_config("request_retries") or 0))
     backoff = float(backoff_raw if backoff_raw is not None else (get_config("retry_backoff") or 0.2))
     ttl_seconds = int(ttl_hours * 3600) if ttl_hours else None
 
@@ -346,9 +586,22 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             start = time.time()
             try:
                 response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
-                record_provider_metric(cfg["provider"], cfg["model"], True, (time.time() - start) * 1000)
-            except Exception:
-                record_provider_metric(cfg["provider"], cfg["model"], False, (time.time() - start) * 1000)
+                provider_exec = dict((response.get("stats") or {}).get("providerExecution") or {})
+                _record_provider_attempts(
+                    provider_exec.get("attempts"),
+                    str(cfg.get("provider") or "unknown"),
+                    str(cfg.get("model") or "unknown"),
+                    True,
+                    (time.time() - start) * 1000,
+                )
+            except Exception as exc:
+                _record_provider_attempts(
+                    getattr(exc, "attempts", None),
+                    str(cfg.get("provider") or "unknown"),
+                    str(cfg.get("model") or "unknown"),
+                    False,
+                    (time.time() - start) * 1000,
+                )
                 raise
             if cache_key:
                 set_cached_response(cache_key, response, ttl_seconds, {
@@ -362,8 +615,11 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     normalized = validate_and_normalize_provider_response(response)
     text = normalized.get("text", "")
     stats = normalized.get("stats", {})
-    stats["provider"] = cfg["provider"]
-    stats["model"] = cfg["model"]
+    provider_exec = dict(stats.get("providerExecution") or {})
+    runtime_provider = str(provider_exec.get("selectedProvider") or cfg.get("provider") or "unknown")
+    runtime_model = str(provider_exec.get("selectedModel") or cfg.get("model") or "unknown")
+    stats["provider"] = runtime_provider
+    stats["model"] = runtime_model
     stats.setdefault("request", {})
     stats["request"]["timeout"] = timeout
     stats["request"]["retries"] = retries
@@ -381,15 +637,17 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     calibrated_confidence = confidence if not calibrate_enabled else calibrate_confidence(
         confidence,
         language=str(detection.get("language") or "unknown"),
-        provider=str(cfg.get("provider") or "unknown"),
-        model=str(cfg.get("model") or "unknown"),
+        provider=runtime_provider,
+        model=runtime_model,
         command="analyze",
     )
     search_suggestion = build_search_suggestion(trimmed, detection) if calibrated_confidence["level"] == "low" else None
 
     meta = {
-        "provider": cfg["provider"],
-        "model": cfg["model"],
+        "provider": runtime_provider,
+        "model": runtime_model,
+        "requestedProvider": cfg["provider"],
+        "requestedModel": cfg["model"],
         "language": detection["language"],
         "framework": detection.get("framework"),
         "confidence": detection.get("confidence"),
@@ -468,8 +726,10 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             "sources": memory_context.get("sources") or [],
         },
         "debug": {
-            "provider": cfg["provider"],
-            "model": cfg["model"],
+            "provider": runtime_provider,
+            "model": runtime_model,
+            "requestedProvider": cfg["provider"],
+            "requestedModel": cfg["model"],
             "baseUrl": cfg.get("base_url"),
             "cacheHit": cached,
             "request": stats.get("request", {}),
@@ -482,8 +742,8 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "mode": "analyze",
         "errorType": sections.get("error_detected"),
         "language": detection["language"],
-        "provider": cfg["provider"],
-        "model": cfg["model"],
+        "provider": runtime_provider,
+        "model": runtime_model,
         "confidence": calibrated_confidence["level"],
         "cached": cached,
         "ci": bool(options.get("ci")),
@@ -496,7 +756,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "max_payload_bytes": options.get("telemetry_max_payload_bytes"),
         "source": options.get("telemetry_source", "errpilot-python"),
     })
-    record_command_metric("analyze", cfg["provider"], cfg["model"], bool(cached), (time.time() - started_at) * 1000)
+    record_command_metric("analyze", runtime_provider, runtime_model, bool(cached), (time.time() - started_at) * 1000)
 
     return {"raw": text, "meta": meta}
 
@@ -601,7 +861,14 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     )
     combined_context = "\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
     prompt = build_fix_prompt(redacted, detection, plugin_context, combined_context)
-    cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
+    cfg = resolve_provider_config(
+        options.get("provider"),
+        options.get("model"),
+        options.get("base_url"),
+        options.get("api_key"),
+        provider_fallbacks=options.get("provider_fallbacks", options.get("providerFallbacks")),
+        provider_auto_fallback=options.get("provider_auto_fallback", options.get("providerAutoFallback")),
+    )
 
     cache_enabled = options.get("cache", get_config("cache"))
     ttl_hours = options.get("cache_ttl_hours", get_config("cache_ttl_hours"))
@@ -658,9 +925,22 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
             start = time.time()
             try:
                 response = query_provider(cfg, prompt, timeout=timeout, retries=retries, backoff=backoff)
-                record_provider_metric(cfg["provider"], cfg["model"], True, (time.time() - start) * 1000)
-            except Exception:
-                record_provider_metric(cfg["provider"], cfg["model"], False, (time.time() - start) * 1000)
+                provider_exec = dict((response.get("stats") or {}).get("providerExecution") or {})
+                _record_provider_attempts(
+                    provider_exec.get("attempts"),
+                    str(cfg.get("provider") or "unknown"),
+                    str(cfg.get("model") or "unknown"),
+                    True,
+                    (time.time() - start) * 1000,
+                )
+            except Exception as exc:
+                _record_provider_attempts(
+                    getattr(exc, "attempts", None),
+                    str(cfg.get("provider") or "unknown"),
+                    str(cfg.get("model") or "unknown"),
+                    False,
+                    (time.time() - start) * 1000,
+                )
                 raise
             if cache_key:
                 set_cached_response(cache_key, response, ttl_seconds, {
@@ -674,8 +954,11 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     normalized = validate_and_normalize_provider_response(response)
     text = normalized.get("text", "")
     stats = normalized.get("stats", {})
-    stats["provider"] = cfg["provider"]
-    stats["model"] = cfg["model"]
+    provider_exec = dict(stats.get("providerExecution") or {})
+    runtime_provider = str(provider_exec.get("selectedProvider") or cfg.get("provider") or "unknown")
+    runtime_model = str(provider_exec.get("selectedModel") or cfg.get("model") or "unknown")
+    stats["provider"] = runtime_provider
+    stats["model"] = runtime_model
     stats.setdefault("request", {})
     stats["request"]["timeout"] = timeout
     stats["request"]["retries"] = retries
@@ -693,15 +976,17 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     calibrated_confidence = confidence if not calibrate_enabled else calibrate_confidence(
         confidence,
         language=str(detection.get("language") or "unknown"),
-        provider=str(cfg.get("provider") or "unknown"),
-        model=str(cfg.get("model") or "unknown"),
+        provider=runtime_provider,
+        model=runtime_model,
         command="fix",
     )
     search_suggestion = build_search_suggestion(trimmed, detection) if calibrated_confidence["level"] == "low" else None
 
     meta = {
-        "provider": cfg["provider"],
-        "model": cfg["model"],
+        "provider": runtime_provider,
+        "model": runtime_model,
+        "requestedProvider": cfg["provider"],
+        "requestedModel": cfg["model"],
         "language": detection["language"],
         "framework": detection.get("framework"),
         "confidence": detection.get("confidence"),
@@ -780,8 +1065,10 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
             "sources": memory_context.get("sources") or [],
         },
         "debug": {
-            "provider": cfg["provider"],
-            "model": cfg["model"],
+            "provider": runtime_provider,
+            "model": runtime_model,
+            "requestedProvider": cfg["provider"],
+            "requestedModel": cfg["model"],
             "baseUrl": cfg.get("base_url"),
             "cacheHit": cached,
             "request": stats.get("request", {}),
@@ -792,8 +1079,8 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "command": "fix",
         "mode": "fix",
         "language": detection["language"],
-        "provider": cfg["provider"],
-        "model": cfg["model"],
+        "provider": runtime_provider,
+        "model": runtime_model,
         "confidence": calibrated_confidence["level"],
         "cached": cached,
         "ci": bool(options.get("ci")),
@@ -806,6 +1093,6 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "max_payload_bytes": options.get("telemetry_max_payload_bytes"),
         "source": options.get("telemetry_source", "errpilot-python"),
     })
-    record_command_metric("fix", cfg["provider"], cfg["model"], bool(cached), (time.time() - started_at) * 1000)
+    record_command_metric("fix", runtime_provider, runtime_model, bool(cached), (time.time() - started_at) * 1000)
 
     return {"raw": text, "meta": meta}

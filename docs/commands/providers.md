@@ -21,6 +21,7 @@ The `providers` command helps you:
 - Check which providers have API keys configured
 - Diagnose connectivity and model availability
 - Export environment variable templates
+- Inspect active provider fallback mode and manual fallback chain
 
 ---
 
@@ -106,7 +107,9 @@ errpilot providers --perf
       "label": "Ollama",
       "active": true,
       "type": "ollama",
-      "baseUrl": "http://localhost:11434"
+      "baseUrl": "http://localhost:11434",
+      "fallbackAuto": true,
+      "fallbackProviders": ["openai", "anthropic"]
     },
     {
       "id": "openai",
@@ -277,6 +280,7 @@ Note: `type: "auto"` entries are emitted only when `--auto` is enabled.
 - `provider` and `hints` are always present.
 - `base_url` / `host` are included for debugging and may be empty for local providers.
 - Timing fields (e.g., `probe_latency_ms`) are included only when `--latency` is set.
+- In `providers --json`, the active provider also includes `fallbackAuto` and `fallbackProviders`.
 
 ---
 

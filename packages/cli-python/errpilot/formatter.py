@@ -128,6 +128,20 @@ def format_stats(meta: dict) -> str:
     parts = []
     if provider or model:
         parts.append(f"Provider: {provider} {model}".strip())
+    provider_execution = stats.get("providerExecution") or {}
+    if isinstance(provider_execution, dict):
+        attempts = provider_execution.get("attempts") if isinstance(provider_execution.get("attempts"), list) else []
+        if provider_execution.get("usedFallback"):
+            chain = " -> ".join(
+                [
+                    ":".join([str(item.get("provider") or ""), str(item.get("model") or "")]).strip(":")
+                    for item in attempts
+                    if isinstance(item, dict)
+                ]
+            )
+            parts.append(f"Fallback: yes{f' ({chain})' if chain else ''}")
+        elif len(attempts) > 1:
+            parts.append(f"Fallback: no (attempted {len(attempts)} providers)")
     if usage:
         req = usage.get("promptTokens")
         res = usage.get("completionTokens")

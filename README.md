@@ -106,6 +106,10 @@ errpilot config set googleModel gemini-2.5-flash
 errpilot config set provider zai
 errpilot config set zaiKey your-key-here
 errpilot config set zaiModel glm-4.7
+
+# Provider fallback chain
+errpilot config set providerFallbacks openai,anthropic
+errpilot config set providerAutoFallback true
 ```
 
 ### Supported Providers
@@ -335,6 +339,9 @@ errpilot --provider openai "your error"   # Override provider
 errpilot --model llama3 "your error"      # Override model
 errpilot --api-key sk-... "your error"    # Override API key
 errpilot --base-url https://api... "your error"  # Override base URL
+errpilot --provider-fallbacks openai anthropic "your error"  # Node: ordered fallback providers
+errpilot --provider-fallbacks openai,anthropic "your error"  # Python: CSV fallback providers
+errpilot --no-provider-auto-fallback "your error"  # Disable standard auto fallback chain
 errpilot --json "your error"              # Structured JSON output
 errpilot --raw "your error"               # Raw LLM response
 errpilot --no-cache "your error"          # Disable cache

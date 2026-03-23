@@ -433,7 +433,7 @@ async function refreshProviderUiState(force = false) {
     }
 
     try {
-      if (cfg.type !== 'local' && !cfg.apiKey) {
+      if (cfg.type !== 'ollama' && cfg.type !== 'lmstudio' && !cfg.apiKey) {
         setProviderUiState({
           state: 'warning',
           text: 'Connect Provider',
@@ -469,16 +469,21 @@ async function refreshProviderUiState(force = false) {
           return;
         }
       }
-      await promiseWithTimeout(
+      const probeResult = await promiseWithTimeout(
         queryProvider(cfg, { system: 'You are a provider health checker.', user: 'Reply with: OK' }),
         9000,
         `${providerLabel} model handshake`
       );
+      const runtimeProvider = (probeResult as any)?.stats?.providerExecution?.selectedProvider || cfg.provider;
+      const runtimeLabel = getProviderLabel(runtimeProvider);
+      const usedFallback = Boolean((probeResult as any)?.stats?.providerExecution?.usedFallback);
       setProviderUiState({
         state: 'connected',
-        text: `Provider: ${providerLabel}`,
-        provider: cfg.provider,
-        detail: `${providerLabel} endpoint and model responded successfully.`,
+        text: `Provider: ${runtimeLabel}`,
+        provider: runtimeProvider,
+        detail: usedFallback
+          ? `${providerLabel} failed over to ${runtimeLabel} and responded successfully.`
+          : `${runtimeLabel} endpoint and model responded successfully.`,
         checkedAt: Date.now(),
       });
     } catch (error: any) {
@@ -3813,6 +3818,11 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
             ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
             : [];
         }
+        if (message.key === 'providerFallbacks') {
+          value = typeof message.value === 'string'
+            ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
+            : [];
+        }
         void cfg.update(message.key, value, vscode.ConfigurationTarget.Global);
       }
       if (message?.type === 'settings:request') {
@@ -3887,6 +3897,8 @@ function getSettingsSnapshot() {
     promptMaxChars: cfg.get('promptMaxChars', 2800),
     promptEnvironment: cfg.get('promptEnvironment', 'auto'),
     promptCustomPaths: (cfg.get<string[]>('promptCustomPaths', []) || []).join(', '),
+    providerFallbacks: (cfg.get<string[]>('providerFallbacks', []) || []).join(', '),
+    providerAutoFallback: cfg.get('providerAutoFallback', true),
     baseUrl: cfg.get('baseUrl', ''),
     mcpEnabled: cfg.get('mcpEnabled', false),
     mcpServerConfigs: JSON.stringify(cfg.get('mcpServerConfigs', [])),
@@ -4042,6 +4054,8 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
   async postProviders() {
     if (!this.view) return;
     const active = resolveProviderConfig(buildEngineOptions());
+    const fallbackProviders = Array.isArray((active as any).providerFallbacks) ? (active as any).providerFallbacks : [];
+    const fallbackAuto = (active as any).providerAutoFallback !== false;
     const presets = listProviderPresets();
     const metrics = getProviderMetrics();
     const items = presets.map((preset) => {
@@ -4055,6 +4069,8 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
         apiKeyEnv: preset.apiKeyEnv || '',
         apiKeySet: Boolean(envKey || apiKey),
         active: preset.id === active.provider,
+        fallbackProviders: preset.id === active.provider ? fallbackProviders : [],
+        fallbackAuto: preset.id === active.provider ? fallbackAuto : false,
         perf: metrics[preset.id] || null,
       };
     });
@@ -4487,6 +4503,8 @@ const SETTINGS_KEYS = [
   'promptMaxChars',
   'promptEnvironment',
   'promptCustomPaths',
+  'providerFallbacks',
+  'providerAutoFallback',
   'baseUrl',
   'cache',
   'cacheTtlHours',
@@ -4573,6 +4591,8 @@ async function applyPreset(preset: 'local' | 'cloud' | 'ci') {
     local: {
       provider: 'ollama',
       model: '',
+      providerFallbacks: [],
+      providerAutoFallback: true,
       prompt: '',
       baseUrl: '',
       cache: true,
@@ -4585,6 +4605,8 @@ async function applyPreset(preset: 'local' | 'cloud' | 'ci') {
     cloud: {
       provider: 'openai',
       model: 'gpt-4o-mini',
+      providerFallbacks: [],
+      providerAutoFallback: true,
       prompt: '',
       cache: true,
       redact: true,
@@ -4596,6 +4618,8 @@ async function applyPreset(preset: 'local' | 'cloud' | 'ci') {
     ci: {
       provider: 'openai',
       model: 'gpt-4o-mini',
+      providerFallbacks: [],
+      providerAutoFallback: true,
       prompt: '',
       cache: false,
       redact: true,
@@ -4842,12 +4866,15 @@ async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; 
   const options = buildEngineOptions();
   logProviderMeta('analyze request', options);
   const result = await analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false });
-  const activeProvider = resolveProviderConfig(options);
+  const requestedProvider = resolveProviderConfig(options);
+  const runtimeProvider = result.meta?.provider || requestedProvider.provider;
   setProviderUiState({
     state: 'connected',
-    text: `Provider: ${getProviderLabel(activeProvider.provider)}`,
-    provider: activeProvider.provider,
-    detail: `${getProviderLabel(activeProvider.provider)} responded to analysis request.`,
+    text: `Provider: ${getProviderLabel(runtimeProvider)}`,
+    provider: runtimeProvider,
+    detail: runtimeProvider !== requestedProvider.provider
+      ? `${getProviderLabel(requestedProvider.provider)} failed over to ${getProviderLabel(runtimeProvider)} for analysis.`
+      : `${getProviderLabel(runtimeProvider)} responded to analysis request.`,
     checkedAt: Date.now(),
   });
   if (cwd) {
@@ -4868,12 +4895,15 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
   const options = buildEngineOptions();
   logProviderMeta('fix request', options);
   const result = await analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false });
-  const activeProvider = resolveProviderConfig(options);
+  const requestedProvider = resolveProviderConfig(options);
+  const runtimeProvider = result.meta?.provider || requestedProvider.provider;
   setProviderUiState({
     state: 'connected',
-    text: `Provider: ${getProviderLabel(activeProvider.provider)}`,
-    provider: activeProvider.provider,
-    detail: `${getProviderLabel(activeProvider.provider)} responded to fix request.`,
+    text: `Provider: ${getProviderLabel(runtimeProvider)}`,
+    provider: runtimeProvider,
+    detail: runtimeProvider !== requestedProvider.provider
+      ? `${getProviderLabel(requestedProvider.provider)} failed over to ${getProviderLabel(runtimeProvider)} for fix mode.`
+      : `${getProviderLabel(runtimeProvider)} responded to fix request.`,
     checkedAt: Date.now(),
   });
   if (cwd) {
@@ -5105,6 +5135,8 @@ function buildEngineOptions() {
     promptMaxChars: cfg.get<number>('promptMaxChars'),
     promptEnv: cfg.get<string>('promptEnvironment'),
     promptCustomPaths: cfg.get<string[]>('promptCustomPaths'),
+    providerFallbacks: cfg.get<string[]>('providerFallbacks'),
+    providerAutoFallback: cfg.get<boolean>('providerAutoFallback'),
     baseUrl: cfg.get<string>('baseUrl'),
     mcpEnabled: cfg.get<boolean>('mcpEnabled'),
     mcpServers: cfg.get<any[]>('mcpServerConfigs'),
@@ -5161,6 +5193,10 @@ async function runProviderDoctor(): Promise<string> {
   logDebug(`provider doctor report: ${cfg.provider} model=${cfg.model || 'n/a'} baseUrl=${cfg.baseUrl || 'n/a'} host=${cfg.host || 'n/a'}`);
   const lines: string[] = [];
   lines.push(`Provider: ${cfg.provider}`);
+  lines.push(`Provider fallback: ${cfg.providerAutoFallback !== false ? 'auto+manual' : 'manual only'}`);
+  if (Array.isArray(cfg.providerFallbacks) && cfg.providerFallbacks.length > 0) {
+    lines.push(`Provider fallbacks: ${cfg.providerFallbacks.join(', ')}`);
+  }
   if (cfg.baseUrl) lines.push(`Base URL: ${cfg.baseUrl}`);
   if (cfg.host) lines.push(`Host: ${cfg.host}`);
 
@@ -5182,8 +5218,14 @@ async function runProviderDoctor(): Promise<string> {
 
   const prompt = { system: 'You are a terse assistant.', user: 'ping' };
   try {
-    await queryProvider(cfg, prompt);
-    lines.push('Probe: ok');
+    const probe = await queryProvider(cfg, prompt);
+    const selectedProvider = (probe as any)?.stats?.providerExecution?.selectedProvider || cfg.provider;
+    const selectedModel = (probe as any)?.stats?.providerExecution?.selectedModel || cfg.model;
+    const usedFallback = Boolean((probe as any)?.stats?.providerExecution?.usedFallback);
+    lines.push(`Probe: ok (${selectedProvider}${selectedModel ? `:${selectedModel}` : ''})`);
+    if (usedFallback) {
+      lines.push('Probe fallback: used');
+    }
   } catch (err: any) {
     lines.push(`Probe: failed (${err?.message || 'error'})`);
   }
@@ -7088,7 +7130,9 @@ export function activate(context: vscode.ExtensionContext) {
           event.affectsConfiguration('errpilot.provider') ||
           event.affectsConfiguration('errpilot.model') ||
           event.affectsConfiguration('errpilot.apiKey') ||
-          event.affectsConfiguration('errpilot.baseUrl')
+          event.affectsConfiguration('errpilot.baseUrl') ||
+          event.affectsConfiguration('errpilot.providerFallbacks') ||
+          event.affectsConfiguration('errpilot.providerAutoFallback')
         ) {
           void refreshProviderUiState(true);
         }

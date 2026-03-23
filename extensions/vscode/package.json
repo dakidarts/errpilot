@@ -115,6 +115,16 @@
           "default": "",
           "description": "Model override for the selected provider."
         },
+        "errpilot.providerFallbacks": {
+          "type": "array",
+          "default": [],
+          "description": "Ordered fallback providers to try when the primary provider fails."
+        },
+        "errpilot.providerAutoFallback": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically append standard fallback providers after manual fallbacks."
+        },
         "errpilot.apiKey": {
           "type": "string",
           "default": "",

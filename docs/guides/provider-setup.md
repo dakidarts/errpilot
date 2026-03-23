@@ -36,6 +36,13 @@ errpilot config set <provider>Key your-api-key
 errpilot config set <provider>Model model-name
 ```
 
+Optional: configure a fallback chain so ErrPilot can fail over automatically:
+
+```bash
+errpilot config set providerFallbacks openai,anthropic,google
+errpilot config set providerAutoFallback true
+```
+
 ### 3. Verify
 
 ```bash

@@ -68,6 +68,8 @@ errpilot --provider openai --model gpt-4.1-mini "error"
 | `-m, --model <model>` | LLM model name |
 | `--api-key <key>` | Override API key for the selected provider |
 | `--base-url <url>` | Override API base URL for the selected provider |
+| `--provider-fallbacks <providers>` | Ordered fallback providers to try when the primary provider fails (Node: variadic, Python: CSV/JSON list) |
+| `--provider-auto-fallback` / `--no-provider-auto-fallback` | Enable or disable automatic fallback expansion |
 
 ### Context Options
 
@@ -645,6 +647,8 @@ errpilot batch - --ci
 | `-m, --model <model>` | LLM model name |
 | `--api-key <key>` | Override API key |
 | `--base-url <url>` | Override API base URL |
+| `--provider-fallbacks <providers>` | Ordered fallback providers to try if the primary provider fails |
+| `--provider-auto-fallback` / `--no-provider-auto-fallback` | Enable or disable automatic fallback expansion |
 | `--json` | Output structured JSON |
 | `--raw` | Output raw LLM responses only |
 | `--summary-only` | Only output summary |

@@ -10,6 +10,63 @@ import { queryAnthropic } from './anthropic.js';
 import { queryGoogle } from './google.js';
 import { getProviderPreset } from './presets.js';
 
+function summarizeError(error) {
+  return String(error?.message || error || 'Unknown provider error')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function classifyFallbackEligibility(error) {
+  const message = summarizeError(error).toLowerCase();
+  const statusMatch = message.match(/\b(?:api error|http)\s*\(?(\d{3})\)?/i);
+  const statusCode = statusMatch ? Number(statusMatch[1]) : null;
+  if (Number.isFinite(statusCode)) {
+    if (statusCode >= 500) return { shouldFallback: true, reason: `http-${statusCode}` };
+    if ([401, 403, 404, 408, 409, 425, 429].includes(statusCode)) {
+      return { shouldFallback: true, reason: `http-${statusCode}` };
+    }
+  }
+  const fallbackPatterns = [
+    ['missing-api-key', /api key is required|missing api key|no api key/],
+    ['missing-model', /model is required|model .*not found|unknown model/],
+    ['connectivity', /cannot connect|not reachable|connection refused|econnrefused|enotfound|network|fetch failed|socket hang up|timed out|timeout/],
+    ['rate-limit', /rate limit|too many requests/],
+    ['provider-unavailable', /service unavailable|temporarily unavailable|gateway timeout/],
+  ];
+  for (const [reason, pattern] of fallbackPatterns) {
+    if (pattern.test(message)) {
+      return { shouldFallback: true, reason };
+    }
+  }
+  return { shouldFallback: false, reason: 'non-fallback-error' };
+}
+
+function formatAttemptsForError(attempts = []) {
+  return attempts.map((attempt) => {
+    const base = `${attempt.provider}${attempt.model ? `(${attempt.model})` : ''}`;
+    if (attempt.ok) {
+      return `${base}: ok${Number.isFinite(attempt.latencyMs) ? ` in ${attempt.latencyMs}ms` : ''}`;
+    }
+    return `${base}: ${attempt.error || 'failed'}${attempt.fallbackReason ? ` [${attempt.fallbackReason}]` : ''}`;
+  }).join(' | ');
+}
+
+function withProviderExecutionStats(response, { selectedProvider, selectedModel, attempts, usedFallback }) {
+  const next = response && typeof response === 'object' ? { ...response } : { text: String(response || '') };
+  const existingStats = next.stats && typeof next.stats === 'object' ? next.stats : {};
+  next.stats = {
+    ...existingStats,
+    providerExecution: {
+      selectedProvider,
+      selectedModel,
+      usedFallback,
+      attemptCount: Array.isArray(attempts) ? attempts.length : 0,
+      attempts: Array.isArray(attempts) ? attempts.map((attempt) => ({ ...attempt })) : [],
+    },
+  };
+  return next;
+}
+
 /**
  * Query the configured LLM provider.
  * @param {object} config - Resolved provider config
@@ -22,7 +79,7 @@ import { getProviderPreset } from './presets.js';
  * @param {string} prompt.user - User message
  * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
-export async function queryProvider(config, prompt) {
+async function queryProviderSingle(config, prompt) {
   const preset = getProviderPreset(config.provider);
   const type = preset?.type || config.type;
 
@@ -116,4 +173,68 @@ export async function queryProvider(config, prompt) {
     system: prompt.system,
     user: prompt.user,
   });
+}
+
+export async function queryProvider(config, prompt) {
+  const chain = [config, ...(Array.isArray(config?.fallbacks) ? config.fallbacks : [])]
+    .filter((item) => item && item.provider);
+  if (chain.length === 0) {
+    throw new Error('No provider configuration available.');
+  }
+
+  const attempts = [];
+  let lastError = null;
+
+  for (let index = 0; index < chain.length; index += 1) {
+    const candidate = chain[index];
+    const startedAt = Date.now();
+    try {
+      const response = await queryProviderSingle(candidate, prompt);
+      const latencyMs = Date.now() - startedAt;
+      attempts.push({
+        provider: candidate.provider,
+        model: candidate.model || '',
+        ok: true,
+        latencyMs,
+      });
+      return withProviderExecutionStats(response, {
+        selectedProvider: candidate.provider,
+        selectedModel: candidate.model || '',
+        attempts,
+        usedFallback: index > 0,
+      });
+    } catch (error) {
+      const latencyMs = Date.now() - startedAt;
+      const classification = classifyFallbackEligibility(error);
+      const attempt = {
+        provider: candidate.provider,
+        model: candidate.model || '',
+        ok: false,
+        latencyMs,
+        error: summarizeError(error),
+        fallbackReason: classification.reason,
+      };
+      attempts.push(attempt);
+      lastError = error;
+
+      const hasMoreProviders = index < chain.length - 1;
+      if (!classification.shouldFallback || !hasMoreProviders) {
+        const summary = formatAttemptsForError(attempts);
+        const detail = summarizeError(error);
+        const exhausted = hasMoreProviders ? 'Provider request failed.' : 'All provider attempts failed.';
+        const message = summary
+          ? `${exhausted} ${detail}\nAttempts: ${summary}`
+          : `${exhausted} ${detail}`;
+        const wrapped = new Error(message);
+        wrapped.cause = error;
+        wrapped.attempts = attempts;
+        throw wrapped;
+      }
+    }
+  }
+
+  const wrapped = new Error(`Provider request failed: ${summarizeError(lastError)}`);
+  wrapped.cause = lastError;
+  wrapped.attempts = attempts;
+  throw wrapped;
 }

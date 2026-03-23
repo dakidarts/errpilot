@@ -378,6 +378,9 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['-m, --model <model>', 'LLM model name'],
     ['--api-key <key>', 'Override API key for the selected provider'],
     ['--base-url <url>', 'Override API base URL for the selected provider'],
+    ['--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails'],
+    ['--provider-auto-fallback', 'Auto-append standard fallback providers'],
+    ['--no-provider-auto-fallback', 'Disable automatic provider fallback chain'],
     ['--security', 'Focus on defensive security hardening'],
     ['-v, --version', 'output the version number'],
     ['--quickstart', 'Run self-diagnostic and sample analysis'],
@@ -505,11 +508,13 @@ function startWaveAnimation(text, { theme, customThemes, customThemesOnly } = {}
   };
 }
 
-async function runDiagnostics({ json = false } = {}) {
+async function runDiagnostics({ json = false, ...providerOverrides } = {}) {
   const all = getAllConfig();
-  const resolved = resolveProviderConfig({});
+  const resolved = resolveProviderConfig(providerOverrides);
   const provider = resolved.provider || 'ollama';
   const model = resolved.model || '';
+  const fallbackProviders = Array.isArray(resolved.providerFallbacks) ? resolved.providerFallbacks : [];
+  const providerAutoFallback = resolved.providerAutoFallback !== false;
   const promptDir = getPromptsDir();
   let promptCount = 0;
   try {
@@ -528,6 +533,7 @@ async function runDiagnostics({ json = false } = {}) {
     console.log(`  Platform: ${process.platform} ${process.arch}`);
     console.log(`  Provider: ${provider} (${resolved.type})`);
     console.log(`  Model: ${model || chalk.dim('(not set)')}`);
+    console.log(`  Provider fallback: ${providerAutoFallback ? 'auto+manual' : 'manual only'}${fallbackProviders.length ? ` (${fallbackProviders.join(', ')})` : ''}`);
     console.log(`  Redaction: ${all.redact ? 'enabled' : 'disabled'}`);
     console.log(`  Cache: ${all.cache ? `enabled (${all.cacheTtlHours}h)` : 'disabled'}`);
     console.log(`  Prompts: ${promptCount} templates`);
@@ -573,6 +579,8 @@ async function runDiagnostics({ json = false } = {}) {
       provider,
       model,
       providerType: resolved.type,
+      providerAutoFallback,
+      providerFallbacks: fallbackProviders,
       baseUrl: resolved.baseUrl || '',
       host: resolved.host || '',
       providerReady,
@@ -1602,6 +1610,9 @@ program
   .option('-m, --model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
   .option('--security', 'Focus on defensive security hardening')
   .option('--quickstart', 'Run self-diagnostic and sample analysis')
   .option('--context <path...>', 'Extra file(s) or project root for context')
@@ -1916,6 +1927,9 @@ const fixCmd = program
   .option('--model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
   .option('--dry-run', 'No-op (for CI smoke checks)')
   .action(async (logFileArg, options) => {
     try {
@@ -2440,6 +2454,9 @@ fixCmd
   .option('--model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
   .option('--dry-run', 'No-op (for CI smoke checks)')
   .action(async (options) => {
     let steps = null;
@@ -2640,6 +2657,9 @@ program
   .option('--model <model>', 'LLM model')
   .option('--api-key <key>', 'Override API key')
   .option('--base-url <url>', 'Override API base URL')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
   .option('--prompt <name>', 'Force a prompt template name')
   .option('--prompt-top-k <n>', 'Number of runtime prompt templates to include', parseInt)
   .option('--prompt-max-chars <n>', 'Maximum runtime prompt context characters', parseInt)
@@ -2991,6 +3011,9 @@ program
   .option('--model <model>', 'LLM model')
   .option('--api-key <key>', 'Override API key')
   .option('--base-url <url>', 'Override API base URL')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
   .option('--json', 'Output JSON')
   .option('--mcp', 'Enable MCP context')
   .option('--no-mcp', 'Disable MCP context')
@@ -3731,6 +3754,9 @@ patchCmd
   .option('--model <model>', 'LLM model')
   .option('--api-key <key>', 'Override API key')
   .option('--base-url <url>', 'Override API base URL')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--json', 'Output JSON')
   .action(async (incidentId, options) => {
@@ -3818,6 +3844,9 @@ program
   .option('-m, --model <model>', 'LLM model name')
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
   .option('--context <path...>', 'Extra file(s) or project root for context')
   .option('--prompt <name>', 'Force a prompt template name')
   .option('--prompt-top-k <n>', 'Number of runtime prompt templates to include', parseInt)
@@ -4054,6 +4083,8 @@ configCmd
   .action(() => {
     const defaults = {
       provider: 'ollama',
+      providerFallbacks: [],
+      providerAutoFallback: true,
       ollamaModel: 'mistral',
       lmstudioModel: '',
       openaiModel: 'gpt-4.1-mini',
@@ -4947,6 +4978,25 @@ providersCmd
     const presets = listProviderPresets();
     const allConfig = getAllConfig();
     const activeProvider = allConfig.provider || 'ollama';
+    const parseFallbackList = (value) => {
+      if (Array.isArray(value)) return value.map((item) => String(item || '').trim()).filter(Boolean);
+      if (typeof value === 'string') return value.split(/[,\n]/g).map((item) => item.trim()).filter(Boolean);
+      return [];
+    };
+    const parseBool = (value, fallback = true) => {
+      if (typeof value === 'boolean') return value;
+      if (typeof value === 'number') return value !== 0;
+      if (typeof value === 'string') {
+        const normalized = value.trim().toLowerCase();
+        if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+        if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+      }
+      return fallback;
+    };
+    const configuredFallbacks = parseFallbackList(allConfig.providerFallbacks)
+      .filter((item, index, arr) => arr.indexOf(item) === index)
+      .filter((item) => item !== activeProvider);
+    const autoFallbackEnabled = parseBool(allConfig.providerAutoFallback, true);
 
     const perf = options.perf ? getProviderMetrics() : {};
     let list = presets.map(preset => {
@@ -4970,6 +5020,8 @@ providersCmd
         hasKey,
         active: preset.id === activeProvider,
         deprecated: Boolean(preset.deprecated),
+        fallbackProviders: preset.id === activeProvider ? configuredFallbacks : [],
+        fallbackAuto: preset.id === activeProvider ? autoFallbackEnabled : false,
         perf: perfEntry || null,
       };
     });
@@ -5090,6 +5142,12 @@ providersCmd
         if (p.apiKeyConfig) console.log(`    config: ${p.apiKeyConfig}`);
         if (p.modelConfig) console.log(`    model: ${p.modelConfig}`);
         console.log(`    type: ${p.type}`);
+      }
+      if (p.active) {
+        const manual = Array.isArray(p.fallbackProviders) && p.fallbackProviders.length
+          ? p.fallbackProviders.join(', ')
+          : '(none)';
+        console.log(`    fallback: ${p.fallbackAuto ? 'auto+manual' : 'manual only'} · manual chain ${manual}`);
       }
     }
     console.log('');
@@ -5925,8 +5983,26 @@ program
   .command('diagnose')
   .description('Run a quick environment and provider diagnostic')
   .option('--json', 'Output JSON')
-  .action(async (options) => {
-    await runDiagnostics({ json: wantsJsonOutput(options) });
+  .option('-p, --provider <provider>', 'Provider override for diagnostics')
+  .option('-m, --model <model>', 'Model override for diagnostics')
+  .option('--api-key <key>', 'API key override for diagnostics')
+  .option('--base-url <url>', 'Base URL override for diagnostics')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
+  .action(async (options, command) => {
+    const merged = command && typeof command.optsWithGlobals === 'function'
+      ? command.optsWithGlobals()
+      : options;
+    await runDiagnostics({
+      json: wantsJsonOutput(merged),
+      provider: merged.provider,
+      model: merged.model,
+      apiKey: merged.apiKey,
+      baseUrl: merged.baseUrl,
+      providerFallbacks: merged.providerFallbacks,
+      providerAutoFallback: merged.providerAutoFallback,
+    });
   });
 
 // ─── Themes Command ─────────────────────────────────────
@@ -7213,6 +7289,9 @@ program
   .option('--model <model>', 'LLM model override')
   .option('--api-key <key>', 'API key override')
   .option('--base-url <url>', 'Base URL override')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
   .action(async (target, options) => {
     try {
       const jsonOut = Boolean(options.json || program.opts().json);
@@ -7550,6 +7629,9 @@ program
   .option('--prompt-custom-paths <path...>', 'Additional prompt template directories/files')
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
   .option('--json', 'Output structured JSON')
   .option('--raw', 'Output raw LLM responses only')
   .option('--summary-only', 'Only output summary')

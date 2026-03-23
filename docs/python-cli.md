@@ -107,6 +107,8 @@ errpilot --ci "error"
 | `-m, --model <name>` | Model name (overrides config default) |
 | `--api-key <key>` | API key (or use environment variable) |
 | `--base-url <url>` | Custom base URL for API-compatible providers |
+| `--provider-fallbacks <providers>` | Ordered fallback providers (CSV/JSON list, e.g. `openai,anthropic`) |
+| `--provider-auto-fallback` / `--no-provider-auto-fallback` | Enable or disable automatic fallback expansion |
 | `--context <path>` | Add file/directory context (can be repeated) |
 | `--context-lines <n>` | Lines of context around error locations (default: 80) |
 | `--context-max-files <n>` | Max files to include in context (default: 4) |
@@ -732,6 +734,7 @@ Control request behavior with providers:
 
 ```bash
 errpilot --timeout 45 --retries 2 --retry-backoff 0.5 "error message"
+errpilot --provider-fallbacks openai,anthropic --no-provider-auto-fallback "error message"
 ```
 
 | Flag | Description | Default |
@@ -739,6 +742,8 @@ errpilot --timeout 45 --retries 2 --retry-backoff 0.5 "error message"
 | `--timeout <seconds>` | Timeout per provider request | 30 |
 | `--retries <n>` | Number of retries on failure | 1 |
 | `--retry-backoff <seconds>` | Base backoff for exponential retry | 0.4 |
+| `--provider-fallbacks <providers>` | Ordered provider failover chain (CSV/JSON list) | `[]` |
+| `--provider-auto-fallback` / `--no-provider-auto-fallback` | Enable or disable auto fallback expansion | `true` |
 
 ---
 

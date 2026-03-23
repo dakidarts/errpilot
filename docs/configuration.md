@@ -149,6 +149,19 @@ errpilot config set <provider>Key your-api-key
 errpilot config set <provider>Model model-name
 ```
 
+### Configure Provider Fallbacks
+
+```bash
+# Manual fallback chain (ordered)
+errpilot config set providerFallbacks openai,anthropic,google
+
+# Enable or disable automatic fallback expansion
+errpilot config set providerAutoFallback true
+errpilot config set providerAutoFallback false
+```
+
+For Python CLI config keys, use snake case equivalents: `provider_fallbacks` and `provider_auto_fallback`.
+
 ### Examples
 
 **OpenAI:**
@@ -196,6 +209,8 @@ errpilot config set openaiCompatibleModel your-model
 |-----|-------------|---------|
 | `provider` | LLM provider to use | `ollama` |
 | `model` | Generic model override | `""` |
+| `providerFallbacks` / `provider_fallbacks` | Ordered fallback providers | `[]` |
+| `providerAutoFallback` / `provider_auto_fallback` | Auto-append standard provider fallback chain | `true` |
 | `theme` | Color theme | `neon` |
 
 ### Provider-Specific Settings
@@ -267,6 +282,8 @@ You can use environment variables instead of storing API keys:
 | `LLAMA_API_KEY` | Meta Llama API (official) |
 | `NVIDIA_API_KEY` | NVIDIA NIM / Meta (via NIM) / Nemotron |
 | `ERRPILOT_API_KEY` | OpenAI-Compatible |
+| `ERRPILOT_PROVIDER_FALLBACKS` | Fallback chain override (comma-separated) |
+| `ERRPILOT_PROVIDER_AUTO_FALLBACK` | Auto fallback toggle (`true` / `false`) |
 | `ERRPILOT_TELEMETRY` | Enable telemetry (`1` to enable) |
 | `ERRPILOT_TELEMETRY_URL` | Telemetry endpoint URL |
 

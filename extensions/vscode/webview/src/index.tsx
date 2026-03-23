@@ -44,7 +44,7 @@ type State = {
   signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number; line?: number; cacheAgeMs?: number }>;
   signatureGroupBy: 'none' | 'language' | 'file';
   trendWindow: 'last10' | 'lastHour';
-  providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean; perf?: { total: number; success: number; failure: number; avgLatencyMs: number; lastLatencyMs: number; successRate: number; lastModel?: string; latencies?: number[] } | null }>;
+  providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean; fallbackProviders?: string[]; fallbackAuto?: boolean; perf?: { total: number; success: number; failure: number; avgLatencyMs: number; lastLatencyMs: number; successRate: number; lastModel?: string; latencies?: number[] } | null }>;
   providerAuto: Array<{ id: string; ok: boolean; host: string }>;
   providerAutoTs: number | null;
   providerDoctor: { provider: string; baseUrl?: string; message: string; ok?: boolean } | null;
@@ -561,6 +561,8 @@ const updateSetting = (key: string, value: any) => {
               {renderInput('provider', 'Provider', state.settings, updateSetting, 'text', 'Set the provider id (e.g., ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible).')}
               {renderInput('model', 'Model', state.settings, updateSetting, 'text', 'Default model for the selected provider.')}
               {renderInput('apiKey', 'API Key', state.settings, updateSetting, 'password', 'API key override for the selected provider.')}
+              {renderInput('providerFallbacks', 'Provider Fallbacks (CSV)', state.settings, updateSetting, 'text', 'Ordered fallback provider ids, comma-separated (for example: openai, anthropic, google).')}
+              {renderToggle('providerAutoFallback', 'Auto Fallback Chain', state.settings, updateSetting, 'Append standard fallback providers automatically when manual fallback list is exhausted.')}
               {renderInput('prompt', 'Prompt Template', state.settings, updateSetting, 'text', 'Force a prompt template name from /prompts.')}
               {renderInput('baseUrl', 'Base URL', state.settings, updateSetting, 'text', 'Override base URL for OpenAI-compatible providers.')}
             </div>
@@ -859,6 +861,9 @@ const updateSetting = (key: string, value: any) => {
                   </div>
                   <div className="provider-meta">
                     {p.apiKeyEnv ? `Env: ${p.apiKeyEnv}` : 'No API key required'} · {p.apiKeySet ? 'Key set' : 'Key missing'}
+                    {p.active && (
+                      <> · Fallback {p.fallbackAuto ? 'auto+manual' : 'manual'}{Array.isArray(p.fallbackProviders) && p.fallbackProviders.length ? ` (${p.fallbackProviders.join(', ')})` : ''}</>
+                    )}
                   </div>
                   {p.perf ? (
                     <div className="provider-perf">

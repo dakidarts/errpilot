@@ -363,6 +363,20 @@ function formatStatsLines(stats, palette) {
     const label = [provider, model].filter(Boolean).join(' · ');
     lines.push(chalk.hex(palette.muted)(`  🧩 Provider: ${label}`));
   }
+  const providerExecution = stats.providerExecution || {};
+  if (providerExecution && typeof providerExecution === 'object') {
+    const attempts = Array.isArray(providerExecution.attempts) ? providerExecution.attempts : [];
+    if (providerExecution.usedFallback) {
+      const chain = attempts.map((attempt) => {
+        const name = [attempt?.provider, attempt?.model].filter(Boolean).join(':');
+        return name || 'unknown';
+      }).filter(Boolean).join(' → ');
+      const detail = chain ? ` • ${chain}` : '';
+      lines.push(chalk.hex(palette.muted)(`  🔁 Fallback: yes${detail}`));
+    } else if (attempts.length > 1) {
+      lines.push(chalk.hex(palette.muted)(`  🔁 Fallback: no • attempted ${attempts.length} providers`));
+    }
+  }
 
   const usage = stats.usage || {};
   const promptTokens = Number.isFinite(usage.promptTokens) ? usage.promptTokens : null;

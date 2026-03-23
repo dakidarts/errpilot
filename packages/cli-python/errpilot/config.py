@@ -6,6 +6,8 @@ from platformdirs import user_config_path
 
 DEFAULTS: Dict[str, Any] = {
     "provider": "ollama",
+    "provider_fallbacks": [],
+    "provider_auto_fallback": True,
     "model": "",
     "ollama_host": "http://localhost:11434",
     "lmstudio_host": "http://localhost:1234",

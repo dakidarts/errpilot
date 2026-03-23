@@ -162,6 +162,38 @@ def read_stdin() -> str:
     return sys.stdin.read()
 
 
+def _parse_csv_or_json_list(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return []
+        if raw.startswith("[") and raw.endswith("]"):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(item).strip() for item in parsed if str(item).strip()]
+            except Exception:
+                pass
+        return [part.strip() for part in re.split(r"[,\n]", raw) if part.strip()]
+    return []
+
+
+def _normalize_optional_bool(value: Any, default: bool = True) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"1", "true", "yes", "on"}:
+            return True
+        if normalized in {"0", "false", "no", "off"}:
+            return False
+    return default
+
+
 def should_render_banner(json_out: bool, raw: bool, compact: bool = False) -> bool:
     if json_out or raw:
         return False
@@ -272,6 +304,8 @@ def render_root_help() -> None:
     option_table.add_row("-m, --model <model>", "LLM model name")
     option_table.add_row("--api-key <key>", "Override API key for the selected provider")
     option_table.add_row("--base-url <url>", "Override API base URL for the selected provider")
+    option_table.add_row("--provider-fallbacks <providers>", "Ordered fallback providers to try if primary fails (CSV or JSON list)")
+    option_table.add_row("--provider-auto-fallback/--no-provider-auto-fallback", "Enable or disable automatic provider fallback chain")
     option_table.add_row("--security", "Focus on defensive security hardening")
     option_table.add_row("-v, --version", "output the version number")
     option_table.add_row("--quickstart", "Run self-diagnostic and sample analysis")
@@ -471,6 +505,8 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "model": "LLM model name",
     "api_key": "Override API key for selected provider",
     "base_url": "Override API base URL for selected provider",
+    "provider_fallbacks": "Ordered fallback providers to try when primary provider fails (CSV or JSON list)",
+    "provider_auto_fallback": "Enable or disable automatic provider fallback chain",
     "security": "Focus on defensive security hardening",
     "quickstart_flag": "Run self-diagnostic and sample analysis",
     "multi_agent": "Enable parallel triage lanes with consensus merge",
@@ -1511,6 +1547,8 @@ def analyze(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     context: Optional[list[str]] = typer.Option(None, "--context"),
     context_lines: int = typer.Option(80, "--context-lines"),
     context_max_files: int = typer.Option(4, "--context-max-files"),
@@ -1600,6 +1638,8 @@ def analyze(
             "model": model,
             "api_key": api_key,
             "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
             "extra_context": extra_context,
             "cache": cache,
             "cache_ttl_hours": cache_ttl,
@@ -2159,6 +2199,8 @@ def fix(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     max_files: int = typer.Option(4, "--max-files"),
     context_lines: int = typer.Option(80, "--context-lines"),
     max_file_bytes: int = typer.Option(200000, "--max-file-bytes"),
@@ -2437,6 +2479,8 @@ def fix(
                 "model": model,
                 "api_key": api_key,
                 "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
                 "extra_context": context_text,
                 "cache": cache,
                 "cache_ttl_hours": cache_ttl,
@@ -2629,6 +2673,8 @@ def fix_pwd(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     max_files: int = typer.Option(6, "--max-files"),
     context_lines: int = typer.Option(80, "--context-lines"),
     max_file_bytes: int = typer.Option(200000, "--max-file-bytes"),
@@ -2719,6 +2765,8 @@ def fix_pwd(
             "model": model,
             "api_key": api_key,
             "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
             "extra_context": context_text,
             "cache": cache,
             "cache_ttl_hours": cache_ttl,
@@ -2797,6 +2845,8 @@ def fix_project(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     max_files: int = typer.Option(12, "--max-files"),
     context_lines: int = typer.Option(80, "--context-lines"),
     max_file_bytes: int = typer.Option(200000, "--max-file-bytes"),
@@ -2893,6 +2943,8 @@ def fix_project(
             "model": model,
             "api_key": api_key,
             "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
             "extra_context": context_text,
             "cache": cache,
             "cache_ttl_hours": cache_ttl,
@@ -3040,6 +3092,8 @@ def run(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     context: Optional[list[str]] = typer.Option(None, "--context"),
     context_lines: int = typer.Option(80, "--context-lines"),
     context_max_files: int = typer.Option(4, "--context-max-files"),
@@ -3130,6 +3184,8 @@ def run(
             "model": model,
             "api_key": api_key,
             "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
             "extra_context": extra_context,
             "cache": cache,
             "cache_ttl_hours": cache_ttl,
@@ -3201,9 +3257,26 @@ def run(
 
 
 @app.command()
-def diagnose(json_out: bool = typer.Option(False, "--json")):
+def diagnose(
+    json_out: bool = typer.Option(False, "--json"),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
+):
     cfg = get_all_config()
-    resolved = resolve_provider_config(None, None, None, None)
+    resolved = resolve_provider_config(
+        provider,
+        model,
+        base_url,
+        api_key,
+        provider_fallbacks=provider_fallbacks,
+        provider_auto_fallback=provider_auto_fallback,
+    )
+    fallback_providers = list(resolved.get("provider_fallbacks") or [])
+    provider_auto_fallback = bool(resolved.get("provider_auto_fallback", True))
     prompt_count = 0
     try:
         prompt_count = len(list_prompt_template_meta())
@@ -3232,6 +3305,8 @@ def diagnose(json_out: bool = typer.Option(False, "--json")):
         "model": resolved["model"],
         "providerType": provider_type,
         "providerReady": provider_ready,
+        "providerAutoFallback": provider_auto_fallback,
+        "providerFallbacks": fallback_providers,
         "baseUrl": base_url,
         "host": host,
         "cache": bool(cfg.get("cache")),
@@ -3252,6 +3327,9 @@ def diagnose(json_out: bool = typer.Option(False, "--json")):
     typer.echo(f"Provider: {resolved['provider']} ({provider_type})")
     typer.echo(f"Model: {resolved['model']}")
     typer.echo(f"Provider ready: {'yes' if provider_ready else 'no'}")
+    fallback_label = "auto+manual" if provider_auto_fallback else "manual only"
+    fallback_chain = f" ({', '.join(fallback_providers)})" if fallback_providers else ""
+    typer.echo(f"Provider fallback: {fallback_label}{fallback_chain}")
     if base_url:
         typer.echo(f"Base URL: {base_url}")
     if host:
@@ -3323,6 +3401,8 @@ def providers_list(
     metrics = get_provider_metrics() if perf else {}
     all_cfg = get_all_config()
     active_provider = all_cfg.get("provider") or "ollama"
+    fallback_chain = _parse_csv_or_json_list(all_cfg.get("provider_fallbacks") or [])
+    provider_auto_fallback = _normalize_optional_bool(all_cfg.get("provider_auto_fallback"), default=True)
     items = []
     for preset in presets:
         env_key = preset.api_key_env or ""
@@ -3341,6 +3421,8 @@ def providers_list(
             "modelConfig": model_key,
             "hasKey": has_key,
             "active": preset.id == active_provider,
+            "fallbackProviders": fallback_chain if preset.id == active_provider else [],
+            "fallbackAuto": bool(provider_auto_fallback) if preset.id == active_provider else False,
             "deprecated": bool(preset.deprecated),
             "perf": metrics.get(preset.id) if perf else None,
         })
@@ -3457,6 +3539,11 @@ def providers_list(
             if p["modelConfig"]:
                 console.print(f"    model: {p['modelConfig']}")
             console.print(f"    type: {p['type']}")
+        if p["active"]:
+            chain = p.get("fallbackProviders") or []
+            mode = "auto+manual" if p.get("fallbackAuto") else "manual only"
+            chain_text = ", ".join([str(item) for item in chain]) if chain else "(none)"
+            console.print(f"    fallback: {mode} · manual chain {chain_text}")
     console.print("")
 
 
@@ -3474,6 +3561,8 @@ def providers_doctor(
     doctor_all: bool = typer.Option(False, "--doctor-all"),
     all_models: Optional[int] = typer.Option(None, "--all-models"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     fix: bool = typer.Option(False, "--fix"),
     json_out: bool = typer.Option(False, "--json"),
 ):
@@ -4642,6 +4731,8 @@ def batch(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     compact: bool = typer.Option(False, "--compact"),
     raw: bool = typer.Option(False, "--raw"),
     summary_only: bool = typer.Option(False, "--summary-only"),
@@ -4724,6 +4815,8 @@ def batch(
                 "model": model,
                 "api_key": api_key,
                 "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
                 "cache": cache,
                 "cache_ttl_hours": cache_ttl,
                 "redact": redact,
@@ -5301,6 +5394,8 @@ def attach(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     workspace_root = str(workspace.resolve())
@@ -5387,6 +5482,8 @@ def attach(
                                 "model": model,
                                 "api_key": api_key,
                                 "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
                                 "calibrate_confidence": not no_calibrate_confidence,
                                 "no_spinner": True,
                             })
@@ -5421,6 +5518,8 @@ def attach(
                             "model": model,
                             "api_key": api_key,
                             "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
                             "calibrate_confidence": not no_calibrate_confidence,
                             "no_spinner": True,
                         })
@@ -5594,6 +5693,8 @@ def explain(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     compact: bool = typer.Option(False, "--compact"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
     theme: Optional[str] = typer.Option(None, "--theme"),
@@ -5619,6 +5720,8 @@ def explain(
             "model": model,
             "api_key": api_key,
             "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
             "cache": True,
             "cache_ttl_hours": float(get_config("cache_ttl_hours", 48)),
             "redact": bool(get_config("redact", True)),
@@ -5675,6 +5778,8 @@ def incident(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
@@ -5704,6 +5809,8 @@ def incident(
             "model": model,
             "api_key": api_key,
             "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
             "calibrate_confidence": not no_calibrate_confidence,
             "extra_context": prompt,
             "mcp": mcp,
@@ -6187,6 +6294,8 @@ def patch_preview(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     workspace_root = str(workspace.resolve())
@@ -6198,6 +6307,8 @@ def patch_preview(
         "model": model,
         "api_key": api_key,
         "base_url": base_url,
+            "provider_fallbacks": provider_fallbacks,
+            "provider_auto_fallback": provider_auto_fallback,
         "calibrate_confidence": not no_calibrate_confidence,
         "no_spinner": True,
     })
@@ -7740,6 +7851,8 @@ def main(
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     api_key: Optional[str] = typer.Option(None, "--api-key"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
     context: Optional[list[str]] = typer.Option(None, "--context"),
     context_lines: int = typer.Option(80, "--context-lines"),
     context_max_files: int = typer.Option(4, "--context-max-files"),
@@ -7806,6 +7919,8 @@ def main(
                 model=model,
                 api_key=api_key,
                 base_url=base_url,
+                provider_fallbacks=provider_fallbacks,
+                provider_auto_fallback=provider_auto_fallback,
                 context=context,
                 context_lines=context_lines,
                 context_max_files=context_max_files,

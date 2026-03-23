@@ -12,6 +12,8 @@ errpilot diagnose
 
 ```bash
 errpilot diagnose --json
+errpilot diagnose --provider openai --model gpt-5-mini
+errpilot diagnose --provider-fallbacks openai,anthropic --no-provider-auto-fallback
 ```
 ---
 
@@ -26,6 +28,7 @@ It shows:
 - Cache and redaction status
 - Provider connectivity (for Ollama)
 - API key configuration (for cloud providers)
+- Provider fallback mode and fallback chain
 
 ---
 
@@ -85,6 +88,7 @@ For cloud providers:
 | Platform | OS and architecture |
 | Provider | Current LLM provider |
 | Model | Current model |
+| Provider fallback | Fallback mode and manual chain |
 | Redaction | Secret redaction status |
 | Cache | Cache status and TTL |
 | Ollama reachable | Ollama connectivity |
