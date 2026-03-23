@@ -63,7 +63,7 @@ from .providers import (
     probe_lmstudio,
 )
 from .batch import extract_batch_from_inputs, get_batch_observability, clear_batch_history
-from .plugins import list_plugins
+from .plugins import list_plugins, get_plugin_observability, clear_plugin_history
 from .prompt import list_prompt_template_meta, get_prompt_template, get_prompts_dir, get_prompt_cache_info, clear_prompt_cache_file, rebuild_prompt_cache
 from .rollback import extract_diff_paths, capture_snapshot, restore_snapshot
 from .pilot import (
@@ -222,6 +222,7 @@ def render_root_help() -> None:
         ("telemetry", "Inspect and manage telemetry delivery observability history"),
         ("confidence", "Inspect and manage confidence calibration history"),
         ("triage", "Inspect and manage multi-agent triage observability history"),
+        ("plugins-observability", "Inspect and manage plugin runtime observability history"),
         ("config", "Manage ErrPilot configuration"),
         ("mcp", "Manage MCP server adapters and probing"),
         ("providers", "List and inspect supported providers"),
@@ -359,6 +360,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "telemetry": "Inspect and manage telemetry delivery observability history",
     "confidence": "Inspect and manage confidence calibration history",
     "triage": "Inspect and manage multi-agent triage observability history",
+    "plugins-observability": "Inspect and manage plugin runtime observability history",
     "telemetry/summary": "Show telemetry delivery summary and top events",
     "telemetry/recent": "Show recent telemetry delivery events",
     "telemetry/clear": "Clear telemetry delivery history",
@@ -380,6 +382,9 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "triage/summary": "Show triage summary and top breakdowns",
     "triage/recent": "Show recent triage runs",
     "triage/clear": "Clear triage history",
+    "plugins-observability/summary": "Show plugin match/return/success rollup",
+    "plugins-observability/recent": "Show recent plugin runtime operations",
+    "plugins-observability/clear": "Clear plugin runtime observability history",
     "config": "Manage ErrPilot configuration",
     "mcp": "Manage MCP server adapters and probing",
     "mcp/list": "List active MCP runtime servers",
@@ -3717,6 +3722,166 @@ def plugins_list():
         return
     for plugin in items:
         typer.echo(plugin.id)
+
+
+@app.command("plugins-observability")
+def plugins_observability(
+    section: str = typer.Option("all", "--section", help="Section: all, summary, commands, modes, sources, languages, plugins, recent, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent events to include."),
+    command: str = typer.Option("", "--command", help="Filter by command (exact)."),
+    mode: str = typer.Option("", "--mode", help="Filter by mode (exact)."),
+    source: str = typer.Option("", "--source", help="Filter by source (exact)."),
+    language: str = typer.Option("", "--language", help="Filter by resolved language (exact)."),
+    plugin: str = typer.Option("", "--plugin", help="Filter by plugin id (exact)."),
+    matched: str = typer.Option("", "--matched", help="Filter by plugin match (true|false)."),
+    returned: str = typer.Option("", "--returned", help="Filter by plugin return (true|false)."),
+    success: str = typer.Option("", "--success", help="Filter by success (true|false)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear plugin observability history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "commands", "modes", "sources", "languages", "plugins", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_plugin_history()
+    payload = get_plugin_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        command=str(command or ""),
+        mode=str(mode or ""),
+        source=str(source or ""),
+        language=str(language or ""),
+        plugin_id=str(plugin or ""),
+        matched=str(matched or ""),
+        returned=str(returned or ""),
+        success=str(success or ""),
+    )
+    if json_out:
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "summary": payload.get("summary"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "commands":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byCommand": payload.get("byCommand"), "topCommands": payload.get("topCommands"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "modes":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byMode": payload.get("byMode"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "sources":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "bySource": payload.get("bySource"), "topSources": payload.get("topSources"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "languages":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byLanguage": payload.get("byLanguage"), "topLanguages": payload.get("topLanguages"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "plugins":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byPlugin": payload.get("byPlugin"), "topPlugins": payload.get("topPlugins"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "recent":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "recent": payload.get("recent"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "topCommands": payload.get("topCommands"), "topLanguages": payload.get("topLanguages"), "topPlugins": payload.get("topPlugins"), "topSources": payload.get("topSources"), "filters": payload.get("filters")}, indent=2))
+        else:
+            typer.echo(json.dumps(payload, indent=2))
+        return
+
+    summary_row = payload.get("summary") or {}
+    typer.echo("\n🧩 Plugin Observability")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: plugin observability history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Runs: {summary_row.get('total', 0)} • matched {summary_row.get('matched', 0)} • unmatched {summary_row.get('unmatched', 0)} • match {int(round(float(summary_row.get('matchRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Returned: {summary_row.get('returned', 0)} • empty {summary_row.get('empty', 0)} • returned {int(round(float(summary_row.get('returnRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Success: {summary_row.get('success', 0)} • failed {summary_row.get('failed', 0)} • success {int(round(float(summary_row.get('successRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Avg duration: {summary_row.get('avgDurationMs', 0)}ms • avg input: {summary_row.get('avgInputChars', 0)} • avg output: {summary_row.get('avgOutputChars', 0)}"
+        )
+        typer.echo(
+            f"Commands: {summary_row.get('commands', 0)} • Modes: {summary_row.get('modes', 0)} • Sources: {summary_row.get('sources', 0)} • Languages: {summary_row.get('languages', 0)} • Plugins: {summary_row.get('plugins', 0)}"
+        )
+        if summary_row.get("lastSeen"):
+            typer.echo(f"Last seen: {summary_row.get('lastSeen')}")
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Plugins")
+        top_plugins = payload.get("topPlugins") or []
+        if not top_plugins:
+            typer.echo("- none")
+        for idx, item in enumerate(top_plugins, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name') or 'none'} • total {item.get('total', 0)} • return {int(round(float(item.get('returnRate', 0)) * 100))}%"
+            )
+        typer.echo("\nTop Languages")
+        top_languages = payload.get("topLanguages") or []
+        if not top_languages:
+            typer.echo("- none")
+        for idx, item in enumerate(top_languages, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name') or 'unknown'} • total {item.get('total', 0)} • match {int(round(float(item.get('matchRate', 0)) * 100))}%"
+            )
+        typer.echo("\nTop Commands")
+        top_commands = payload.get("topCommands") or []
+        if not top_commands:
+            typer.echo("- none")
+        for idx, item in enumerate(top_commands, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name') or 'analyze'} • total {item.get('total', 0)} • return {int(round(float(item.get('returnRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "commands"}:
+        typer.echo("\nCommand Breakdown")
+        rows = payload.get("byCommand") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • matched {item.get('matched', 0)} • returned {item.get('returned', 0)} • success {item.get('success', 0)}"
+            )
+    if section_key in {"all", "modes"}:
+        typer.echo("\nMode Breakdown")
+        rows = payload.get("byMode") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • matched {item.get('matched', 0)} • returned {item.get('returned', 0)} • success {item.get('success', 0)}"
+            )
+    if section_key in {"all", "sources"}:
+        typer.echo("\nSource Breakdown")
+        rows = payload.get("bySource") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • matched {item.get('matched', 0)} • returned {item.get('returned', 0)} • avg duration {item.get('avgDurationMs', 0)}ms"
+            )
+    if section_key in {"all", "languages"}:
+        typer.echo("\nLanguage Breakdown")
+        rows = payload.get("byLanguage") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • matched {item.get('matched', 0)} • returned {item.get('returned', 0)} • success {item.get('success', 0)}"
+            )
+    if section_key in {"all", "plugins"}:
+        typer.echo("\nPlugin Breakdown")
+        rows = payload.get("byPlugin") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name or 'none'}: total {item.get('total', 0)} • matched {item.get('matched', 0)} • returned {item.get('returned', 0)} • success {item.get('success', 0)}"
+            )
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Runs")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, event in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            typer.echo(
+                f"{idx}. {event.get('command')}/{event.get('mode')} {event.get('source')} • {event.get('resolvedLanguage')} • {event.get('pluginId') or 'none'} • matched {'yes' if event.get('matched') else 'no'} • returned {'yes' if event.get('returned') else 'no'} • {'ok' if event.get('success') else 'fail'} @ {ts}"
+            )
+    typer.echo("")
 
 
 @prompts_app.command("list")

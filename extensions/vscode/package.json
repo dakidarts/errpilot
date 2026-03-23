@@ -64,6 +64,8 @@
     "onCommand:errpilot.telemetryClear",
     "onCommand:errpilot.redactSnapshot",
     "onCommand:errpilot.redactClear",
+    "onCommand:errpilot.pluginsSnapshot",
+    "onCommand:errpilot.pluginsClear",
     "onCommand:errpilot.openRuntime",
     "onCommand:errpilot.openPrompts",
     "onCommand:errpilot.summarizeTerminal",
@@ -717,6 +719,14 @@
       {
         "command": "errpilot.redactClear",
         "title": "ErrPilot: Clear Redaction History"
+      },
+      {
+        "command": "errpilot.pluginsSnapshot",
+        "title": "ErrPilot: Plugin Snapshot"
+      },
+      {
+        "command": "errpilot.pluginsClear",
+        "title": "ErrPilot: Clear Plugin History"
       },
       {
         "command": "errpilot.openRuntime",

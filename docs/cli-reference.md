@@ -510,6 +510,40 @@ See [Plugins Command](commands/plugins.md) for details.
 
 ---
 
+### `errpilot plugins-observability`
+
+Inspect and manage plugin runtime observability history.
+
+```bash
+errpilot plugins-observability
+errpilot plugins-observability --section summary
+errpilot plugins-observability --source vscode --section recent
+errpilot plugins-observability --language javascript --matched true
+errpilot plugins-observability --clear
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--section <all\|summary\|commands\|modes\|sources\|languages\|plugins\|recent\|top>` | Restrict output to one section |
+| `--command <name>` | Filter by command |
+| `--mode <mode>` | Filter by mode |
+| `--source <name>` | Filter by source (`cli-node`, `cli-python`, `vscode`) |
+| `--language <name>` | Filter by resolved language |
+| `--plugin <id>` | Filter by plugin id |
+| `--matched <true\|false>` | Filter by plugin match result |
+| `--returned <true\|false>` | Filter by plugin return result |
+| `--success <true\|false>` | Filter by plugin execution success |
+| `--top <n>` | Top rows for ranking sections |
+| `--recent <n>` | Number of recent events |
+| `--json` | Output JSON |
+| `--clear` | Clear plugin history before snapshot |
+
+See [Plugins Observability Command](commands/plugins-observability.md) for details.
+
+---
+
 ### `errpilot prompts`
 
 List, search, and inspect prompt templates.

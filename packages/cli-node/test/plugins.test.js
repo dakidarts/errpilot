@@ -4,11 +4,40 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import { rmSync } from 'node:fs';
 import { analyzePython } from '../src/plugins/python.js';
 import { analyzeJavaScript } from '../src/plugins/javascript.js';
 import { analyzeRust } from '../src/plugins/rust.js';
 import { analyzeGo } from '../src/plugins/go.js';
-import { getPlugin, runPlugin, listPlugins } from '../src/plugins/index.js';
+import {
+  getPlugin,
+  runPlugin,
+  listPlugins,
+  getPluginObservability,
+  clearPluginHistory,
+} from '../src/plugins/index.js';
+
+async function withHistoryFile(name, fn) {
+  const historyFile = path.join(
+    os.tmpdir(),
+    `errpilot-plugins-${name}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`,
+  );
+  const prev = process.env.ERRPILOT_PLUGINS_HISTORY_FILE;
+  process.env.ERRPILOT_PLUGINS_HISTORY_FILE = historyFile;
+  try {
+    await fn(historyFile);
+  } finally {
+    if (typeof prev === 'string') process.env.ERRPILOT_PLUGINS_HISTORY_FILE = prev;
+    else delete process.env.ERRPILOT_PLUGINS_HISTORY_FILE;
+    try {
+      rmSync(historyFile, { force: true });
+    } catch {
+      // no-op
+    }
+  }
+}
 
 // ─── Python Plugin ───────────────────────────────────────
 
@@ -187,5 +216,42 @@ describe('Plugin loader', () => {
     assert.ok(languages.includes('javascript'));
     assert.ok(languages.includes('rust'));
     assert.ok(languages.includes('go'));
+  });
+
+  it('should record plugin observability history and clear', async () => {
+    await withHistoryFile('observability', async () => {
+      clearPluginHistory();
+      const result = runPlugin('python', 'TypeError: unsupported operand type(s)', {
+        command: 'analyze',
+        mode: 'analyze',
+        source: 'test-node',
+        record: true,
+      });
+      assert.ok(result);
+      runPlugin('cobol', 'ABEND 0C7', {
+        command: 'analyze',
+        mode: 'analyze',
+        source: 'test-node',
+        record: true,
+      });
+      runPlugin('typescript', 'TypeError: undefined is not a function', {
+        command: 'analyze',
+        mode: 'analyze',
+        source: 'test-node',
+        record: true,
+      });
+      const payload = getPluginObservability({ top: 3, recent: 3, source: 'test-node' });
+      assert.equal(payload.summary.total, 3);
+      assert.equal(payload.summary.matched, 2);
+      assert.equal(payload.summary.unmatched, 1);
+      assert.ok(Array.isArray(payload.topLanguages));
+      assert.ok(Array.isArray(payload.recent));
+      const resolved = getPluginObservability({ source: 'test-node', language: 'javascript' });
+      assert.equal(resolved.summary.total, 1);
+      assert.equal(resolved.summary.matched, 1);
+      clearPluginHistory();
+      const empty = getPluginObservability({ source: 'test-node' });
+      assert.equal(empty.summary.total, 0);
+    });
   });
 });

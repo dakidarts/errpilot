@@ -124,7 +124,12 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     }
 
     // Step 2: Run language plugin for enhanced context
-    const pluginContext = runPlugin(detection.language, redacted);
+    const pluginContext = runPlugin(detection.language, redacted, {
+      command: 'analyze',
+      mode: 'analyze',
+      source: options.pluginSource || 'cli-node',
+      record: true,
+    });
     const templateContext = loadPromptTemplates(redacted, options.extraContext || '', options);
     const skillsContext = buildSkillsContext({
       workspaceRoot: process.cwd(),
@@ -482,7 +487,12 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       }
     }
 
-    const pluginContext = runPlugin(detection.language, redacted);
+    const pluginContext = runPlugin(detection.language, redacted, {
+      command: 'fix',
+      mode: 'fix',
+      source: options.pluginSource || 'cli-node',
+      record: true,
+    });
     const templateContext = loadPromptTemplates(redacted, options.extraContext || '', options);
     const skillsContext = buildSkillsContext({
       workspaceRoot: process.cwd(),

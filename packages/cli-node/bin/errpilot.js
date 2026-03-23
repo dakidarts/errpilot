@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import chalk from 'chalk';
 import { analyzeErrorDetailed, analyzeFixDetailed } from '../src/engine.js';
 import { getConfig, setConfig, getAllConfig, resolveProviderConfig } from '../src/config.js';
-import { listPlugins } from '../src/plugins/index.js';
+import { listPlugins, getPluginObservability, clearPluginHistory } from '../src/plugins/index.js';
 import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes, getThemePalette } from '../src/formatter.js';
 import { isOllamaAvailable } from '../src/providers/ollama.js';
 import { clearCache, getCacheObservability, clearCacheHistory } from '../src/cache.js';
@@ -257,6 +257,10 @@ const CURATED_HELP_DESCRIPTIONS = {
   'redact-observability/recent': 'Show recent redaction operations',
   'redact-observability/clear': 'Clear redaction observability history',
   providers: 'List and inspect supported providers',
+  'plugins-observability': 'Inspect and manage plugin runtime observability history',
+  'plugins-observability/summary': 'Show plugin match/return/success rollup',
+  'plugins-observability/recent': 'Show recent plugin runtime operations',
+  'plugins-observability/clear': 'Clear plugin runtime observability history',
   'providers/doctor': 'Run provider connectivity and model checks',
   diagnose: 'Run a quick environment and provider diagnostic',
   themes: 'Manage color themes',
@@ -3993,6 +3997,141 @@ program
     }
     console.log('');
     console.log(chalk.dim('  Want to add a plugin? Contribute at https://github.com/dakidarts/errpilot'));
+    console.log('');
+  });
+
+program
+  .command('plugins-observability')
+  .description('Inspect and manage plugin runtime observability history')
+  .option('--section <section>', 'Section: all, summary, commands, modes, sources, languages, plugins, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--command <name>', 'Filter by command (exact)')
+  .option('--mode <mode>', 'Filter by mode (exact)')
+  .option('--source <name>', 'Filter by source (exact)')
+  .option('--language <name>', 'Filter by resolved language (exact)')
+  .option('--plugin <id>', 'Filter by plugin id (exact)')
+  .option('--matched <state>', 'Filter by plugin match (true|false)')
+  .option('--returned <state>', 'Filter by plugin returned context (true|false)')
+  .option('--success <state>', 'Filter by success (true|false)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear plugin observability history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearPluginHistory();
+    }
+    const payload = getPluginObservability({
+      top: topN,
+      recent: recentN,
+      command: options.command || '',
+      mode: options.mode || '',
+      source: options.source || '',
+      language: options.language || '',
+      pluginId: options.plugin || '',
+      matched: options.matched || '',
+      returned: options.returned || '',
+      success: options.success || '',
+    });
+
+    if (jsonOut) {
+      if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      else if (section === 'commands') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byCommand: payload.byCommand, topCommands: payload.topCommands, filters: payload.filters }, null, 2));
+      else if (section === 'modes') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byMode: payload.byMode, filters: payload.filters }, null, 2));
+      else if (section === 'sources') console.log(JSON.stringify({ generatedAt: payload.generatedAt, bySource: payload.bySource, topSources: payload.topSources, filters: payload.filters }, null, 2));
+      else if (section === 'languages') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byLanguage: payload.byLanguage, topLanguages: payload.topLanguages, filters: payload.filters }, null, 2));
+      else if (section === 'plugins') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byPlugin: payload.byPlugin, topPlugins: payload.topPlugins, filters: payload.filters }, null, 2));
+      else if (section === 'recent') console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      else if (section === 'top') console.log(JSON.stringify({ generatedAt: payload.generatedAt, topCommands: payload.topCommands, topLanguages: payload.topLanguages, topPlugins: payload.topPlugins, topSources: payload.topSources, filters: payload.filters }, null, 2));
+      else console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+
+    const summary = payload.summary || {};
+    console.log('');
+    console.log(chalk.bold.white('  🧩 Plugin Observability'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: plugin observability history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(40)));
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Runs: ${summary.total || 0} • matched ${summary.matched || 0} • unmatched ${summary.unmatched || 0} • match ${Math.round((Number(summary.matchRate) || 0) * 100)}%`);
+      console.log(`  Returned: ${summary.returned || 0} • empty ${summary.empty || 0} • returned ${Math.round((Number(summary.returnRate) || 0) * 100)}%`);
+      console.log(`  Success: ${summary.success || 0} • failed ${summary.failed || 0} • success ${Math.round((Number(summary.successRate) || 0) * 100)}%`);
+      console.log(`  Avg duration: ${summary.avgDurationMs || 0}ms • avg input: ${summary.avgInputChars || 0} • avg output: ${summary.avgOutputChars || 0}`);
+      console.log(`  Commands: ${summary.commands || 0} • Modes: ${summary.modes || 0} • Sources: ${summary.sources || 0} • Languages: ${summary.languages || 0} • Plugins: ${summary.plugins || 0}`);
+      if (summary.lastSeen) console.log(`  Last seen: ${summary.lastSeen}`);
+    }
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Plugins'));
+      if (!(payload.topPlugins || []).length) console.log('  - none');
+      (payload.topPlugins || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name || 'none'} • total ${item.total || 0} • return ${Math.round((Number(item.returnRate) || 0) * 100)}%`);
+      });
+      console.log(chalk.bold('\n  Top Languages'));
+      if (!(payload.topLanguages || []).length) console.log('  - none');
+      (payload.topLanguages || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name || 'unknown'} • total ${item.total || 0} • match ${Math.round((Number(item.matchRate) || 0) * 100)}%`);
+      });
+      console.log(chalk.bold('\n  Top Commands'));
+      if (!(payload.topCommands || []).length) console.log('  - none');
+      (payload.topCommands || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name || 'analyze'} • total ${item.total || 0} • return ${Math.round((Number(item.returnRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'commands') {
+      console.log(chalk.bold('\n  Command Breakdown'));
+      const rows = Object.entries(payload.byCommand || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • matched ${item.matched || 0} • returned ${item.returned || 0} • success ${item.success || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'modes') {
+      console.log(chalk.bold('\n  Mode Breakdown'));
+      const rows = Object.entries(payload.byMode || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • matched ${item.matched || 0} • returned ${item.returned || 0} • success ${item.success || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'sources') {
+      console.log(chalk.bold('\n  Source Breakdown'));
+      const rows = Object.entries(payload.bySource || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • matched ${item.matched || 0} • returned ${item.returned || 0} • avg duration ${item.avgDurationMs || 0}ms`);
+      });
+    }
+    if (section === 'all' || section === 'languages') {
+      console.log(chalk.bold('\n  Language Breakdown'));
+      const rows = Object.entries(payload.byLanguage || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • matched ${item.matched || 0} • returned ${item.returned || 0} • success ${item.success || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'plugins') {
+      console.log(chalk.bold('\n  Plugin Breakdown'));
+      const rows = Object.entries(payload.byPlugin || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name || 'none'}: total ${item.total || 0} • matched ${item.matched || 0} • returned ${item.returned || 0} • success ${item.success || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Runs'));
+      if (!(payload.recent || []).length) console.log('  - none');
+      (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+        const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+        const plugin = event.pluginId || 'none';
+        console.log(`  ${idx + 1}. ${event.command || 'analyze'}/${event.mode || 'analyze'} ${event.source || 'cli-node'} • ${event.resolvedLanguage || 'unknown'} • ${plugin} • matched ${event.matched ? 'yes' : 'no'} • returned ${event.returned ? 'yes' : 'no'} • ${event.success ? 'ok' : 'fail'} @ ${ts}`);
+      });
+    }
     console.log('');
   });
 

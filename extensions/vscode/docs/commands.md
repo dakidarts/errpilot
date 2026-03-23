@@ -362,6 +362,30 @@ Runs the quickstart tutorial.
 
 ## Utility Commands
 
+### `ErrPilot: Plugin Snapshot`
+
+**Command ID:** `errpilot.pluginsSnapshot`
+
+Renders plugin observability snapshot (summary + top/recent breakdowns) directly in the diagnostics panel.
+
+**Usage:**
+1. Run the command from the Command Palette, or click `Plugin Snapshot` in Diagnostics
+2. Review plugin match/return/success metrics by source/language/plugin
+
+---
+
+### `ErrPilot: Clear Plugin History`
+
+**Command ID:** `errpilot.pluginsClear`
+
+Clears plugin observability history and posts a fresh empty snapshot.
+
+**Usage:**
+1. Run the command from the Command Palette, or click `Clear Plugins` in Diagnostics
+2. Confirm the status line updates to `Plugins: no history yet.`
+
+---
+
 ### Workspace Trust
 
 **Command ID:** `workbench.trust.manage`

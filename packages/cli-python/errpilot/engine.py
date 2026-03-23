@@ -220,7 +220,14 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         detection["language"] = str(syntax_diagnostics.get("language") or "unknown")
         detection["confidence"] = max(float(detection.get("confidence") or 0.0), 0.72)
     syntax_context = build_syntax_diagnostics_context(syntax_diagnostics)
-    plugin_context = run_plugin(detection["language"], redacted)
+    plugin_context = run_plugin(
+        detection["language"],
+        redacted,
+        command="analyze",
+        mode="analyze",
+        source=str(options.get("plugin_source") or "cli-python"),
+        record=True,
+    )
     template_context = load_prompt_templates(redacted, options.get("extra_context") or "", options.get("prompt_name"))
     skills_context = build_skills_context(
         workspace_root=os.getcwd(),
@@ -509,7 +516,14 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         detection["language"] = str(syntax_diagnostics.get("language") or "unknown")
         detection["confidence"] = max(float(detection.get("confidence") or 0.0), 0.72)
     syntax_context = build_syntax_diagnostics_context(syntax_diagnostics)
-    plugin_context = run_plugin(detection["language"], redacted)
+    plugin_context = run_plugin(
+        detection["language"],
+        redacted,
+        command="fix",
+        mode="fix",
+        source=str(options.get("plugin_source") or "cli-python"),
+        record=True,
+    )
     template_context = load_prompt_templates(redacted, options.get("extra_context") or "", options.get("prompt_name"))
     skills_context = build_skills_context(
         workspace_root=os.getcwd(),
