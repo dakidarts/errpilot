@@ -455,7 +455,7 @@ body {
 }
 
 .card.pulse {
-  border-color: var(--ep-focus);
+  border-color: var(--ep-border);
 }
 
 .card-title {

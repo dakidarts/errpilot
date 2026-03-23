@@ -64,7 +64,16 @@ from .providers import (
 )
 from .batch import extract_batch_from_inputs, get_batch_observability, clear_batch_history
 from .plugins import list_plugins, get_plugin_observability, clear_plugin_history
-from .prompt import list_prompt_template_meta, get_prompt_template, get_prompts_dir, get_prompt_cache_info, clear_prompt_cache_file, rebuild_prompt_cache
+from .prompt import (
+    list_prompt_template_meta,
+    get_prompt_template,
+    get_prompts_dir,
+    get_prompt_cache_info,
+    clear_prompt_cache_file,
+    rebuild_prompt_cache,
+    detect_prompt_sources,
+    get_prompt_stats,
+)
 from .rollback import (
     extract_diff_paths,
     capture_snapshot,
@@ -268,6 +277,10 @@ def render_root_help() -> None:
     option_table.add_row("--quickstart", "Run self-diagnostic and sample analysis")
     option_table.add_row("--context <path...>", "Extra file(s) or project root for context")
     option_table.add_row("--prompt <name>", "Force a prompt template name")
+    option_table.add_row("--prompt-top-k <n>", "Number of runtime prompt templates to include")
+    option_table.add_row("--prompt-max-chars <n>", "Maximum runtime prompt context characters")
+    option_table.add_row("--prompt-env <auto|dev|prod>", "Prompt environment mode (auto infers runtime context)")
+    option_table.add_row("--prompt-custom-paths <path...>", "Additional prompt template paths")
     option_table.add_row("--mcp/--no-mcp", "Enable or disable MCP runtime context")
     option_table.add_row("--mcp-timeout-ms <ms>", "MCP call timeout in milliseconds")
     option_table.add_row("--mcp-max-context-chars <n>", "Maximum MCP context characters")
@@ -429,6 +442,8 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "prompts/show": "Show a prompt template with metadata and content",
     "prompts/search": "Search prompt templates by text query",
     "prompts/tags": "List prompt tags and counts",
+    "prompts/sources": "List detected prompt sources and template coverage",
+    "prompts/stats": "Show prompt runtime statistics across detected sources",
     "prompts/cache": "Manage prompt index cache",
     "prompts/cache/inspect": "Show prompt cache metadata",
     "prompts/cache/rebuild": "Rebuild prompt cache index",
@@ -471,6 +486,10 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "no_calibrate_confidence": "Disable historical confidence calibration",
     "context": "Extra file(s) or project root for context",
     "prompt": "Force a prompt template name",
+    "prompt_top_k": "Number of runtime prompt templates to include",
+    "prompt_max_chars": "Maximum runtime prompt context characters",
+    "prompt_env": "Prompt environment mode (auto|dev|prod)",
+    "prompt_custom_paths": "Additional prompt template directories/files",
     "log": "Error log file path",
     "log_file": "Error log file path",
     "incident_id": "Runtime incident/event id from pilot store",
@@ -1520,6 +1539,10 @@ def analyze(
     telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    prompt_top_k: int = typer.Option(4, "--prompt-top-k"),
+    prompt_max_chars: int = typer.Option(2800, "--prompt-max-chars"),
+    prompt_env: str = typer.Option("auto", "--prompt-env"),
+    prompt_custom_paths: Optional[list[str]] = typer.Option(None, "--prompt-custom-paths"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
     mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
@@ -1586,6 +1609,10 @@ def analyze(
             "retries": retries,
             "retry_backoff": retry_backoff,
             "prompt_name": prompt,
+            "prompt_top_k": prompt_top_k,
+            "prompt_max_chars": prompt_max_chars,
+            "prompt_env": prompt_env,
+            "prompt_custom_paths": prompt_custom_paths,
             "mcp": mcp,
             "mcp_timeout_ms": mcp_timeout_ms,
             "mcp_max_context_chars": mcp_max_context_chars,
@@ -2179,6 +2206,10 @@ def fix(
     telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    prompt_top_k: int = typer.Option(4, "--prompt-top-k"),
+    prompt_max_chars: int = typer.Option(2800, "--prompt-max-chars"),
+    prompt_env: str = typer.Option("auto", "--prompt-env"),
+    prompt_custom_paths: Optional[list[str]] = typer.Option(None, "--prompt-custom-paths"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
     mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
@@ -2415,6 +2446,10 @@ def fix(
                 "retries": retries,
                 "retry_backoff": retry_backoff,
                 "prompt_name": prompt,
+                "prompt_top_k": prompt_top_k,
+                "prompt_max_chars": prompt_max_chars,
+                "prompt_env": prompt_env,
+                "prompt_custom_paths": prompt_custom_paths,
                 "mcp": mcp,
                 "mcp_timeout_ms": mcp_timeout_ms,
                 "mcp_max_context_chars": mcp_max_context_chars,
@@ -2622,6 +2657,10 @@ def fix_pwd(
     telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    prompt_top_k: int = typer.Option(4, "--prompt-top-k"),
+    prompt_max_chars: int = typer.Option(2800, "--prompt-max-chars"),
+    prompt_env: str = typer.Option("auto", "--prompt-env"),
+    prompt_custom_paths: Optional[list[str]] = typer.Option(None, "--prompt-custom-paths"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
     mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
@@ -2690,6 +2729,10 @@ def fix_pwd(
             "retry_backoff": retry_backoff,
             "language_hint": detection if detection.get("language") != "unknown" else None,
             "prompt_name": prompt,
+            "prompt_top_k": prompt_top_k,
+            "prompt_max_chars": prompt_max_chars,
+            "prompt_env": prompt_env,
+            "prompt_custom_paths": prompt_custom_paths,
             "mcp": mcp,
             "mcp_timeout_ms": mcp_timeout_ms,
             "mcp_max_context_chars": mcp_max_context_chars,
@@ -2788,6 +2831,10 @@ def fix_project(
     telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    prompt_top_k: int = typer.Option(4, "--prompt-top-k"),
+    prompt_max_chars: int = typer.Option(2800, "--prompt-max-chars"),
+    prompt_env: str = typer.Option("auto", "--prompt-env"),
+    prompt_custom_paths: Optional[list[str]] = typer.Option(None, "--prompt-custom-paths"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
     mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
@@ -2856,6 +2903,10 @@ def fix_project(
             "retry_backoff": retry_backoff,
             "language_hint": detection if detection.get("language") != "unknown" else None,
             "prompt_name": prompt,
+            "prompt_top_k": prompt_top_k,
+            "prompt_max_chars": prompt_max_chars,
+            "prompt_env": prompt_env,
+            "prompt_custom_paths": prompt_custom_paths,
             "mcp": mcp,
             "mcp_timeout_ms": mcp_timeout_ms,
             "mcp_max_context_chars": mcp_max_context_chars,
@@ -3017,6 +3068,10 @@ def run(
     telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    prompt_top_k: int = typer.Option(4, "--prompt-top-k"),
+    prompt_max_chars: int = typer.Option(2800, "--prompt-max-chars"),
+    prompt_env: str = typer.Option("auto", "--prompt-env"),
+    prompt_custom_paths: Optional[list[str]] = typer.Option(None, "--prompt-custom-paths"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
     mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
@@ -3084,6 +3139,10 @@ def run(
             "retries": retries,
             "retry_backoff": retry_backoff,
             "prompt_name": prompt,
+            "prompt_top_k": prompt_top_k,
+            "prompt_max_chars": prompt_max_chars,
+            "prompt_env": prompt_env,
+            "prompt_custom_paths": prompt_custom_paths,
             "mcp": mcp,
             "mcp_timeout_ms": mcp_timeout_ms,
             "mcp_max_context_chars": mcp_max_context_chars,
@@ -4444,6 +4503,52 @@ def prompts_tags(
         typer.echo(f"- {tag} ({count})")
 
 
+@prompts_app.command("sources")
+def prompts_sources(
+    custom_paths: Optional[list[str]] = typer.Option(None, "--custom-paths"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    sources = detect_prompt_sources(str(Path.cwd()), custom_paths)
+    if json_out:
+        typer.echo(json.dumps({"sources": sources}, indent=2))
+        return
+    typer.echo("\n🧭 Prompt Sources")
+    for source in sources:
+        exists = "yes" if source.get("exists") else "no"
+        typer.echo(f"- {source.get('platform')} [{source.get('id')}]")
+        typer.echo(f"  path: {source.get('path')}")
+        typer.echo(
+            f"  kind: {source.get('kind')} • exists: {exists} • templates: {int(source.get('templateCount') or 0)}"
+        )
+
+
+@prompts_app.command("stats")
+def prompts_stats(
+    custom_paths: Optional[list[str]] = typer.Option(None, "--custom-paths"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    stats = get_prompt_stats(str(Path.cwd()), custom_paths)
+    if json_out:
+        typer.echo(json.dumps(stats, indent=2))
+        return
+    typer.echo("\n📊 Prompt Runtime Stats")
+    typer.echo(f"Total templates: {int(stats.get('total') or 0)}")
+    by_environment = stats.get("byEnvironment") or {}
+    typer.echo(
+        f"Environment: dev {int(by_environment.get('dev') or 0)} • prod {int(by_environment.get('prod') or 0)} • auto {int(by_environment.get('auto') or 0)}"
+    )
+    by_mode = stats.get("byMode") or {}
+    typer.echo(
+        f"Modes: analyze {int(by_mode.get('analyze') or 0)} • fix {int(by_mode.get('fix') or 0)} • any {int(by_mode.get('any') or 0)}"
+    )
+    typer.echo("\nTop Sources")
+    for idx, item in enumerate(stats.get("sourceBreakdown") or [], start=1):
+        typer.echo(f"{idx}. {item.get('source')} • {int(item.get('count') or 0)}")
+    typer.echo("\nTop Tags")
+    for idx, item in enumerate(stats.get("topTags") or [], start=1):
+        typer.echo(f"{idx}. {item.get('tag')} • {int(item.get('count') or 0)}")
+
+
 @prompts_cache_app.command("inspect")
 def prompts_cache_inspect(
     json_out: bool = typer.Option(False, "--json"),
@@ -4546,6 +4651,10 @@ def batch(
     retries: Optional[int] = typer.Option(None, "--retries"),
     retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    prompt_top_k: int = typer.Option(4, "--prompt-top-k"),
+    prompt_max_chars: int = typer.Option(2800, "--prompt-max-chars"),
+    prompt_env: str = typer.Option("auto", "--prompt-env"),
+    prompt_custom_paths: Optional[list[str]] = typer.Option(None, "--prompt-custom-paths"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -4622,6 +4731,10 @@ def batch(
                 "retries": retries,
                 "retry_backoff": retry_backoff,
                 "prompt_name": prompt,
+                "prompt_top_k": prompt_top_k,
+                "prompt_max_chars": prompt_max_chars,
+                "prompt_env": prompt_env,
+                "prompt_custom_paths": prompt_custom_paths,
                 "extra_context": security_note if security_note else None,
             })
             sections = parse_structured_response(result.get("raw") or "")
@@ -7634,6 +7747,10 @@ def main(
     dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--cache/--no-cache"),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    rag: bool = typer.Option(False, "--rag/--no-rag"),
+    rag_top_k: int = typer.Option(4, "--rag-top-k"),
+    rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
+    rag_env: str = typer.Option("auto", "--rag-env"),
     mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
     mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
     mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
@@ -7643,12 +7760,24 @@ def main(
     multi_agent: bool = typer.Option(False, "--multi-agent"),
     triage_env: str = typer.Option("auto", "--triage-env"),
     triage_profile: str = typer.Option("auto", "--triage-profile"),
+    telemetry: Optional[bool] = typer.Option(None, "--telemetry/--no-telemetry"),
+    telemetry_endpoint: Optional[str] = typer.Option(None, "--telemetry-endpoint"),
+    telemetry_env: str = typer.Option("auto", "--telemetry-env"),
+    telemetry_timeout_ms: int = typer.Option(2000, "--telemetry-timeout-ms"),
+    telemetry_sample_rate: float = typer.Option(1.0, "--telemetry-sample-rate"),
+    telemetry_max_payload_bytes: int = typer.Option(24000, "--telemetry-max-payload-bytes"),
     no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     memory: bool = typer.Option(True, "--memory/--no-memory"),
     memory_top_k: int = typer.Option(5, "--memory-top-k"),
     memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
     memory_env: str = typer.Option("auto", "--memory-env"),
+    skills: bool = typer.Option(True, "--skills/--no-skills"),
+    skills_env: str = typer.Option("auto", "--skills-env"),
     prompt: Optional[str] = typer.Option(None, "--prompt"),
+    prompt_top_k: int = typer.Option(4, "--prompt-top-k"),
+    prompt_max_chars: int = typer.Option(2800, "--prompt-max-chars"),
+    prompt_env: str = typer.Option("auto", "--prompt-env"),
+    prompt_custom_paths: Optional[list[str]] = typer.Option(None, "--prompt-custom-paths"),
     redact: bool = typer.Option(True, "--redact/--no-redact"),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
@@ -7684,6 +7813,10 @@ def main(
                 dry_run=dry_run,
                 cache=cache,
                 cache_ttl=cache_ttl,
+                rag=rag,
+                rag_top_k=rag_top_k,
+                rag_max_chars=rag_max_chars,
+                rag_env=rag_env,
                 mcp=mcp,
                 mcp_timeout_ms=mcp_timeout_ms,
                 mcp_max_context_chars=mcp_max_context_chars,
@@ -7704,7 +7837,13 @@ def main(
                 memory_top_k=memory_top_k,
                 memory_max_chars=memory_max_chars,
                 memory_env=memory_env,
+                skills=skills,
+                skills_env=skills_env,
                 prompt=prompt,
+                prompt_top_k=prompt_top_k,
+                prompt_max_chars=prompt_max_chars,
+                prompt_env=prompt_env,
+                prompt_custom_paths=prompt_custom_paths,
                 redact=redact,
                 redact_emails=redact_emails,
                 no_color=no_color,

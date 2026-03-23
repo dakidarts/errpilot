@@ -3808,6 +3808,11 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
             ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
             : [];
         }
+        if (message.key === 'promptCustomPaths') {
+          value = typeof message.value === 'string'
+            ? message.value.split(',').map((part: string) => part.trim()).filter(Boolean)
+            : [];
+        }
         void cfg.update(message.key, value, vscode.ConfigurationTarget.Global);
       }
       if (message?.type === 'settings:request') {
@@ -3878,6 +3883,10 @@ function getSettingsSnapshot() {
     model: cfg.get('model', ''),
     apiKey: cfg.get('apiKey', ''),
     prompt: cfg.get('prompt', ''),
+    promptTopK: cfg.get('promptTopK', 4),
+    promptMaxChars: cfg.get('promptMaxChars', 2800),
+    promptEnvironment: cfg.get('promptEnvironment', 'auto'),
+    promptCustomPaths: (cfg.get<string[]>('promptCustomPaths', []) || []).join(', '),
     baseUrl: cfg.get('baseUrl', ''),
     mcpEnabled: cfg.get('mcpEnabled', false),
     mcpServerConfigs: JSON.stringify(cfg.get('mcpServerConfigs', [])),
@@ -4474,6 +4483,10 @@ const SETTINGS_KEYS = [
   'model',
   'apiKey',
   'prompt',
+  'promptTopK',
+  'promptMaxChars',
+  'promptEnvironment',
+  'promptCustomPaths',
   'baseUrl',
   'cache',
   'cacheTtlHours',
@@ -5088,6 +5101,10 @@ function buildEngineOptions() {
     model: cfg.get<string>('model'),
     apiKey: cfg.get<string>('apiKey'),
     prompt: cfg.get<string>('prompt'),
+    promptTopK: cfg.get<number>('promptTopK'),
+    promptMaxChars: cfg.get<number>('promptMaxChars'),
+    promptEnv: cfg.get<string>('promptEnvironment'),
+    promptCustomPaths: cfg.get<string[]>('promptCustomPaths'),
     baseUrl: cfg.get<string>('baseUrl'),
     mcpEnabled: cfg.get<boolean>('mcpEnabled'),
     mcpServers: cfg.get<any[]>('mcpServerConfigs'),

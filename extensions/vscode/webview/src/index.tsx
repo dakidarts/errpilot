@@ -623,6 +623,21 @@ const updateSetting = (key: string, value: any) => {
             <div className="card-title">Intelligence</div>
             <div className="card-desc">MCP tools, multi-agent triage, RAG citations, self-heal, and skills discovery.</div>
             <div className="settings-grid">
+              {renderInput('promptTopK', 'Prompt Top K', state.settings, updateSetting, 'number', 'Number of runtime prompt templates to include.')}
+              {renderInput('promptMaxChars', 'Prompt Max Chars', state.settings, updateSetting, 'number', 'Maximum prompt runtime context characters per run.')}
+              <label className="setting">
+                <span className="setting-label">Prompt Environment</span>
+                <select
+                  className="input"
+                  value={String(state.settings?.promptEnvironment || 'auto')}
+                  onChange={(event) => updateSetting('promptEnvironment', event.target.value)}
+                >
+                  <option value="auto">auto</option>
+                  <option value="dev">dev</option>
+                  <option value="prod">prod</option>
+                </select>
+              </label>
+              {renderInput('promptCustomPaths', 'Prompt Custom Paths (CSV)', state.settings, updateSetting, 'text', 'Comma-separated directories/files for prompt template discovery.')}
               {renderToggle('mcpEnabled', 'MCP Enabled', state.settings, updateSetting, 'Use configured MCP servers for context/tool calls.')}
               {renderInput('mcpServerConfigs', 'MCP Server Configs (JSON)', state.settings, updateSetting, 'text', 'JSON array: [{\"name\":\"filesystem\",\"command\":\"npx\",\"args\":[\"-y\",\"@modelcontextprotocol/server-filesystem\"]}]')}
               {renderInput('mcpTimeoutMs', 'MCP Timeout (ms)', state.settings, updateSetting, 'number', 'MCP call timeout in milliseconds.')}

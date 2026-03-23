@@ -350,6 +350,23 @@ const CONFIG_SCHEMA = {
       type: 'number',
       default: 1200,
     },
+    promptTopK: {
+      type: 'number',
+      default: 4,
+    },
+    promptMaxChars: {
+      type: 'number',
+      default: 2800,
+    },
+    promptEnvironment: {
+      type: 'string',
+      default: 'auto',
+      enum: ['auto', 'dev', 'prod'],
+    },
+    promptCustomPaths: {
+      type: 'array',
+      default: [],
+    },
     selfHealMaxAttempts: {
       type: 'number',
       default: 3,

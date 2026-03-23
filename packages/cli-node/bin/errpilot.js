@@ -37,7 +37,7 @@ import {
   getContextObservability,
   clearContextHistory,
 } from '../src/context.js';
-import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir, getPromptCacheInfo, clearPromptCacheFile, rebuildPromptCache } from '../src/prompts.js';
+import { listPromptTemplateMeta, getPromptTemplate, getPromptsDir, getPromptCacheInfo, clearPromptCacheFile, rebuildPromptCache, detectPromptSources, getPromptStats } from '../src/prompts.js';
 import {
   getTouchedDiffPaths,
   captureRollbackSnapshot,
@@ -244,6 +244,8 @@ const CURATED_HELP_DESCRIPTIONS = {
   'prompts/show': 'Show a prompt template (metadata + content)',
   'prompts/search': 'Search prompt templates by name, title, tags, or summary',
   'prompts/tags': 'List prompt tags and counts',
+  'prompts/sources': 'List detected prompt template sources and template coverage',
+  'prompts/stats': 'Show prompt runtime statistics across detected sources',
   'prompts/cache': 'Manage the prompt index cache',
   'prompts/cache/inspect': 'Show prompt cache metadata',
   'prompts/cache/rebuild': 'Rebuild prompt cache index',
@@ -381,6 +383,10 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['--quickstart', 'Run self-diagnostic and sample analysis'],
     ['--context <path...>', 'Extra file(s) or project root for context'],
     ['--prompt <name>', 'Force a prompt template name'],
+    ['--prompt-top-k <n>', 'Number of runtime prompt templates to include'],
+    ['--prompt-max-chars <n>', 'Maximum runtime prompt context characters'],
+    ['--prompt-env <env>', 'Prompt environment: auto, dev, or prod'],
+    ['--prompt-custom-paths <path...>', 'Additional prompt template directories/files'],
     ['--mcp', 'Enable MCP tool calling for extra context'],
     ['--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds'],
     ['--mcp-max-context-chars <n>', 'Maximum MCP context characters'],
@@ -1600,6 +1606,10 @@ program
   .option('--quickstart', 'Run self-diagnostic and sample analysis')
   .option('--context <path...>', 'Extra file(s) or project root for context')
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--prompt-top-k <n>', 'Number of runtime prompt templates to include', parseInt)
+  .option('--prompt-max-chars <n>', 'Maximum runtime prompt context characters', parseInt)
+  .option('--prompt-env <env>', 'Prompt environment: auto, dev, or prod')
+  .option('--prompt-custom-paths <path...>', 'Additional prompt template directories/files')
   .option('--mcp', 'Enable MCP tool calling for extra context')
   .option('--no-mcp', 'Disable MCP tool calling for extra context')
   .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
@@ -1833,6 +1843,10 @@ const fixCmd = program
   .option('--max-lines-per-block <n>', 'Max lines per error block', parseInt)
   .option('--context-lines <n>', 'Context lines around the error line', parseInt)
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--prompt-top-k <n>', 'Number of runtime prompt templates to include', parseInt)
+  .option('--prompt-max-chars <n>', 'Maximum runtime prompt context characters', parseInt)
+  .option('--prompt-env <env>', 'Prompt environment: auto, dev, or prod')
+  .option('--prompt-custom-paths <path...>', 'Additional prompt template directories/files')
   .option('--mcp', 'Enable MCP tool calling for extra context')
   .option('--no-mcp', 'Disable MCP tool calling for extra context')
   .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
@@ -2375,6 +2389,10 @@ fixCmd
   .option('--max-file-bytes <bytes>', 'Max file size for full context', parseInt)
   .option('--context-lines <n>', 'Context lines when snippetting', parseInt)
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--prompt-top-k <n>', 'Number of runtime prompt templates to include', parseInt)
+  .option('--prompt-max-chars <n>', 'Maximum runtime prompt context characters', parseInt)
+  .option('--prompt-env <env>', 'Prompt environment: auto, dev, or prod')
+  .option('--prompt-custom-paths <path...>', 'Additional prompt template directories/files')
   .option('--mcp', 'Enable MCP tool calling for extra context')
   .option('--no-mcp', 'Disable MCP tool calling for extra context')
   .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
@@ -2622,6 +2640,11 @@ program
   .option('--model <model>', 'LLM model')
   .option('--api-key <key>', 'Override API key')
   .option('--base-url <url>', 'Override API base URL')
+  .option('--prompt <name>', 'Force a prompt template name')
+  .option('--prompt-top-k <n>', 'Number of runtime prompt templates to include', parseInt)
+  .option('--prompt-max-chars <n>', 'Maximum runtime prompt context characters', parseInt)
+  .option('--prompt-env <env>', 'Prompt environment: auto, dev, or prod')
+  .option('--prompt-custom-paths <path...>', 'Additional prompt template directories/files')
   .option('--mcp', 'Enable MCP tool context')
   .option('--no-mcp', 'Disable MCP tool context')
   .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
@@ -2660,6 +2683,11 @@ program
     if (options.model) args.push('--model', String(options.model));
     if (options.apiKey) args.push('--api-key', String(options.apiKey));
     if (options.baseUrl) args.push('--base-url', String(options.baseUrl));
+    if (options.prompt) args.push('--prompt', String(options.prompt));
+    if (Number.isFinite(options.promptTopK)) args.push('--prompt-top-k', String(options.promptTopK));
+    if (Number.isFinite(options.promptMaxChars)) args.push('--prompt-max-chars', String(options.promptMaxChars));
+    if (options.promptEnv) args.push('--prompt-env', String(options.promptEnv));
+    if (Array.isArray(options.promptCustomPaths) && options.promptCustomPaths.length > 0) args.push('--prompt-custom-paths', ...options.promptCustomPaths.map((entry) => String(entry)));
     if (options.mcp === true) args.push('--mcp');
     if (options.mcp === false) args.push('--no-mcp');
     if (Number.isFinite(options.mcpTimeoutMs)) args.push('--mcp-timeout-ms', String(options.mcpTimeoutMs));
@@ -3792,6 +3820,10 @@ program
   .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--context <path...>', 'Extra file(s) or project root for context')
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--prompt-top-k <n>', 'Number of runtime prompt templates to include', parseInt)
+  .option('--prompt-max-chars <n>', 'Maximum runtime prompt context characters', parseInt)
+  .option('--prompt-env <env>', 'Prompt environment: auto, dev, or prod')
+  .option('--prompt-custom-paths <path...>', 'Additional prompt template directories/files')
   .option('--mcp', 'Enable MCP tool calling for extra context')
   .option('--no-mcp', 'Disable MCP tool calling for extra context')
   .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
@@ -4761,6 +4793,68 @@ promptsCmd
         console.log(`  ${chalk.green('●')} ${chalk.bold(tag)} ${chalk.dim(`(${count})`)}`);
       });
     }
+    console.log('');
+  });
+
+promptsCmd
+  .command('sources')
+  .description('List detected prompt template sources and template coverage')
+  .option('--custom-paths <path...>', 'Additional prompt template directories/files')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const sources = detectPromptSources({
+      rootDir: process.cwd(),
+      customPaths: options.customPaths,
+    });
+    if (options.json) {
+      console.log(JSON.stringify(sources, null, 2));
+      return;
+    }
+    console.log('');
+    console.log(chalk.bold.white('  🧭 Prompt Sources'));
+    console.log(chalk.dim('  ─'.repeat(24)));
+    for (const source of sources) {
+      const exists = source.exists ? chalk.green('yes') : chalk.dim('no');
+      const count = Number(source.templateCount || 0);
+      console.log(`  ${chalk.bold(source.platform || source.id)} ${chalk.dim(`[${source.id}]`)}`);
+      console.log(`    path: ${source.path}`);
+      console.log(`    kind: ${source.kind} • exists: ${exists} • templates: ${count}`);
+    }
+    console.log('');
+  });
+
+promptsCmd
+  .command('stats')
+  .description('Show prompt runtime statistics across detected sources')
+  .option('--custom-paths <path...>', 'Additional prompt template directories/files')
+  .option('--json', 'Output JSON')
+  .action((options) => {
+    const stats = getPromptStats({
+      rootDir: process.cwd(),
+      customPaths: options.customPaths,
+    });
+    if (options.json) {
+      console.log(JSON.stringify(stats, null, 2));
+      return;
+    }
+    console.log('');
+    console.log(chalk.bold.white('  📊 Prompt Runtime Stats'));
+    console.log(chalk.dim('  ─'.repeat(30)));
+    console.log(`  Total templates: ${stats.total || 0}`);
+    const env = stats.byEnvironment || {};
+    console.log(`  Environment: dev ${env.dev || 0} • prod ${env.prod || 0} • auto ${env.auto || 0}`);
+    const modes = stats.byMode || {};
+    console.log(`  Modes: analyze ${modes.analyze || 0} • fix ${modes.fix || 0} • any ${modes.any || 0}`);
+    console.log(chalk.bold('\n  Top Sources'));
+    if (!(stats.sourceBreakdown || []).length) console.log('  - none');
+    (stats.sourceBreakdown || []).forEach((item, idx) => {
+      console.log(`  ${idx + 1}. ${item.source || 'unknown'} • ${item.count || 0}`);
+    });
+    console.log(chalk.bold('\n  Top Tags'));
+    if (!(stats.topTags || []).length) console.log('  - none');
+    (stats.topTags || []).forEach((item, idx) => {
+      console.log(`  ${idx + 1}. ${item.tag || 'untagged'} • ${item.count || 0}`);
+    });
     console.log('');
   });
 
@@ -7447,6 +7541,10 @@ program
   .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)')
   .option('-m, --model <model>', 'LLM model name')
   .option('--prompt <name>', 'Force a prompt template name')
+  .option('--prompt-top-k <n>', 'Number of runtime prompt templates to include', parseInt)
+  .option('--prompt-max-chars <n>', 'Maximum runtime prompt context characters', parseInt)
+  .option('--prompt-env <env>', 'Prompt environment: auto, dev, or prod')
+  .option('--prompt-custom-paths <path...>', 'Additional prompt template directories/files')
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
   .option('--json', 'Output structured JSON')

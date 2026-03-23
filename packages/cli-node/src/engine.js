@@ -7,7 +7,7 @@
 import ora from 'ora';
 import { detectLanguage } from './detector.js';
 import { buildPrompt, buildFixPrompt, PROMPT_VERSION, FIX_PROMPT_VERSION } from './prompt.js';
-import { loadPromptTemplates } from './prompts.js';
+import { buildPromptRuntimeContext } from './prompts.js';
 import { runPlugin } from './plugins/index.js';
 import { queryProvider } from './providers/index.js';
 import { recordProviderMetric, recordCommandMetric } from './metrics.js';
@@ -130,7 +130,16 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       source: options.pluginSource || 'cli-node',
       record: true,
     });
-    const templateContext = loadPromptTemplates(redacted, options.extraContext || '', options);
+    const promptContext = buildPromptRuntimeContext(redacted, {
+      rootDir: process.cwd(),
+      extraText: options.extraContext || '',
+      mode: 'analyze',
+      promptName: options.promptName || options.prompt,
+      topK: Number(options.promptTopK ?? getConfig('promptTopK') ?? 4),
+      maxChars: Number(options.promptMaxChars ?? getConfig('promptMaxChars') ?? 2800),
+      environment: options.promptEnv ?? getConfig('promptEnvironment'),
+      customPaths: options.promptCustomPaths,
+    });
     const skillsContext = buildSkillsContext({
       workspaceRoot: process.cwd(),
       enabled: typeof options.skills === 'boolean' ? options.skills : undefined,
@@ -173,7 +182,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     });
     const combinedContext = [
       pluginContext,
-      templateContext,
+      promptContext.text,
       options.extraContext,
       syntaxContext,
       skillsContext.text,
@@ -367,6 +376,16 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         selected: skillsContext.selectedSkills || [],
         sources: skillsContext.sources || [],
       },
+      prompts: {
+        enabled: promptContext.enabled,
+        mode: promptContext.mode || 'analyze',
+        environment: promptContext.environment || null,
+        requestedEnvironment: promptContext.requestedEnvironment || null,
+        environmentReason: promptContext.environmentReason || null,
+        reason: promptContext.reason || null,
+        selected: promptContext.matches || [],
+        sources: promptContext.sources || [],
+      },
       triage: normalized.stats?.triage ? {
         ...normalized.stats.triage,
         lanes: normalized.stats?.lanes || {},
@@ -493,7 +512,16 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       source: options.pluginSource || 'cli-node',
       record: true,
     });
-    const templateContext = loadPromptTemplates(redacted, options.extraContext || '', options);
+    const promptContext = buildPromptRuntimeContext(redacted, {
+      rootDir: process.cwd(),
+      extraText: options.extraContext || '',
+      mode: 'fix',
+      promptName: options.promptName || options.prompt,
+      topK: Number(options.promptTopK ?? getConfig('promptTopK') ?? 4),
+      maxChars: Number(options.promptMaxChars ?? getConfig('promptMaxChars') ?? 2800),
+      environment: options.promptEnv ?? getConfig('promptEnvironment'),
+      customPaths: options.promptCustomPaths,
+    });
     const skillsContext = buildSkillsContext({
       workspaceRoot: process.cwd(),
       enabled: typeof options.skills === 'boolean' ? options.skills : undefined,
@@ -536,7 +564,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     });
     const combinedContext = [
       pluginContext,
-      templateContext,
+      promptContext.text,
       options.extraContext,
       syntaxContext,
       skillsContext.text,
@@ -721,6 +749,16 @@ export async function analyzeFixDetailed(errorText, options = {}) {
         environmentReason: skillsContext.environmentReason,
         selected: skillsContext.selectedSkills || [],
         sources: skillsContext.sources || [],
+      },
+      prompts: {
+        enabled: promptContext.enabled,
+        mode: promptContext.mode || 'fix',
+        environment: promptContext.environment || null,
+        requestedEnvironment: promptContext.requestedEnvironment || null,
+        environmentReason: promptContext.environmentReason || null,
+        reason: promptContext.reason || null,
+        selected: promptContext.matches || [],
+        sources: promptContext.sources || [],
       },
       triage: normalized.stats?.triage ? {
         ...normalized.stats.triage,

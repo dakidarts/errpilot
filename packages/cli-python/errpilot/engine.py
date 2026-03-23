@@ -10,7 +10,7 @@ from .confidence_calibration import calibrate_confidence
 from .config import get_config
 from .detector import detect_language
 from .formatter import parse_structured_response
-from .prompt import build_prompt, build_fix_prompt, PROMPT_VERSION, FIX_PROMPT_VERSION, load_prompt_templates
+from .prompt import build_prompt, build_fix_prompt, PROMPT_VERSION, FIX_PROMPT_VERSION, build_prompt_runtime_context
 from .plugins import run_plugin
 from .metrics import record_provider_metric, record_command_metric
 from .providers import (
@@ -228,7 +228,17 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         source=str(options.get("plugin_source") or "cli-python"),
         record=True,
     )
-    template_context = load_prompt_templates(redacted, options.get("extra_context") or "", options.get("prompt_name"))
+    prompt_context = build_prompt_runtime_context(
+        redacted,
+        workspace_root=os.getcwd(),
+        extra_text=options.get("extra_context") or "",
+        mode="analyze",
+        prompt_name=options.get("prompt_name") or options.get("prompt"),
+        top_k=options.get("prompt_top_k"),
+        max_chars=options.get("prompt_max_chars"),
+        environment=options.get("prompt_env"),
+        custom_paths=options.get("prompt_custom_paths"),
+    )
     skills_context = build_skills_context(
         workspace_root=os.getcwd(),
         enabled=options.get("skills"),
@@ -273,7 +283,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         max_calls=options.get("mcp_max_calls"),
         servers=options.get("mcp_servers"),
     )
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
+    combined_context = "\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
     prompt = build_prompt(redacted, detection, plugin_context, combined_context)
 
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
@@ -411,6 +421,16 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             "selected": skills_context.get("selected_skills") or [],
             "sources": skills_context.get("sources") or [],
         },
+        "prompts": {
+            "enabled": prompt_context.get("enabled"),
+            "mode": prompt_context.get("mode"),
+            "environment": prompt_context.get("environment"),
+            "requestedEnvironment": prompt_context.get("requested_environment"),
+            "environmentReason": prompt_context.get("environment_reason"),
+            "reason": prompt_context.get("reason"),
+            "selected": prompt_context.get("matches") or [],
+            "sources": prompt_context.get("sources") or [],
+        },
         "triage": {
             **dict(stats.get("triage") or {}),
             "lanes": dict(stats.get("lanes") or {}),
@@ -524,7 +544,17 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         source=str(options.get("plugin_source") or "cli-python"),
         record=True,
     )
-    template_context = load_prompt_templates(redacted, options.get("extra_context") or "", options.get("prompt_name"))
+    prompt_context = build_prompt_runtime_context(
+        redacted,
+        workspace_root=os.getcwd(),
+        extra_text=options.get("extra_context") or "",
+        mode="fix",
+        prompt_name=options.get("prompt_name") or options.get("prompt"),
+        top_k=options.get("prompt_top_k"),
+        max_chars=options.get("prompt_max_chars"),
+        environment=options.get("prompt_env"),
+        custom_paths=options.get("prompt_custom_paths"),
+    )
     skills_context = build_skills_context(
         workspace_root=os.getcwd(),
         enabled=options.get("skills"),
@@ -569,7 +599,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         max_calls=options.get("mcp_max_calls"),
         servers=options.get("mcp_servers"),
     )
-    combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
+    combined_context = "\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
     prompt = build_fix_prompt(redacted, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
 
@@ -702,6 +732,16 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
             "environmentReason": skills_context.get("environment_reason"),
             "selected": skills_context.get("selected_skills") or [],
             "sources": skills_context.get("sources") or [],
+        },
+        "prompts": {
+            "enabled": prompt_context.get("enabled"),
+            "mode": prompt_context.get("mode"),
+            "environment": prompt_context.get("environment"),
+            "requestedEnvironment": prompt_context.get("requested_environment"),
+            "environmentReason": prompt_context.get("environment_reason"),
+            "reason": prompt_context.get("reason"),
+            "selected": prompt_context.get("matches") or [],
+            "sources": prompt_context.get("sources") or [],
         },
         "triage": {
             **dict(stats.get("triage") or {}),

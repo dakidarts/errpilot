@@ -125,6 +125,31 @@
           "default": "",
           "description": "Prompt template name to force-apply (from prompts/)."
         },
+        "errpilot.promptTopK": {
+          "type": "number",
+          "default": 4,
+          "description": "Number of runtime prompt templates to include."
+        },
+        "errpilot.promptMaxChars": {
+          "type": "number",
+          "default": 2800,
+          "description": "Maximum prompt runtime context characters injected per run."
+        },
+        "errpilot.promptEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "description": "Choose prompt environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.promptCustomPaths": {
+          "type": "array",
+          "default": [],
+          "description": "Additional directories/files for prompt template discovery."
+        },
         "errpilot.baseUrl": {
           "type": "string",
           "default": "",
