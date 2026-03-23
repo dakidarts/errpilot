@@ -91,6 +91,7 @@ errpilot fix error.log
 | [`errpilot prompts`](commands/prompts.md) | Manage prompt templates |
 | [`errpilot cache`](commands/cache.md) | Manage response cache |
 | [`errpilot context-observability`](commands/context-observability.md) | Inspect context builder history |
+| [`errpilot redact-observability`](commands/redact-observability.md) | Inspect redaction observability history |
 | [`errpilot diagnose`](commands/diagnose.md) | Run diagnostics |
 
 ### Guides

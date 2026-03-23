@@ -80,9 +80,20 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
   try {
     const redactEnabled = options.redact ?? getConfig('redact');
     const redactEmails = options.redactEmails ?? getConfig('redactEmails');
-    const { redacted, redactedCount } = redactEnabled
-      ? redactText(trimmed, { redactEmails })
-      : { redacted: trimmed, redactedCount: 0 };
+    const redaction = redactText(trimmed, {
+      redactEnabled: Boolean(redactEnabled),
+      redactEmails: Boolean(redactEmails),
+      record: true,
+      command: 'analyze',
+      mode: 'analyze',
+      source: options.redactSource || 'cli-node',
+    });
+    const {
+      redacted,
+      redactedCount,
+      changed: redactionChanged = false,
+      ruleHits: redactionRuleHits = {},
+    } = redaction;
 
     // Step 1: Detect language/framework
     if (spinner) spinner.text = 'Detecting language...';
@@ -304,6 +315,8 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       cached,
       redacted: redactEnabled,
       redactedCount,
+      redactionChanged,
+      redactionRuleHits,
       promptVersion: PROMPT_VERSION,
       timestamp: new Date().toISOString(),
       stats,
@@ -427,9 +440,20 @@ export async function analyzeFixDetailed(errorText, options = {}) {
   try {
     const redactEnabled = options.redact ?? getConfig('redact');
     const redactEmails = options.redactEmails ?? getConfig('redactEmails');
-    const { redacted, redactedCount } = redactEnabled
-      ? redactText(trimmed, { redactEmails })
-      : { redacted: trimmed, redactedCount: 0 };
+    const redaction = redactText(trimmed, {
+      redactEnabled: Boolean(redactEnabled),
+      redactEmails: Boolean(redactEmails),
+      record: true,
+      command: 'fix',
+      mode: 'fix',
+      source: options.redactSource || 'cli-node',
+    });
+    const {
+      redacted,
+      redactedCount,
+      changed: redactionChanged = false,
+      ruleHits: redactionRuleHits = {},
+    } = redaction;
 
     if (spinner) spinner.text = 'Detecting language...';
     const detection = detectLanguage(redacted);
@@ -641,6 +665,8 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       cached,
       redacted: redactEnabled,
       redactedCount,
+      redactionChanged,
+      redactionRuleHits,
       promptVersion: FIX_PROMPT_VERSION,
       timestamp: new Date().toISOString(),
       stats,

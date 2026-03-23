@@ -1,6 +1,7 @@
 node_modules/
 .env
 .DS_Store
+.gitignore
 coverage/
 dist/
 *.tgz
@@ -18,3 +19,4 @@ extensions/vscode/prompts/
 docs/tasks/
 docs/initiatives/
 website/
+.vscode/

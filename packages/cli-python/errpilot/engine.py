@@ -192,14 +192,20 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         raise ValueError("No error message provided.")
 
     redact_enabled = options.get("redact", get_config("redact"))
-    redact_emails = options.get("redact_emails", get_config("redact_emails"))
-    if redact_enabled:
-        red = redact_text(trimmed, redact_emails=bool(redact_emails))
-        redacted = red["redacted"]
-        redacted_count = red["redacted_count"]
-    else:
-        redacted = trimmed
-        redacted_count = 0
+    redact_emails = options.get("redact_emails", options.get("redactEmails", get_config("redact_emails")))
+    red = redact_text(
+        trimmed,
+        redact_emails=bool(redact_emails),
+        redact_enabled=bool(redact_enabled),
+        record=True,
+        command="analyze",
+        mode="analyze",
+        source=str(options.get("redact_source") or "cli-python"),
+    )
+    redacted = red["redacted"]
+    redacted_count = red["redacted_count"]
+    redaction_changed = bool(red.get("changed"))
+    redaction_rule_hits = dict(red.get("rule_hits") or {})
 
     detection = detect_language(redacted)
     hint = options.get("language_hint")
@@ -373,6 +379,8 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "cached": cached,
         "redacted": redact_enabled,
         "redactedCount": redacted_count,
+        "redactionChanged": redaction_changed,
+        "redactionRuleHits": redaction_rule_hits,
         "promptVersion": PROMPT_VERSION,
         "stats": stats,
         "analysisConfidence": calibrated_confidence,
@@ -472,12 +480,28 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     if not trimmed:
         raise ValueError("No error log provided.")
 
-    detection = detect_language(trimmed)
+    redact_enabled = options.get("redact", get_config("redact"))
+    redact_emails = options.get("redact_emails", options.get("redactEmails", get_config("redact_emails")))
+    red = redact_text(
+        trimmed,
+        redact_emails=bool(redact_emails),
+        redact_enabled=bool(redact_enabled),
+        record=True,
+        command="fix",
+        mode="fix",
+        source=str(options.get("redact_source") or "cli-python"),
+    )
+    redacted = red["redacted"]
+    redacted_count = red["redacted_count"]
+    redaction_changed = bool(red.get("changed"))
+    redaction_rule_hits = dict(red.get("rule_hits") or {})
+
+    detection = detect_language(redacted)
     hint = options.get("language_hint")
     if isinstance(hint, dict) and hint.get("language"):
         detection = hint
     syntax_diagnostics = collect_syntax_diagnostics(
-        trimmed,
+        redacted,
         cwd=os.getcwd(),
         language_hint=str(detection.get("language") or ""),
     )
@@ -485,19 +509,19 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         detection["language"] = str(syntax_diagnostics.get("language") or "unknown")
         detection["confidence"] = max(float(detection.get("confidence") or 0.0), 0.72)
     syntax_context = build_syntax_diagnostics_context(syntax_diagnostics)
-    plugin_context = run_plugin(detection["language"], trimmed)
-    template_context = load_prompt_templates(trimmed, options.get("extra_context") or "", options.get("prompt_name"))
+    plugin_context = run_plugin(detection["language"], redacted)
+    template_context = load_prompt_templates(redacted, options.get("extra_context") or "", options.get("prompt_name"))
     skills_context = build_skills_context(
         workspace_root=os.getcwd(),
         enabled=options.get("skills"),
         custom_paths=options.get("skills_custom_paths"),
         mode="fix",
         environment=options.get("skills_env"),
-        error_text=trimmed,
+        error_text=redacted,
     )
     rag_enabled = options.get("rag", options.get("rag_enabled", get_config("rag_enabled")))
     rag_context = build_rag_context(
-        trimmed,
+        redacted,
         workspace_root=os.getcwd(),
         enabled=bool(rag_enabled),
         top_k=options.get("rag_top_k"),
@@ -509,7 +533,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     ) if bool(rag_enabled) else {"text": "", "citations": [], "sources": [], "reason": "disabled"}
     memory_enabled = options.get("memory", options.get("memory_enabled", options.get("team_memory_enabled", get_config("memory_enabled"))))
     memory_context = build_memory_context(
-        trimmed,
+        redacted,
         workspace_root=os.getcwd(),
         enabled=bool(memory_enabled) if isinstance(memory_enabled, bool) else None,
         top_k=options.get("memory_top_k"),
@@ -520,7 +544,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     )
     mcp_enabled = options.get("mcp", options.get("mcp_enabled", get_config("mcp_enabled")))
     mcp_context = build_mcp_context(
-        trimmed,
+        redacted,
         workspace_root=os.getcwd(),
         enabled=bool(mcp_enabled) if isinstance(mcp_enabled, bool) else None,
         mode="fix",
@@ -532,7 +556,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         servers=options.get("mcp_servers"),
     )
     combined_context = "\n\n".join([c for c in [plugin_context, template_context, options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
-    prompt = build_fix_prompt(trimmed, detection, plugin_context, combined_context)
+    prompt = build_fix_prompt(redacted, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(options.get("provider"), options.get("model"), options.get("base_url"), options.get("api_key"))
 
     cache_enabled = options.get("cache", get_config("cache"))
@@ -565,7 +589,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     if not response:
         if triage_enabled:
             triage = run_multi_agent_triage(
-                error_text=trimmed,
+                error_text=redacted,
                 detection=detection,
                 context=combined_context or "",
                 mode="fix",
@@ -638,6 +662,10 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "framework": detection.get("framework"),
         "confidence": detection.get("confidence"),
         "cached": cached,
+        "redacted": redact_enabled,
+        "redactedCount": redacted_count,
+        "redactionChanged": redaction_changed,
+        "redactionRuleHits": redaction_rule_hits,
         "promptVersion": FIX_PROMPT_VERSION,
         "stats": stats,
         "analysisConfidence": calibrated_confidence,

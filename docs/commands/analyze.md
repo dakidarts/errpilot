@@ -99,6 +99,7 @@ errpilot --provider openai --model gpt-4.1-mini "error message"
 |--------|-------------|
 | `--no-redact` | Disable secret redaction |
 | `--redact-emails` | Redact email addresses |
+| `errpilot redact-observability` | Inspect redaction history, hit rules, and changed-rate trends |
 
 ### CI Options
 

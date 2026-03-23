@@ -21,6 +21,7 @@ import { detectLanguage } from '../../../packages/cli-node/src/detector.js';
 import { extractErrorBlocks, extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '../../../packages/cli-node/src/batch.js';
 import { clearCache, getCacheObservability, clearCacheHistory } from '../../../packages/cli-node/src/cache.js';
 import { getContextObservability, clearContextHistory } from '../../../packages/cli-node/src/context.js';
+import { getRedactObservability, clearRedactHistory } from '../../../packages/cli-node/src/redact.js';
 import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '../../../packages/cli-node/src/ci.js';
 import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
 import { buildDiffIntelligence, formatDiffIntelligenceReport } from '../../../packages/cli-node/src/diff-intel.js';
@@ -4228,6 +4229,12 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:telemetryClear') {
         runTelemetrySnapshot({ clear: true });
       }
+      if (message?.type === 'diagnostics:redact') {
+        runRedactSnapshot();
+      }
+      if (message?.type === 'diagnostics:redactClear') {
+        runRedactSnapshot({ clear: true });
+      }
       if (message?.type === 'diagnostics:copy') {
         if (this.lastReport) {
           void vscode.env.clipboard.writeText(this.lastReport);
@@ -5101,6 +5108,7 @@ function buildEngineOptions() {
     cacheTtlHours: cfg.get<number>('cacheTtlHours'),
     redact: cfg.get<boolean>('redact'),
     redactEmails: cfg.get<boolean>('redactEmails'),
+    redactSource: 'vscode',
     theme: cfg.get<string>('theme'),
     compact: cfg.get<boolean>('compact'),
     highlight: cfg.get<boolean>('highlight'),
@@ -5491,8 +5499,24 @@ function buildTelemetryStatusLine(): string {
   }
 }
 
+function buildRedactStatusLine(): string {
+  try {
+    const payload = getRedactObservability({ top: 1, recent: 1 });
+    const summary = payload?.summary || {};
+    const total = Number(summary.total || 0);
+    if (!total) return 'Redaction: no history yet.';
+    const changed = Math.round(Number(summary.changedRate || 0) * 100);
+    const topRule = Array.isArray(payload?.topRules) && payload.topRules.length
+      ? String(payload.topRules[0]?.name || '')
+      : '';
+    return `Redaction: ${total} runs • changed ${changed}%${topRule ? ` • top ${topRule}` : ''}`;
+  } catch {
+    return 'Redaction: unavailable';
+  }
+}
+
 function buildDiagnosticsCheckerStatusLine(): string {
-  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildCacheStatusLine()} | ${buildBatchStatusLine()} | ${buildSummaryStatusLine()} | ${buildIncidentStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()}`;
+  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildCacheStatusLine()} | ${buildBatchStatusLine()} | ${buildSummaryStatusLine()} | ${buildIncidentStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()} | ${buildRedactStatusLine()}`;
 }
 
 function postSyntaxCheckerStatusToViews() {
@@ -6149,6 +6173,86 @@ function runTelemetrySnapshot(options: { clear?: boolean } = {}) {
     void vscode.window.showInformationMessage('ErrPilot telemetry history cleared.');
   }
   setStatus(options.clear ? 'Telemetry history cleared' : 'Telemetry snapshot ready');
+}
+
+function formatRedactSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
+  const summary = payload?.summary || {};
+  const topCommands = Array.isArray(payload?.topCommands) ? payload.topCommands : [];
+  const topSources = Array.isArray(payload?.topSources) ? payload.topSources : [];
+  const topRules = Array.isArray(payload?.topRules) ? payload.topRules : [];
+  const recent = Array.isArray(payload?.recent) ? payload.recent : [];
+  const lines: string[] = [];
+  lines.push('Redaction Observability Snapshot');
+  lines.push(`Generated at: ${payload?.generatedAt || new Date().toISOString()}`);
+  if (options.cleared) {
+    lines.push('State: redaction observability history cleared before snapshot');
+  }
+  lines.push('');
+  lines.push('Summary:');
+  lines.push(`- Runs: ${summary.total || 0} • success=${summary.success || 0} • failed=${summary.failed || 0} • success=${Math.round(Number(summary.successRate || 0) * 100)}%`);
+  lines.push(`- Enabled: ${summary.enabled || 0} • disabled=${summary.disabled || 0} • enabled=${Math.round(Number(summary.enabledRate || 0) * 100)}%`);
+  lines.push(`- Changed: ${summary.changed || 0} • unchanged=${summary.unchanged || 0} • changed=${Math.round(Number(summary.changedRate || 0) * 100)}%`);
+  lines.push(`- Total redactions: ${summary.totalRedactions || 0} • avg/run=${summary.avgRedactionsPerRun || 0} • avg duration=${summary.avgDurationMs || 0}ms`);
+  lines.push(`- Commands: ${summary.commands || 0} • Modes: ${summary.modes || 0} • Sources: ${summary.sources || 0} • Rules: ${summary.rules || 0}`);
+  if (summary.lastSeen) {
+    lines.push(`- Last seen: ${summary.lastSeen}`);
+  }
+  lines.push('');
+  lines.push('Top Commands:');
+  if (!topCommands.length) {
+    lines.push('- none');
+  } else {
+    topCommands.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'command'} • total ${item?.total || 0} • changed ${Math.round(Number(item?.changedRate || 0) * 100)}% • avg redactions ${item?.avgRedactions || 0}`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Sources:');
+  if (!topSources.length) {
+    lines.push('- none');
+  } else {
+    topSources.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'source'} • total ${item?.total || 0} • changed ${Math.round(Number(item?.changedRate || 0) * 100)}% • avg duration ${item?.avgDurationMs || 0}ms`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Rules:');
+  if (!topRules.length) {
+    lines.push('- none');
+  } else {
+    topRules.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'rule'} • hits ${item?.total || 0} • runs ${item?.runs || 0}`);
+    });
+  }
+  lines.push('');
+  lines.push('Recent:');
+  if (!recent.length) {
+    lines.push('- none');
+  } else {
+    recent.slice(0, 12).forEach((event: any, idx: number) => {
+      const ts = String(event?.ts || '').replace('T', ' ').replace('Z', ' UTC');
+      lines.push(`${idx + 1}. ${event?.command || 'analyze'}/${event?.mode || 'analyze'} ${event?.source || 'vscode'} • changed ${event?.changed ? 'yes' : 'no'} • redactions ${event?.redactedCount || 0} • ${event?.success ? 'ok' : 'fail'} @ ${ts}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function runRedactSnapshot(options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    clearRedactHistory();
+  }
+  const payload = getRedactObservability({ top: 5, recent: 20 });
+  const report = formatRedactSnapshotReport(payload, { cleared: Boolean(options.clear) });
+  const checkerStatus = buildDiagnosticsCheckerStatusLine();
+  if (diagnosticsProvider) {
+    diagnosticsProvider.postReport(report, checkerStatus);
+  } else {
+    postToOpenViews({ type: 'diagnostics:data', report, checkerStatus });
+  }
+  if (options.clear) {
+    void vscode.window.showInformationMessage('ErrPilot redaction observability history cleared.');
+  }
+  setStatus(options.clear ? 'Redaction history cleared' : 'Redaction snapshot ready');
 }
 
 async function buildDiagnosticsReport(force = false): Promise<string> {
@@ -6896,6 +7000,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.telemetryClear', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       runTelemetrySnapshot({ clear: true });
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.redactSnapshot', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runRedactSnapshot();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.redactClear', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runRedactSnapshot({ clear: true });
     })
   );
   context.subscriptions.push(

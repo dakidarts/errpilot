@@ -62,6 +62,8 @@
     "onCommand:errpilot.triageClear",
     "onCommand:errpilot.telemetrySnapshot",
     "onCommand:errpilot.telemetryClear",
+    "onCommand:errpilot.redactSnapshot",
+    "onCommand:errpilot.redactClear",
     "onCommand:errpilot.openRuntime",
     "onCommand:errpilot.openPrompts",
     "onCommand:errpilot.summarizeTerminal",
@@ -707,6 +709,14 @@
       {
         "command": "errpilot.telemetryClear",
         "title": "ErrPilot: Clear Telemetry History"
+      },
+      {
+        "command": "errpilot.redactSnapshot",
+        "title": "ErrPilot: Redaction Snapshot"
+      },
+      {
+        "command": "errpilot.redactClear",
+        "title": "ErrPilot: Clear Redaction History"
       },
       {
         "command": "errpilot.openRuntime",

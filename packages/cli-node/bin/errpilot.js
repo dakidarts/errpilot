@@ -15,6 +15,7 @@ import { listPlugins } from '../src/plugins/index.js';
 import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes, getThemePalette } from '../src/formatter.js';
 import { isOllamaAvailable } from '../src/providers/ollama.js';
 import { clearCache, getCacheObservability, clearCacheHistory } from '../src/cache.js';
+import { getRedactObservability, clearRedactHistory } from '../src/redact.js';
 import { extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '../src/batch.js';
 import {
   summarizeAnalyses,
@@ -251,6 +252,10 @@ const CURATED_HELP_DESCRIPTIONS = {
   'context-observability/summary': 'Show context build usage and sizing trends',
   'context-observability/recent': 'Show recent context build operations',
   'context-observability/clear': 'Clear context observability history',
+  'redact-observability': 'Inspect and manage redaction observability history',
+  'redact-observability/summary': 'Show redaction usage and hit-rate trends',
+  'redact-observability/recent': 'Show recent redaction operations',
+  'redact-observability/clear': 'Clear redaction observability history',
   providers: 'List and inspect supported providers',
   'providers/doctor': 'Run provider connectivity and model checks',
   diagnose: 'Run a quick environment and provider diagnostic',
@@ -5321,6 +5326,140 @@ program
       (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
         const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
         console.log(`  ${idx + 1}. ${event.command || 'analyze'}/${event.mode || 'analyze'} ${event.source || 'cli-node'} • ${event.strategy || 'none'} • files ${event.filesIncluded || 0} • missing ${event.missing || 0} • ${event.success ? 'ok' : 'fail'} @ ${ts}`);
+      });
+    }
+    console.log('');
+  });
+
+program
+  .command('redact-observability')
+  .description('Inspect and manage redaction observability history')
+  .option('--section <section>', 'Section: all, summary, commands, modes, sources, rules, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--command <name>', 'Filter by command (exact)')
+  .option('--mode <mode>', 'Filter by mode (exact)')
+  .option('--source <name>', 'Filter by source (exact)')
+  .option('--redact-enabled <state>', 'Filter by redaction enabled state (true|false)')
+  .option('--redact-emails <state>', 'Filter by redact emails state (true|false)')
+  .option('--changed <state>', 'Filter by changed output state (true|false)')
+  .option('--success <state>', 'Filter by success (true|false)')
+  .option('--rule <name>', 'Filter by redaction rule hit (exact)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear redaction observability history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearRedactHistory();
+    }
+    const payload = getRedactObservability({
+      top: topN,
+      recent: recentN,
+      command: options.command || '',
+      mode: options.mode || '',
+      source: options.source || '',
+      redactEnabled: options.redactEnabled || '',
+      redactEmails: options.redactEmails || '',
+      changed: options.changed || '',
+      success: options.success || '',
+      rule: options.rule || '',
+    });
+
+    if (jsonOut) {
+      if (section === 'summary') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      } else if (section === 'commands') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, byCommand: payload.byCommand, topCommands: payload.topCommands, filters: payload.filters }, null, 2));
+      } else if (section === 'modes') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, byMode: payload.byMode, filters: payload.filters }, null, 2));
+      } else if (section === 'sources') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, bySource: payload.bySource, topSources: payload.topSources, filters: payload.filters }, null, 2));
+      } else if (section === 'rules') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, byRule: payload.byRule, topRules: payload.topRules, filters: payload.filters }, null, 2));
+      } else if (section === 'recent') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      } else if (section === 'top') {
+        console.log(JSON.stringify({ generatedAt: payload.generatedAt, topCommands: payload.topCommands, topSources: payload.topSources, topRules: payload.topRules, filters: payload.filters }, null, 2));
+      } else {
+        console.log(JSON.stringify(payload, null, 2));
+      }
+      return;
+    }
+
+    const summary = payload.summary || {};
+    console.log('');
+    console.log(chalk.bold.white('  🧼 Redaction Observability'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: redaction observability history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(40)));
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Runs: ${summary.total || 0} • success ${summary.success || 0} • failed ${summary.failed || 0} • success ${Math.round((Number(summary.successRate) || 0) * 100)}%`);
+      console.log(`  Enabled: ${summary.enabled || 0} • disabled ${summary.disabled || 0} • enabled ${Math.round((Number(summary.enabledRate) || 0) * 100)}%`);
+      console.log(`  Changed: ${summary.changed || 0} • unchanged ${summary.unchanged || 0} • changed ${Math.round((Number(summary.changedRate) || 0) * 100)}%`);
+      console.log(`  Total redactions: ${summary.totalRedactions || 0} • avg/run ${summary.avgRedactionsPerRun || 0} • avg duration ${summary.avgDurationMs || 0}ms`);
+      console.log(`  Commands: ${summary.commands || 0} • Modes: ${summary.modes || 0} • Sources: ${summary.sources || 0} • Rules: ${summary.rules || 0}`);
+      if (summary.lastSeen) console.log(`  Last seen: ${summary.lastSeen}`);
+    }
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Commands'));
+      if (!(payload.topCommands || []).length) console.log('  - none');
+      (payload.topCommands || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • changed ${Math.round((Number(item.changedRate) || 0) * 100)}% • avg redactions ${item.avgRedactions || 0}`);
+      });
+      console.log(chalk.bold('\n  Top Sources'));
+      if (!(payload.topSources || []).length) console.log('  - none');
+      (payload.topSources || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • changed ${Math.round((Number(item.changedRate) || 0) * 100)}% • avg duration ${item.avgDurationMs || 0}ms`);
+      });
+      console.log(chalk.bold('\n  Top Rules'));
+      if (!(payload.topRules || []).length) console.log('  - none');
+      (payload.topRules || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • hits ${item.total || 0} • runs ${item.runs || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'commands') {
+      console.log(chalk.bold('\n  Command Breakdown'));
+      const rows = Object.entries(payload.byCommand || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • enabled ${item.enabled || 0} • changed ${item.changed || 0} • avg redactions ${item.avgRedactions || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'modes') {
+      console.log(chalk.bold('\n  Mode Breakdown'));
+      const rows = Object.entries(payload.byMode || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • enabled ${item.enabled || 0} • changed ${item.changed || 0} • avg redactions ${item.avgRedactions || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'sources') {
+      console.log(chalk.bold('\n  Source Breakdown'));
+      const rows = Object.entries(payload.bySource || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • enabled ${item.enabled || 0} • changed ${item.changed || 0} • avg duration ${item.avgDurationMs || 0}ms`);
+      });
+    }
+    if (section === 'all' || section === 'rules') {
+      console.log(chalk.bold('\n  Rule Breakdown'));
+      const rows = Object.entries(payload.byRule || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: hits ${item.total || 0} • runs ${item.runs || 0} • avg/run ${item.avgPerRun || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Runs'));
+      if (!(payload.recent || []).length) console.log('  - none');
+      (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+        const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+        console.log(`  ${idx + 1}. ${event.command || 'analyze'}/${event.mode || 'analyze'} ${event.source || 'cli-node'} • changed ${event.changed ? 'yes' : 'no'} • redactions ${event.redactedCount || 0} • ${event.success ? 'ok' : 'fail'} @ ${ts}`);
       });
     }
     console.log('');

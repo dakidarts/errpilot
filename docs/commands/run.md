@@ -96,6 +96,7 @@ errpilot run --ci npm test
 |--------|-------------|
 | `--no-redact` | Disable secret redaction |
 | `--redact-emails` | Redact email addresses |
+| `errpilot redact-observability` | Inspect redaction history, hit rules, and changed-rate trends |
 
 ### CI Options
 

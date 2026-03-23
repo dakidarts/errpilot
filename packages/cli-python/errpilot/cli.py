@@ -98,6 +98,7 @@ from .rag import build_rag_index, query_rag_index, get_rag_stats, detect_rag_sou
 from .mcp import detect_mcp_sources, get_mcp_servers, probe_mcp_server
 from .syntax_checkers import probe_syntax_checker_commands
 from .eval_bench import run_eval_bench, parse_variant_spec, list_eval_reports, load_eval_report
+from .redact import get_redact_observability, clear_redact_history
 
 app = typer.Typer(
     add_completion=False,
@@ -203,6 +204,7 @@ def render_root_help() -> None:
         ("batch-observability", "Inspect and manage batch extraction observability history"),
         ("cache-observability", "Inspect and manage cache observability history"),
         ("context-observability", "Inspect and manage context builder observability history"),
+        ("redact-observability", "Inspect and manage redaction observability history"),
         ("check <inputs...>", "CI guardrails: fail if critical errors remain"),
         ("attach", "Auto-attach to a running workspace process and analyze incidents"),
         ("tail [source]", "Show recent runtime failures from pilot store or ingest a log source"),
@@ -331,6 +333,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "batch-observability": "Inspect and manage batch extraction observability history",
     "cache-observability": "Inspect and manage cache observability history",
     "context-observability": "Inspect and manage context builder observability history",
+    "redact-observability": "Inspect and manage redaction observability history",
     "check": "CI guardrails: fail if critical errors remain",
     "attach": "Auto-attach to a running workspace process and analyze incidents",
     "tail": "Show recent runtime failures from pilot store or ingest a log source",
@@ -371,6 +374,9 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "context-observability/summary": "Show context build usage and sizing trends",
     "context-observability/recent": "Show recent context build operations",
     "context-observability/clear": "Clear context observability history",
+    "redact-observability/summary": "Show redaction usage and hit-rate trends",
+    "redact-observability/recent": "Show recent redaction operations",
+    "redact-observability/clear": "Clear redaction observability history",
     "triage/summary": "Show triage summary and top breakdowns",
     "triage/recent": "Show recent triage runs",
     "triage/clear": "Clear triage history",
@@ -6501,6 +6507,155 @@ def context_observability(
             state = "ok" if bool(event.get("success")) else "fail"
             typer.echo(
                 f"{idx}. {event.get('command')}/{event.get('mode')} {event.get('source')} • {event.get('strategy')} • files {event.get('filesIncluded', 0)} • missing {event.get('missing', 0)} • {state} @ {ts}"
+            )
+    typer.echo("")
+
+
+@app.command("redact-observability")
+def redact_observability(
+    section: str = typer.Option("all", "--section", help="Section: all, summary, commands, modes, sources, rules, recent, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent events to include."),
+    command: str = typer.Option("", "--command", help="Filter by command (exact)."),
+    mode: str = typer.Option("", "--mode", help="Filter by mode (exact)."),
+    source: str = typer.Option("", "--source", help="Filter by source (exact)."),
+    redact_enabled: str = typer.Option("", "--redact-enabled", help="Filter by redaction enabled state (true|false)."),
+    redact_emails: str = typer.Option("", "--redact-emails", help="Filter by redact emails state (true|false)."),
+    changed: str = typer.Option("", "--changed", help="Filter by changed output state (true|false)."),
+    success: str = typer.Option("", "--success", help="Filter by success (true|false)."),
+    rule: str = typer.Option("", "--rule", help="Filter by redaction rule hit (exact)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear redaction observability history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "commands", "modes", "sources", "rules", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_redact_history()
+    payload = get_redact_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        command=str(command or ""),
+        mode=str(mode or ""),
+        source=str(source or ""),
+        redact_enabled=str(redact_enabled or ""),
+        redact_emails=str(redact_emails or ""),
+        changed=str(changed or ""),
+        success=str(success or ""),
+        rule=str(rule or ""),
+    )
+    if json_out:
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "summary": payload.get("summary"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "commands":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byCommand": payload.get("byCommand"), "topCommands": payload.get("topCommands"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "modes":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byMode": payload.get("byMode"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "sources":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "bySource": payload.get("bySource"), "topSources": payload.get("topSources"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "rules":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byRule": payload.get("byRule"), "topRules": payload.get("topRules"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "recent":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "recent": payload.get("recent"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "topCommands": payload.get("topCommands"), "topSources": payload.get("topSources"), "topRules": payload.get("topRules"), "filters": payload.get("filters")}, indent=2))
+        else:
+            typer.echo(json.dumps(payload, indent=2))
+        return
+
+    summary_row = payload.get("summary") or {}
+    typer.echo("\n🧼 Redaction Observability")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: redaction observability history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Runs: {summary_row.get('total', 0)} • success {summary_row.get('success', 0)} • failed {summary_row.get('failed', 0)} • success {int(round(float(summary_row.get('successRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Enabled: {summary_row.get('enabled', 0)} • disabled {summary_row.get('disabled', 0)} • enabled {int(round(float(summary_row.get('enabledRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Changed: {summary_row.get('changed', 0)} • unchanged {summary_row.get('unchanged', 0)} • changed {int(round(float(summary_row.get('changedRate', 0)) * 100))}%"
+        )
+        typer.echo(
+            f"Total redactions: {summary_row.get('totalRedactions', 0)} • avg/run {summary_row.get('avgRedactionsPerRun', 0)} • avg duration {summary_row.get('avgDurationMs', 0)}ms"
+        )
+        typer.echo(
+            f"Commands: {summary_row.get('commands', 0)} • Modes: {summary_row.get('modes', 0)} • Sources: {summary_row.get('sources', 0)} • Rules: {summary_row.get('rules', 0)}"
+        )
+        if summary_row.get("lastSeen"):
+            typer.echo(f"Last seen: {summary_row.get('lastSeen')}")
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Commands")
+        top_commands = payload.get("topCommands") or []
+        if not top_commands:
+            typer.echo("- none")
+        for idx, item in enumerate(top_commands, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • changed {int(round(float(item.get('changedRate', 0)) * 100))}% • avg redactions {item.get('avgRedactions', 0)}"
+            )
+        typer.echo("\nTop Sources")
+        top_sources = payload.get("topSources") or []
+        if not top_sources:
+            typer.echo("- none")
+        for idx, item in enumerate(top_sources, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • changed {int(round(float(item.get('changedRate', 0)) * 100))}% • avg duration {item.get('avgDurationMs', 0)}ms"
+            )
+        typer.echo("\nTop Rules")
+        top_rules = payload.get("topRules") or []
+        if not top_rules:
+            typer.echo("- none")
+        for idx, item in enumerate(top_rules, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • hits {item.get('total', 0)} • runs {item.get('runs', 0)}"
+            )
+    if section_key in {"all", "commands"}:
+        typer.echo("\nCommand Breakdown")
+        rows = payload.get("byCommand") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • enabled {item.get('enabled', 0)} • changed {item.get('changed', 0)} • avg redactions {item.get('avgRedactions', 0)}"
+            )
+    if section_key in {"all", "modes"}:
+        typer.echo("\nMode Breakdown")
+        rows = payload.get("byMode") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • enabled {item.get('enabled', 0)} • changed {item.get('changed', 0)} • avg redactions {item.get('avgRedactions', 0)}"
+            )
+    if section_key in {"all", "sources"}:
+        typer.echo("\nSource Breakdown")
+        rows = payload.get("bySource") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • enabled {item.get('enabled', 0)} • changed {item.get('changed', 0)} • avg duration {item.get('avgDurationMs', 0)}ms"
+            )
+    if section_key in {"all", "rules"}:
+        typer.echo("\nRule Breakdown")
+        rows = payload.get("byRule") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: hits {item.get('total', 0)} • runs {item.get('runs', 0)} • avg/run {item.get('avgPerRun', 0)}"
+            )
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Runs")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, event in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            typer.echo(
+                f"{idx}. {event.get('command')}/{event.get('mode')} {event.get('source')} • changed {'yes' if event.get('changed') else 'no'} • redactions {event.get('redactedCount', 0)} • {'ok' if event.get('success') else 'fail'} @ {ts}"
             )
     typer.echo("")
 
