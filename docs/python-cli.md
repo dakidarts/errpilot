@@ -658,14 +658,14 @@ errpilot plugins-stats --language javascript --matched false
 errpilot plugins-stats --clear
 
 # Inspect rollback snapshot/restore behavior
-errpilot rollback-stats --section summary
-errpilot rollback-stats --op restore --success false
-errpilot rollback-stats --source cli-python --recent 25
-errpilot rollback-stats --clear
+errpilot rollback --section summary
+errpilot rollback --op restore --success false
+errpilot rollback --source cli-python --recent 25
+errpilot rollback --clear
 ```
 
 `plugins-stats` tracks plugin match, return, and success rates by command/mode/source/language/plugin so you can validate plugin coverage in development and production-style runs.
-`rollback-stats` tracks extract/capture/restore operations, touched/restored/removed files, and rollback reliability trends.
+`rollback` tracks extract/capture/restore operations, touched/restored/removed files, and rollback reliability trends.
 
 ---
 

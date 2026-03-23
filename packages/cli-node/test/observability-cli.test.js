@@ -32,7 +32,7 @@ function runCli(args, env = {}) {
   });
 }
 
-test('rollback-stats command returns JSON summary and supports clear', () => {
+test('rollback command returns JSON summary and supports clear', () => {
   const historyFile = path.join(tmpdir(), `errpilot-rollback-cli-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
   const root = makeTempDir('errpilot-rollback-cli-root-');
   const prev = process.env.ERRPILOT_ROLLBACK_HISTORY_FILE;
@@ -64,7 +64,7 @@ test('rollback-stats command returns JSON summary and supports clear', () => {
     restoreRollbackSnapshot(snapshot, { unstage: false, command: 'fix', mode: 'fix', source: 'test-cli-node' });
 
     const out = runCli(
-      ['rollback-stats', '--section', 'summary', '--json', '--source', 'test-cli-node'],
+      ['rollback', '--section', 'summary', '--json', '--source', 'test-cli-node'],
       { ERRPILOT_ROLLBACK_HISTORY_FILE: historyFile },
     );
     assert.equal(out.status, 0, out.stderr || out.stdout);
@@ -73,7 +73,7 @@ test('rollback-stats command returns JSON summary and supports clear', () => {
     assert.equal(payload.summary.failed, 0);
 
     const cleared = runCli(
-      ['rollback-stats', '--section', 'summary', '--json', '--source', 'test-cli-node', '--clear'],
+      ['rollback', '--section', 'summary', '--json', '--source', 'test-cli-node', '--clear'],
       { ERRPILOT_ROLLBACK_HISTORY_FILE: historyFile },
     );
     assert.equal(cleared.status, 0, cleared.stderr || cleared.stdout);
@@ -125,8 +125,8 @@ test('plugins-stats command returns JSON summary and supports clear', () => {
 test('observability commands expose JSON summary shape', () => {
   const commands = [
     'cache-stats',
-    'context-stats',
-    'redact-stats',
+    'context',
+    'redact',
     'batch-stats',
     'incident-stats',
     'summary',
@@ -134,7 +134,7 @@ test('observability commands expose JSON summary shape', () => {
     'confidence',
     'triage',
     'plugins-stats',
-    'rollback-stats',
+    'rollback',
   ];
   for (const command of commands) {
     const out = runCli([command, '--section', 'summary', '--json']);

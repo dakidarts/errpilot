@@ -256,23 +256,23 @@ const CURATED_HELP_DESCRIPTIONS = {
   'cache-stats/summary': 'Show cache hit/miss rollup and active entries',
   'cache-stats/recent': 'Show recent cache operations',
   'cache-stats/clear': 'Clear cache observability history',
-  'context-stats': 'Inspect and manage context builder observability history',
-  'context-stats/summary': 'Show context build usage and sizing trends',
-  'context-stats/recent': 'Show recent context build operations',
-  'context-stats/clear': 'Clear context observability history',
-  'redact-stats': 'Inspect and manage redaction observability history',
-  'redact-stats/summary': 'Show redaction usage and hit-rate trends',
-  'redact-stats/recent': 'Show recent redaction operations',
-  'redact-stats/clear': 'Clear redaction observability history',
+  'context': 'Inspect and manage context builder observability history',
+  'context/summary': 'Show context build usage and sizing trends',
+  'context/recent': 'Show recent context build operations',
+  'context/clear': 'Clear context observability history',
+  'redact': 'Inspect and manage redaction observability history',
+  'redact/summary': 'Show redaction usage and hit-rate trends',
+  'redact/recent': 'Show recent redaction operations',
+  'redact/clear': 'Clear redaction observability history',
   providers: 'List and inspect supported providers',
   'plugins-stats': 'Inspect and manage plugin runtime observability history',
   'plugins-stats/summary': 'Show plugin match/return/success rollup',
   'plugins-stats/recent': 'Show recent plugin runtime operations',
   'plugins-stats/clear': 'Clear plugin runtime observability history',
-  'rollback-stats': 'Inspect and manage rollback snapshot/restore observability history',
-  'rollback-stats/summary': 'Show rollback extraction/capture/restore rollup',
-  'rollback-stats/recent': 'Show recent rollback operations',
-  'rollback-stats/clear': 'Clear rollback observability history',
+  'rollback': 'Inspect and manage rollback snapshot/restore observability history',
+  'rollback/summary': 'Show rollback extraction/capture/restore rollup',
+  'rollback/recent': 'Show recent rollback operations',
+  'rollback/clear': 'Clear rollback observability history',
   'providers/doctor': 'Run provider connectivity and model checks',
   diagnose: 'Run a quick environment and provider diagnostic',
   themes: 'Manage color themes',
@@ -4261,7 +4261,8 @@ program
   });
 
 program
-  .command('rollback-stats')
+  .command('rollback')
+  .alias('rollback-stats')
   .alias('rollback-observability')
   .description('Inspect and manage rollback snapshot/restore observability history')
   .option('--section <section>', 'Section: all, summary, operations, commands, modes, sources, recent, top', 'all')
@@ -5663,7 +5664,8 @@ program
   });
 
 program
-  .command('context-stats')
+  .command('context')
+  .alias('context-stats')
   .alias('context-observability')
   .description('Inspect and manage context builder observability history')
   .option('--section <section>', 'Section: all, summary, commands, modes, sources, strategies, recent, top', 'all')
@@ -5782,7 +5784,8 @@ program
   });
 
 program
-  .command('redact-stats')
+  .command('redact')
+  .alias('redact-stats')
   .alias('redact-observability')
   .description('Inspect and manage redaction observability history')
   .option('--section <section>', 'Section: all, summary, commands, modes, sources, rules, recent, top', 'all')

@@ -218,8 +218,8 @@ def render_root_help() -> None:
         ("batch <inputs...>", "Analyze many errors from log files and summarize"),
         ("batch-stats", "Inspect and manage batch extraction observability history"),
         ("cache-stats", "Inspect and manage cache observability history"),
-        ("context-stats", "Inspect and manage context builder observability history"),
-        ("redact-stats", "Inspect and manage redaction observability history"),
+        ("context", "Inspect and manage context builder observability history"),
+        ("redact", "Inspect and manage redaction observability history"),
         ("check <inputs...>", "CI guardrails: fail if critical errors remain"),
         ("attach", "Auto-attach to a running workspace process and analyze incidents"),
         ("tail [source]", "Show recent runtime failures from pilot store or ingest a log source"),
@@ -238,7 +238,7 @@ def render_root_help() -> None:
         ("confidence", "Inspect and manage confidence calibration history"),
         ("triage", "Inspect and manage multi-agent triage observability history"),
         ("plugins-stats", "Inspect and manage plugin runtime observability history"),
-        ("rollback-stats", "Inspect and manage rollback snapshot/restore observability history"),
+        ("rollback", "Inspect and manage rollback snapshot/restore observability history"),
         ("config", "Manage ErrPilot configuration"),
         ("mcp", "Manage MCP server adapters and probing"),
         ("providers", "List and inspect supported providers"),
@@ -353,8 +353,8 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "batch": "Analyze many errors from log files and summarize",
     "batch-stats": "Inspect and manage batch extraction observability history",
     "cache-stats": "Inspect and manage cache observability history",
-    "context-stats": "Inspect and manage context builder observability history",
-    "redact-stats": "Inspect and manage redaction observability history",
+    "context": "Inspect and manage context builder observability history",
+    "redact": "Inspect and manage redaction observability history",
     "check": "CI guardrails: fail if critical errors remain",
     "attach": "Auto-attach to a running workspace process and analyze incidents",
     "tail": "Show recent runtime failures from pilot store or ingest a log source",
@@ -381,7 +381,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "confidence": "Inspect and manage confidence calibration history",
     "triage": "Inspect and manage multi-agent triage observability history",
     "plugins-stats": "Inspect and manage plugin runtime observability history",
-    "rollback-stats": "Inspect and manage rollback snapshot/restore observability history",
+    "rollback": "Inspect and manage rollback snapshot/restore observability history",
     "telemetry/summary": "Show telemetry delivery summary and top events",
     "telemetry/recent": "Show recent telemetry delivery events",
     "telemetry/clear": "Clear telemetry delivery history",
@@ -394,21 +394,21 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "cache-stats/summary": "Show cache hit/miss rollup and active entries",
     "cache-stats/recent": "Show recent cache operations",
     "cache-stats/clear": "Clear cache observability history",
-    "context-stats/summary": "Show context build usage and sizing trends",
-    "context-stats/recent": "Show recent context build operations",
-    "context-stats/clear": "Clear context observability history",
-    "redact-stats/summary": "Show redaction usage and hit-rate trends",
-    "redact-stats/recent": "Show recent redaction operations",
-    "redact-stats/clear": "Clear redaction observability history",
+    "context/summary": "Show context build usage and sizing trends",
+    "context/recent": "Show recent context build operations",
+    "context/clear": "Clear context observability history",
+    "redact/summary": "Show redaction usage and hit-rate trends",
+    "redact/recent": "Show recent redaction operations",
+    "redact/clear": "Clear redaction observability history",
     "triage/summary": "Show triage summary and top breakdowns",
     "triage/recent": "Show recent triage runs",
     "triage/clear": "Clear triage history",
     "plugins-stats/summary": "Show plugin match/return/success rollup",
     "plugins-stats/recent": "Show recent plugin runtime operations",
     "plugins-stats/clear": "Clear plugin runtime observability history",
-    "rollback-stats/summary": "Show rollback extraction/capture/restore rollup",
-    "rollback-stats/recent": "Show recent rollback operations",
-    "rollback-stats/clear": "Clear rollback observability history",
+    "rollback/summary": "Show rollback extraction/capture/restore rollup",
+    "rollback/recent": "Show recent rollback operations",
+    "rollback/clear": "Clear rollback observability history",
     "config": "Manage ErrPilot configuration",
     "mcp": "Manage MCP server adapters and probing",
     "mcp/list": "List active MCP runtime servers",
@@ -4010,7 +4010,8 @@ def plugins_observability(
 
 
 @app.command("rollback-observability", hidden=True)
-@app.command("rollback-stats")
+@app.command("rollback-stats", hidden=True)
+@app.command("rollback")
 def rollback_observability(
     section: str = typer.Option("all", "--section", help="Section: all, summary, operations, commands, modes, sources, recent, top."),
     top: int = typer.Option(5, "--top", help="Top rows for list sections."),
@@ -6856,7 +6857,8 @@ def cache_observability(
 
 
 @app.command("context-observability", hidden=True)
-@app.command("context-stats")
+@app.command("context-stats", hidden=True)
+@app.command("context")
 def context_observability(
     section: str = typer.Option("all", "--section", help="Section: all, summary, commands, modes, sources, strategies, recent, top."),
     top: int = typer.Option(5, "--top", help="Top rows for list sections."),
@@ -7005,7 +7007,8 @@ def context_observability(
 
 
 @app.command("redact-observability", hidden=True)
-@app.command("redact-stats")
+@app.command("redact-stats", hidden=True)
+@app.command("redact")
 def redact_observability(
     section: str = typer.Option("all", "--section", help="Section: all, summary, commands, modes, sources, rules, recent, top."),
     top: int = typer.Option(5, "--top", help="Top rows for list sections."),

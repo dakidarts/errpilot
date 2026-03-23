@@ -544,16 +544,16 @@ See [Plugins Observability Command](commands/plugins-stats.md) for details.
 
 ---
 
-### `errpilot rollback-stats`
+### `errpilot rollback`
 
 Inspect and manage rollback extraction/snapshot/restore observability history.
 
 ```bash
-errpilot rollback-stats
-errpilot rollback-stats --section summary
-errpilot rollback-stats --op restore --source vscode
-errpilot rollback-stats --success false --section recent
-errpilot rollback-stats --clear
+errpilot rollback
+errpilot rollback --section summary
+errpilot rollback --op restore --source vscode
+errpilot rollback --success false --section recent
+errpilot rollback --clear
 ```
 
 **Options:**
@@ -572,7 +572,7 @@ errpilot rollback-stats --clear
 | `--json` | Output JSON |
 | `--clear` | Clear rollback history before snapshot |
 
-See [Rollback Observability Command](commands/rollback-stats.md) for details.
+See [Rollback Observability Command](commands/rollback.md) for details.
 
 ---
 

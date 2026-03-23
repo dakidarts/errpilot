@@ -89,7 +89,7 @@ errpilot fix error.log
 | [`errpilot themes`](commands/themes.md) | Manage color themes |
 | [`errpilot plugins`](commands/plugins.md) | List language plugins |
 | [`errpilot plugins-stats`](commands/plugins-stats.md) | Inspect plugin runtime observability history |
-| [`errpilot rollback-stats`](commands/rollback-stats.md) | Inspect rollback extraction/snapshot/restore observability history |
+| [`errpilot rollback`](commands/rollback.md) | Inspect rollback extraction/snapshot/restore observability history |
 | [`errpilot prompts`](commands/prompts.md) | Manage prompt templates |
 | [`errpilot cache`](commands/cache.md) | Manage response cache |
 | [`errpilot cache-stats`](commands/cache-stats.md) | Inspect cache observability history |
@@ -99,8 +99,8 @@ errpilot fix error.log
 | [`errpilot telemetry`](commands/telemetry.md) | Inspect telemetry observability history |
 | [`errpilot confidence`](commands/confidence.md) | Inspect confidence calibration observability history |
 | [`errpilot triage`](commands/triage.md) | Inspect triage observability history |
-| [`errpilot context-stats`](commands/context-stats.md) | Inspect context builder history |
-| [`errpilot redact-stats`](commands/redact-stats.md) | Inspect redaction observability history |
+| [`errpilot context`](commands/context.md) | Inspect context builder history |
+| [`errpilot redact`](commands/redact.md) | Inspect redaction observability history |
 | [`errpilot diagnose`](commands/diagnose.md) | Run diagnostics |
 
 ### Guides

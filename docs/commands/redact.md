@@ -1,22 +1,22 @@
-# `errpilot redact-stats`
+# `errpilot redact`
 
 Inspect and manage redaction observability history.
 
 ## Synopsis
 
 ```bash
-errpilot redact-stats
-errpilot redact-stats --section summary
-errpilot redact-stats --section rules
-errpilot redact-stats --changed true
-errpilot redact-stats --rule openai_key
-errpilot redact-stats --clear
-errpilot redact-stats --json
+errpilot redact
+errpilot redact --section summary
+errpilot redact --section rules
+errpilot redact --changed true
+errpilot redact --rule openai_key
+errpilot redact --clear
+errpilot redact --json
 ```
 
 ## Description
 
-The `redact-stats` command provides comprehensive visibility into secret redaction operations. It tracks whether redaction was enabled, which rules fired, redaction volume, and success rates across all commands that process potentially sensitive data.
+The `redact` command provides comprehensive visibility into secret redaction operations. It tracks whether redaction was enabled, which rules fired, redaction volume, and success rates across all commands that process potentially sensitive data.
 
 ## Key Options
 
@@ -176,43 +176,43 @@ Filter by any combination of:
 ### Monitor Redaction Health
 ```bash
 # Get overall redaction statistics
-errpilot redact-stats --section summary
+errpilot redact --section summary
 ```
 
 ### Identify Most Common Secrets
 ```bash
 # View top redaction rules by hits
-errpilot redact-stats --section rules --top 10
+errpilot redact --section rules --top 10
 ```
 
 ### Debug Changed Outputs
 ```bash
 # View only operations that modified output
-errpilot redact-stats --changed true --section recent
+errpilot redact --changed true --section recent
 ```
 
 ### Track Email Redaction
 ```bash
 # Filter to operations with email redaction enabled
-errpilot redact-stats --redact-emails true --section summary
+errpilot redact --redact-emails true --section summary
 ```
 
 ### Analyze Specific Rule Usage
 ```bash
 # View operations that matched a specific rule
-errpilot redact-stats --rule openai_key --section recent
+errpilot redact --rule openai_key --section recent
 ```
 
 ### Compare Command Redaction Behavior
 ```bash
 # See redaction stats by command
-errpilot redact-stats --section commands
+errpilot redact --section commands
 ```
 
 ### Export for Analysis
 ```bash
 # Export full redaction data as JSON
-errpilot redact-stats --json > redaction-metrics.json
+errpilot redact --json > redaction-metrics.json
 ```
 
 ## Recorded Metrics

@@ -57,13 +57,13 @@ def test_rollback_observability_cli_json_and_clear(monkeypatch, tmp_path: Path):
     created.write_text("hello\n")
     restore_snapshot(snapshot, unstage=False, command="fix", mode="fix", source="test-cli-python")
 
-    res = runner.invoke(app, ["rollback-stats", "--section", "summary", "--json", "--source", "test-cli-python"])
+    res = runner.invoke(app, ["rollback", "--section", "summary", "--json", "--source", "test-cli-python"])
     assert res.exit_code == 0, res.stdout
     payload = json.loads(res.stdout)
     assert payload["summary"]["total"] >= 3
     assert payload["summary"]["failed"] == 0
 
-    res_clear = runner.invoke(app, ["rollback-stats", "--section", "summary", "--json", "--source", "test-cli-python", "--clear"])
+    res_clear = runner.invoke(app, ["rollback", "--section", "summary", "--json", "--source", "test-cli-python", "--clear"])
     assert res_clear.exit_code == 0, res_clear.stdout
     payload_clear = json.loads(res_clear.stdout)
     assert payload_clear["summary"]["total"] == 0
@@ -120,8 +120,8 @@ def test_observability_commands_expose_json_summary_shape():
     runner = CliRunner()
     commands = [
         "cache-stats",
-        "context-stats",
-        "redact-stats",
+        "context",
+        "redact",
         "batch-stats",
         "incident-stats",
         "summary",
@@ -129,7 +129,7 @@ def test_observability_commands_expose_json_summary_shape():
         "confidence",
         "triage",
         "plugins-stats",
-        "rollback-stats",
+        "rollback",
     ]
     for command in commands:
         res = runner.invoke(app, [command, "--section", "summary", "--json"])
