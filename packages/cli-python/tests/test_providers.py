@@ -87,7 +87,7 @@ def test_query_provider_fallbacks_to_secondary(monkeypatch):
     assert attempts[1]["ok"] is True
 
 
-def test_resolve_provider_config_reads_fallback_env(monkeypatch, tmp_path: Path):
+def test_resolve_provider_config_accepts_explicit_fallback_options(tmp_path: Path):
     config.CONFIG_DIR = tmp_path
     config.CONFIG_FILE = tmp_path / "config.toml"
     data = config.DEFAULTS.copy()
@@ -99,10 +99,16 @@ def test_resolve_provider_config_reads_fallback_env(monkeypatch, tmp_path: Path)
         }
     )
     config._save(data)
-    monkeypatch.setenv("ERRPILOT_PROVIDER_FALLBACKS", "openai,anthropic")
-    monkeypatch.setenv("ERRPILOT_PROVIDER_AUTO_FALLBACK", "false")
 
-    resolved = engine.resolve_provider_config(None, None, None, None, allow_missing=True)
+    resolved = engine.resolve_provider_config(
+        None,
+        None,
+        None,
+        None,
+        allow_missing=True,
+        provider_fallbacks="openai,anthropic",
+        provider_auto_fallback=False,
+    )
     assert resolved["provider_fallbacks"] == ["openai", "anthropic"]
     assert resolved["provider_auto_fallback"] is False
 

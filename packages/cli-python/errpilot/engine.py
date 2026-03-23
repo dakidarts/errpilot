@@ -140,26 +140,8 @@ def resolve_provider_config(
     provider_auto_fallback: Any = None,
 ):
     selected_provider = provider or get_config("provider")
-    env_fallbacks_raw = os.getenv("ERRPILOT_PROVIDER_FALLBACKS")
-    env_auto_fallback_raw = os.getenv("ERRPILOT_PROVIDER_AUTO_FALLBACK")
-    env_fallbacks = env_fallbacks_raw.strip() if isinstance(env_fallbacks_raw, str) else env_fallbacks_raw
-    env_auto_fallback = (
-        env_auto_fallback_raw.strip() if isinstance(env_auto_fallback_raw, str) else env_auto_fallback_raw
-    )
-    if env_fallbacks == "":
-        env_fallbacks = None
-    if env_auto_fallback == "":
-        env_auto_fallback = None
-    fallback_input = (
-        provider_fallbacks
-        if provider_fallbacks is not None
-        else (env_fallbacks if env_fallbacks is not None else get_config("provider_fallbacks"))
-    )
-    auto_input = (
-        provider_auto_fallback
-        if provider_auto_fallback is not None
-        else (env_auto_fallback if env_auto_fallback is not None else get_config("provider_auto_fallback"))
-    )
+    fallback_input = provider_fallbacks if provider_fallbacks is not None else get_config("provider_fallbacks")
+    auto_input = provider_auto_fallback if provider_auto_fallback is not None else get_config("provider_auto_fallback")
     manual_fallbacks = _parse_provider_fallbacks(fallback_input)
     auto_fallback_enabled = _parse_bool_like(auto_input, True)
     if selected_provider in manual_fallbacks:

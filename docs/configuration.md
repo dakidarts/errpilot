@@ -282,8 +282,6 @@ You can use environment variables instead of storing API keys:
 | `LLAMA_API_KEY` | Meta Llama API (official) |
 | `NVIDIA_API_KEY` | NVIDIA NIM / Meta (via NIM) / Nemotron |
 | `ERRPILOT_API_KEY` | OpenAI-Compatible |
-| `ERRPILOT_PROVIDER_FALLBACKS` | Fallback chain override (comma-separated) |
-| `ERRPILOT_PROVIDER_AUTO_FALLBACK` | Auto fallback toggle (`true` / `false`) |
 | `ERRPILOT_TELEMETRY` | Enable telemetry (`1` to enable) |
 | `ERRPILOT_TELEMETRY_URL` | Telemetry endpoint URL |
 
