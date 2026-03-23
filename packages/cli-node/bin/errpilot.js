@@ -14,7 +14,7 @@ import { getConfig, setConfig, getAllConfig, resolveProviderConfig } from '../sr
 import { listPlugins } from '../src/plugins/index.js';
 import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes, getThemePalette } from '../src/formatter.js';
 import { isOllamaAvailable } from '../src/providers/ollama.js';
-import { clearCache } from '../src/cache.js';
+import { clearCache, getCacheObservability, clearCacheHistory } from '../src/cache.js';
 import { extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '../src/batch.js';
 import {
   summarizeAnalyses,
@@ -229,6 +229,10 @@ const CURATED_HELP_DESCRIPTIONS = {
   'prompts/cache/clear': 'Delete prompt cache index',
   cache: 'Manage the response cache',
   'cache/clear': 'Clear response cache entries',
+  'cache-observability': 'Inspect and manage cache observability history',
+  'cache-observability/summary': 'Show cache hit/miss rollup and active entries',
+  'cache-observability/recent': 'Show recent cache operations',
+  'cache-observability/clear': 'Clear cache observability history',
   providers: 'List and inspect supported providers',
   'providers/doctor': 'Run provider connectivity and model checks',
   diagnose: 'Run a quick environment and provider diagnostic',
@@ -4840,8 +4844,144 @@ program
   .command('clear')
   .description('Clear the response cache')
   .action(() => {
-    clearCache();
-    formatSuccess('Cache cleared.');
+    const cleared = clearCache({
+      command: 'cache',
+      mode: 'maintenance',
+      source: 'cli-node',
+    });
+    formatSuccess(`Cache cleared (${Number(cleared?.removedEntries || 0)} entries).`);
+  });
+
+program
+  .command('cache-observability')
+  .description('Inspect and manage cache observability history')
+  .option('--section <section>', 'Section: all, summary, providers, models, commands, modes, sources, operations, results, recent, top', 'all')
+  .option('--top <n>', 'Top rows for list sections', parseInt, 5)
+  .option('--recent <n>', 'Recent events to include', parseInt, 20)
+  .option('--op <name>', 'Filter by operation (get|set|clear)')
+  .option('--result <name>', 'Filter by result (hit|miss|expired|write|clear|error)')
+  .option('--provider <name>', 'Filter by provider (exact)')
+  .option('--model <name>', 'Filter by model (exact)')
+  .option('--command <name>', 'Filter by command (exact)')
+  .option('--mode <mode>', 'Filter by mode (exact)')
+  .option('--source <name>', 'Filter by source (exact)')
+  .option('--json', 'Output as JSON')
+  .option('--clear', 'Clear cache observability history before snapshot')
+  .action((options) => {
+    const jsonOut = Boolean(options.json || program.opts().json);
+    const section = String(options.section || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(options.top) || 5);
+    const recentN = Math.max(1, Number(options.recent) || 20);
+    if (options.clear) {
+      clearCacheHistory();
+    }
+    const payload = getCacheObservability({
+      top: topN,
+      recent: recentN,
+      op: options.op || '',
+      result: options.result || '',
+      provider: options.provider || '',
+      model: options.model || '',
+      command: options.command || '',
+      mode: options.mode || '',
+      source: options.source || '',
+    });
+    if (jsonOut) {
+      if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
+      else if (section === 'providers') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byProvider: payload.byProvider, topProviders: payload.topProviders, filters: payload.filters }, null, 2));
+      else if (section === 'models') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byModel: payload.byModel, filters: payload.filters }, null, 2));
+      else if (section === 'commands') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byCommand: payload.byCommand, topCommands: payload.topCommands, filters: payload.filters }, null, 2));
+      else if (section === 'modes') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byMode: payload.byMode, filters: payload.filters }, null, 2));
+      else if (section === 'sources') console.log(JSON.stringify({ generatedAt: payload.generatedAt, bySource: payload.bySource, topSources: payload.topSources, filters: payload.filters }, null, 2));
+      else if (section === 'operations') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byOp: payload.byOp, topOperations: payload.topOperations, filters: payload.filters }, null, 2));
+      else if (section === 'results') console.log(JSON.stringify({ generatedAt: payload.generatedAt, byResult: payload.byResult, filters: payload.filters }, null, 2));
+      else if (section === 'recent') console.log(JSON.stringify({ generatedAt: payload.generatedAt, recent: payload.recent, filters: payload.filters }, null, 2));
+      else if (section === 'top') console.log(JSON.stringify({ generatedAt: payload.generatedAt, topProviders: payload.topProviders, topCommands: payload.topCommands, topSources: payload.topSources, topOperations: payload.topOperations, filters: payload.filters }, null, 2));
+      else console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+    const summary = payload.summary || {};
+    console.log('');
+    console.log(chalk.bold.white('  💾 Cache Observability'));
+    console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
+    if (options.clear) {
+      console.log(chalk.dim('  State: cache observability history cleared before snapshot'));
+    }
+    console.log(chalk.dim('  ─'.repeat(40)));
+    if (section === 'all' || section === 'summary') {
+      console.log(`  Events: ${summary.totalEvents || 0} • gets ${summary.gets || 0} • sets ${summary.sets || 0} • clears ${summary.clears || 0}`);
+      console.log(`  Hit rate: ${Math.round((Number(summary.hitRate) || 0) * 100)}% • misses ${summary.misses || 0} • expired ${summary.expired || 0}`);
+      console.log(`  Active entries: ${summary.activeEntries || 0} • avg payload ${summary.inventoryAvgPayloadBytes || 0} bytes`);
+      console.log(`  Providers: ${summary.providers || 0} • Models: ${summary.models || 0} • Commands: ${summary.commands || 0} • Sources: ${summary.sources || 0}`);
+      if (summary.lastSeen) console.log(`  Last seen: ${summary.lastSeen}`);
+    }
+    if (section === 'all' || section === 'top') {
+      console.log(chalk.bold('\n  Top Providers'));
+      if (!(payload.topProviders || []).length) console.log('  - none');
+      (payload.topProviders || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • hit rate ${Math.round((Number(item.hitRate) || 0) * 100)}%`);
+      });
+      console.log(chalk.bold('\n  Top Commands'));
+      if (!(payload.topCommands || []).length) console.log('  - none');
+      (payload.topCommands || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total} • hit rate ${Math.round((Number(item.hitRate) || 0) * 100)}%`);
+      });
+      console.log(chalk.bold('\n  Top Operations'));
+      if (!(payload.topOperations || []).length) console.log('  - none');
+      (payload.topOperations || []).forEach((item, idx) => {
+        console.log(`  ${idx + 1}. ${item.name} • total ${item.total}`);
+      });
+    }
+    if (section === 'all' || section === 'providers') {
+      console.log(chalk.bold('\n  Provider Breakdown'));
+      const rows = Object.entries(payload.byProvider || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • gets ${item.gets || 0} • sets ${item.sets || 0} • hit rate ${Math.round((Number(item.hitRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'models') {
+      console.log(chalk.bold('\n  Model Breakdown'));
+      const rows = Object.entries(payload.byModel || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • gets ${item.gets || 0} • sets ${item.sets || 0} • hit rate ${Math.round((Number(item.hitRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'commands') {
+      console.log(chalk.bold('\n  Command Breakdown'));
+      const rows = Object.entries(payload.byCommand || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • gets ${item.gets || 0} • sets ${item.sets || 0} • hit rate ${Math.round((Number(item.hitRate) || 0) * 100)}%`);
+      });
+    }
+    if (section === 'all' || section === 'operations') {
+      console.log(chalk.bold('\n  Operation Breakdown'));
+      const rows = Object.entries(payload.byOp || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0} • hits ${item.hits || 0} • misses ${item.misses || 0} • expired ${item.expired || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'results') {
+      console.log(chalk.bold('\n  Result Breakdown'));
+      const rows = Object.entries(payload.byResult || {});
+      if (!rows.length) console.log('  - none');
+      rows.forEach(([name, item]) => {
+        console.log(`  ${name}: total ${item.total || 0}`);
+      });
+    }
+    if (section === 'all' || section === 'recent') {
+      console.log(chalk.bold('\n  Recent Events'));
+      if (!(payload.recent || []).length) console.log('  - none');
+      (payload.recent || []).slice(0, recentN).forEach((event, idx) => {
+        const ts = String(event.ts || '').replace('T', ' ').replace('Z', ' UTC');
+        const key = event.key ? ` key=${String(event.key).slice(0, 8)}` : '';
+        console.log(`  ${idx + 1}. ${event.op || 'get'}/${event.result || 'none'} ${event.command || 'unknown'} ${event.provider || 'unknown'}:${event.model || 'unknown'}${key} @ ${ts}`);
+      });
+    }
+    console.log('');
   });
 
 // ─── Diagnose Command ───────────────────────────────────

@@ -285,7 +285,13 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     cached = False
     response = None
     if cache_key and not triage_enabled:
-        response = get_cached_response(cache_key)
+        response = get_cached_response(cache_key, {
+            "provider": cfg["provider"],
+            "model": cfg["model"],
+            "command": "analyze",
+            "mode": "analyze",
+            "source": "cli-python",
+        })
         if response:
             cached = True
 
@@ -322,7 +328,13 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
                 record_provider_metric(cfg["provider"], cfg["model"], False, (time.time() - start) * 1000)
                 raise
             if cache_key:
-                set_cached_response(cache_key, response, ttl_seconds)
+                set_cached_response(cache_key, response, ttl_seconds, {
+                    "provider": cfg["provider"],
+                    "model": cfg["model"],
+                    "command": "analyze",
+                    "mode": "analyze",
+                    "source": "cli-python",
+                })
 
     normalized = validate_and_normalize_provider_response(response)
     text = normalized.get("text", "")
@@ -540,7 +552,13 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     cached = False
     response = None
     if cache_key and not triage_enabled:
-        response = get_cached_response(cache_key)
+        response = get_cached_response(cache_key, {
+            "provider": cfg["provider"],
+            "model": cfg["model"],
+            "command": "fix",
+            "mode": "fix",
+            "source": "cli-python",
+        })
         if response:
             cached = True
 
@@ -577,7 +595,13 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
                 record_provider_metric(cfg["provider"], cfg["model"], False, (time.time() - start) * 1000)
                 raise
             if cache_key:
-                set_cached_response(cache_key, response, ttl_seconds)
+                set_cached_response(cache_key, response, ttl_seconds, {
+                    "provider": cfg["provider"],
+                    "model": cfg["model"],
+                    "command": "fix",
+                    "mode": "fix",
+                    "source": "cli-python",
+                })
 
     normalized = validate_and_normalize_provider_response(response)
     text = normalized.get("text", "")

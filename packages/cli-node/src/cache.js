@@ -1,12 +1,22 @@
 /**
- * Response cache.
- * Stores LLM responses to avoid repeat calls.
+ * Response cache + observability.
  */
 
 import Conf from 'conf';
 import crypto from 'node:crypto';
 
-function createFallbackCacheStore() {
+const MAX_HISTORY_ENTRIES = 1500;
+const HISTORY_KEY = 'history';
+const INDEX_KEY = 'index';
+
+let cacheStore = null;
+let cacheObservabilityStore = null;
+
+function shouldUseFallbackStore() {
+  return String(process.env.ERRPILOT_CACHE_FORCE_FALLBACK || '') === '1';
+}
+
+function createFallbackStore() {
   const data = new Map();
   return {
     get(key) {
@@ -24,19 +34,251 @@ function createFallbackCacheStore() {
   };
 }
 
-let cacheStore = null;
-
 function getCacheStore() {
   if (cacheStore) return cacheStore;
+  if (shouldUseFallbackStore()) {
+    cacheStore = createFallbackStore();
+    return cacheStore;
+  }
   try {
     cacheStore = new Conf({
       projectName: 'errpilot-cache',
     });
   } catch {
-    // Fall back to in-memory cache when persistent storage is unavailable.
-    cacheStore = createFallbackCacheStore();
+    cacheStore = createFallbackStore();
   }
   return cacheStore;
+}
+
+function getCacheObservabilityStore() {
+  if (cacheObservabilityStore) return cacheObservabilityStore;
+  if (shouldUseFallbackStore()) {
+    cacheObservabilityStore = createFallbackStore();
+    return cacheObservabilityStore;
+  }
+  try {
+    cacheObservabilityStore = new Conf({
+      projectName: 'errpilot-cache-observability',
+    });
+  } catch {
+    cacheObservabilityStore = createFallbackStore();
+  }
+  return cacheObservabilityStore;
+}
+
+function toFiniteNumber(value, fallback = 0) {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function parseTs(value) {
+  const ts = Date.parse(String(value || ''));
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function readHistory() {
+  const data = getCacheObservabilityStore().get(HISTORY_KEY);
+  return Array.isArray(data) ? data : [];
+}
+
+function writeHistory(events = []) {
+  getCacheObservabilityStore().set(HISTORY_KEY, events);
+}
+
+function readIndex() {
+  const data = getCacheObservabilityStore().get(INDEX_KEY);
+  return data && typeof data === 'object' ? data : {};
+}
+
+function writeIndex(index = {}) {
+  getCacheObservabilityStore().set(INDEX_KEY, index);
+}
+
+function normalizeContext(context = {}) {
+  return {
+    provider: String(context.provider || 'unknown'),
+    model: String(context.model || 'unknown'),
+    command: String(context.command || 'unknown'),
+    mode: String(context.mode || 'analyze'),
+    source: String(context.source || 'cli-node'),
+  };
+}
+
+function estimatePayloadBytes(value) {
+  try {
+    return Buffer.byteLength(JSON.stringify(value), 'utf8');
+  } catch {
+    return 0;
+  }
+}
+
+function normalizeEvent(event = {}) {
+  const context = normalizeContext(event);
+  const allowedOps = new Set(['get', 'set', 'clear']);
+  const allowedResults = new Set(['hit', 'miss', 'expired', 'write', 'clear', 'error']);
+  const op = allowedOps.has(String(event.op)) ? String(event.op) : 'get';
+  const result = allowedResults.has(String(event.result)) ? String(event.result) : '';
+  return {
+    ts: event.ts ? new Date(event.ts).toISOString() : new Date().toISOString(),
+    op,
+    result,
+    key: String(event.key || ''),
+    provider: context.provider,
+    model: context.model,
+    command: context.command,
+    mode: context.mode,
+    source: context.source,
+    ttlMs: Math.max(0, Math.floor(toFiniteNumber(event.ttlMs, 0))),
+    expiresAt: event.expiresAt ? new Date(event.expiresAt).toISOString() : '',
+    payloadBytes: Math.max(0, Math.floor(toFiniteNumber(event.payloadBytes, 0))),
+    removedEntries: Math.max(0, Math.floor(toFiniteNumber(event.removedEntries, 0))),
+    reason: String(event.reason || ''),
+    error: String(event.error || ''),
+  };
+}
+
+function recordCacheEvent(event = {}) {
+  const history = readHistory();
+  history.push(normalizeEvent(event));
+  if (history.length > MAX_HISTORY_ENTRIES) {
+    writeHistory(history.slice(history.length - MAX_HISTORY_ENTRIES));
+    return;
+  }
+  writeHistory(history);
+}
+
+function matchObjectWithFilters(item = {}, filters = {}) {
+  const keys = ['provider', 'model', 'command', 'mode', 'source'];
+  for (const key of keys) {
+    const expected = String(filters[key] || '').trim();
+    if (!expected) continue;
+    if (String(item[key] || '') !== expected) return false;
+  }
+  return true;
+}
+
+function matchEvent(event = {}, filters = {}) {
+  if (!matchObjectWithFilters(event, filters)) return false;
+  const op = String(filters.op || '').trim();
+  const result = String(filters.result || '').trim();
+  if (op && String(event.op || '') !== op) return false;
+  if (result && String(event.result || '') !== result) return false;
+  return true;
+}
+
+function pruneExpiredIndex() {
+  const now = Date.now();
+  const index = readIndex();
+  let removed = 0;
+  for (const [key, entry] of Object.entries(index)) {
+    const expiresAt = toFiniteNumber(entry?.expiresAtMs, 0);
+    if (expiresAt > 0 && now > expiresAt) {
+      delete index[key];
+      removed += 1;
+    }
+  }
+  if (removed > 0) writeIndex(index);
+  return removed;
+}
+
+function updateIndexOnSet(key, context, expiresAtMs, payloadBytes) {
+  const now = new Date().toISOString();
+  const index = readIndex();
+  const current = index[key] || {};
+  index[key] = {
+    provider: String(context.provider || current.provider || 'unknown'),
+    model: String(context.model || current.model || 'unknown'),
+    command: String(context.command || current.command || 'unknown'),
+    mode: String(context.mode || current.mode || 'analyze'),
+    source: String(context.source || current.source || 'cli-node'),
+    createdAt: String(current.createdAt || now),
+    updatedAt: now,
+    expiresAtMs: expiresAtMs > 0 ? expiresAtMs : 0,
+    setCount: Math.max(1, Math.floor(toFiniteNumber(current.setCount, 0)) + 1),
+    hitCount: Math.max(0, Math.floor(toFiniteNumber(current.hitCount, 0))),
+    lastHitAt: String(current.lastHitAt || ''),
+    payloadBytes: Math.max(0, Math.floor(toFiniteNumber(payloadBytes, current.payloadBytes || 0))),
+  };
+  writeIndex(index);
+}
+
+function updateIndexOnHit(key) {
+  const index = readIndex();
+  const current = index[key];
+  if (!current) return;
+  current.hitCount = Math.max(0, Math.floor(toFiniteNumber(current.hitCount, 0)) + 1);
+  current.lastHitAt = new Date().toISOString();
+  index[key] = current;
+  writeIndex(index);
+}
+
+function removeFromIndex(key) {
+  const index = readIndex();
+  if (!Object.prototype.hasOwnProperty.call(index, key)) return;
+  delete index[key];
+  writeIndex(index);
+}
+
+function breakdown(events = [], key = 'provider') {
+  const buckets = new Map();
+  for (const event of events) {
+    const name = String(event?.[key] || 'unknown');
+    const bucket = buckets.get(name) || {
+      total: 0,
+      gets: 0,
+      sets: 0,
+      clears: 0,
+      hits: 0,
+      misses: 0,
+      expired: 0,
+      payloadBytes: 0,
+    };
+    bucket.total += 1;
+    if (event.op === 'get') bucket.gets += 1;
+    if (event.op === 'set') bucket.sets += 1;
+    if (event.op === 'clear') bucket.clears += 1;
+    if (event.result === 'hit') bucket.hits += 1;
+    if (event.result === 'miss') bucket.misses += 1;
+    if (event.result === 'expired') bucket.expired += 1;
+    bucket.payloadBytes += Math.max(0, toFiniteNumber(event.payloadBytes, 0));
+    buckets.set(name, bucket);
+  }
+  const out = {};
+  for (const [name, bucket] of buckets.entries()) {
+    out[name] = {
+      total: bucket.total,
+      gets: bucket.gets,
+      sets: bucket.sets,
+      clears: bucket.clears,
+      hits: bucket.hits,
+      misses: bucket.misses,
+      expired: bucket.expired,
+      hitRate: bucket.gets ? Number((bucket.hits / bucket.gets).toFixed(3)) : 0,
+      avgPayloadBytes: bucket.sets ? Math.round(bucket.payloadBytes / bucket.sets) : 0,
+    };
+  }
+  return out;
+}
+
+function topFromBreakdown(data = {}, top = 5) {
+  return Object.entries(data)
+    .map(([name, value]) => ({ name, ...(value || {}) }))
+    .sort((a, b) => (Number(b.total) - Number(a.total)) || String(a.name).localeCompare(String(b.name)))
+    .slice(0, Math.max(1, Number(top) || 5));
+}
+
+function buildInventory(filters = {}) {
+  pruneExpiredIndex();
+  const rows = Object.entries(readIndex())
+    .map(([key, value]) => ({ key, ...(value || {}) }))
+    .filter((row) => matchObjectWithFilters(row, filters));
+  const activeEntries = rows.length;
+  const payloadBytes = rows.reduce((acc, row) => acc + Math.max(0, toFiniteNumber(row.payloadBytes, 0)), 0);
+  return {
+    activeEntries,
+    payloadBytes,
+    avgPayloadBytes: activeEntries ? Math.round(payloadBytes / activeEntries) : 0,
+  };
 }
 
 /**
@@ -66,17 +308,37 @@ export function buildCacheKey({ provider, model, system, user, promptVersion }) 
 /**
  * Get a cached value if present and not expired.
  * @param {string} key
+ * @param {object} [context]
  * @returns {string|object|null}
  */
-export function getCachedResponse(key) {
+export function getCachedResponse(key, context = {}) {
+  const meta = normalizeContext(context);
   const entry = getCacheStore().get(key);
-  if (!entry) return null;
-
-  if (entry.expiresAt && Date.now() > entry.expiresAt) {
-    getCacheStore().delete(key);
+  if (!entry) {
+    recordCacheEvent({ op: 'get', result: 'miss', key, ...meta });
     return null;
   }
 
+  if (entry.expiresAt && Date.now() > entry.expiresAt) {
+    getCacheStore().delete(key);
+    removeFromIndex(key);
+    recordCacheEvent({
+      op: 'get',
+      result: 'expired',
+      key,
+      ...meta,
+      expiresAt: new Date(entry.expiresAt).toISOString(),
+    });
+    return null;
+  }
+
+  updateIndexOnHit(key);
+  recordCacheEvent({
+    op: 'get',
+    result: 'hit',
+    key,
+    ...meta,
+  });
   return entry.value || null;
 }
 
@@ -85,15 +347,160 @@ export function getCachedResponse(key) {
  * @param {string} key
  * @param {string|object} value
  * @param {number} ttlMs
+ * @param {object} [context]
  */
-export function setCachedResponse(key, value, ttlMs) {
-  const expiresAt = ttlMs > 0 ? Date.now() + ttlMs : null;
-  getCacheStore().set(key, { value, expiresAt });
+export function setCachedResponse(key, value, ttlMs, context = {}) {
+  const meta = normalizeContext(context);
+  const safeTtlMs = Math.max(0, Math.floor(toFiniteNumber(ttlMs, 0)));
+  const expiresAtMs = safeTtlMs > 0 ? Date.now() + safeTtlMs : 0;
+  getCacheStore().set(key, { value, expiresAt: expiresAtMs || null });
+  const payloadBytes = estimatePayloadBytes(value);
+  updateIndexOnSet(key, meta, expiresAtMs, payloadBytes);
+  recordCacheEvent({
+    op: 'set',
+    result: 'write',
+    key,
+    ...meta,
+    ttlMs: safeTtlMs,
+    expiresAt: expiresAtMs || null,
+    payloadBytes,
+  });
 }
 
 /**
  * Clear all cached entries.
+ * @param {object} [context]
+ * @returns {{removedEntries:number}}
  */
-export function clearCache() {
+export function clearCache(context = {}) {
+  const meta = normalizeContext(context);
+  pruneExpiredIndex();
+  const removedEntries = Object.keys(readIndex()).length;
   getCacheStore().clear();
+  writeIndex({});
+  recordCacheEvent({
+    op: 'clear',
+    result: 'clear',
+    ...meta,
+    removedEntries,
+  });
+  return { removedEntries };
+}
+
+/**
+ * Clear only cache observability history.
+ */
+export function clearCacheHistory() {
+  writeHistory([]);
+}
+
+/**
+ * List cache events.
+ * @param {object} [filters]
+ * @returns {object[]}
+ */
+export function listCacheEvents({
+  limit = 50,
+  op = '',
+  result = '',
+  provider = '',
+  model = '',
+  command = '',
+  mode = '',
+  source = '',
+} = {}) {
+  return readHistory()
+    .filter((event) => matchEvent(event, { op, result, provider, model, command, mode, source }))
+    .slice()
+    .sort((a, b) => parseTs(b.ts) - parseTs(a.ts))
+    .slice(0, Math.max(1, Number(limit) || 50));
+}
+
+/**
+ * Build cache observability snapshot.
+ * @param {object} [options]
+ * @returns {object}
+ */
+export function getCacheObservability({
+  top = 5,
+  recent = 25,
+  op = '',
+  result = '',
+  provider = '',
+  model = '',
+  command = '',
+  mode = '',
+  source = '',
+} = {}) {
+  pruneExpiredIndex();
+  const events = readHistory().filter((event) => matchEvent(event, { op, result, provider, model, command, mode, source }));
+  const gets = events.filter((item) => item.op === 'get').length;
+  const sets = events.filter((item) => item.op === 'set').length;
+  const clears = events.filter((item) => item.op === 'clear').length;
+  const hits = events.filter((item) => item.result === 'hit').length;
+  const misses = events.filter((item) => item.result === 'miss').length;
+  const expired = events.filter((item) => item.result === 'expired').length;
+  const payloadBytes = events.reduce((acc, item) => acc + Math.max(0, toFiniteNumber(item.payloadBytes, 0)), 0);
+  const latest = events.slice().sort((a, b) => parseTs(b.ts) - parseTs(a.ts))[0];
+  const inventory = buildInventory({ provider, model, command, mode, source });
+  const byProvider = breakdown(events, 'provider');
+  const byModel = breakdown(events, 'model');
+  const byCommand = breakdown(events, 'command');
+  const byMode = breakdown(events, 'mode');
+  const bySource = breakdown(events, 'source');
+  const byOp = breakdown(events, 'op');
+  const byResult = breakdown(events, 'result');
+  return {
+    generatedAt: new Date().toISOString(),
+    filters: {
+      op: op || '',
+      result: result || '',
+      provider: provider || '',
+      model: model || '',
+      command: command || '',
+      mode: mode || '',
+      source: source || '',
+    },
+    summary: {
+      totalEvents: events.length,
+      gets,
+      sets,
+      clears,
+      hits,
+      misses,
+      expired,
+      hitRate: gets ? Number((hits / gets).toFixed(3)) : 0,
+      avgPayloadBytes: sets ? Math.round(payloadBytes / sets) : 0,
+      providers: new Set(events.map((item) => String(item.provider || 'unknown'))).size,
+      models: new Set(events.map((item) => String(item.model || 'unknown'))).size,
+      commands: new Set(events.map((item) => String(item.command || 'unknown'))).size,
+      modes: new Set(events.map((item) => String(item.mode || 'analyze'))).size,
+      sources: new Set(events.map((item) => String(item.source || 'cli-node'))).size,
+      lastSeen: latest?.ts || '',
+      activeEntries: inventory.activeEntries,
+      inventoryPayloadBytes: inventory.payloadBytes,
+      inventoryAvgPayloadBytes: inventory.avgPayloadBytes,
+    },
+    byProvider,
+    byModel,
+    byCommand,
+    byMode,
+    bySource,
+    byOp,
+    byResult,
+    topProviders: topFromBreakdown(byProvider, top),
+    topCommands: topFromBreakdown(byCommand, top),
+    topSources: topFromBreakdown(bySource, top),
+    topOperations: topFromBreakdown(byOp, top),
+    recent: listCacheEvents({
+      limit: recent,
+      op,
+      result,
+      provider,
+      model,
+      command,
+      mode,
+      source,
+    }),
+  };
 }

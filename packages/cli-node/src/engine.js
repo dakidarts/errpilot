@@ -195,7 +195,13 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     let cached = false;
 
     if (!triageEnabled && cacheKey) {
-      response = getCachedResponse(cacheKey);
+      response = getCachedResponse(cacheKey, {
+        provider: providerConfig.provider,
+        model: providerConfig.model,
+        command: 'analyze',
+        mode: 'analyze',
+        source: 'cli-node',
+      });
       if (response) {
         cached = true;
         if (spinner) spinner.text = 'Loaded from cache.';
@@ -241,7 +247,15 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
           });
           throw err;
         }
-        if (cacheKey) setCachedResponse(cacheKey, response, ttlMs);
+        if (cacheKey) {
+          setCachedResponse(cacheKey, response, ttlMs, {
+            provider: providerConfig.provider,
+            model: providerConfig.model,
+            command: 'analyze',
+            mode: 'analyze',
+            source: 'cli-node',
+          });
+        }
       }
     }
 
@@ -522,7 +536,13 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     let cached = false;
 
     if (!triageEnabled && cacheKey) {
-      response = getCachedResponse(cacheKey);
+      response = getCachedResponse(cacheKey, {
+        provider: providerConfig.provider,
+        model: providerConfig.model,
+        command: 'fix',
+        mode: 'fix',
+        source: 'cli-node',
+      });
       if (response) {
         cached = true;
         if (spinner) spinner.text = 'Loaded from cache.';
@@ -567,7 +587,15 @@ export async function analyzeFixDetailed(errorText, options = {}) {
           });
           throw err;
         }
-        if (cacheKey) setCachedResponse(cacheKey, response, ttlMs);
+        if (cacheKey) {
+          setCachedResponse(cacheKey, response, ttlMs, {
+            provider: providerConfig.provider,
+            model: providerConfig.model,
+            command: 'fix',
+            mode: 'fix',
+            source: 'cli-node',
+          });
+        }
       }
     }
 

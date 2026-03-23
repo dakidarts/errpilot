@@ -19,6 +19,7 @@ import { listProviderPresets } from '../../../packages/cli-node/src/providers/pr
 import { buildPwdContext } from '../../../packages/cli-node/src/fix.js';
 import { detectLanguage } from '../../../packages/cli-node/src/detector.js';
 import { extractErrorBlocks, extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '../../../packages/cli-node/src/batch.js';
+import { clearCache, getCacheObservability, clearCacheHistory } from '../../../packages/cli-node/src/cache.js';
 import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '../../../packages/cli-node/src/ci.js';
 import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
 import { buildDiffIntelligence, formatDiffIntelligenceReport } from '../../../packages/cli-node/src/diff-intel.js';
@@ -4136,6 +4137,12 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
       if (message?.type === 'diagnostics:metricsClear') {
         runMetricsSnapshot({ clear: true });
       }
+      if (message?.type === 'diagnostics:cache') {
+        runCacheSnapshot();
+      }
+      if (message?.type === 'diagnostics:cacheClear') {
+        runCacheSnapshot({ clear: true });
+      }
       if (message?.type === 'diagnostics:summary') {
         runSummarySnapshot();
       }
@@ -5350,6 +5357,20 @@ function buildTriageStatusLine(): string {
   }
 }
 
+function buildCacheStatusLine(): string {
+  try {
+    const payload = getCacheObservability({ top: 1, recent: 1 });
+    const summary = payload?.summary || {};
+    const events = Number(summary.totalEvents || 0);
+    if (!events) return 'Cache: no history yet.';
+    const hitRate = Math.round(Number(summary.hitRate || 0) * 100);
+    const active = Number(summary.activeEntries || 0);
+    return `Cache: ${events} events • hit ${hitRate}% • active ${active}`;
+  } catch {
+    return 'Cache: unavailable';
+  }
+}
+
 function buildSummaryStatusLine(): string {
   try {
     const payload = getSummaryObservability({ top: 1, recent: 1 });
@@ -5400,7 +5421,7 @@ function buildTelemetryStatusLine(): string {
 }
 
 function buildDiagnosticsCheckerStatusLine(): string {
-  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildBatchStatusLine()} | ${buildSummaryStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()}`;
+  return `${buildSyntaxCheckerStatusLine()} | ${buildCiRuntimeStatusLine(detectCiRuntime())} | ${buildCacheStatusLine()} | ${buildBatchStatusLine()} | ${buildSummaryStatusLine()} | ${buildConfidenceCalibrationStatusLine()} | ${buildTriageStatusLine()} | ${buildTelemetryStatusLine()}`;
 }
 
 function postSyntaxCheckerStatusToViews() {
@@ -5464,6 +5485,86 @@ function runMetricsSnapshot(options: { clear?: boolean } = {}) {
     void vscode.window.showInformationMessage('ErrPilot metrics cleared.');
   }
   setStatus(options.clear ? 'Metrics cleared' : 'Metrics snapshot ready');
+}
+
+function formatCacheSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
+  const summary = payload?.summary || {};
+  const topProviders = Array.isArray(payload?.topProviders) ? payload.topProviders : [];
+  const topCommands = Array.isArray(payload?.topCommands) ? payload.topCommands : [];
+  const topOperations = Array.isArray(payload?.topOperations) ? payload.topOperations : [];
+  const recent = Array.isArray(payload?.recent) ? payload.recent : [];
+  const lines: string[] = [];
+  lines.push('Cache Observability Snapshot');
+  lines.push(`Generated at: ${payload?.generatedAt || new Date().toISOString()}`);
+  if (options.cleared) {
+    lines.push('State: cache entries and history cleared before snapshot');
+  }
+  lines.push('');
+  lines.push('Summary:');
+  lines.push(`- Events: ${summary.totalEvents || 0} • gets=${summary.gets || 0} • sets=${summary.sets || 0} • clears=${summary.clears || 0}`);
+  lines.push(`- Hit rate: ${Math.round(Number(summary.hitRate || 0) * 100)}% • misses=${summary.misses || 0} • expired=${summary.expired || 0}`);
+  lines.push(`- Active entries: ${summary.activeEntries || 0} • avg payload=${summary.inventoryAvgPayloadBytes || 0} bytes`);
+  lines.push(`- Providers: ${summary.providers || 0} • Models: ${summary.models || 0} • Commands: ${summary.commands || 0} • Sources: ${summary.sources || 0}`);
+  if (summary.lastSeen) lines.push(`- Last seen: ${summary.lastSeen}`);
+  lines.push('');
+  lines.push('Top Providers:');
+  if (!topProviders.length) {
+    lines.push('- none');
+  } else {
+    topProviders.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'provider'} • total ${item?.total || 0} • hit rate ${Math.round(Number(item?.hitRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Commands:');
+  if (!topCommands.length) {
+    lines.push('- none');
+  } else {
+    topCommands.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'command'} • total ${item?.total || 0} • hit rate ${Math.round(Number(item?.hitRate || 0) * 100)}%`);
+    });
+  }
+  lines.push('');
+  lines.push('Top Operations:');
+  if (!topOperations.length) {
+    lines.push('- none');
+  } else {
+    topOperations.slice(0, 5).forEach((item: any, idx: number) => {
+      lines.push(`${idx + 1}. ${item?.name || 'op'} • total ${item?.total || 0}`);
+    });
+  }
+  lines.push('');
+  lines.push('Recent:');
+  if (!recent.length) {
+    lines.push('- none');
+  } else {
+    recent.slice(0, 12).forEach((event: any, idx: number) => {
+      const ts = String(event?.ts || '').replace('T', ' ').replace('Z', ' UTC');
+      const key = String(event?.key || '');
+      const keyText = key ? ` key=${key.slice(0, 8)}` : '';
+      lines.push(`${idx + 1}. ${event?.op || 'get'}/${event?.result || 'none'} ${event?.command || 'unknown'} ${event?.provider || 'unknown'}:${event?.model || 'unknown'}${keyText} @ ${ts}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function runCacheSnapshot(options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    clearCache({ command: 'cache', mode: 'maintenance', source: 'vscode' });
+    clearCacheHistory();
+  }
+  const payload = getCacheObservability({ top: 5, recent: 20 });
+  const report = formatCacheSnapshotReport(payload, { cleared: Boolean(options.clear) });
+  const checkerStatus = buildDiagnosticsCheckerStatusLine();
+  if (diagnosticsProvider) {
+    diagnosticsProvider.postReport(report, checkerStatus);
+  } else {
+    postToOpenViews({ type: 'diagnostics:data', report, checkerStatus });
+  }
+  if (options.clear) {
+    void vscode.window.showInformationMessage('ErrPilot cache entries and history cleared.');
+  }
+  setStatus(options.clear ? 'Cache cleared' : 'Cache snapshot ready');
 }
 
 function formatBatchSnapshotReport(payload: any, options: { cleared?: boolean } = {}): string {
@@ -6460,6 +6561,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.metricsClear', () => {
       void vscode.commands.executeCommand('workbench.view.extension.errpilot');
       runMetricsSnapshot({ clear: true });
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.cacheSnapshot', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runCacheSnapshot();
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.cacheClear', () => {
+      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      runCacheSnapshot({ clear: true });
     })
   );
   context.subscriptions.push(

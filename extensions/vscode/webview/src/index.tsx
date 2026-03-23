@@ -954,6 +954,8 @@ const updateSetting = (key: string, value: any) => {
               <button onClick={() => vscode.postMessage({ type: 'diagnostics:run' })}>Run Health Checks</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:metrics' })}>Metrics Snapshot</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:metricsClear' })}>Clear Metrics</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:cache' })}>Cache Snapshot</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:cacheClear' })}>Clear Cache</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:summary' })}>Summary Snapshot</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:summaryClear' })}>Clear Summary</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:batch' })}>Batch Snapshot</button>

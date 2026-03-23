@@ -20,7 +20,7 @@ from rich.console import Console
 from rich.text import Text
 from rich import box
 
-from .cache import clear_cache
+from .cache import clear_cache, get_cache_observability, clear_cache_history
 from .config import get_config, set_config, get_all_config, reset_config
 from .context import build_context, discover_project_files
 from .engine import analyze_error_detailed, analyze_fix_detailed, resolve_provider_config
@@ -190,6 +190,7 @@ def render_root_help() -> None:
         ("quickstart", "Run self-diagnostic and sample analysis"),
         ("batch <inputs...>", "Analyze many errors from log files and summarize"),
         ("batch-observability", "Inspect and manage batch extraction observability history"),
+        ("cache-observability", "Inspect and manage cache observability history"),
         ("check <inputs...>", "CI guardrails: fail if critical errors remain"),
         ("attach", "Auto-attach to a running workspace process and analyze incidents"),
         ("tail [source]", "Show recent runtime failures from pilot store or ingest a log source"),
@@ -315,6 +316,7 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "quickstart": "Run self-diagnostic and sample analysis",
     "batch": "Analyze many errors from log files and summarize",
     "batch-observability": "Inspect and manage batch extraction observability history",
+    "cache-observability": "Inspect and manage cache observability history",
     "check": "CI guardrails: fail if critical errors remain",
     "attach": "Auto-attach to a running workspace process and analyze incidents",
     "tail": "Show recent runtime failures from pilot store or ingest a log source",
@@ -345,6 +347,9 @@ HELP_DESCRIPTIONS: dict[str, str] = {
     "batch-observability/summary": "Show batch extraction rollup and parser trends",
     "batch-observability/recent": "Show recent batch extraction runs",
     "batch-observability/clear": "Clear batch extraction history",
+    "cache-observability/summary": "Show cache hit/miss rollup and active entries",
+    "cache-observability/recent": "Show recent cache operations",
+    "cache-observability/clear": "Clear cache observability history",
     "triage/summary": "Show triage summary and top breakdowns",
     "triage/recent": "Show recent triage runs",
     "triage/clear": "Clear triage history",
@@ -3564,8 +3569,12 @@ def providers_doctor(
 
 @cache_app.command("clear")
 def cache_clear():
-    clear_cache()
-    typer.echo("Cache cleared.")
+    cleared = clear_cache({
+        "command": "cache",
+        "mode": "maintenance",
+        "source": "cli-python",
+    })
+    typer.echo(f"Cache cleared ({int((cleared or {}).get('removedEntries') or 0)} entries).")
 
 
 @themes_app.command("list")
@@ -5784,6 +5793,163 @@ def metrics(
     if clear:
         clear_metrics()
         typer.echo("Metrics cleared.")
+
+
+@app.command("cache-observability")
+def cache_observability(
+    section: str = typer.Option("all", "--section", help="Section: all, summary, providers, models, commands, modes, sources, operations, results, recent, top."),
+    top: int = typer.Option(5, "--top", help="Top rows for list sections."),
+    recent: int = typer.Option(20, "--recent", help="Recent events to include."),
+    op: str = typer.Option("", "--op", help="Filter by operation (get|set|clear)."),
+    result: str = typer.Option("", "--result", help="Filter by result (hit|miss|expired|write|clear|error)."),
+    provider: str = typer.Option("", "--provider", help="Filter by provider (exact)."),
+    model: str = typer.Option("", "--model", help="Filter by model (exact)."),
+    command: str = typer.Option("", "--command", help="Filter by command (exact)."),
+    mode: str = typer.Option("", "--mode", help="Filter by mode (exact)."),
+    source: str = typer.Option("", "--source", help="Filter by source (exact)."),
+    json_out: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    clear: bool = typer.Option(False, "--clear", help="Clear cache observability history before snapshot."),
+):
+    section_key = str(section or "all").strip().lower()
+    if section_key not in {"all", "summary", "providers", "models", "commands", "modes", "sources", "operations", "results", "recent", "top"}:
+        section_key = "all"
+    if clear:
+        clear_cache_history()
+    payload = get_cache_observability(
+        top=max(1, int(top or 5)),
+        recent=max(1, int(recent or 20)),
+        op=str(op or ""),
+        result=str(result or ""),
+        provider=str(provider or ""),
+        model=str(model or ""),
+        command=str(command or ""),
+        mode=str(mode or ""),
+        source=str(source or ""),
+    )
+    if json_out:
+        if section_key == "summary":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "summary": payload.get("summary"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "providers":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byProvider": payload.get("byProvider"), "topProviders": payload.get("topProviders"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "models":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byModel": payload.get("byModel"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "commands":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byCommand": payload.get("byCommand"), "topCommands": payload.get("topCommands"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "modes":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byMode": payload.get("byMode"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "sources":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "bySource": payload.get("bySource"), "topSources": payload.get("topSources"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "operations":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byOp": payload.get("byOp"), "topOperations": payload.get("topOperations"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "results":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "byResult": payload.get("byResult"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "recent":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "recent": payload.get("recent"), "filters": payload.get("filters")}, indent=2))
+        elif section_key == "top":
+            typer.echo(json.dumps({"generatedAt": payload.get("generatedAt"), "topProviders": payload.get("topProviders"), "topCommands": payload.get("topCommands"), "topSources": payload.get("topSources"), "topOperations": payload.get("topOperations"), "filters": payload.get("filters")}, indent=2))
+        else:
+            typer.echo(json.dumps(payload, indent=2))
+        return
+
+    summary_row = payload.get("summary") or {}
+    typer.echo("\n💾 Cache Observability")
+    typer.echo(f"Generated: {payload.get('generatedAt') or 'n/a'}")
+    if clear:
+        typer.echo("State: cache observability history cleared before snapshot")
+    if section_key in {"all", "summary"}:
+        typer.echo(
+            f"Events: {summary_row.get('totalEvents', 0)} • gets {summary_row.get('gets', 0)} • sets {summary_row.get('sets', 0)} • clears {summary_row.get('clears', 0)}"
+        )
+        typer.echo(
+            f"Hit rate: {int(round(float(summary_row.get('hitRate', 0)) * 100))}% • misses {summary_row.get('misses', 0)} • expired {summary_row.get('expired', 0)}"
+        )
+        typer.echo(
+            f"Active entries: {summary_row.get('activeEntries', 0)} • avg payload {summary_row.get('inventoryAvgPayloadBytes', 0)} bytes"
+        )
+        typer.echo(
+            f"Providers: {summary_row.get('providers', 0)} • Models: {summary_row.get('models', 0)} • Commands: {summary_row.get('commands', 0)} • Sources: {summary_row.get('sources', 0)}"
+        )
+        if summary_row.get("lastSeen"):
+            typer.echo(f"Last seen: {summary_row.get('lastSeen')}")
+    if section_key in {"all", "top"}:
+        typer.echo("\nTop Providers")
+        top_providers = payload.get("topProviders") or []
+        if not top_providers:
+            typer.echo("- none")
+        for idx, item in enumerate(top_providers, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • hit rate {int(round(float(item.get('hitRate', 0)) * 100))}%"
+            )
+        typer.echo("\nTop Commands")
+        top_commands = payload.get("topCommands") or []
+        if not top_commands:
+            typer.echo("- none")
+        for idx, item in enumerate(top_commands, start=1):
+            typer.echo(
+                f"{idx}. {item.get('name')} • total {item.get('total', 0)} • hit rate {int(round(float(item.get('hitRate', 0)) * 100))}%"
+            )
+        typer.echo("\nTop Operations")
+        top_ops = payload.get("topOperations") or []
+        if not top_ops:
+            typer.echo("- none")
+        for idx, item in enumerate(top_ops, start=1):
+            typer.echo(f"{idx}. {item.get('name')} • total {item.get('total', 0)}")
+    if section_key in {"all", "providers"}:
+        typer.echo("\nProvider Breakdown")
+        rows = payload.get("byProvider") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • gets {item.get('gets', 0)} • sets {item.get('sets', 0)} • hit rate {int(round(float(item.get('hitRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "models"}:
+        typer.echo("\nModel Breakdown")
+        rows = payload.get("byModel") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • gets {item.get('gets', 0)} • sets {item.get('sets', 0)} • hit rate {int(round(float(item.get('hitRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "commands"}:
+        typer.echo("\nCommand Breakdown")
+        rows = payload.get("byCommand") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • gets {item.get('gets', 0)} • sets {item.get('sets', 0)} • hit rate {int(round(float(item.get('hitRate', 0)) * 100))}%"
+            )
+    if section_key in {"all", "operations"}:
+        typer.echo("\nOperation Breakdown")
+        rows = payload.get("byOp") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(
+                f"{name}: total {item.get('total', 0)} • hits {item.get('hits', 0)} • misses {item.get('misses', 0)} • expired {item.get('expired', 0)}"
+            )
+    if section_key in {"all", "results"}:
+        typer.echo("\nResult Breakdown")
+        rows = payload.get("byResult") or {}
+        if not rows:
+            typer.echo("- none")
+        for name, item in rows.items():
+            typer.echo(f"{name}: total {item.get('total', 0)}")
+    if section_key in {"all", "recent"}:
+        typer.echo("\nRecent Events")
+        recent_rows = payload.get("recent") or []
+        if not recent_rows:
+            typer.echo("- none")
+        for idx, event in enumerate(recent_rows[: max(1, int(recent or 20))], start=1):
+            ts = str(event.get("ts") or "").replace("T", " ").replace("Z", " UTC")
+            key = str(event.get("key") or "")
+            key_suffix = f" key={key[:8]}" if key else ""
+            typer.echo(
+                f"{idx}. {event.get('op')}/{event.get('result')} {event.get('command')} {event.get('provider')}:{event.get('model')}{key_suffix} @ {ts}"
+            )
+    typer.echo("")
 
 
 @app.command("batch-observability")

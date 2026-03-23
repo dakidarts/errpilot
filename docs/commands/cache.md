@@ -1,6 +1,6 @@
 # `errpilot cache` — Manage Cache
 
-**Clear the response cache.**
+**Manage response cache entries and inspect cache observability.**
 
 ---
 
@@ -8,19 +8,24 @@
 
 ```bash
 errpilot cache clear
+errpilot cache-observability [options]
 ```
 
 ---
 
 ## Description
 
-The `cache` command manages ErrPilot's response cache. Caching improves performance by storing previous analysis results.
+The cache subsystem now has two command surfaces:
+
+- `errpilot cache clear` for clearing cached responses.
+- `errpilot cache-observability` for inspecting hit/miss/write behavior over time.
 
 **Subcommands:**
 
 | Command | Description |
 |---------|-------------|
 | `cache clear` | Clear the response cache |
+| `cache-observability` | Inspect cache hit/miss/write history |
 
 ---
 
@@ -30,6 +35,14 @@ The `cache` command manages ErrPilot's response cache. Caching improves performa
 
 ```bash
 errpilot cache clear
+```
+
+### Inspect Cache Observability
+
+```bash
+errpilot cache-observability --section summary
+errpilot cache-observability --section recent --json
+errpilot cache-observability --clear
 ```
 
 ---
@@ -153,6 +166,7 @@ errpilot "error"
 | Command | Description |
 |---------|-------------|
 | [`errpilot config`](config.md) | Configure cache settings |
+| `errpilot cache-observability` | Inspect cache hit/miss/write trends |
 | [`errpilot diagnose`](diagnose.md) | Run diagnostics |
 
 ---
