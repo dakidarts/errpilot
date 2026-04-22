@@ -15,7 +15,7 @@ import { listPlugins, getPluginObservability, clearPluginHistory } from '../src/
 import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes, getThemePalette } from '../src/formatter.js';
 import { isOllamaAvailable } from '../src/providers/ollama.js';
 import { clearCache, getCacheObservability, clearCacheHistory } from '../src/cache.js';
-import { getRedactObservability, clearRedactHistory } from '../src/redact.js';
+import { redactText, getRedactObservability, clearRedactHistory } from '../src/redact.js';
 import { extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '../src/batch.js';
 import {
   summarizeAnalyses,
@@ -86,6 +86,14 @@ import {
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
+if (!AbortSignal.timeout) {
+  AbortSignal.timeout = (ms) => {
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(new DOMException('TimeoutError')), ms);
+    return ctrl.signal;
+  };
+}
+
 let bannerRendered = false;
 
 function wantsJsonOutput(options = {}) {
@@ -677,6 +685,14 @@ function runtimeIncidentConfidence(item = {}) {
   return 0.7;
 }
 
+function countDiffChangedLines(diffBody) {
+  return diffBody.split('\n').filter((line) => {
+    if (line.startsWith('+++') || line.startsWith('---')) return false;
+    if (line.startsWith('@@') || line.startsWith('diff --git') || line.startsWith('index ')) return false;
+    return line.startsWith('+') || line.startsWith('-');
+  }).length;
+}
+
 function tryGuardedAutoPatch(diffSection = '', {
   workspaceRoot = process.cwd(),
   validateCommand = '',
@@ -1220,11 +1236,11 @@ function runPatchPreviewVerification({
 }
 
 function redactReportText(text = '', { redactEmails = false } = {}) {
-  let out = String(text || '');
-  out = out.replace(/\b(sk|rk|pk|ghp|xoxb|xoxp|AKIA|AIza)[A-Za-z0-9_\-]{8,}\b/g, '[REDACTED_SECRET]');
-  out = out.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[REDACTED_IP]');
-  if (redactEmails) out = out.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]');
-  return out;
+  const result = redactText(text, {
+    redactEnabled: true,
+    redactEmails,
+  });
+  return result.redacted;
 }
 
 function parseUnifiedDiff(diffBody) {
