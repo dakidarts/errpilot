@@ -351,8 +351,15 @@ async function readSnippetFromStream(resolvedPath, maxLines, maxBytes) {
       }
     });
 
-    stream.on('error', (err) => reject(err));
+    let settled = false;
+    stream.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
     stream.on('close', () => {
+      if (settled) return;
+      settled = true;
       if (buffer && lines.length < maxLines) {
         totalLines += 1;
         lines.push(buffer);

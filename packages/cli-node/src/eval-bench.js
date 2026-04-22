@@ -99,7 +99,12 @@ function normalizeCase(item, index) {
 
 function loadCorpus(filePath) {
   const raw = readFileSync(filePath, 'utf8');
-  const parsed = JSON.parse(raw);
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`Invalid JSON in corpus file: ${filePath}`);
+  }
   const source = parseCorpusShape(parsed);
   return source.map((item, index) => normalizeCase(item, index));
 }
@@ -361,7 +366,12 @@ export function loadEvalReport({ rootDir = process.cwd(), timestamp = '', last =
     target = found;
   }
 
-  const payload = JSON.parse(readFileSync(target.path, 'utf8'));
+  let payload;
+  try {
+    payload = JSON.parse(readFileSync(target.path, 'utf8'));
+  } catch {
+    throw new Error(`Invalid JSON in eval report: ${target.path}`);
+  }
   payload.reportPath = target.path;
   payload.reportId = target.id;
   return payload;

@@ -24,7 +24,7 @@ import {
 } from '../src/summary.js';
 import { extractLocation, buildAnnotation, resolveCiAdapter, buildCiRuntimeStatusLine, detectCiRuntime } from '../src/ci.js';
 import { readFile, stat } from 'node:fs/promises';
-import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -729,32 +729,9 @@ function tryGuardedAutoPatch(diffSection = '', {
   });
   const patchPath = path.join(tmpdir(), `errpilot-attach-${Date.now()}.patch`);
   writeFileSync(patchPath, `${diffBody}\n`, 'utf8');
-  const applyRun = spawnSync('git', ['apply', patchPath], { cwd: workspaceRoot, encoding: 'utf8' });
-  if (applyRun.status !== 0) {
-    if (rollbackState) {
-      restoreRollbackSnapshot(rollbackState, {
-        baseDir: workspaceRoot,
-        unstage: Boolean(applyStage),
-        command: 'attach',
-        mode: 'fix',
-        source: 'cli-node',
-      });
-    }
-    return {
-      ok: false,
-      status: 'apply-failed',
-      message: (applyRun.stderr || applyRun.stdout || 'Patch apply failed.').trim(),
-    };
-  }
-
-  if (validateCommand) {
-    const validateRun = spawnSync(validateCommand, {
-      shell: true,
-      cwd: workspaceRoot,
-      encoding: 'utf8',
-      stdio: 'inherit',
-    });
-    if (validateRun.status !== 0) {
+  try {
+    const applyRun = spawnSync('git', ['apply', patchPath], { cwd: workspaceRoot, encoding: 'utf8' });
+    if (applyRun.status !== 0) {
       if (rollbackState) {
         restoreRollbackSnapshot(rollbackState, {
           baseDir: workspaceRoot,
@@ -766,19 +743,46 @@ function tryGuardedAutoPatch(diffSection = '', {
       }
       return {
         ok: false,
-        status: 'validate-failed',
-        message: `Validation command failed: ${validateCommand}`,
+        status: 'apply-failed',
+        message: (applyRun.stderr || applyRun.stdout || 'Patch apply failed.').trim(),
       };
     }
-  }
 
-  return {
-    ok: true,
-    status: 'applied',
-    message: validateCommand ? `Patch applied and validation passed: ${validateCommand}` : 'Patch applied.',
-    changedLines: changed,
-    touched,
-  };
+    if (validateCommand) {
+      const validateRun = spawnSync(validateCommand, {
+        shell: true,
+        cwd: workspaceRoot,
+        encoding: 'utf8',
+        stdio: 'inherit',
+      });
+      if (validateRun.status !== 0) {
+        if (rollbackState) {
+          restoreRollbackSnapshot(rollbackState, {
+            baseDir: workspaceRoot,
+            unstage: Boolean(applyStage),
+            command: 'attach',
+            mode: 'fix',
+            source: 'cli-node',
+          });
+        }
+        return {
+          ok: false,
+          status: 'validate-failed',
+          message: `Validation command failed: ${validateCommand}`,
+        };
+      }
+    }
+
+    return {
+      ok: true,
+      status: 'applied',
+      message: validateCommand ? `Patch applied and validation passed: ${validateCommand}` : 'Patch applied.',
+      changedLines: changed,
+      touched,
+    };
+  } finally {
+    try { unlinkSync(patchPath); } catch { /* ignore cleanup failures */ }
+  }
 }
 
 function resolveAutopatchPolicy(profile = 'balanced', overrides = {}) {
@@ -799,7 +803,7 @@ function resolveAutopatchPolicy(profile = 'balanced', overrides = {}) {
 
 function loadKnownFromBaselineRef(baselineRef) {
   if (!baselineRef) return new Set();
-  const result = spawnSync('git', ['show', `${baselineRef}:.errpilot/runtime-store.json`], { encoding: 'utf8' });
+  const result = spawnSync('git', ['show', `${baselineRef}:.errpilot/runtime-store.json`], { encoding: 'utf8', timeout: 5000 });
   if (result.status !== 0 || !result.stdout) return new Set();
   try {
     const parsed = JSON.parse(result.stdout);
@@ -884,12 +888,14 @@ function buildAdapterCommand(adapter, target, tailLines = 500, follow = false) {
   const lines = Math.max(1, Number(tailLines || 500));
   if (adapter === 'docker') {
     if (!target) throw new Error('docker adapter requires target container name/id.');
+    if (!commandExists('docker')) throw new Error('docker command not found in PATH.');
     const args = ['logs', '--tail', String(lines)];
     if (follow) args.push('-f');
     args.push(target);
     return { cmd: 'docker', args };
   }
   if (adapter === 'journal') {
+    if (!commandExists('journalctl')) throw new Error('journalctl command not found in PATH.');
     const args = ['-n', String(lines), '--no-pager'];
     if (follow) args.push('-f');
     if (target) args.push('-u', target);
@@ -897,6 +903,7 @@ function buildAdapterCommand(adapter, target, tailLines = 500, follow = false) {
   }
   if (adapter === 'k8s') {
     if (!target) throw new Error('k8s adapter requires target pod or namespace/pod.');
+    if (!commandExists('kubectl')) throw new Error('kubectl command not found in PATH.');
     const [nsMaybe, podMaybe] = String(target).split('/');
     const pod = podMaybe ? podMaybe : nsMaybe;
     const namespace = podMaybe ? nsMaybe : '';
@@ -1066,7 +1073,7 @@ function collectDeployHints({ firstSeen, lastSeen }) {
   if (firstSeen) args.push(`--since=${firstSeen}`);
   if (lastSeen) args.push(`--until=${lastSeen}`);
   args.push('-n', '6');
-  const run = spawnSync('git', args, { encoding: 'utf8' });
+  const run = spawnSync('git', args, { encoding: 'utf8', timeout: 5000 });
   if (run.status !== 0 || !run.stdout.trim()) return [];
   return run.stdout
     .split('\n')
