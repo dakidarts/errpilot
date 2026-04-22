@@ -3433,6 +3433,7 @@ class ErrPilotPanel {
   private static currentPanel: ErrPilotPanel | undefined;
   private readonly panel: vscode.WebviewPanel;
   private readonly context: vscode.ExtensionContext;
+  private readonly disposables: vscode.Disposable[] = [];
 
   static createOrShow(context: vscode.ExtensionContext): ErrPilotPanel {
     if (ErrPilotPanel.currentPanel) {
@@ -3461,10 +3462,17 @@ class ErrPilotPanel {
     this.panel = panel;
     this.context = context;
     this.panel.webview.html = getWebviewHtml(this.panel.webview, this.context, 'panel');
-    this.panel.onDidDispose(() => {
-      ErrPilotPanel.currentPanel = undefined;
-    });
-    this.panel.webview.onDidReceiveMessage((message) => {
+    this.disposables.push(
+      this.panel.onDidDispose(() => {
+        ErrPilotPanel.currentPanel = undefined;
+        for (const d of this.disposables) {
+          try { d.dispose(); } catch { /* ignore */ }
+        }
+        this.disposables.length = 0;
+      })
+    );
+    this.disposables.push(
+      this.panel.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'prompts:request') {
         postPromptTemplates(this.panel.webview);
       }
@@ -3585,7 +3593,7 @@ class ErrPilotPanel {
         void vscode.commands.executeCommand('errpilot.pilotCiCheck');
       }
       if (message?.type === 'ready') {
-        this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
+        this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\n') || 'No runs yet.' });
         this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
         this.panel.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
         this.panel.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
@@ -3594,7 +3602,8 @@ class ErrPilotPanel {
         postPromptTemplates(this.panel.webview);
         postPilotSnapshot();
       }
-    });
+    })
+    );
   }
 
   public postMessage(payload: unknown) {
@@ -4769,7 +4778,7 @@ async function probeMcpServers() {
 }
 
 function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, view: 'panel' | 'sidebar' | 'settings' | 'providers' | 'diagnostics' | 'runtime' | 'prompts'): string {
-  const nonce = String(Date.now());
+  const nonce = createHash('sha256').update(`${Date.now()}-${Math.random()}`).digest('base64').slice(0, 32);
   const scriptUri = webview.asWebviewUri(
     vscode.Uri.joinPath(context.extensionUri, 'media', 'webview.js')
   );
@@ -4861,27 +4870,30 @@ async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; 
   }
   const prevCwd = process.cwd();
   if (cwd) {
-    process.chdir(cwd);
+    try { process.chdir(cwd); } catch { /* ignore invalid cwd */ }
   }
-  const options = buildEngineOptions();
-  logProviderMeta('analyze request', options);
-  const result = await analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false });
-  const requestedProvider = resolveProviderConfig(options);
-  const runtimeProvider = result.meta?.provider || requestedProvider.provider;
-  setProviderUiState({
-    state: 'connected',
-    text: `Provider: ${getProviderLabel(runtimeProvider)}`,
-    provider: runtimeProvider,
-    detail: runtimeProvider !== requestedProvider.provider
-      ? `${getProviderLabel(requestedProvider.provider)} failed over to ${getProviderLabel(runtimeProvider)} for analysis.`
-      : `${getProviderLabel(runtimeProvider)} responded to analysis request.`,
-    checkedAt: Date.now(),
-  });
-  if (cwd) {
-    process.chdir(prevCwd);
+  try {
+    const options = buildEngineOptions();
+    logProviderMeta('analyze request', options);
+    const result = await analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false });
+    const requestedProvider = resolveProviderConfig(options);
+    const runtimeProvider = result.meta?.provider || requestedProvider.provider;
+    setProviderUiState({
+      state: 'connected',
+      text: `Provider: ${getProviderLabel(runtimeProvider)}`,
+      provider: runtimeProvider,
+      detail: runtimeProvider !== requestedProvider.provider
+        ? `${getProviderLabel(requestedProvider.provider)} failed over to ${getProviderLabel(runtimeProvider)} for analysis.`
+        : `${getProviderLabel(runtimeProvider)} responded to analysis request.`,
+      checkedAt: Date.now(),
+    });
+    const sig = extractSignature(result.raw);
+    return { raw: result.raw || '', meta: result.meta || {}, signature: sig.signature, location: sig.location };
+  } finally {
+    if (cwd) {
+      try { process.chdir(prevCwd); } catch { /* ignore restore failure */ }
+    }
   }
-  const sig = extractSignature(result.raw);
-  return { raw: result.raw || '', meta: result.meta || {}, signature: sig.signature, location: sig.location };
 }
 
 async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: string; formatted: string; meta: any; signature?: string; location?: { file?: string; line?: number } }> {
@@ -4890,55 +4902,58 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
   }
   const prevCwd = process.cwd();
   if (cwd) {
-    process.chdir(cwd);
+    try { process.chdir(cwd); } catch { /* ignore invalid cwd */ }
   }
-  const options = buildEngineOptions();
-  logProviderMeta('fix request', options);
-  const result = await analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false });
-  const requestedProvider = resolveProviderConfig(options);
-  const runtimeProvider = result.meta?.provider || requestedProvider.provider;
-  setProviderUiState({
-    state: 'connected',
-    text: `Provider: ${getProviderLabel(runtimeProvider)}`,
-    provider: runtimeProvider,
-    detail: runtimeProvider !== requestedProvider.provider
-      ? `${getProviderLabel(requestedProvider.provider)} failed over to ${getProviderLabel(runtimeProvider)} for fix mode.`
-      : `${getProviderLabel(runtimeProvider)} responded to fix request.`,
-    checkedAt: Date.now(),
-  });
-  if (cwd) {
-    process.chdir(prevCwd);
-  }
-  const diff = extractDiff(result.raw || '');
-  const diffBody = diff
-    ? diff.split('\n').slice(1).join('\n').trim()
-    : '';
-  const policyEnabled = options.policy ?? true;
-  if (policyEnabled && diffBody) {
-    result.meta = result.meta || {};
-    result.meta.policy = runPolicyChecks(diffBody, {
-      maxLineLength: Number(options.policyMaxLine || 140),
+  try {
+    const options = buildEngineOptions();
+    logProviderMeta('fix request', options);
+    const result = await analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false });
+    const requestedProvider = resolveProviderConfig(options);
+    const runtimeProvider = result.meta?.provider || requestedProvider.provider;
+    setProviderUiState({
+      state: 'connected',
+      text: `Provider: ${getProviderLabel(runtimeProvider)}`,
+      provider: runtimeProvider,
+      detail: runtimeProvider !== requestedProvider.provider
+        ? `${getProviderLabel(requestedProvider.provider)} failed over to ${getProviderLabel(runtimeProvider)} for fix mode.`
+        : `${getProviderLabel(runtimeProvider)} responded to fix request.`,
+      checkedAt: Date.now(),
     });
-    publishPolicyDiagnostics(result.meta.policy, cwd);
-  }
-  if (diffBody) {
-    result.meta = result.meta || {};
-    result.meta.diffIntelligence = buildDiffIntelligence(diffBody);
-    if (options.streamCommentary) {
-      streamDiffIntelToViews(result.meta.diffIntelligence);
-    }
-    if (options.memory !== false && options.teamMemoryEnabled !== false) {
-      result.meta.similarFixes = searchSimilarFixes(result.raw || input, {
-        rootDir: cwd || getWorkspaceRoot() || process.cwd(),
-        topK: Number(options.memoryTopK) || 5,
-        mode: 'fix',
-        environment: options.memoryEnv,
-        customPaths: options.memoryCustomPaths,
+    const diff = extractDiff(result.raw || '');
+    const diffBody = diff
+      ? diff.split('\n').slice(1).join('\n').trim()
+      : '';
+    const policyEnabled = options.policy ?? true;
+    if (policyEnabled && diffBody) {
+      result.meta = result.meta || {};
+      result.meta.policy = runPolicyChecks(diffBody, {
+        maxLineLength: Number(options.policyMaxLine || 140),
       });
+      publishPolicyDiagnostics(result.meta.policy, cwd);
+    }
+    if (diffBody) {
+      result.meta = result.meta || {};
+      result.meta.diffIntelligence = buildDiffIntelligence(diffBody);
+      if (options.streamCommentary) {
+        streamDiffIntelToViews(result.meta.diffIntelligence);
+      }
+      if (options.memory !== false && options.teamMemoryEnabled !== false) {
+        result.meta.similarFixes = searchSimilarFixes(result.raw || input, {
+          rootDir: cwd || getWorkspaceRoot() || process.cwd(),
+          topK: Number(options.memoryTopK) || 5,
+          mode: 'fix',
+          environment: options.memoryEnv,
+          customPaths: options.memoryCustomPaths,
+        });
+      }
+    }
+    const sig = extractSignature(result.raw);
+    return { raw: result.raw || '', formatted: result.formatted || result.raw || '', meta: result.meta || {}, signature: sig.signature, location: sig.location };
+  } finally {
+    if (cwd) {
+      try { process.chdir(prevCwd); } catch { /* ignore restore failure */ }
     }
   }
-  const sig = extractSignature(result.raw);
-  return { raw: result.raw || '', formatted: result.formatted || result.raw || '', meta: result.meta || {}, signature: sig.signature, location: sig.location };
 }
 
 async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: number) {
@@ -7761,4 +7776,31 @@ export function deactivate() {
   }
   stopApplyStatusTicker();
   stopWorkStatusTicker();
+  syntaxDiagnostics.dispose();
+  policyDiagnostics.dispose();
+  for (const timer of syntaxScanTimers.values()) {
+    clearTimeout(timer);
+  }
+  syntaxScanTimers.clear();
+  syntaxScanVersions.clear();
+  if (liveFixWatcher) {
+    liveFixWatcher.close();
+    liveFixWatcher = null;
+  }
+  if (liveFixDebounce) {
+    clearTimeout(liveFixDebounce);
+    liveFixDebounce = null;
+  }
+  if (terminalAutoTimer) {
+    clearTimeout(terminalAutoTimer);
+    terminalAutoTimer = null;
+  }
+  if (signaturePersistTimer) {
+    clearTimeout(signaturePersistTimer);
+    signaturePersistTimer = null;
+  }
+  if (providerUiProbeTimer) {
+    clearInterval(providerUiProbeTimer);
+    providerUiProbeTimer = null;
+  }
 }

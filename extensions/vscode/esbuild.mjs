@@ -36,6 +36,7 @@ const buildOptions = {
   outfile: outFile,
   external: ['vscode'],
   sourcemap: true,
+  minify: !watch,
 };
 
 const webviewOptions = {
@@ -46,19 +47,30 @@ const webviewOptions = {
   target: 'es2020',
   outfile: webviewOutFile,
   sourcemap: true,
+  minify: !watch,
 };
 
-if (watch) {
-  const ctx = await esbuild.context(buildOptions);
-  const webviewCtx = await esbuild.context(webviewOptions);
-  await ctx.watch();
-  await webviewCtx.watch();
-  syncPrompts();
-  syncWebviewCss();
-  console.log('ErrPilot VS Code extension: watching...');
-} else {
-  await esbuild.build(buildOptions);
-  await esbuild.build(webviewOptions);
-  syncPrompts();
-  syncWebviewCss();
+async function main() {
+  try {
+    if (watch) {
+      const ctx = await esbuild.context(buildOptions);
+      const webviewCtx = await esbuild.context(webviewOptions);
+      await ctx.watch();
+      await webviewCtx.watch();
+      syncPrompts();
+      syncWebviewCss();
+      console.log('ErrPilot VS Code extension: watching...');
+    } else {
+      await esbuild.build(buildOptions);
+      await esbuild.build(webviewOptions);
+      syncPrompts();
+      syncWebviewCss();
+      console.log('ErrPilot VS Code extension: build complete.');
+    }
+  } catch (error) {
+    console.error('Build failed:', error);
+    process.exit(1);
+  }
 }
+
+await main();
