@@ -105,7 +105,12 @@ async function collectFilesFromDir(dirPath, options, out) {
   const excludes = options.excludes || DEFAULT_EXCLUDES;
   const maxFiles = options.maxFiles || 12;
   if (out.length >= maxFiles) return;
-  const entries = await readdir(dirPath, { withFileTypes: true });
+  let entries = [];
+  try {
+    entries = await readdir(dirPath, { withFileTypes: true });
+  } catch {
+    return;
+  }
   for (const entry of entries) {
     if (out.length >= maxFiles) break;
     if (shouldExclude(entry.name, excludes)) continue;

@@ -366,10 +366,6 @@ export function ingestRuntimeEvents(events, {
     return { ingested: 0, events: [], clusters: getWorkspaceData(workspaceRoot).clusters };
   }
 
-  if (events.length === 0) {
-    return { ingested: 0, events: [], clusters: getWorkspaceData(workspaceRoot).clusters };
-  }
-
   const data = getWorkspaceData(workspaceRoot);
   data.events = normalizeEvents([...(data.events || []), ...events], maxEvents);
   data.clusters = data.clusters || {};

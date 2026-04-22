@@ -439,7 +439,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     };
 
     const sections = parseStructuredResponse(normalized.text);
-    void sendTelemetry('analyze', {
+    sendTelemetry('analyze', {
       command: 'analyze',
       mode: 'analyze',
       errorType: sections.error_detected || null,
@@ -457,7 +457,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       sampleRate: options.telemetrySampleRate,
       maxPayloadBytes: options.telemetryMaxPayloadBytes,
       source: options.telemetrySource || 'errpilot-node',
-    });
+    }).catch(() => {});
     recordCommandMetric({
       command: 'analyze',
       provider: runtimeProvider,
@@ -818,7 +818,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       },
     };
 
-    void sendTelemetry('fix', {
+    sendTelemetry('fix', {
       command: 'fix',
       mode: 'fix',
       language: detection.language,
@@ -835,7 +835,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       sampleRate: options.telemetrySampleRate,
       maxPayloadBytes: options.telemetryMaxPayloadBytes,
       source: options.telemetrySource || 'errpilot-node',
-    });
+    }).catch(() => {});
     recordCommandMetric({
       command: 'fix',
       provider: runtimeProvider,

@@ -570,7 +570,7 @@ function logProviderMeta(context: string, options: ReturnType<typeof buildEngine
 }
 
 function getApplyStatusText() {
-  const choices = [
+  const choices = [...new Set([
     'Applying patch...',
     'Hammering bugs...',
     'Summoning diff gremlins...',
@@ -673,7 +673,7 @@ function getApplyStatusText() {
     'Staring intensely at the stack trace...',
     'Bribing the compiler...',
     'Convincing the bug to leave...',
-  ];
+  ])];
   const pick = choices[Math.floor(Math.random() * choices.length)] || 'Applying patch...';
   if (pick === lastApplyStatusText && choices.length > 1) {
     return choices[(choices.indexOf(pick) + 1) % choices.length];
