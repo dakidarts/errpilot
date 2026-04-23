@@ -7511,22 +7511,14 @@ export function activate(context: vscode.ExtensionContext) {
   const codelensProvider: vscode.CodeLensProvider = {
     provideCodeLenses(document) {
       const lenses: vscode.CodeLens[] = [];
-      const pattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError)/i;
-      for (let i = 0; i < document.lineCount; i += 1) {
-        const line = document.lineAt(i);
-        if (pattern.test(line.text)) {
-          const range = new vscode.Range(i, 0, i, line.text.length);
-          lenses.push(new vscode.CodeLens(range, {
-            title: 'ErrPilot: Analyze',
-            command: 'errpilot.analyzeSelection',
-            arguments: [range],
-          }));
-          lenses.push(new vscode.CodeLens(range, {
-            title: 'ErrPilot: Fix',
-            command: 'errpilot.fixWithErrpilot',
-            arguments: [range],
-          }));
-        }
+      const diags = syntaxDiagnostics.get(document.uri) || [];
+      for (const diag of diags) {
+        const range = diag.range;
+        lenses.push(new vscode.CodeLens(range, {
+          title: 'ErrPilot: Fix',
+          command: 'errpilot.fixWithErrpilot',
+          arguments: [range],
+        }));
       }
       return lenses;
     },
@@ -7538,18 +7530,43 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.languages.registerHoverProvider({ scheme: 'file' }, {
       provideHover(document, position) {
-        const line = document.lineAt(position.line);
-        const pattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|IndexError|KeyError|ValueError)/i;
-        if (!pattern.test(line.text)) return null;
-        const range = new vscode.Range(position.line, 0, position.line, line.text.length);
+        const diags = syntaxDiagnostics.get(document.uri) || [];
+        const atPosition = diags.find((d) => d.range.contains(position));
+        if (!atPosition) return null;
+        const range = atPosition.range;
         const args = encodeURIComponent(JSON.stringify([range]));
         const md = new vscode.MarkdownString(
-          `[Analyze with ErrPilot](command:errpilot.analyzeSelection?${args}) · ` +
+          `**${atPosition.message}**  \n` +
           `[Fix with ErrPilot](command:errpilot.fixWithErrpilot?${args})`
         );
         md.isTrusted = true;
         return new vscode.Hover(md, range);
       },
+    })
+  );
+
+  const codeActionProvider: vscode.CodeActionProvider = {
+    provideCodeActions(document, _range, context) {
+      const actions: vscode.CodeAction[] = [];
+      const diags = syntaxDiagnostics.get(document.uri) || [];
+      for (const diag of context.diagnostics) {
+        const isOurs = diags.some((d) => d.range.isEqual(diag.range) && d.message === diag.message);
+        if (!isOurs) continue;
+        const action = new vscode.CodeAction('Fix with ErrPilot', vscode.CodeActionKind.QuickFix);
+        action.command = {
+          title: 'Fix with ErrPilot',
+          command: 'errpilot.fixWithErrpilot',
+          arguments: [diag.range],
+        };
+        action.diagnostics = [diag];
+        actions.push(action);
+      }
+      return actions;
+    },
+  };
+  context.subscriptions.push(
+    vscode.languages.registerCodeActionsProvider({ scheme: 'file' }, codeActionProvider, {
+      providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
     })
   );
 
