@@ -854,6 +854,7 @@ const updateSetting = (key: string, value: any) => {
             <div className="card-title">Providers</div>
             <div className="card-desc">Full list, missing keys, models, and health checks.</div>
             <div className="provider-list">
+              {state.providers.length === 0 && <EmptyState icon="🔌" title="No providers" desc="Add and configure LLM providers to get started." />}
               {state.providers.map((p) => (
                 <div key={p.id} className={`provider-item interactive ${p.active ? 'active' : ''}`}>
                   <div className="provider-main">
@@ -946,7 +947,7 @@ const updateSetting = (key: string, value: any) => {
                     <div className="provider-output-meta">No matches. Try clearing the filter.</div>
                   )}
                 {state.providerModels.count === 0 && (
-                  <div className="provider-output-meta">No models returned. Check API key or base URL.</div>
+                  <EmptyState icon="🔌" title="No models returned" desc="Check your API key or base URL configuration." />
                 )}
                 <pre className="mono">
                   {(state.providerModels.list.length
@@ -1041,8 +1042,14 @@ const updateSetting = (key: string, value: any) => {
                 ))}
               </select>
             </div>
-            <div className="prompt-list">
-              {filterPrompts(state.promptTemplates, state.promptSearch, state.promptTag).map((tpl) => (
+            {(() => {
+              const filteredPrompts = filterPrompts(state.promptTemplates, state.promptSearch, state.promptTag);
+              return (
+                <div className="prompt-list">
+                  {filteredPrompts.length === 0 && (
+                    <EmptyState icon="📝" title="No prompts found" desc="Create a template or adjust your search filters." />
+                  )}
+                  {filteredPrompts.map((tpl) => (
                 <div key={tpl.name} className={`prompt-item ${state.promptActive === tpl.name ? 'active' : ''}`}>
                   <div className="prompt-title">{tpl.title || tpl.name}</div>
                   {tpl.summary && <div className="prompt-summary">{tpl.summary}</div>}
@@ -1064,8 +1071,10 @@ const updateSetting = (key: string, value: any) => {
                     <button onClick={() => vscode.postMessage({ type: 'prompts:apply', name: tpl.name })}>Force Apply</button>
                   </div>
                 </div>
-              ))}
-            </div>
+                  ))}
+                </div>
+              );
+            })()}
             <div className="prompt-preview">
               <div className="prompt-preview-title">Preview</div>
               <pre className="mono">{state.promptPreview}</pre>
@@ -1259,7 +1268,7 @@ const updateSetting = (key: string, value: any) => {
             </div>
             <div className="runtime-layout">
               <div className="runtime-list">
-                {runtimeClustersFiltered.length === 0 && <div className="muted">No incidents match current filters.</div>}
+                {runtimeClustersFiltered.length === 0 && <EmptyState icon="🔍" title="No incidents match" desc="Try adjusting severity, grouping, or search filters." />}
                 {runtimeClustersFiltered.map((cluster, idx) => {
                   const id = cluster.clusterId || `cluster-${idx}`;
                   const active = (runtimeSelected?.clusterId || `cluster-${idx}`) === id;
@@ -1289,7 +1298,7 @@ const updateSetting = (key: string, value: any) => {
                     </pre>
                     <div className="runtime-events">
                       <div className="card-title">Events</div>
-                      {runtimeEventsForSelection.length === 0 && <div className="muted">No matching events in memory.</div>}
+                      {runtimeEventsForSelection.length === 0 && <EmptyState icon="📭" title="No matching events" desc="Select a different cluster or refresh the runtime data." />}
                       {runtimeEventsForSelection.slice(0, 20).map((event, idx) => (
                         <div key={`${event.id || idx}`} className="runtime-event">
                           <div className="runtime-event-head">
@@ -1344,25 +1353,35 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card interactive" data-section="analysis" data-pulse="result">
           <div className="card-title">Result {renderNewDot(state.recentUpdates, 'result', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
-          <pre className="mono">{state.result}</pre>
+          {state.result ? <pre className="mono">{state.result}</pre> : <EmptyState icon="📋" title="No result yet" desc="Run an analysis or fix to see results here." />}
         </div>
         <div className="card" data-section="overview">
           <div className="card-title">Confidence</div>
-          <pre className="mono">
-            {state.confidence ? `Level: ${state.confidence.level || 'unknown'}\nScore: ${state.confidence.score ?? 'n/a'}\n${state.confidenceReason || ''}` : 'No confidence metadata yet.'}
-          </pre>
+          {state.confidence ? (
+            <pre className="mono">
+              {`Level: ${state.confidence.level || 'unknown'}\nScore: ${state.confidence.score ?? 'n/a'}\n${state.confidenceReason || ''}`}
+            </pre>
+          ) : (
+            <EmptyState icon="🎯" title="No confidence metadata" desc="Confidence scores appear after analysis runs." />
+          )}
         </div>
         <div className="card" data-section="analysis">
           <div className="card-title">Triage Lanes</div>
-          <pre className="mono">{state.triage?.lanes ? Object.entries(state.triage.lanes).map(([k, v]) => `${k}\n${String(v).slice(0, 500)}`).join('\n\n') : 'No triage lanes yet.'}</pre>
+          {state.triage?.lanes ? (
+            <pre className="mono">{Object.entries(state.triage.lanes).map(([k, v]) => `${k}\n${String(v).slice(0, 500)}`).join('\n\n')}</pre>
+          ) : (
+            <EmptyState icon="🛤️" title="No triage lanes" desc="Multi-agent triage results will appear here." />
+          )}
         </div>
         <div className="card" data-section="analysis">
           <div className="card-title">MCP Runtime</div>
-          <pre className="mono">
-            {state.mcp
-              ? `Env: ${state.mcp.environment || 'auto'}\nReason: ${state.mcp.reason || 'n/a'}\nCalls: ${(state.mcp.calls || []).length}\nErrors: ${(state.mcp.errors || []).length}\n\n${(state.mcp.calls || []).slice(0, 8).map((call, idx) => `${idx + 1}. ${call.server || 'unknown'}#${call.tool || ''} [${call.sourcePlatform || 'unknown'}/${call.sourceId || 'unknown'}]`).join('\n') || 'No successful calls.'}${(state.mcp.errors || []).length ? `\n\n${(state.mcp.errors || []).slice(0, 6).map((err, idx) => `E${idx + 1}. ${err.server || 'unknown'}: ${err.error || 'error'}`).join('\n')}` : ''}`
-              : 'No MCP metadata yet.'}
-          </pre>
+          {state.mcp ? (
+            <pre className="mono">
+              {`Env: ${state.mcp.environment || 'auto'}\nReason: ${state.mcp.reason || 'n/a'}\nCalls: ${(state.mcp.calls || []).length}\nErrors: ${(state.mcp.errors || []).length}\n\n${(state.mcp.calls || []).slice(0, 8).map((call, idx) => `${idx + 1}. ${call.server || 'unknown'}#${call.tool || ''} [${call.sourcePlatform || 'unknown'}/${call.sourceId || 'unknown'}]`).join('\n') || 'No successful calls.'}${(state.mcp.errors || []).length ? `\n\n${(state.mcp.errors || []).slice(0, 6).map((err, idx) => `E${idx + 1}. ${err.server || 'unknown'}: ${err.error || 'error'}`).join('\n')}` : ''}`}
+            </pre>
+          ) : (
+            <EmptyState icon="🔌" title="No MCP metadata" desc="MCP server calls and errors appear here when enabled." />
+          )}
           {state.mcpSources.length > 0 && (
             <div className="provider-output-meta">
               Sources: {state.mcpSources.filter((item) => item.exists).length}/{state.mcpSources.length} · callable {(state.mcpSources || []).reduce((acc, item) => acc + Number(item.callableCount || 0), 0)}
@@ -1371,31 +1390,41 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card" data-section="analysis">
           <div className="card-title">RAG Citations</div>
-          <pre className="mono">{state.citations.length ? state.citations.map((c) => `${c.filePath}:${c.startLine}-${c.endLine} (score ${c.score})\n${c.excerpt}`).join('\n\n') : 'No citations yet.'}</pre>
+          {state.citations.length ? (
+            <pre className="mono">{state.citations.map((c) => `${c.filePath}:${c.startLine}-${c.endLine} (score ${c.score})\n${c.excerpt}`).join('\n\n')}</pre>
+          ) : (
+            <EmptyState icon="📚" title="No citations yet" desc="RAG citations from local code/docs appear after analysis." />
+          )}
         </div>
         <div className="card" data-section="analysis">
           <div className="card-title">Policy Violations</div>
-          <pre className="mono">
-            {state.policy?.summary?.total
-              ? `Total: ${state.policy.summary.total} (high ${state.policy.summary.high || 0}, medium ${state.policy.summary.medium || 0}, low ${state.policy.summary.low || 0})\n\n${(state.policy.violations || []).slice(0, 12).map((v) => `[${v.severity}] ${v.id} @ ${v.filePath}\n${v.message}\nAutofix: ${v.suggestion}`).join('\n\n')}`
-              : 'No policy violations.'}
-          </pre>
+          {state.policy?.summary?.total ? (
+            <pre className="mono">
+              {`Total: ${state.policy.summary.total} (high ${state.policy.summary.high || 0}, medium ${state.policy.summary.medium || 0}, low ${state.policy.summary.low || 0})\n\n${(state.policy.violations || []).slice(0, 12).map((v) => `[${v.severity}] ${v.id} @ ${v.filePath}\n${v.message}\nAutofix: ${v.suggestion}`).join('\n\n')}`}
+            </pre>
+          ) : (
+            <EmptyState icon="🛡️" title="No policy violations" desc="Security, license, and style checks will appear here." />
+          )}
         </div>
         <div className="card" data-section="analysis">
           <div className="card-title">Diff Intelligence</div>
-          <pre className="mono">
-            {state.diffIntelligence?.summary?.totalHunks
-              ? `Hunks: ${state.diffIntelligence.summary.totalHunks} (high ${state.diffIntelligence.summary.highRisk || 0}, medium ${state.diffIntelligence.summary.mediumRisk || 0}, low ${state.diffIntelligence.summary.lowRisk || 0})\n\n${(state.diffIntelligence.hunks || []).slice(0, 12).map((h) => `${h.filePath} ${h.header}\n${h.commentary}`).join('\n\n')}`
-              : 'No diff intelligence yet.'}
-          </pre>
+          {state.diffIntelligence?.summary?.totalHunks ? (
+            <pre className="mono">
+              {`Hunks: ${state.diffIntelligence.summary.totalHunks} (high ${state.diffIntelligence.summary.highRisk || 0}, medium ${state.diffIntelligence.summary.mediumRisk || 0}, low ${state.diffIntelligence.summary.lowRisk || 0})\n\n${(state.diffIntelligence.hunks || []).slice(0, 12).map((h) => `${h.filePath} ${h.header}\n${h.commentary}`).join('\n\n')}`}
+            </pre>
+          ) : (
+            <EmptyState icon="🧠" title="No diff intelligence" desc="Hunk risk commentary streams while patches are generated." />
+          )}
         </div>
         <div className="card" data-section="analysis">
           <div className="card-title">Similar Past Fixes</div>
-          <pre className="mono">
-            {state.similarFixes.length
-              ? state.similarFixes.slice(0, 8).map((item, idx) => `${idx + 1}. [${item.outcome || 'unknown'}] score=${item.score ?? 0}\n${item.signature || '(no signature)'}\n${item.summary || ''}`).join('\n\n')
-              : 'No similar fixes yet.'}
-          </pre>
+          {state.similarFixes.length ? (
+            <pre className="mono">
+              {state.similarFixes.slice(0, 8).map((item, idx) => `${idx + 1}. [${item.outcome || 'unknown'}] score=${item.score ?? 0}\n${item.signature || '(no signature)'}\n${item.summary || ''}`).join('\n\n')}
+            </pre>
+          ) : (
+            <EmptyState icon="🔄" title="No similar fixes yet" desc="Team memory learns from accepted and rejected fixes over time." />
+          )}
           {state.memoryStats && (
             <div className="provider-output-meta">
               Memory: {state.memoryStats.total || 0} entries · accepted {state.memoryStats.accepted || 0} · rejected {state.memoryStats.rejected || 0}
@@ -1404,25 +1433,29 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card" data-section="runtime">
           <div className="card-title">Runtime Pilot Stream</div>
-          <pre className="mono">
-            {state.pilotEvents.length
-              ? state.pilotEvents.slice(0, 8).map((event, idx) => {
+          {state.pilotEvents.length ? (
+            <pre className="mono">
+              {state.pilotEvents.slice(0, 8).map((event, idx) => {
                 const loc = event.location?.file ? ` (${event.location.file}:${event.location.line || '?'})` : '';
                 return `${idx + 1}. [${event.severity || 'warning'}] ${event.message || 'Runtime error'}${loc}\n   ${event.source || 'unknown'} • ${event.ts || ''}`;
-              }).join('\n\n')
-              : 'No pilot events yet.'}
-          </pre>
+              }).join('\n\n')}
+            </pre>
+          ) : (
+            <EmptyState icon="📡" title="No pilot events yet" desc="Start Pilot to stream runtime events here." />
+          )}
           {state.pilotWorkspace && (
             <div className="provider-output-meta">Workspace: {state.pilotWorkspace}</div>
           )}
         </div>
         <div className="card" data-section="runtime">
           <div className="card-title">Grouped Incidents</div>
-          <pre className="mono">
-            {state.pilotClusters.length
-              ? state.pilotClusters.slice(0, 8).map((cluster, idx) => `${idx + 1}. [${cluster.severity || 'warning'}] ${cluster.message || 'Unknown'} (${cluster.count || 0})\nmode=${cluster.groupingMode || 'signature'}\n${cluster.rootCause || ''}`).join('\n\n')
-              : 'No incident clusters yet.'}
-          </pre>
+          {state.pilotClusters.length ? (
+            <pre className="mono">
+              {state.pilotClusters.slice(0, 8).map((cluster, idx) => `${idx + 1}. [${cluster.severity || 'warning'}] ${cluster.message || 'Unknown'} (${cluster.count || 0})\nmode=${cluster.groupingMode || 'signature'}\n${cluster.rootCause || ''}`).join('\n\n')}
+            </pre>
+          ) : (
+            <EmptyState icon="🗂️" title="No incident clusters" desc="Runtime incidents are grouped by signature or semantic similarity." />
+          )}
         </div>
         <div className="card" data-section="overview">
           <div className="card-title">Steps</div>
@@ -1466,7 +1499,7 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card interactive" data-section="runtime" data-pulse="terminal">
           <div className="card-title">Terminal Summary {renderNewDot(state.recentUpdates, 'terminal', state.updateDotFadeMs, state.updateDotPulseEnabled, 'warning', state.updateDotColors)}</div>
-          <pre className="mono">{state.terminal}</pre>
+          {state.terminal && state.terminal !== 'No terminal summary yet.' ? <pre className="mono">{state.terminal}</pre> : <EmptyState icon="🖥️" title="No terminal summary" desc="Capture terminal output to get auto-summaries on errors." />}
           {state.terminalLastSummaryAt && (
             <div className="provider-output-meta">Last summary: {new Date(state.terminalLastSummaryAt).toLocaleTimeString()}</div>
           )}
@@ -1490,15 +1523,21 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card interactive" data-section="fix" data-pulse="diff">
           <div className="card-title">Diff {renderNewDot(state.recentUpdates, 'diff', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
-          <pre className="mono">{state.diff}</pre>
-          <div className="actions">
-            <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff })}>Apply</button>
-            <button className="secondary" onClick={() => vscode.postMessage({ type: 'copyDiff', diff: state.diff })}>Copy</button>
-          </div>
+          {state.diff && state.diff !== 'No diff found.' ? (
+            <>
+              <pre className="mono">{state.diff}</pre>
+              <div className="actions">
+                <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff })}>Apply</button>
+                <button className="secondary" onClick={() => vscode.postMessage({ type: 'copyDiff', diff: state.diff })}>Copy</button>
+              </div>
+            </>
+          ) : (
+            <EmptyState icon="📝" title="No diff yet" desc="Run a fix to generate a code diff." />
+          )}
         </div>
         <div className="card" data-section="fix">
           <div className="card-title">Fix Safety</div>
-          <pre className="mono">{state.fixSafety || 'No safety notes yet.'}</pre>
+          {state.fixSafety ? <pre className="mono">{state.fixSafety}</pre> : <EmptyState icon="🔒" title="No safety notes yet" desc="Safety rationale appears after fix generation." />}
         </div>
         <div className="card interactive" data-section="fix" data-pulse="fix">
           <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
@@ -1621,7 +1660,7 @@ const updateSetting = (key: string, value: any) => {
               </div>
             </div>
           ) : (
-            <pre className="mono">No fix files detected.</pre>
+            <EmptyState icon="📁" title="No fix files" desc="Run a fix to review and apply file changes here." />
           )}
         </div>
       </section>
@@ -1864,7 +1903,7 @@ function filterTerminal(text: string, errorsOnly: boolean) {
 
 function renderSignatures(items: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string }>, groupBy: 'none' | 'language' | 'file', vscodeApi: any) {
   if (!items || items.length === 0) {
-    return <pre className="mono">No signatures yet.</pre>;
+    return <EmptyState icon="✍️" title="No signatures yet" desc="Error signatures are collected as you run analyses." />;
   }
   if (groupBy === 'none') {
     return (
@@ -1928,13 +1967,13 @@ function renderSignatures(items: Array<{ signature: string; count: number; lastS
 
 function renderSignatureChart(items: Array<{ signature: string; count: number; lastSeenAt?: number }>, window: 'last10' | 'lastHour') {
   if (!items || items.length === 0) {
-    return <pre className="mono">No signatures yet.</pre>;
+    return <EmptyState icon="📊" title="No signatures yet" desc="Signature trends will appear after collecting error data." />;
   }
   const filtered = window === 'lastHour'
     ? items.filter((item) => item.lastSeenAt && Date.now() - item.lastSeenAt < 60 * 60 * 1000)
     : items.slice(0, 10);
   if (filtered.length === 0) {
-    return <pre className="mono">No signatures in this window.</pre>;
+    return <EmptyState icon="📊" title="No signatures in window" desc="Try a different time window or run more analyses." />;
   }
   const top = [...filtered].sort((a, b) => b.count - a.count).slice(0, 6);
   const max = top[0]?.count || 1;
@@ -2009,7 +2048,7 @@ function renderRecentRuns(text: string) {
     .map((line) => line.trim())
     .filter(Boolean);
   if (!lines.length) {
-    return <pre className="mono">No runs yet.</pre>;
+    return <EmptyState icon="⏱️" title="No runs yet" desc="Your recent analysis and fix runs will appear here." />;
   }
   return (
     <ul className="recent-list">
@@ -2040,4 +2079,14 @@ function filterPrompts(
     const matchesTag = !tag || (item.tags || []).includes(tag);
     return matchesSearch && matchesTag;
   });
+}
+
+function EmptyState({ icon, title, desc }: { icon: string; title: string; desc?: string }) {
+  return (
+    <div className="empty-state">
+      <div className="empty-state-icon" aria-hidden="true">{icon}</div>
+      <div className="empty-state-title">{title}</div>
+      {desc && <div className="empty-state-desc">{desc}</div>}
+    </div>
+  );
 }
