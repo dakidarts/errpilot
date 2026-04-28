@@ -383,6 +383,10 @@ const CONFIG_SCHEMA = {
       type: 'string',
       default: '',
     },
+    selfHealEnabled: {
+      type: 'boolean',
+      default: false,
+    },
     policyEnabled: {
       type: 'boolean',
       default: true,
@@ -414,6 +418,142 @@ const CONFIG_SCHEMA = {
     patchPreviewVerifyTimeout: {
       type: 'number',
       default: 300,
+    },
+    requestTimeout: {
+      type: 'number',
+      default: 30,
+    },
+    requestRetries: {
+      type: 'number',
+      default: 1,
+    },
+    retryBackoff: {
+      type: 'number',
+      default: 0.4,
+    },
+    signatureCacheMax: {
+      type: 'number',
+      default: 128,
+    },
+    signatureCachePersist: {
+      type: 'boolean',
+      default: false,
+    },
+    signatureHistoryMax: {
+      type: 'number',
+      default: 256,
+    },
+    debug: {
+      type: 'boolean',
+      default: false,
+    },
+    security: {
+      type: 'boolean',
+      default: false,
+    },
+    compact: {
+      type: 'boolean',
+      default: false,
+    },
+    highlight: {
+      type: 'boolean',
+      default: true,
+    },
+    statusAnimationEnabled: {
+      type: 'boolean',
+      default: true,
+    },
+    statusAnimationMs: {
+      type: 'number',
+      default: 600,
+    },
+    updateDotFadeMs: {
+      type: 'number',
+      default: 4000,
+    },
+    updateDotPulseEnabled: {
+      type: 'boolean',
+      default: true,
+    },
+    updateDotColors: {
+      type: 'object',
+      default: {},
+    },
+    terminalCapture: {
+      type: 'boolean',
+      default: false,
+    },
+    terminalCaptureMaxChars: {
+      type: 'number',
+      default: 12000,
+    },
+    terminalAutoSummary: {
+      type: 'boolean',
+      default: false,
+    },
+    terminalAutoCooldownMs: {
+      type: 'number',
+      default: 3000,
+    },
+    terminalAutoNotify: {
+      type: 'boolean',
+      default: false,
+    },
+    pilotAiGroupEnabled: {
+      type: 'boolean',
+      default: true,
+    },
+    pilotSemanticMergeThreshold: {
+      type: 'number',
+      default: 0.74,
+    },
+    pilotSemanticLexicalThreshold: {
+      type: 'number',
+      default: 0.62,
+    },
+    pilotSemanticEmbeddingThreshold: {
+      type: 'number',
+      default: 0.84,
+    },
+    pilotProviderEmbeddings: {
+      type: 'boolean',
+      default: false,
+    },
+    pilotEmbeddingModel: {
+      type: 'string',
+      default: '',
+    },
+    pilotEmbeddingCacheTtlHours: {
+      type: 'number',
+      default: 24,
+    },
+    pilotEmbeddingCacheMax: {
+      type: 'number',
+      default: 400,
+    },
+    autopatchPolicy: {
+      type: 'string',
+      default: 'balanced',
+    },
+    autopatchMaxLines: {
+      type: 'number',
+      default: 0,
+    },
+    autopatchMaxAttempts: {
+      type: 'number',
+      default: 0,
+    },
+    autopatchMinConfidence: {
+      type: 'number',
+      default: -1,
+    },
+    fixSafetyHighThreshold: {
+      type: 'number',
+      default: 75,
+    },
+    fixSafetyMediumThreshold: {
+      type: 'number',
+      default: 50,
     },
 };
 

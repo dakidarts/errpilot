@@ -56,9 +56,6 @@ from .providers import (
     probe_google_detail,
     probe_ollama_detail,
     probe_lmstudio_detail,
-    probe_openai_compat,
-    probe_anthropic,
-    probe_google,
     probe_ollama,
     probe_lmstudio,
 )
@@ -611,7 +608,7 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "query": "Error text to match against team memory",
     "env": "Memory environment mode (auto|dev|prod)",
     "pid": "Attach to a specific process id",
-    "list_only": "List attachable workspace processes and exit",
+    "list_processes": "List attachable workspace processes and exit",
     "auto_analyze": "Auto-analyze ingested runtime incidents",
     "autopatch": "Enable guarded one-click autopatch loop for live incidents",
     "autopatch_policy": "Autopatch policy profile (strict|balanced|aggressive)",
@@ -644,7 +641,7 @@ HELP_OPTION_DESCRIPTIONS: dict[str, str] = {
     "timestamp": "Eval report timestamp/id to load",
     "list_only": "List saved eval reports instead of loading one",
     "window_hours": "Lookback window in hours for SLO signal",
-    "incident_id": "Runtime incident/event id from pilot store",
+    "runtime_incident_id": "Runtime incident id from pilot store",
 }
 
 HELP_ARGUMENT_DESCRIPTIONS: dict[str, str] = {
@@ -6296,6 +6293,7 @@ def patch_preview(
     base_url: Optional[str] = typer.Option(None, "--base-url"),
     provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
     provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
+    no_calibrate_confidence: bool = typer.Option(False, "--no-calibrate-confidence"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     workspace_root = str(workspace.resolve())
@@ -6594,7 +6592,7 @@ def ci_check(
         )
     else:
         ingest_runtime_text(
-            "\n\n".join(texts),
+            "\n\n".join(blocks),
             source="ci-check",
             workspace_root=workspace_root,
             max_blocks=max_errors,

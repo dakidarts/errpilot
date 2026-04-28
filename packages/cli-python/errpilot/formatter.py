@@ -29,6 +29,20 @@ THEMES: Dict[str, Dict[str, str]] = {
         "danger": "#F97316",
         "muted": "#94A3B8",
     },
+    "terminal-green": {
+        "primary": "#22C55E",
+        "accent": "#16A34A",
+        "success": "#4ADE80",
+        "danger": "#F97316",
+        "muted": "#65A30D",
+    },
+    "sunset": {
+        "primary": "#F97316",
+        "accent": "#F43F5E",
+        "success": "#FDBA74",
+        "danger": "#EF4444",
+        "muted": "#A855F7",
+    },
 }
 
 
@@ -235,4 +249,53 @@ def parse_structured_response(text: str) -> dict:
             sections[current] = ""
         elif current:
             sections[current] += ("\n" if sections[current] else "") + line
+    return sections
+
+
+def format_json_response(text: str, meta: dict | None = None) -> str:
+    sections = parse_structured_response(text)
+    payload = {
+        "meta": meta or {},
+        "sections": sections,
+        "raw": text,
+    }
+    import json
+    return json.dumps(payload, indent=2)
+
+
+def format_fix_json_response(text: str, meta: dict | None = None) -> str:
+    sections = parse_fix_response_sections(text)
+    payload = {
+        "meta": meta or {},
+        "sections": sections,
+        "raw": text,
+    }
+    import json
+    return json.dumps(payload, indent=2)
+
+
+def parse_fix_response_sections(text: str) -> dict:
+    fix_keys = {
+        "🛠 Fix Summary:": "fix_summary",
+        "✅ Why this fix is safe:": "fix_safe",
+        "📁 Patched Files:": "patched_files",
+        "🧾 Diff:": "diff",
+        "🧪 Tests:": "tests",
+        "⚠️ Notes:": "notes",
+    }
+    sections: dict[str, str] = {}
+    current = None
+    for line in text.splitlines():
+        matched = False
+        for prefix, key in fix_keys.items():
+            if line.startswith(prefix):
+                current = key
+                sections[current] = line[len(prefix):].strip()
+                matched = True
+                break
+        if not matched and current:
+            if not sections[current]:
+                sections[current] = line
+            elif line.strip():
+                sections[current] += "\n" + line
     return sections

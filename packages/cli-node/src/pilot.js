@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 import { extractErrorBlocks } from './batch.js';
 import { extractLocation } from './ci.js';
 
@@ -527,5 +528,19 @@ export function readSourceInput(source) {
     return readFileSync(source, 'utf8');
   } catch {
     return '';
+  }
+}
+
+export function stopPid(pid) {
+  if (!pid) return false;
+  try {
+    if (process.platform === 'win32') {
+      execSync(`taskkill /PID ${pid} /F`, { stdio: 'ignore' });
+    } else {
+      process.kill(Number(pid), 'SIGTERM');
+    }
+    return true;
+  } catch {
+    return false;
   }
 }

@@ -6,6 +6,28 @@ from typing import List, Optional
 
 from .batch import extract_error_blocks
 
+DEFAULT_EXCLUDES = {
+    "node_modules", ".git", "dist", "build", "coverage", ".next", ".nuxt",
+    "target", "vendor", ".venv", "venv", "__pycache__",
+}
+
+ALLOWED_EXTENSIONS = {
+    ".js", ".jsx", ".ts", ".tsx",
+    ".py", ".go", ".rs", ".java", ".kt", ".swift",
+    ".php", ".rb", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh",
+    ".cs", ".dart",
+    ".json", ".yml", ".yaml", ".toml",
+    ".md", ".txt",
+}
+
+ALLOWED_FILES = {
+    "package.json", "tsconfig.json", "Cargo.toml", "go.mod", "go.sum",
+    "pyproject.toml", "requirements.txt", "Pipfile", "Gemfile",
+    "composer.json", "Makefile", "CMakeLists.txt", "build.gradle",
+    "settings.gradle", "gradle.properties", "pom.xml", "Podfile",
+    "pubspec.yaml",
+}
+
 FILE_REF_PATTERNS = [
     re.compile(r"File \"(.+?)\", line (\d+)", re.I),
     re.compile(r"\((.+?\.(?:js|ts|jsx|tsx|mjs|cjs)):(\d+):(\d+)\)"),
@@ -186,4 +208,124 @@ def build_fix_context(
         "error_block": error_block,
         "context_text": "\n".join(lines),
         "file_contexts": contexts,
+    }
+
+
+def _collect_files_from_dir(
+    dir_path: Path,
+    excludes: set[str],
+    max_files: int,
+    out: list[Path],
+) -> None:
+    if len(out) >= max_files:
+        return
+    try:
+        entries = list(dir_path.iterdir())
+    except Exception:
+        return
+    for entry in entries:
+        if len(out) >= max_files:
+            break
+        if entry.name in excludes:
+            continue
+        if entry.is_dir():
+            _collect_files_from_dir(entry, excludes, max_files, out)
+        elif entry.is_file():
+            if entry.name in ALLOWED_FILES or entry.suffix.lower() in ALLOWED_EXTENSIONS:
+                out.append(entry)
+
+
+def build_pwd_context(
+    base_dir: Path,
+    files: list[str] | None = None,
+    dirs: list[str] | None = None,
+    discover: bool = False,
+    max_files: int = 12,
+    context_lines: int = 80,
+    max_bytes: int = 200000,
+    full_file: bool = False,
+    snippet_only: bool = False,
+) -> dict:
+    excludes = DEFAULT_EXCLUDES.copy()
+    resolved_files: list[Path] = []
+
+    for file in (files or []):
+        p = Path(file)
+        if not p.is_absolute():
+            p = base_dir / p
+        resolved_files.append(p)
+
+    dir_list: list[Path] = []
+    for d in (dirs or []):
+        p = Path(d)
+        if not p.is_absolute():
+            p = base_dir / p
+        dir_list.append(p)
+
+    if discover:
+        dir_list.append(base_dir)
+
+    for d in dir_list:
+        if len(resolved_files) >= max_files:
+            break
+        _collect_files_from_dir(d, excludes, max_files, resolved_files)
+
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for fp in resolved_files:
+        rel = fp.relative_to(base_dir)
+        if str(rel) in seen:
+            continue
+        seen.add(str(rel))
+        unique.append(fp)
+
+    total_bytes = 0
+    file_contexts: list[dict] = []
+    for fp in unique[:max_files]:
+        rel = fp.relative_to(base_dir)
+        if not fp.exists():
+            file_contexts.append({"file": str(rel), "resolved": str(fp), "missing": True})
+            continue
+        size = fp.stat().st_size
+        total_bytes += size
+        ctx = read_file_context(fp, None, context_lines, max_bytes, full_file, snippet_only)
+        file_contexts.append({
+            "file": str(rel),
+            "resolved": str(fp),
+            "missing": False,
+            "context": ctx,
+            "bytes": size,
+        })
+
+    lines = [
+        f"Project root: {base_dir}",
+        f"Files included: {len(file_contexts)}",
+    ]
+    if not file_contexts:
+        lines.append("No files collected.")
+
+    for entry in file_contexts:
+        if entry.get("missing"):
+            lines.append(f"\nFILE: {entry['file']}")
+            lines.append("STATUS: missing (file not found)")
+            continue
+        ctx = entry["context"]
+        if ctx["mode"] == "full":
+            range_line = f"lines 1-{ctx['total_lines']}"
+        else:
+            range_line = f"lines {ctx['start_line']}-{ctx['end_line']} of {ctx['total_lines']}"
+        lines.append(f"\nFILE: {entry['file']}")
+        lines.append(f"RANGE: {range_line}")
+        lines.append("CONTENT:")
+        lines.append(ctx["content"])
+
+    detection_text = "\n".join(
+        f["context"]["content"] for f in file_contexts if not f.get("missing")
+    )[:20000]
+
+    return {
+        "files": file_contexts,
+        "context_text": "\n".join(lines),
+        "detection_text": detection_text,
+        "total_bytes": total_bytes,
     }
