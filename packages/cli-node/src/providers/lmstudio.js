@@ -46,54 +46,78 @@ export async function listLmStudioModels(host) {
  * @param {string} options.model - Model name
  * @param {string} options.system - System prompt
  * @param {string} options.user - User message
+ * @param {number} [options.timeout=60000] - Request timeout in ms
  * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
-export async function queryLmStudio({ host, model, system, user }) {
+export async function queryLmStudio({ host, model, system, user, timeout = 60000 }) {
   const startTime = Date.now();
-  const response = await fetch(`${host}/api/v1/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-      temperature: 0.3,
-      max_tokens: 1024,
-      stream: false,
-    }),
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeout);
 
-  if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(`LM Studio API error (${response.status}): ${errorBody}`);
+  try {
+    const response = await fetch(`${host}/api/v1/chat`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+        temperature: 0.3,
+        max_tokens: 1024,
+        stream: false,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`LM Studio API error (${response.status}): ${errorBody}`);
+    }
+
+    const data = await response.json();
+    const durationMs = Date.now() - startTime;
+    const text = data.choices?.[0]?.message?.content || '';
+
+    const usage = data.usage || {};
+    const promptTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? 0) || null;
+    const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? 0) || null;
+    const totalTokens = Number(usage.total_tokens ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+    const durationSec = durationMs > 0 ? durationMs / 1000 : 0;
+    const tokensPerSecond = Number.isFinite(totalTokens) && durationSec > 0 ? totalTokens / durationSec : null;
+
+    const stats = {};
+    if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
+      stats.usage = {
+        promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
+        completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
+        totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+      };
+    }
+    if (Number.isFinite(tokensPerSecond)) {
+      stats.performance = {
+        tokensPerSecond,
+      };
+    }
+
+    return { text, stats };
+  } finally {
+    clearTimeout(timeoutId);
   }
+}
 
-  const data = await response.json();
-  const durationMs = Date.now() - startTime;
-  const text = data.choices?.[0]?.message?.content || '';
-
-  const usage = data.usage || {};
-  const promptTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? 0) || null;
-  const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? 0) || null;
-  const totalTokens = Number(usage.total_tokens ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
-  const durationSec = durationMs > 0 ? durationMs / 1000 : 0;
-  const tokensPerSecond = Number.isFinite(totalTokens) && durationSec > 0 ? totalTokens / durationSec : null;
-
-  const stats = {};
-  if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
-    stats.usage = {
-      promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
-      completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
-      totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
-    };
+export async function probeLmStudioDetail(host, model, timeout = 10000) {
+  const start = Date.now();
+  try {
+    await queryLmStudio({ host, model, system: 'You are a health check.', user: 'Reply with OK.', timeout });
+    return { ok: true, latencyMs: Date.now() - start };
+  } catch (err) {
+    return { ok: false, latencyMs: Date.now() - start, error: String(err.message || err) };
   }
-  if (Number.isFinite(tokensPerSecond)) {
-    stats.performance = {
-      tokensPerSecond,
-    };
-  }
+}
 
-  return { text, stats };
+export async function probeLmStudio(host, model, timeout = 10000) {
+  const result = await probeLmStudioDetail(host, model, timeout);
+  return result.ok;
 }

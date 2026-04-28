@@ -8,7 +8,7 @@ function joinUrl(base, path) {
   return `${baseTrim}/${pathTrim}`;
 }
 
-export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, user, headers = {} }) {
+export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, user, headers = {}, timeout = 30000 }) {
   if (!baseUrl) {
     throw new Error('Base URL is required for this provider.');
   }
@@ -20,45 +20,68 @@ export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, us
   }
 
   const url = joinUrl(baseUrl, '/chat/completions');
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      ...headers,
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-      temperature: 0.3,
-      max_tokens: 1024,
-    }),
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeout);
 
-  if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(`API error (${response.status}): ${errorBody}`);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+        temperature: 0.3,
+        max_tokens: 1024,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`API error (${response.status}): ${errorBody}`);
+    }
+
+    const data = await response.json();
+    const text = data.choices?.[0]?.message?.content || '';
+
+    const usage = data.usage || {};
+    const promptTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokens ?? 0) || null;
+    const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? usage.completionTokens ?? 0) || null;
+    const totalTokens = Number(usage.total_tokens ?? usage.totalTokens ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+
+    const stats = {};
+    if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
+      stats.usage = {
+        promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
+        completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
+        totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+      };
+    }
+
+    return { text, stats };
+  } finally {
+    clearTimeout(timeoutId);
   }
+}
 
-  const data = await response.json();
-  const text = data.choices?.[0]?.message?.content || '';
-
-  const usage = data.usage || {};
-  const promptTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokens ?? 0) || null;
-  const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? usage.completionTokens ?? 0) || null;
-  const totalTokens = Number(usage.total_tokens ?? usage.totalTokens ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
-
-  const stats = {};
-  if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
-    stats.usage = {
-      promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
-      completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
-      totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
-    };
+export async function probeOpenAICompatibleDetail(baseUrl, apiKey, model, timeout = 10000) {
+  const start = Date.now();
+  try {
+    await queryOpenAICompatible({ baseUrl, apiKey, model, system: 'You are a health check.', user: 'Reply with OK.', timeout });
+    return { ok: true, latencyMs: Date.now() - start };
+  } catch (err) {
+    return { ok: false, latencyMs: Date.now() - start, error: String(err.message || err) };
   }
+}
 
-  return { text, stats };
+export async function probeOpenAICompatible(baseUrl, apiKey, model, timeout = 10000) {
+  const result = await probeOpenAICompatibleDetail(baseUrl, apiKey, model, timeout);
+  return result.ok;
 }

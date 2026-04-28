@@ -12,9 +12,10 @@ import OpenAI from 'openai';
  * @param {string} options.model - Model name (e.g., 'gpt-4.1-mini')
  * @param {string} options.system - System prompt
  * @param {string} options.user - User message
- * @returns {Promise<string>} The LLM response text
+ * @param {number} [options.timeout=30000] - Request timeout in ms
+ * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
-export async function queryOpenAI({ apiKey, model, system, user }) {
+export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000 }) {
   if (!apiKey) {
     throw new Error(
       'OpenAI API key is required.\n' +
@@ -24,7 +25,7 @@ export async function queryOpenAI({ apiKey, model, system, user }) {
     );
   }
 
-  const client = new OpenAI({ apiKey });
+  const client = new OpenAI({ apiKey, timeout });
 
   const completion = await client.chat.completions.create({
     model,
@@ -36,5 +37,35 @@ export async function queryOpenAI({ apiKey, model, system, user }) {
     max_tokens: 1024,
   });
 
-  return completion.choices[0]?.message?.content || '';
+  const text = completion.choices[0]?.message?.content || '';
+  const usage = completion.usage || {};
+  const promptTokens = Number(usage.prompt_tokens ?? 0) || null;
+  const completionTokens = Number(usage.completion_tokens ?? 0) || null;
+  const totalTokens = Number(usage.total_tokens ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+
+  const stats = {};
+  if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
+    stats.usage = {
+      promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
+      completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
+      totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+    };
+  }
+
+  return { text, stats };
+}
+
+export async function probeOpenAIDetail(apiKey, model, timeout = 10000) {
+  const start = Date.now();
+  try {
+    await queryOpenAI({ apiKey, model, system: 'You are a health check.', user: 'Reply with OK.', timeout });
+    return { ok: true, latencyMs: Date.now() - start };
+  } catch (err) {
+    return { ok: false, latencyMs: Date.now() - start, error: String(err.message || err) };
+  }
+}
+
+export async function probeOpenAI(apiKey, model, timeout = 10000) {
+  const result = await probeOpenAIDetail(apiKey, model, timeout);
+  return result.ok;
 }

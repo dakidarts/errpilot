@@ -35,6 +35,7 @@ PROVIDERS: Dict[str, ProviderPreset] = {
     "meta": ProviderPreset("meta", "openai_compat", "Meta (via NIM)", base_url="https://integrate.api.nvidia.com/v1", api_key_env="NVIDIA_API_KEY", api_key_config="nvidia_key", model_config="meta_model"),
     "nemotron": ProviderPreset("nemotron", "openai_compat", "Nemotron (via NIM)", base_url="https://integrate.api.nvidia.com/v1", api_key_env="NVIDIA_API_KEY", api_key_config="nvidia_key", model_config="nemotron_model"),
     "openai-compatible": ProviderPreset("openai-compatible", "openai_compat", "OpenAI-Compatible", base_url="", api_key_env="ERRPILOT_API_KEY", api_key_config="openai_compatible_key", model_config="openai_compatible_model"),
+    "compat": ProviderPreset("compat", "openai_compat", "Compat (deprecated)", base_url="", api_key_env="ERRPILOT_API_KEY", api_key_config="compat_key", model_config="compat_model", deprecated=True),
 }
 
 
@@ -89,10 +90,10 @@ def query_anthropic(base_url: str, api_key: str, model: str, system: str, user: 
 
 
 def query_google(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30) -> Dict:
-    url = base_url.rstrip("/") + f"/v1beta/models/{model}:generateContent?key={api_key}"
+    url = base_url.rstrip("/") + f"/v1beta/models/{model}:generateContent"
     response = requests.post(
         url,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         json={
             "system_instruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],

@@ -8,7 +8,7 @@ function joinUrl(base, path) {
   return `${baseTrim}/${pathTrim}`;
 }
 
-export async function queryGoogle({ baseUrl, apiKey, model, system, user }) {
+export async function queryGoogle({ baseUrl, apiKey, model, system, user, timeout = 30000 }) {
   if (!baseUrl) {
     throw new Error('Google base URL is required.');
   }
@@ -24,50 +24,74 @@ export async function queryGoogle({ baseUrl, apiKey, model, system, user }) {
     throw new Error('Google model is required. Set googleModel in config or --model.');
   }
 
-  const url = joinUrl(baseUrl, `/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`);
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      system_instruction: {
-        parts: [{ text: system }],
+  const url = joinUrl(baseUrl, `/v1beta/models/${encodeURIComponent(model)}:generateContent`);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
       },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: user }],
+      body: JSON.stringify({
+        system_instruction: {
+          parts: [{ text: system }],
         },
-      ],
-      generationConfig: {
-        temperature: 0.3,
-        maxOutputTokens: 1024,
-      },
-    }),
-  });
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: user }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.3,
+          maxOutputTokens: 1024,
+        },
+      }),
+      signal: controller.signal,
+    });
 
-  if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(`Google API error (${response.status}): ${errorBody}`);
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`Google API error (${response.status}): ${errorBody}`);
+    }
+
+    const data = await response.json();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
+    const usage = data.usageMetadata || {};
+    const promptTokens = Number(usage.promptTokenCount ?? 0) || null;
+    const completionTokens = Number(usage.candidatesTokenCount ?? 0) || null;
+    const totalTokens = Number(usage.totalTokenCount ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+
+    const stats = {};
+    if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
+      stats.usage = {
+        promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
+        completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
+        totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+      };
+    }
+
+    return { text, stats };
+  } finally {
+    clearTimeout(timeoutId);
   }
+}
 
-  const data = await response.json();
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-
-  const usage = data.usageMetadata || {};
-  const promptTokens = Number(usage.promptTokenCount ?? 0) || null;
-  const completionTokens = Number(usage.candidatesTokenCount ?? 0) || null;
-  const totalTokens = Number(usage.totalTokenCount ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
-
-  const stats = {};
-  if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
-    stats.usage = {
-      promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
-      completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
-      totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
-    };
+export async function probeGoogleDetail(baseUrl, apiKey, model, timeout = 10000) {
+  const start = Date.now();
+  try {
+    await queryGoogle({ baseUrl, apiKey, model, system: 'You are a health check.', user: 'Reply with OK.', timeout });
+    return { ok: true, latencyMs: Date.now() - start };
+  } catch (err) {
+    return { ok: false, latencyMs: Date.now() - start, error: String(err.message || err) };
   }
+}
 
-  return { text, stats };
+export async function probeGoogle(baseUrl, apiKey, model, timeout = 10000) {
+  const result = await probeGoogleDetail(baseUrl, apiKey, model, timeout);
+  return result.ok;
 }

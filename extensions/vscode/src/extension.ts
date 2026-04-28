@@ -4070,6 +4070,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     const items = presets.map((preset) => {
       const apiKey = preset.apiKeyConfig ? getConfig(preset.apiKeyConfig) : '';
       const envKey = preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : '';
+      const m = metrics[preset.id] || null;
       return {
         id: preset.id,
         label: preset.label,
@@ -4080,7 +4081,14 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
         active: preset.id === active.provider,
         fallbackProviders: preset.id === active.provider ? fallbackProviders : [],
         fallbackAuto: preset.id === active.provider ? fallbackAuto : false,
-        perf: metrics[preset.id] || null,
+        deprecated: Boolean((preset as any).deprecated),
+        perf: m ? {
+          ...m,
+          latencyP50Ms: m.latencyP50Ms ?? 0,
+          latencyP95Ms: m.latencyP95Ms ?? 0,
+          modelCount: m.modelCount ?? 0,
+          lastSeen: m.lastSeen || '',
+        } : null,
       };
     });
     void this.view.webview.postMessage({ type: 'providers:data', items });
@@ -4123,7 +4131,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     const lmstudioHost = getConfig('lmstudioHost') || 'http://localhost:1234';
     const probe = async (url: string) => {
       try {
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
         return res.ok;
       } catch {
         return false;
@@ -4133,12 +4141,21 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     const lmstudio = await isLmStudioAvailable(lmstudioHost);
     const vllm = await probe('http://localhost:8000/v1/models');
     const localai = await probe('http://localhost:8080/v1/models');
+    const presets = listProviderPresets();
+    const cloudItems = presets
+      .filter((p) => p.type !== 'ollama' && p.type !== 'lmstudio')
+      .map((p) => {
+        const envKey = p.apiKeyEnv ? Boolean(process.env[p.apiKeyEnv]) : false;
+        const cfgKey = p.apiKeyConfig ? Boolean(getConfig(p.apiKeyConfig)) : false;
+        return { id: p.id, ok: envKey || cfgKey, host: p.baseUrl || 'configured', keySource: envKey ? 'env' : cfgKey ? 'config' : 'none' };
+      });
     logDebug(`auto-detect results: ollama=${ollama} lmstudio=${lmstudio} vllm=${vllm} localai=${localai}`);
     const items = [
       { id: 'ollama', ok: ollama, host: ollamaHost },
       { id: 'lmstudio', ok: lmstudio, host: lmstudioHost },
       { id: 'vllm', ok: vllm, host: 'http://localhost:8000' },
       { id: 'localai', ok: localai, host: 'http://localhost:8080' },
+      ...cloudItems,
     ];
     this.lastAutoDetect = { ts: Date.now(), items };
     lastAutoDetectSnapshot = this.lastAutoDetect;

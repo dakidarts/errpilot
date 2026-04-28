@@ -3,12 +3,15 @@
  * Returns the correct LLM query function based on configuration.
  */
 
-import { queryOllama, isOllamaAvailable } from './ollama.js';
-import { queryLmStudio, isLmStudioAvailable } from './lmstudio.js';
-import { queryOpenAICompatible } from './openai-compatible.js';
-import { queryAnthropic } from './anthropic.js';
-import { queryGoogle } from './google.js';
+import { queryOllama, isOllamaAvailable, probeOllamaDetail } from './ollama.js';
+import { queryLmStudio, isLmStudioAvailable, probeLmStudioDetail } from './lmstudio.js';
+import { queryOpenAICompatible, probeOpenAICompatibleDetail } from './openai-compatible.js';
+import { queryOpenAI, probeOpenAIDetail } from './openai.js';
+import { queryAnthropic, probeAnthropicDetail } from './anthropic.js';
+import { queryGoogle, probeGoogleDetail } from './google.js';
 import { getProviderPreset } from './presets.js';
+
+const DEFAULT_QUERY_TIMEOUT = 30000;
 
 function summarizeError(error) {
   return String(error?.message || error || 'Unknown provider error')
@@ -77,11 +80,13 @@ function withProviderExecutionStats(response, { selectedProvider, selectedModel,
  * @param {object} prompt - The prompt to send
  * @param {string} prompt.system - System prompt
  * @param {string} prompt.user - User message
+ * @param {number} [prompt.timeout] - Request timeout in ms
  * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
 async function queryProviderSingle(config, prompt) {
   const preset = getProviderPreset(config.provider);
   const type = preset?.type || config.type;
+  const timeout = prompt.timeout ?? DEFAULT_QUERY_TIMEOUT;
 
   if (type === 'ollama') {
     const host = config.host || 'http://localhost:11434';
@@ -104,6 +109,7 @@ async function queryProviderSingle(config, prompt) {
       model: config.model,
       system: prompt.system,
       user: prompt.user,
+      timeout,
     });
   }
 
@@ -128,6 +134,7 @@ async function queryProviderSingle(config, prompt) {
       model: config.model,
       system: prompt.system,
       user: prompt.user,
+      timeout,
     });
   }
 
@@ -146,6 +153,16 @@ async function queryProviderSingle(config, prompt) {
     );
   }
 
+  if (type === 'openai') {
+    return queryOpenAI({
+      apiKey: config.apiKey,
+      model: config.model,
+      system: prompt.system,
+      user: prompt.user,
+      timeout,
+    });
+  }
+
   if (type === 'anthropic') {
     return queryAnthropic({
       baseUrl: config.baseUrl,
@@ -153,6 +170,7 @@ async function queryProviderSingle(config, prompt) {
       model: config.model,
       system: prompt.system,
       user: prompt.user,
+      timeout,
     });
   }
 
@@ -163,6 +181,7 @@ async function queryProviderSingle(config, prompt) {
       model: config.model,
       system: prompt.system,
       user: prompt.user,
+      timeout,
     });
   }
 
@@ -172,6 +191,7 @@ async function queryProviderSingle(config, prompt) {
     model: config.model,
     system: prompt.system,
     user: prompt.user,
+    timeout,
   });
 }
 
@@ -238,3 +258,32 @@ export async function queryProvider(config, prompt) {
   wrapped.attempts = attempts;
   throw wrapped;
 }
+
+export async function probeProvider(config) {
+  const preset = getProviderPreset(config.provider);
+  const type = preset?.type || config.type;
+  const timeout = 10000;
+
+  if (type === 'ollama') {
+    return probeOllamaDetail(config.host || 'http://localhost:11434', config.model || '', timeout);
+  }
+  if (type === 'lmstudio') {
+    return probeLmStudioDetail(config.host || 'http://localhost:1234', config.model || '', timeout);
+  }
+  if (type === 'openai') {
+    return probeOpenAIDetail(config.apiKey, config.model || '', timeout);
+  }
+  if (type === 'anthropic') {
+    return probeAnthropicDetail(config.baseUrl, config.apiKey, config.model || '', timeout);
+  }
+  if (type === 'google') {
+    return probeGoogleDetail(config.baseUrl, config.apiKey, config.model || '', timeout);
+  }
+  if (type === 'openai_compat') {
+    return probeOpenAICompatibleDetail(config.baseUrl, config.apiKey, config.model || '', timeout);
+  }
+
+  return { ok: false, error: `Unknown provider type: ${type}` };
+}
+
+export { classifyFallbackEligibility, summarizeError };

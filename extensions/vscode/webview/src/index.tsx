@@ -859,6 +859,7 @@ const updateSetting = (key: string, value: any) => {
                 <div key={p.id} className={`provider-item interactive ${p.active ? 'active' : ''}`}>
                   <div className="provider-main">
                     <strong>{p.label}</strong> <span className="muted">({p.id})</span>
+                    {p.deprecated && <span className="provider-badge fail">deprecated</span>}
                   </div>
                   <div className="provider-meta">
                     {p.apiKeyEnv ? `Env: ${p.apiKeyEnv}` : 'No API key required'} · {p.apiKeySet ? 'Key set' : 'Key missing'}
@@ -869,11 +870,11 @@ const updateSetting = (key: string, value: any) => {
                   {p.perf ? (
                     <div className="provider-perf">
                       <div className="provider-perf-line">
-                        {`Perf: avg ${Math.round(p.perf.avgLatencyMs || 0)}ms · ${p.perf.successRate ?? 0}% ok · last ${Math.round(p.perf.lastLatencyMs || 0)}ms${p.perf.lastModel ? ` · ${p.perf.lastModel}` : ''}`}
+                        {`Perf: avg ${Math.round(p.perf.avgLatencyMs || 0)}ms · p50 ${Math.round(p.perf.latencyP50Ms || 0)}ms · p95 ${Math.round(p.perf.latencyP95Ms || 0)}ms · ${p.perf.successRate ?? 0}% ok · last ${Math.round(p.perf.lastLatencyMs || 0)}ms${p.perf.lastModel ? ` · ${p.perf.lastModel}` : ''}`}
                       </div>
                       <div className="provider-sparkline">{renderSparkline(p.perf.latencies || [])}</div>
                       <div className="provider-perf-meta">
-                        {`Last updated: ${p.perf.lastTs ? new Date(p.perf.lastTs).toLocaleTimeString() : 'n/a'} · ${p.perf.total || 0} samples`}
+                        {`Last updated: ${p.perf.lastSeen || (p.perf.lastTs ? new Date(p.perf.lastTs).toLocaleTimeString() : 'n/a')} · ${p.perf.total || 0} samples · ${p.perf.modelCount ?? 0} models`}
                       </div>
                     </div>
                   ) : (
@@ -899,7 +900,7 @@ const updateSetting = (key: string, value: any) => {
                 {state.providerAuto.map((item) => (
                   <div key={`${item.id}-${item.host}`} className="provider-auto-item">
                     <strong>{item.id}</strong>
-                    <span className="muted"> · {item.ok ? 'reachable' : 'not reachable'}</span>
+                    <span className="muted"> · {item.ok ? (item.keySource === 'env' ? 'key from env' : item.keySource === 'config' ? 'key from config' : 'reachable') : 'not configured'}</span>
                     <span className="muted"> · {item.host}</span>
                   </div>
                 ))}
