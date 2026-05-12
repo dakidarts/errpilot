@@ -665,6 +665,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "stats": stats,
         "analysisConfidence": calibrated_confidence,
         "searchSuggestion": search_suggestion,
+        "security": bool(security_mode),
         "ragCitations": rag_context.get("citations") or [],
         "rag": {
             "enabled": bool(rag_enabled),
@@ -1005,6 +1006,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "stats": stats,
         "analysisConfidence": calibrated_confidence,
         "searchSuggestion": search_suggestion,
+        "security": bool(security_mode),
         "ragCitations": rag_context.get("citations") or [],
         "rag": {
             "enabled": bool(rag_enabled),

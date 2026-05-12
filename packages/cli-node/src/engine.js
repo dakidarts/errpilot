@@ -18,7 +18,13 @@ import { buildPromptRuntimeContext } from './prompts.js';
 import { runPlugin } from './plugins/index.js';
 import { queryProvider } from './providers/index.js';
 import { recordProviderMetric, recordCommandMetric } from './metrics.js';
-import { formatResponse, formatFixResponse, parseStructuredResponse } from './formatter.js';
+import {
+  formatResponse,
+  formatFixResponse,
+  formatSecurityResponse,
+  formatSecurityFixResponse,
+  parseStructuredResponse,
+} from './formatter.js';
 import { resolveProviderConfig, getConfig } from './config.js';
 import { buildCacheKey, getCachedResponse, setCachedResponse } from './cache.js';
 import { redactText } from './redact.js';
@@ -352,7 +358,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       ? buildSearchSuggestion(trimmed, detection)
       : null;
 
-    const formatted = formatResponse(normalized.text, {
+    const formatted = (securityMode ? formatSecurityResponse : formatResponse)(normalized.text, {
       compact: options.compact,
       highlight: options.highlight,
       language: detection.language,
@@ -736,7 +742,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     const searchSuggestion = calibratedConfidence.level === 'low'
       ? buildSearchSuggestion(trimmed, detection)
       : null;
-    const formatted = formatFixResponse(normalized.text, {
+    const formatted = (securityMode ? formatSecurityFixResponse : formatFixResponse)(normalized.text, {
       compact: options.compact,
       highlight: options.highlight,
       language: detection.language,

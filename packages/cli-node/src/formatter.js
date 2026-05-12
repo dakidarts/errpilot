@@ -88,6 +88,23 @@ const FIX_SECTION_KEYS = {
   '⚠️ Notes:': 'notes',
 };
 
+const SECURITY_SECTION_KEYS = {
+  '🛡️ Security Assessment:': 'security_assessment',
+  '🔍 Vulnerability Analysis:': 'vulnerability_analysis',
+  '💡 Defensive Fix:': 'defensive_fix',
+  '🧪 Validation Steps:': 'validation_steps',
+  '⚡ Security Best Practice:': 'security_best_practice',
+};
+
+const SECURITY_FIX_SECTION_KEYS = {
+  '🛡️ Security Fix Summary:': 'security_fix_summary',
+  '✅ Why this fix is secure:': 'why_secure',
+  '📁 Patched Files:': 'patched_files',
+  '🧾 Diff:': 'diff',
+  '🧪 Security Validation:': 'security_validation',
+  '⚠️ Risk Notes:': 'risk_notes',
+};
+
 const NUMBER_PATTERN = /\b\d+(\.\d+)?\b/g;
 const STRING_PATTERN = /(["'`])(?:\\.|(?!\1).)*\1/g;
 
@@ -518,6 +535,244 @@ export function formatJsonResponse(response, meta = {}) {
   };
 
   return JSON.stringify(payload, null, 2);
+}
+
+/**
+ * Parse a security-mode response into sections.
+ * @param {string} response
+ * @returns {object}
+ */
+export function parseSecurityResponse(response) {
+  const lines = response.split('\n');
+  const result = {};
+  let currentKey = null;
+
+  for (const line of lines) {
+    const trimmed = line.trimEnd();
+    let matched = false;
+    for (const [prefix, key] of Object.entries(SECURITY_SECTION_KEYS)) {
+      if (trimmed.startsWith(prefix)) {
+        currentKey = key;
+        const value = trimmed.slice(prefix.length).trim();
+        result[currentKey] = value;
+        matched = true;
+        break;
+      }
+    }
+
+    if (!matched && currentKey) {
+      if (!result[currentKey]) {
+        result[currentKey] = trimmed;
+      } else if (trimmed !== '') {
+        result[currentKey] += `\n${trimmed}`;
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Parse a security fix-mode response into sections.
+ * @param {string} response
+ * @returns {object}
+ */
+export function parseSecurityFixResponse(response) {
+  const lines = response.split('\n');
+  const result = {};
+  let currentKey = null;
+
+  for (const line of lines) {
+    const trimmed = line.trimEnd();
+    let matched = false;
+    for (const [prefix, key] of Object.entries(SECURITY_FIX_SECTION_KEYS)) {
+      if (trimmed.startsWith(prefix)) {
+        currentKey = key;
+        const value = trimmed.slice(prefix.length).trim();
+        result[currentKey] = value;
+        matched = true;
+        break;
+      }
+    }
+
+    if (!matched && currentKey) {
+      if (!result[currentKey]) {
+        result[currentKey] = trimmed;
+      } else if (trimmed !== '') {
+        result[currentKey] += `\n${trimmed}`;
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Format a security-mode response for terminal output.
+ * @param {string} response - Raw LLM response text
+ * @param {object} [options]
+ * @param {boolean} [options.compact]
+ * @param {boolean} [options.highlight]
+ * @param {string} [options.language]
+ * @returns {string} Formatted, colorized string
+ */
+export function formatSecurityResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false, stats = null, confidence = null, searchSuggestion = null } = {}) {
+  const lines = response.split('\n');
+  const output = [];
+  const palette = resolveTheme(theme, customThemes, customThemesOnly);
+  const effectiveLanguage = language && language !== 'unknown'
+    ? language
+    : guessLanguageFromCode(lines);
+
+  const header = lines.find(l => l.startsWith('🛡️')) || '🛡️ Security Assessment';
+  const topLine = '━'.repeat(Math.max(27, header.length + 2));
+  const divider = chalk.hex(palette.muted)('─'.repeat(60));
+  const SECTION_STYLES = {
+    '🛡️ Security Assessment:': chalk.bold.hex(palette.danger),
+    '🔍 Vulnerability Analysis:': chalk.bold.hex(palette.accent),
+    '💡 Defensive Fix:': chalk.bold.hex(palette.success),
+    '🧪 Validation Steps:': chalk.bold.hex(palette.primary),
+    '⚡ Security Best Practice:': chalk.bold.hex(palette.accent),
+  };
+
+  if (!compact) {
+    output.push('');
+    output.push(chalk.hex(palette.muted)(topLine));
+    output.push(chalk.bold.hex(palette.danger)(header));
+    output.push(chalk.hex(palette.muted)(topLine));
+    output.push('');
+  } else {
+    output.push(chalk.bold.hex(palette.danger)(header));
+  }
+
+  let currentSection = null;
+
+  for (const line of lines) {
+    if (line === header) continue;
+    let styled = false;
+    for (const [prefix, styleFn] of Object.entries(SECTION_STYLES)) {
+      if (line.startsWith(prefix)) {
+        output.push(styleFn(line));
+        currentSection = SECURITY_SECTION_KEYS[prefix] || null;
+        styled = true;
+        break;
+      }
+    }
+
+    if (!styled) {
+      const isFixSection = currentSection === 'defensive_fix' || currentSection === 'validation_steps';
+      if (line.startsWith('  ') || line.startsWith('\t') || isFixSection) {
+        const indented = line.trim() ? `   ${line.trimStart()}` : line;
+        output.push(highlightCode(indented, effectiveLanguage, highlight, theme, customThemes, customThemesOnly));
+      } else if (line.trim() === '') {
+        if (!compact) output.push('');
+      } else {
+        output.push(chalk.hex(palette.muted)(line));
+      }
+    }
+  }
+
+  if (confidence?.level === 'low' && searchSuggestion) {
+    output.push('');
+    output.push(chalk.hex(palette.accent)(`🔎 Next step: Try searching Stack Overflow with: "${searchSuggestion}"`));
+  }
+
+  const statsLines = formatStatsLines(stats, palette);
+  if (statsLines.length) {
+    output.push('');
+    output.push(...statsLines);
+  }
+
+  if (!compact) {
+    output.push('');
+    output.push(divider);
+    output.push(chalk.hex(palette.muted)('  Powered by ErrPilot Security Mode — https://github.com/dakidarts/errpilot'));
+    output.push(divider);
+    output.push('');
+  }
+
+  return output.join('\n');
+}
+
+/**
+ * Format a security fix-mode response for terminal output.
+ * @param {string} response - Raw LLM response text
+ * @param {object} [options]
+ * @param {boolean} [options.compact]
+ * @param {boolean} [options.highlight]
+ * @param {string} [options.language]
+ * @returns {string} Formatted, colorized string
+ */
+export function formatSecurityFixResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false, stats = null } = {}) {
+  const lines = response.split('\n');
+  const output = [];
+  const palette = resolveTheme(theme, customThemes, customThemesOnly);
+  const effectiveLanguage = language && language !== 'unknown'
+    ? language
+    : guessLanguageFromCode(lines);
+
+  const divider = chalk.hex(palette.muted)('─'.repeat(60));
+  const SECTION_STYLES = {
+    '🛡️ Security Fix Summary:': chalk.bold.hex(palette.danger),
+    '✅ Why this fix is secure:': chalk.bold.hex(palette.success),
+    '📁 Patched Files:': chalk.bold.hex(palette.success),
+    '🧾 Diff:': chalk.bold.hex(palette.accent),
+    '🧪 Security Validation:': chalk.bold.hex(palette.primary),
+    '⚠️ Risk Notes:': chalk.bold.hex(palette.danger),
+  };
+
+  if (!compact) {
+    output.push('');
+    output.push(chalk.hex(palette.muted)('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
+    output.push(chalk.bold.hex(palette.danger)('🛡️ ErrPilot Security Fix Mode'));
+    output.push(chalk.hex(palette.muted)('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
+    output.push('');
+  }
+
+  let currentSection = null;
+
+  for (const line of lines) {
+    let styled = false;
+    for (const [prefix, styleFn] of Object.entries(SECTION_STYLES)) {
+      if (line.startsWith(prefix)) {
+        output.push(styleFn(line));
+        currentSection = SECURITY_FIX_SECTION_KEYS[prefix] || null;
+        styled = true;
+        break;
+      }
+    }
+
+    if (!styled) {
+      const isDiff = currentSection === 'diff';
+      const isPatched = currentSection === 'patched_files';
+      if (isDiff) {
+        output.push(highlight ? highlightDiff(line, palette) : line);
+      } else if (isPatched) {
+        const indented = line.trim() ? `   ${line.trimStart()}` : line;
+        output.push(highlightCode(indented, effectiveLanguage, highlight, theme, customThemes, customThemesOnly));
+      } else if (line.trim() === '') {
+        if (!compact) output.push('');
+      } else {
+        output.push(chalk.hex(palette.muted)(line));
+      }
+    }
+  }
+
+  const statsLines = formatStatsLines(stats, palette);
+  if (statsLines.length) {
+    output.push('');
+    output.push(...statsLines);
+  }
+
+  if (!compact) {
+    output.push('');
+    output.push(divider);
+    output.push(chalk.hex(palette.muted)('  Powered by ErrPilot Security Mode — https://github.com/dakidarts/errpilot'));
+    output.push(divider);
+    output.push('');
+  }
+
+  return output.join('\n');
 }
 
 /**

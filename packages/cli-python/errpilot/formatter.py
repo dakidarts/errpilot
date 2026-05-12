@@ -188,8 +188,89 @@ def format_stats(meta: dict) -> str:
     return "\n".join(parts)
 
 
+def parse_security_response(text: str) -> dict:
+    keys = {
+        "🛡️ Security Assessment:": "security_assessment",
+        "🔍 Vulnerability Analysis:": "vulnerability_analysis",
+        "💡 Defensive Fix:": "defensive_fix",
+        "🧪 Validation Steps:": "validation_steps",
+        "⚡ Security Best Practice:": "security_best_practice",
+    }
+    sections: dict[str, str] = {}
+    current = None
+    for line in text.splitlines():
+        matched = False
+        for prefix, key in keys.items():
+            if line.startswith(prefix):
+                current = key
+                sections[current] = line[len(prefix):].strip()
+                matched = True
+                break
+        if not matched and current:
+            if not sections[current]:
+                sections[current] = line
+            elif line.strip():
+                sections[current] += "\n" + line
+    return sections
+
+
+def parse_security_fix_response(text: str) -> dict:
+    keys = {
+        "🛡️ Security Fix Summary:": "security_fix_summary",
+        "✅ Why this fix is secure:": "why_secure",
+        "📁 Patched Files:": "patched_files",
+        "🧾 Diff:": "diff",
+        "🧪 Security Validation:": "security_validation",
+        "⚠️ Risk Notes:": "risk_notes",
+    }
+    sections: dict[str, str] = {}
+    current = None
+    for line in text.splitlines():
+        matched = False
+        for prefix, key in keys.items():
+            if line.startswith(prefix):
+                current = key
+                sections[current] = line[len(prefix):].strip()
+                matched = True
+                break
+        if not matched and current:
+            if not sections[current]:
+                sections[current] = line
+            elif line.strip():
+                sections[current] += "\n" + line
+    return sections
+
+
+def format_security_badge(text: str, theme: str = "neon") -> str:
+    palette = get_theme(theme)
+    sections = parse_security_response(text)
+    assessment = sections.get("security_assessment", "")
+    severity = "Unknown"
+    cwe = "None identified"
+    confidence = "Unknown"
+    for line in assessment.splitlines():
+        if line.strip().startswith("Severity:"):
+            severity = line.split(":", 1)[1].strip()
+        elif line.strip().startswith("CWE:"):
+            cwe = line.split(":", 1)[1].strip()
+        elif line.strip().startswith("Confidence:"):
+            confidence = line.split(":", 1)[1].strip()
+    sev_color = palette["danger"] if severity in ("Critical", "High") else palette["accent"] if severity == "Medium" else palette["success"]
+    from rich.text import Text as RichText
+    badge = RichText()
+    badge.append("🛡️ Security Assessment\n", style=f"bold {palette['danger']}")
+    badge.append(f"Severity: {severity}\n", style=f"bold {sev_color}")
+    badge.append(f"CWE: {cwe}\n", style=palette["primary"])
+    badge.append(f"Confidence: {confidence}\n", style=palette["muted"])
+    return str(badge)
+
+
 def format_response(text: str, meta: dict, theme: str = "neon") -> str:
     out = text
+    if meta.get("security"):
+        badge = format_security_badge(text, theme)
+        if badge:
+            out = f"{badge}\n\n{text}"
     confidence = meta.get("analysisConfidence")
     suggestion = meta.get("searchSuggestion")
     if confidence and confidence.get("level") == "low" and suggestion:
