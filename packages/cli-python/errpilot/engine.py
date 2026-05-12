@@ -225,9 +225,10 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
     last_error: Exception | None = None
     while attempt <= retries:
         start = time.monotonic()
+        max_output_tokens = get_config("max_output_tokens") or 8192
         try:
             if cfg["type"] == "ollama":
-                data = query_ollama(cfg["host"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout)
+                data = query_ollama(cfg["host"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout, max_tokens=max_output_tokens)
                 text = data.get("message", {}).get("content", "")
                 stats = {
                     "usage": {
@@ -247,7 +248,7 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
                 return _normalize_response(text, stats)
 
             if cfg["type"] == "lmstudio":
-                data = query_lmstudio(cfg["host"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout)
+                data = query_lmstudio(cfg["host"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout, max_tokens=max_output_tokens)
                 text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
                 usage = data.get("usage", {})
                 stats = {
@@ -265,7 +266,7 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
                 return _normalize_response(text, stats)
 
             if cfg["type"] == "anthropic":
-                data = query_anthropic(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout)
+                data = query_anthropic(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout, max_tokens=max_output_tokens)
                 text = data.get("content", [{}])[0].get("text", "")
                 usage = data.get("usage", {})
                 stats = {
@@ -283,7 +284,7 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
                 return _normalize_response(text, stats)
 
             if cfg["type"] == "google":
-                data = query_google(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout)
+                data = query_google(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout, max_tokens=max_output_tokens)
                 text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
                 usage = data.get("usageMetadata", {})
                 stats = {
@@ -300,7 +301,12 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
                 }
                 return _normalize_response(text, stats)
 
-            data = query_openai_compat(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout)
+            openai_kwargs: Dict[str, Any] = {"timeout": timeout, "max_tokens": max_output_tokens}
+            if cfg.get("provider") == "openai":
+                reasoning_effort = get_config("reasoning_effort")
+                if reasoning_effort:
+                    openai_kwargs["reasoning_effort"] = reasoning_effort
+            data = query_openai_compat(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], **openai_kwargs)
             text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
             usage = data.get("usage", {})
             stats = {

@@ -9,13 +9,15 @@ import OpenAI from 'openai';
  * Send a prompt to OpenAI and get a response.
  * @param {object} options
  * @param {string} options.apiKey - OpenAI API key
- * @param {string} options.model - Model name (e.g., 'gpt-4.1-mini')
+ * @param {string} options.model - Model name (e.g., 'gpt-5.5')
  * @param {string} options.system - System prompt
  * @param {string} options.user - User message
  * @param {number} [options.timeout=30000] - Request timeout in ms
+ * @param {number} [options.maxTokens=8192] - Maximum tokens to generate
+ * @param {string} [options.reasoningEffort] - Reasoning effort (none/low/medium/high/xhigh)
  * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
-export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000 }) {
+export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000, maxTokens = 8192, reasoningEffort }) {
   if (!apiKey) {
     throw new Error(
       'OpenAI API key is required.\n' +
@@ -27,15 +29,21 @@ export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000
 
   const client = new OpenAI({ apiKey, timeout });
 
-  const completion = await client.chat.completions.create({
+  const payload = {
     model,
     messages: [
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
     temperature: 0.3,
-    max_tokens: 1024,
-  });
+    max_tokens: maxTokens,
+  };
+
+  if (reasoningEffort) {
+    payload.reasoning_effort = reasoningEffort;
+  }
+
+  const completion = await client.chat.completions.create(payload);
 
   const text = completion.choices[0]?.message?.content || '';
   const usage = completion.usage || {};

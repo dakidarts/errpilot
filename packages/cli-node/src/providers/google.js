@@ -8,7 +8,7 @@ function joinUrl(base, path) {
   return `${baseTrim}/${pathTrim}`;
 }
 
-export async function queryGoogle({ baseUrl, apiKey, model, system, user, timeout = 30000 }) {
+export async function queryGoogle({ baseUrl, apiKey, model, system, user, timeout = 30000, maxTokens = 8192 }) {
   if (!baseUrl) {
     throw new Error('Google base URL is required.');
   }
@@ -47,7 +47,7 @@ export async function queryGoogle({ baseUrl, apiKey, model, system, user, timeou
         ],
         generationConfig: {
           temperature: 0.3,
-          maxOutputTokens: 1024,
+          maxOutputTokens: maxTokens,
         },
       }),
       signal: controller.signal,

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import requests
 
@@ -15,6 +15,59 @@ class ProviderPreset:
     api_key_config: str = ""
     model_config: str = ""
     deprecated: bool = False
+
+
+MODEL_PRESETS: Dict[str, Dict[str, Any]] = {
+    "gpt-5.5": {
+        "context_window": 1_000_000,
+        "max_output_tokens": 128_000,
+        "input_price_per_mtok": 5,
+        "output_price_per_mtok": 30,
+        "supports_reasoning_effort": True,
+        "description": "OpenAI flagship model for coding and professional work",
+    },
+    "gpt-5.5-pro": {
+        "context_window": 1_000_000,
+        "max_output_tokens": 128_000,
+        "input_price_per_mtok": 30,
+        "output_price_per_mtok": 180,
+        "supports_reasoning_effort": True,
+        "description": "Higher accuracy variant of GPT-5.5",
+    },
+    "gpt-5.5-cyber": {
+        "context_window": 1_000_000,
+        "max_output_tokens": 128_000,
+        "input_price_per_mtok": 5,
+        "output_price_per_mtok": 30,
+        "supports_reasoning_effort": True,
+        "tac_required": True,
+        "description": "Trusted Access for Cyber variant (preview)",
+    },
+    "gpt-5.4": {
+        "context_window": 1_000_000,
+        "max_output_tokens": 128_000,
+        "input_price_per_mtok": 2.5,
+        "output_price_per_mtok": 15,
+        "supports_reasoning_effort": True,
+        "description": "Affordable model for coding and professional work",
+    },
+    "gpt-5.4-mini": {
+        "context_window": 400_000,
+        "max_output_tokens": 128_000,
+        "input_price_per_mtok": 0.75,
+        "output_price_per_mtok": 4.5,
+        "supports_reasoning_effort": True,
+        "description": "Fast, cost-efficient mini model",
+    },
+    "gpt-4.1-mini": {
+        "context_window": 1_000_000,
+        "max_output_tokens": 32_768,
+        "input_price_per_mtok": 0.4,
+        "output_price_per_mtok": 1.6,
+        "supports_reasoning_effort": False,
+        "description": "Legacy mini model",
+    },
+}
 
 
 PROVIDERS: Dict[str, ProviderPreset] = {
@@ -47,27 +100,30 @@ def get_preset(provider: str) -> Optional[ProviderPreset]:
     return PROVIDERS.get(provider)
 
 
-def query_openai_compat(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30) -> Dict:
+def query_openai_compat(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30, max_tokens: int = 8192, reasoning_effort: Optional[str] = None) -> Dict:
     url = base_url.rstrip("/") + "/chat/completions"
+    payload: Dict[str, Any] = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "temperature": 0.3,
+        "max_tokens": max_tokens,
+    }
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
     response = requests.post(
         url,
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json={
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            "temperature": 0.3,
-            "max_tokens": 1024,
-        },
+        json=payload,
         timeout=timeout,
     )
     response.raise_for_status()
     return response.json()
 
 
-def query_anthropic(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30) -> Dict:
+def query_anthropic(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30, max_tokens: int = 8192) -> Dict:
     url = base_url.rstrip("/") + "/v1/messages"
     response = requests.post(
         url,
@@ -78,7 +134,7 @@ def query_anthropic(base_url: str, api_key: str, model: str, system: str, user: 
         },
         json={
             "model": model,
-            "max_tokens": 1024,
+            "max_tokens": max_tokens,
             "temperature": 0.3,
             "system": system,
             "messages": [{"role": "user", "content": user}],
@@ -89,7 +145,7 @@ def query_anthropic(base_url: str, api_key: str, model: str, system: str, user: 
     return response.json()
 
 
-def query_google(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30) -> Dict:
+def query_google(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30, max_tokens: int = 8192) -> Dict:
     url = base_url.rstrip("/") + f"/v1beta/models/{model}:generateContent"
     response = requests.post(
         url,
@@ -97,7 +153,7 @@ def query_google(base_url: str, api_key: str, model: str, system: str, user: str
         json={
             "system_instruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
-            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 1024},
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": max_tokens},
         },
         timeout=timeout,
     )
@@ -105,7 +161,7 @@ def query_google(base_url: str, api_key: str, model: str, system: str, user: str
     return response.json()
 
 
-def query_ollama(host: str, model: str, system: str, user: str, timeout: int = 60) -> Dict:
+def query_ollama(host: str, model: str, system: str, user: str, timeout: int = 60, max_tokens: int = 8192) -> Dict:
     url = host.rstrip("/") + "/api/chat"
     response = requests.post(
         url,
@@ -116,7 +172,7 @@ def query_ollama(host: str, model: str, system: str, user: str, timeout: int = 6
                 {"role": "user", "content": user},
             ],
             "stream": False,
-            "options": {"temperature": 0.3, "num_predict": 1024},
+            "options": {"temperature": 0.3, "num_predict": max_tokens},
         },
         timeout=timeout,
     )
@@ -124,7 +180,7 @@ def query_ollama(host: str, model: str, system: str, user: str, timeout: int = 6
     return response.json()
 
 
-def query_lmstudio(host: str, model: str, system: str, user: str, timeout: int = 60) -> Dict:
+def query_lmstudio(host: str, model: str, system: str, user: str, timeout: int = 60, max_tokens: int = 8192) -> Dict:
     url = host.rstrip("/") + "/api/v1/chat"
     response = requests.post(
         url,
@@ -135,7 +191,7 @@ def query_lmstudio(host: str, model: str, system: str, user: str, timeout: int =
                 {"role": "user", "content": user},
             ],
             "temperature": 0.3,
-            "max_tokens": 1024,
+            "max_tokens": max_tokens,
             "stream": False,
         },
         timeout=timeout,

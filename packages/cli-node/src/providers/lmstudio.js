@@ -49,7 +49,7 @@ export async function listLmStudioModels(host) {
  * @param {number} [options.timeout=60000] - Request timeout in ms
  * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
-export async function queryLmStudio({ host, model, system, user, timeout = 60000 }) {
+export async function queryLmStudio({ host, model, system, user, timeout = 60000, maxTokens = 8192 }) {
   const startTime = Date.now();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
@@ -66,7 +66,7 @@ export async function queryLmStudio({ host, model, system, user, timeout = 60000
           { role: 'user', content: user },
         ],
         temperature: 0.3,
-        max_tokens: 1024,
+        max_tokens: maxTokens,
         stream: false,
       }),
     });

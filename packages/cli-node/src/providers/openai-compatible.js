@@ -8,7 +8,7 @@ function joinUrl(base, path) {
   return `${baseTrim}/${pathTrim}`;
 }
 
-export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, user, headers = {}, timeout = 30000 }) {
+export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, user, headers = {}, timeout = 30000, maxTokens = 8192 }) {
   if (!baseUrl) {
     throw new Error('Base URL is required for this provider.');
   }
@@ -39,7 +39,7 @@ export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, us
           { role: 'user', content: user },
         ],
         temperature: 0.3,
-        max_tokens: 1024,
+        max_tokens: maxTokens,
       }),
     });
 

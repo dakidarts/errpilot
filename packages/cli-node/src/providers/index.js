@@ -10,8 +10,10 @@ import { queryOpenAI, probeOpenAIDetail } from './openai.js';
 import { queryAnthropic, probeAnthropicDetail } from './anthropic.js';
 import { queryGoogle, probeGoogleDetail } from './google.js';
 import { getProviderPreset } from './presets.js';
+import { getConfig } from '../config.js';
 
 const DEFAULT_QUERY_TIMEOUT = 30000;
+const DEFAULT_MAX_TOKENS = 8192;
 
 function summarizeError(error) {
   return String(error?.message || error || 'Unknown provider error')
@@ -87,6 +89,8 @@ async function queryProviderSingle(config, prompt) {
   const preset = getProviderPreset(config.provider);
   const type = preset?.type || config.type;
   const timeout = prompt.timeout ?? DEFAULT_QUERY_TIMEOUT;
+  const maxTokens = prompt.maxTokens ?? getConfig('maxOutputTokens') ?? DEFAULT_MAX_TOKENS;
+  const reasoningEffort = type === 'openai' ? (prompt.reasoningEffort ?? getConfig('reasoningEffort')) : undefined;
 
   if (type === 'ollama') {
     const host = config.host || 'http://localhost:11434';
@@ -110,6 +114,7 @@ async function queryProviderSingle(config, prompt) {
       system: prompt.system,
       user: prompt.user,
       timeout,
+      maxTokens,
     });
   }
 
@@ -135,6 +140,7 @@ async function queryProviderSingle(config, prompt) {
       system: prompt.system,
       user: prompt.user,
       timeout,
+      maxTokens,
     });
   }
 
@@ -160,6 +166,8 @@ async function queryProviderSingle(config, prompt) {
       system: prompt.system,
       user: prompt.user,
       timeout,
+      maxTokens,
+      reasoningEffort,
     });
   }
 
@@ -171,6 +179,7 @@ async function queryProviderSingle(config, prompt) {
       system: prompt.system,
       user: prompt.user,
       timeout,
+      maxTokens,
     });
   }
 
@@ -182,6 +191,7 @@ async function queryProviderSingle(config, prompt) {
       system: prompt.system,
       user: prompt.user,
       timeout,
+      maxTokens,
     });
   }
 
@@ -192,6 +202,7 @@ async function queryProviderSingle(config, prompt) {
     system: prompt.system,
     user: prompt.user,
     timeout,
+    maxTokens,
   });
 }
 

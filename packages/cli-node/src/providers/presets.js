@@ -146,6 +146,67 @@ export function getProviderPreset(provider) {
   return PROVIDER_PRESETS[provider] || null;
 }
 
+/**
+ * Known model metadata presets.
+ * Used for pricing, context window awareness, and capability flags.
+ */
+export const MODEL_PRESETS = {
+  'gpt-5.5': {
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    inputPricePerMTok: 5,
+    outputPricePerMTok: 30,
+    supportsReasoningEffort: true,
+    description: 'OpenAI flagship model for coding and professional work',
+  },
+  'gpt-5.5-pro': {
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    inputPricePerMTok: 30,
+    outputPricePerMTok: 180,
+    supportsReasoningEffort: true,
+    description: 'Higher accuracy variant of GPT-5.5',
+  },
+  'gpt-5.5-cyber': {
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    inputPricePerMTok: 5,
+    outputPricePerMTok: 30,
+    supportsReasoningEffort: true,
+    tacRequired: true,
+    description: 'Trusted Access for Cyber variant (preview)',
+  },
+  'gpt-5.4': {
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    inputPricePerMTok: 2.5,
+    outputPricePerMTok: 15,
+    supportsReasoningEffort: true,
+    description: 'Affordable model for coding and professional work',
+  },
+  'gpt-5.4-mini': {
+    contextWindow: 400_000,
+    maxOutputTokens: 128_000,
+    inputPricePerMTok: 0.75,
+    outputPricePerMTok: 4.5,
+    supportsReasoningEffort: true,
+    description: 'Fast, cost-efficient mini model',
+  },
+  'gpt-4.1-mini': {
+    contextWindow: 1_000_000,
+    maxOutputTokens: 32_768,
+    inputPricePerMTok: 0.4,
+    outputPricePerMTok: 1.6,
+    supportsReasoningEffort: false,
+    description: 'Legacy mini model',
+  },
+};
+
 export function listProviderPresets() {
   return Object.entries(PROVIDER_PRESETS).map(([id, preset]) => ({ id, ...preset }));
+}
+
+export function getModelPreset(modelId) {
+  if (!modelId) return null;
+  return MODEL_PRESETS[modelId] || null;
 }

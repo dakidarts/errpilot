@@ -3228,7 +3228,7 @@ async function runEvalBenchFromWorkspace() {
   if (!environmentPick) return;
   const variantRaw = await vscode.window.showInputBox({
     prompt: 'Optional variants (comma/newline separated): name=provider:model',
-    placeHolder: 'fast=openai:gpt-4.1-mini, quality=anthropic:claude-3.7-sonnet',
+    placeHolder: 'fast=openai:gpt-5.5, quality=anthropic:claude-3.7-sonnet',
   });
   const variants = String(variantRaw || '')
     .split(/[\n,]/)

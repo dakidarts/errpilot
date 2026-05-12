@@ -2,7 +2,7 @@
  * Anthropic provider.
  */
 
-export async function queryAnthropic({ baseUrl, apiKey, model, system, user, timeout = 30000 }) {
+export async function queryAnthropic({ baseUrl, apiKey, model, system, user, timeout = 30000, maxTokens = 8192 }) {
   if (!baseUrl) {
     throw new Error('Anthropic base URL is required.');
   }
@@ -32,7 +32,7 @@ export async function queryAnthropic({ baseUrl, apiKey, model, system, user, tim
       },
       body: JSON.stringify({
         model,
-        max_tokens: 1024,
+        max_tokens: maxTokens,
         temperature: 0.3,
         system,
         messages: [

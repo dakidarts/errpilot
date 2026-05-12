@@ -30,7 +30,7 @@ export async function isOllamaAvailable(host) {
  * @param {number} [options.timeout=60000] - Request timeout in ms
  * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
-export async function queryOllama({ host, model, system, user, timeout = 60000 }) {
+export async function queryOllama({ host, model, system, user, timeout = 60000, maxTokens = 8192 }) {
   const startTime = Date.now();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
@@ -49,7 +49,7 @@ export async function queryOllama({ host, model, system, user, timeout = 60000 }
         stream: false,
         options: {
           temperature: 0.3,
-          num_predict: 1024,
+          num_predict: maxTokens,
         },
       }),
     });

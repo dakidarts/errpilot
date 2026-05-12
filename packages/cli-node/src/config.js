@@ -57,7 +57,16 @@ const CONFIG_SCHEMA = {
     },
     openaiModel: {
       type: 'string',
-      default: 'gpt-4.1-mini',
+      default: 'gpt-5.5',
+    },
+    reasoningEffort: {
+      type: 'string',
+      default: 'medium',
+      enum: ['none', 'low', 'medium', 'high', 'xhigh'],
+    },
+    maxOutputTokens: {
+      type: 'number',
+      default: 8192,
     },
     anthropicKey: {
       type: 'string',
