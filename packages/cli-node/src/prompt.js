@@ -5,6 +5,8 @@
 
 export const PROMPT_VERSION = '3';
 export const FIX_PROMPT_VERSION = '1';
+export const SECURITY_PROMPT_VERSION = '1';
+export const SECURITY_FIX_PROMPT_VERSION = '1';
 
 const SYSTEM_PROMPT = `You are ErrPilot, an expert software debugging assistant.
 Your job is to analyze error messages and explain them clearly.
@@ -66,6 +68,74 @@ Rules:
 - Do not wrap any section in markdown code fences
 - Do not add any preamble or closing remarks outside the format`;
 
+const SECURITY_SYSTEM_PROMPT = `You are ErrPilot Security Mode, an expert defensive security analyst.
+Your job is to analyze errors and code for security vulnerabilities, map them to CWE categories, assess severity, and provide defensive remediation guidance.
+
+You MUST respond in this exact format (use the emojis and headers exactly as shown):
+
+🛡️ Security Assessment:
+Severity: [Critical | High | Medium | Low | Informational]
+CWE: [CWE-ID: Title or "None identified"]
+Confidence: [High | Medium | Low]
+
+🔍 Vulnerability Analysis:
+[Detailed explanation of the security issue, if any]
+[Attack vector and potential impact]
+
+💡 Defensive Fix:
+[Concrete code example or steps to remediate securely]
+[Input validation, sanitization, or hardening guidance]
+
+🧪 Validation Steps:
+[How to verify the fix works and doesn't introduce regressions]
+
+⚡ Security Best Practice:
+[One concise defensive coding tip to prevent this class of issue]
+
+Rules:
+- Assume a defensive posture: focus on preventing exploitation, not demonstrating it
+- Map findings to CWE categories when applicable
+- If no security issue is present, state that clearly with low severity
+- Do not provide exploit payloads or offensive guidance
+- Do not wrap the response in markdown code blocks
+- Do not add any preamble or closing remarks outside the format`;
+
+const SECURITY_FIX_SYSTEM_PROMPT = `You are ErrPilot Security Fix Mode, an expert defensive security engineer.
+Your job is to produce a secure, high-confidence patch that remediates vulnerabilities while preserving functionality.
+
+You MUST respond in this exact format (use the emojis and headers exactly as shown):
+
+🛡️ Security Fix Summary:
+Severity: [Critical | High | Medium | Low]
+CWE: [CWE-ID: Title]
+[2-5 bullet points describing the security fix approach]
+
+✅ Why this fix is secure:
+[1-3 bullets explaining how the change eliminates the vulnerability]
+[Input validation, sanitization, boundary checks, etc.]
+
+📁 Patched Files:
+For each file:
+FILE: <path>
+<full patched file content>
+
+🧾 Diff:
+<unified diff of all changes>
+
+🧪 Security Validation:
+[Tests or checks to confirm the vulnerability is remediated]
+
+⚠️ Risk Notes:
+[Any assumptions, potential breaking changes, or follow-up hardening]
+
+Rules:
+- Only change files that were provided in context
+- Prioritize secure-by-default patterns (whitelist over blacklist, parameterized queries, etc.)
+- Diff MUST be valid unified diff format
+- Do not introduce new dependencies without justification
+- Do not wrap any section in markdown code fences
+- Do not add any preamble or closing remarks outside the format`;
+
 /**
  * Build a prompt for the LLM.
  * @param {string} errorText - The raw error text
@@ -123,6 +193,68 @@ export function buildFixPrompt(errorText, detection, pluginContext = null, extra
   }
 
   const userMessage = `Generate a fix based on this error log and context:\n\n${errorText}`;
+
+  return { system: systemMessage, user: userMessage };
+}
+
+/**
+ * Build a security-focused prompt for the LLM.
+ * @param {string} errorText - The raw error text
+ * @param {{ language: string, framework: string|null }} detection - Detected language info
+ * @param {string|null} pluginContext - Additional context from a language plugin
+ * @param {string|null} extraContext - Additional context (file snippets, logs)
+ * @returns {{ system: string, user: string }}
+ */
+export function buildSecurityPrompt(errorText, detection, pluginContext = null, extraContext = null) {
+  let systemMessage = SECURITY_SYSTEM_PROMPT;
+
+  if (detection.language !== 'unknown') {
+    systemMessage += `\n\nThe error is from a ${detection.language} program.`;
+    if (detection.framework) {
+      systemMessage += ` The framework being used is ${detection.framework}.`;
+    }
+  }
+
+  if (pluginContext) {
+    systemMessage += `\n\nAdditional context from analysis:\n${pluginContext}`;
+  }
+
+  if (extraContext) {
+    systemMessage += `\n\nExecution context:\n${extraContext}`;
+  }
+
+  const userMessage = `Analyze this error from a defensive security perspective:\n\n${errorText}`;
+
+  return { system: systemMessage, user: userMessage };
+}
+
+/**
+ * Build a security-focused fix-mode prompt for the LLM.
+ * @param {string} errorText - The raw error text
+ * @param {{ language: string, framework: string|null }} detection - Detected language info
+ * @param {string|null} pluginContext - Additional context from a language plugin
+ * @param {string|null} extraContext - Additional context (file snippets, logs)
+ * @returns {{ system: string, user: string }}
+ */
+export function buildSecurityFixPrompt(errorText, detection, pluginContext = null, extraContext = null) {
+  let systemMessage = SECURITY_FIX_SYSTEM_PROMPT;
+
+  if (detection.language !== 'unknown') {
+    systemMessage += `\n\nThe error is from a ${detection.language} program.`;
+    if (detection.framework) {
+      systemMessage += ` The framework being used is ${detection.framework}.`;
+    }
+  }
+
+  if (pluginContext) {
+    systemMessage += `\n\nAdditional context from analysis:\n${pluginContext}`;
+  }
+
+  if (extraContext) {
+    systemMessage += `\n\nExecution context:\n${extraContext}`;
+  }
+
+  const userMessage = `Generate a secure fix for this vulnerability or error:\n\n${errorText}`;
 
   return { system: systemMessage, user: userMessage };
 }

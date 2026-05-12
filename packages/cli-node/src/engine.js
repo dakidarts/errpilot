@@ -6,7 +6,14 @@
 
 import ora from 'ora';
 import { detectLanguage } from './detector.js';
-import { buildPrompt, buildFixPrompt, PROMPT_VERSION, FIX_PROMPT_VERSION } from './prompt.js';
+import {
+  buildPrompt,
+  buildFixPrompt,
+  buildSecurityPrompt,
+  buildSecurityFixPrompt,
+  PROMPT_VERSION,
+  FIX_PROMPT_VERSION,
+} from './prompt.js';
 import { buildPromptRuntimeContext } from './prompts.js';
 import { runPlugin } from './plugins/index.js';
 import { queryProvider } from './providers/index.js';
@@ -221,7 +228,10 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     ].filter(Boolean).join('\n\n');
 
     // Step 3: Build the prompt
-    const prompt = buildPrompt(redacted, detection, pluginContext, combinedContext || null);
+    const securityMode = options.security ?? getConfig('security');
+    const prompt = securityMode
+      ? buildSecurityPrompt(redacted, detection, pluginContext, combinedContext || null)
+      : buildPrompt(redacted, detection, pluginContext, combinedContext || null);
 
     // Step 4: Resolve provider config
     const providerConfig = resolveProviderConfig(options);
@@ -607,7 +617,10 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       memoryContext.text,
       mcpContext.text,
     ].filter(Boolean).join('\n\n');
-    const prompt = buildFixPrompt(redacted, detection, pluginContext, combinedContext || null);
+    const securityMode = options.security ?? getConfig('security');
+    const prompt = securityMode
+      ? buildSecurityFixPrompt(redacted, detection, pluginContext, combinedContext || null)
+      : buildFixPrompt(redacted, detection, pluginContext, combinedContext || null);
 
     const providerConfig = resolveProviderConfig(options);
     if (spinner) spinner.text = `Asking ${providerConfig.provider} (${providerConfig.model})...`;

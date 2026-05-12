@@ -11,7 +11,15 @@ from .confidence_calibration import calibrate_confidence
 from .config import get_config
 from .detector import detect_language
 from .formatter import parse_structured_response
-from .prompt import build_prompt, build_fix_prompt, PROMPT_VERSION, FIX_PROMPT_VERSION, build_prompt_runtime_context
+from .prompt import (
+    build_prompt,
+    build_fix_prompt,
+    build_security_prompt,
+    build_security_fix_prompt,
+    PROMPT_VERSION,
+    FIX_PROMPT_VERSION,
+    build_prompt_runtime_context,
+)
 from .plugins import run_plugin
 from .metrics import record_provider_metric, record_command_metric
 from .providers import (
@@ -517,7 +525,8 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         servers=options.get("mcp_servers"),
     )
     combined_context = "\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
-    prompt = build_prompt(redacted, detection, plugin_context, combined_context)
+    security_mode = options.get("security") or get_config("security")
+    prompt = build_security_prompt(redacted, detection, plugin_context, combined_context) if security_mode else build_prompt(redacted, detection, plugin_context, combined_context)
 
     cfg = resolve_provider_config(
         options.get("provider"),
@@ -856,7 +865,8 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         servers=options.get("mcp_servers"),
     )
     combined_context = "\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
-    prompt = build_fix_prompt(redacted, detection, plugin_context, combined_context)
+    security_mode = options.get("security") or get_config("security")
+    prompt = build_security_fix_prompt(redacted, detection, plugin_context, combined_context) if security_mode else build_fix_prompt(redacted, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(
         options.get("provider"),
         options.get("model"),

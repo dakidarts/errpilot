@@ -12,6 +12,8 @@ from .config import get_config
 
 PROMPT_VERSION = "3"
 FIX_PROMPT_VERSION = "1"
+SECURITY_PROMPT_VERSION = "1"
+SECURITY_FIX_PROMPT_VERSION = "1"
 PROMPT_CACHE_VERSION = 1
 DEFAULT_TOP_K = 4
 DEFAULT_MAX_CHARS = 2800
@@ -76,6 +78,74 @@ Rules:
 - Keep changes minimal and targeted
 - Diff MUST be valid unified diff format
 - If no explicit error log is provided, infer issues from the provided codebase context and stated goal
+- Do not wrap any section in markdown code fences
+- Do not add any preamble or closing remarks outside the format"""
+
+SECURITY_SYSTEM_PROMPT = """You are ErrPilot Security Mode, an expert defensive security analyst.
+Your job is to analyze errors and code for security vulnerabilities, map them to CWE categories, assess severity, and provide defensive remediation guidance.
+
+You MUST respond in this exact format (use the emojis and headers exactly as shown):
+
+🛡️ Security Assessment:
+Severity: [Critical | High | Medium | Low | Informational]
+CWE: [CWE-ID: Title or "None identified"]
+Confidence: [High | Medium | Low]
+
+🔍 Vulnerability Analysis:
+[Detailed explanation of the security issue, if any]
+[Attack vector and potential impact]
+
+💡 Defensive Fix:
+[Concrete code example or steps to remediate securely]
+[Input validation, sanitization, or hardening guidance]
+
+🧪 Validation Steps:
+[How to verify the fix works and doesn't introduce regressions]
+
+⚡ Security Best Practice:
+[One concise defensive coding tip to prevent this class of issue]
+
+Rules:
+- Assume a defensive posture: focus on preventing exploitation, not demonstrating it
+- Map findings to CWE categories when applicable
+- If no security issue is present, state that clearly with low severity
+- Do not provide exploit payloads or offensive guidance
+- Do not wrap the response in markdown code blocks
+- Do not add any preamble or closing remarks outside the format"""
+
+SECURITY_FIX_SYSTEM_PROMPT = """You are ErrPilot Security Fix Mode, an expert defensive security engineer.
+Your job is to produce a secure, high-confidence patch that remediates vulnerabilities while preserving functionality.
+
+You MUST respond in this exact format (use the emojis and headers exactly as shown):
+
+🛡️ Security Fix Summary:
+Severity: [Critical | High | Medium | Low]
+CWE: [CWE-ID: Title]
+[2-5 bullet points describing the security fix approach]
+
+✅ Why this fix is secure:
+[1-3 bullets explaining how the change eliminates the vulnerability]
+[Input validation, sanitization, boundary checks, etc.]
+
+📁 Patched Files:
+For each file:
+FILE: <path>
+<full patched file content>
+
+🧾 Diff:
+<unified diff of all changes>
+
+🧪 Security Validation:
+[Tests or checks to confirm the vulnerability is remediated]
+
+⚠️ Risk Notes:
+[Any assumptions, potential breaking changes, or follow-up hardening]
+
+Rules:
+- Only change files that were provided in context
+- Prioritize secure-by-default patterns (whitelist over blacklist, parameterized queries, etc.)
+- Diff MUST be valid unified diff format
+- Do not introduce new dependencies without justification
 - Do not wrap any section in markdown code fences
 - Do not add any preamble or closing remarks outside the format"""
 
@@ -200,6 +270,38 @@ def build_fix_prompt(error_text: str, detection: Dict[str, Any], plugin_context:
     if extra_context:
         system_message += f"\n\nExecution context:\n{extra_context}"
     user_message = f"Generate a fix based on this error log and context:\n\n{error_text}"
+    return {"system": system_message, "user": user_message}
+
+
+def build_security_prompt(error_text: str, detection: Dict[str, Any], plugin_context: str | None = None, extra_context: str | None = None):
+    system_message = SECURITY_SYSTEM_PROMPT
+    language = detection.get("language")
+    framework = detection.get("framework")
+    if language and language != "unknown":
+        system_message += f"\n\nThe error is from a {language} program."
+        if framework:
+            system_message += f" The framework being used is {framework}."
+    if plugin_context:
+        system_message += f"\n\nAdditional context from analysis:\n{plugin_context}"
+    if extra_context:
+        system_message += f"\n\nExecution context:\n{extra_context}"
+    user_message = f"Analyze this error from a defensive security perspective:\n\n{error_text}"
+    return {"system": system_message, "user": user_message}
+
+
+def build_security_fix_prompt(error_text: str, detection: Dict[str, Any], plugin_context: str | None = None, extra_context: str | None = None):
+    system_message = SECURITY_FIX_SYSTEM_PROMPT
+    language = detection.get("language")
+    framework = detection.get("framework")
+    if language and language != "unknown":
+        system_message += f"\n\nThe error is from a {language} program."
+        if framework:
+            system_message += f" The framework being used is {framework}."
+    if plugin_context:
+        system_message += f"\n\nAdditional context from analysis:\n{plugin_context}"
+    if extra_context:
+        system_message += f"\n\nExecution context:\n{extra_context}"
+    user_message = f"Generate a secure fix for this vulnerability or error:\n\n{error_text}"
     return {"system": system_message, "user": user_message}
 
 
