@@ -7665,6 +7665,44 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.securityAudit', async () => {
+      const panel = ErrPilotPanel.createOrShow(context);
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        void vscode.window.showErrorMessage('No active editor.');
+        return;
+      }
+      const text = editor.document.getText();
+      const filePath = editor.document.uri.fsPath;
+      setStatusAll(panel, 'Running security audit...');
+      const start = Date.now();
+      const steps: Array<{ label: string; ms: number }> = [];
+      steps.push({ label: 'Collect input', ms: 0 });
+      postAll(panel, { type: 'steps', text: formatSteps(steps) });
+      try {
+        const options = buildEngineOptions();
+        const result = await analyzeErrorDetailed(text, { ...options, noSpinner: true, highlight: false, security: true, extraContext: `File: ${filePath}\nPerform a defensive security audit. Identify vulnerabilities, map to CWE categories, and suggest secure remediation.` });
+        steps.push({ label: 'Run provider', ms: Date.now() - start });
+        steps.push({ label: 'Render output', ms: Date.now() - start });
+        postAll(panel, { type: 'steps', text: formatSteps(steps) });
+        postAll(panel, {
+          type: 'result',
+          text: result.raw,
+          diff: 'No diff found.',
+          diffFiles: [],
+          ...buildInsightsPayload(result.meta),
+        });
+        setStatusAll(panel, 'Done');
+        recordRun(panel, 'Security Audit', 'Done');
+      } catch (err: any) {
+        setStatusAll(panel, 'Failed');
+        void vscode.window.showErrorMessage(err?.message || 'ErrPilot security audit failed.');
+        recordRun(panel, 'Security Audit', 'Failed');
+      }
+    })
+  );
+
+  context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.analyzeLog', async () => {
       const panel = ErrPilotPanel.createOrShow(context);
       const picked = await vscode.window.showOpenDialog({

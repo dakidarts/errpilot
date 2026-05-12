@@ -73,6 +73,7 @@
     "onCommand:errpilot.summarizeTerminal",
     "onCommand:errpilot.analyzeSelection",
     "onCommand:errpilot.analyzeFile",
+    "onCommand:errpilot.securityAudit",
     "onCommand:errpilot.analyzeLog",
     "onCommand:errpilot.providersDoctor",
     "onCommand:errpilot.quickstart",
@@ -648,6 +649,10 @@
       {
         "command": "errpilot.analyzeFile",
         "title": "ErrPilot: Analyze File"
+      },
+      {
+        "command": "errpilot.securityAudit",
+        "title": "ErrPilot: Security Audit"
       },
       {
         "command": "errpilot.analyzeLog",
