@@ -67,3 +67,31 @@ jobs:
         run: npm --prefix extensions/vscode install --no-audit --no-fund
       - name: Build VS Code extension
         run: npm --prefix extensions/vscode run build
+      - name: TypeScript type check
+        run: npx tsc --noEmit --project extensions/vscode/tsconfig.json
+      - name: Validate package.json
+        run: node -e "const p = require('./extensions/vscode/package.json'); if (!p.name || !p.version || !p.engines.vscode) process.exit(1)"
+      - name: Package VSIX
+        run: npx --prefix extensions/vscode @vscode/vsce package --no-dependencies --out errpilot-test.vsix
+        if: success()
+
+  vscode-tests:
+    name: VS Code Extension Tests
+    runs-on: ubuntu-latest
+    needs: vscode-build-smoke
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Install VS Code extension dependencies
+        run: npm --prefix extensions/vscode install --no-audit --no-fund
+      - name: Build VS Code extension
+        run: npm --prefix extensions/vscode run build
+      - name: Run extension tests
+        run: npm --prefix extensions/vscode test --if-present
+        continue-on-error: true
