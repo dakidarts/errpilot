@@ -68,6 +68,7 @@ type State = {
   diagnostics: string;
   diagnosticsCheckerStatus: string;
   diagnosticsExportNote: string;
+  diagnosticsSearch: string;
   liveFixActive: boolean;
   liveFixPath: string;
   workspaceTrusted: boolean;
@@ -83,6 +84,8 @@ type State = {
     detail?: string;
     checkedAt?: number;
   };
+  toasts: Array<{ id: number; message: string; type: 'info' | 'success' | 'warning' | 'error' }>;
+  progress: { visible: boolean; label: string; percent?: number };
 };
 
 type MenuItem = {
@@ -154,6 +157,8 @@ const initialState: State = {
     detail: 'Provider not connected yet.',
     checkedAt: 0,
   },
+  toasts: [],
+  progress: { visible: false, label: '' },
 };
 
 function getDefaultSection(view: string): string {
@@ -401,6 +406,21 @@ const updateSetting = (key: string, value: any) => {
             checkedAt: typeof message.checkedAt === 'number' ? message.checkedAt : Date.now(),
           };
         }
+        if (message.type === 'toast') {
+          const id = Date.now();
+          const toast = { id, message: String(message.text || ''), type: String(message.toastType || 'info') as State['toasts'][number]['type'] };
+          next.toasts = [...(prev.toasts || []), toast];
+          setTimeout(() => {
+            setState((s) => ({ ...s, toasts: s.toasts.filter((t) => t.id !== id) }));
+          }, Number(message.duration || 4000));
+        }
+        if (message.type === 'progress') {
+          next.progress = {
+            visible: Boolean(message.visible),
+            label: String(message.label || ''),
+            percent: typeof message.percent === 'number' ? message.percent : undefined,
+          };
+        }
         return next;
       });
     };
@@ -525,20 +545,37 @@ const updateSetting = (key: string, value: any) => {
       <div aria-live="polite" aria-atomic="true" className="sr-only" role="status">
         {state.status}
       </div>
+      {state.progress.visible && (
+        <div className="progress-bar" role="progressbar" aria-valuenow={state.progress.percent} aria-label={state.progress.label}>
+          <div className="progress-bar-fill" style={{ width: state.progress.percent ? `${state.progress.percent}%` : '100%' }} />
+          <span className="progress-bar-label">{state.progress.label}</span>
+        </div>
+      )}
+      <div className="toast-container" aria-live="polite">
+        {state.toasts.map((toast) => (
+          <div key={toast.id} className={`toast toast-${toast.type}`} role="alert">
+            <span className="toast-message">{toast.message}</span>
+            <button className="toast-close" onClick={() => setState((s) => ({ ...s, toasts: s.toasts.filter((t) => t.id !== toast.id) }))} aria-label="Dismiss">×</button>
+          </div>
+        ))}
+      </div>
       <div className="workspace-shell">
-        <aside className="side-nav" aria-label="ErrPilot navigation">
+        <aside className="side-nav" aria-label="ErrPilot navigation" role="navigation">
           {navItems.map((item) => (
             <button
               key={item.key}
               className={`nav-item ${activeSection === item.key ? 'active' : ''}`}
               onClick={() => setActiveSection(item.key)}
+              role="tab"
+              aria-selected={activeSection === item.key}
+              aria-controls="workspace-main"
             >
-              <span className="nav-icon" aria-hidden>{item.icon}</span>
+              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
               <span className="nav-label">{item.label}</span>
             </button>
           ))}
         </aside>
-        <main className="workspace-main">
+        <main className="workspace-main" id="workspace-main" role="tabpanel">
       {(viewMode === 'panel' || viewMode === 'sidebar') && activeSection === 'actions' && (
         <div className="header-actions">
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixProject' })}>Fix Project</button>
@@ -998,7 +1035,20 @@ const updateSetting = (key: string, value: any) => {
             <div className="card-desc">Health checks, versions, provider status, and metrics snapshots.</div>
             <div className="muted">CLI bonus: try `errpilot check build.log --severity critical` or `errpilot fix error.log --tui`.</div>
             <div className="provider-output-meta">{state.diagnosticsCheckerStatus}</div>
-            <pre className="mono">{state.diagnostics}</pre>
+            <div className="prompt-search" style={{ marginBottom: '12px' }}>
+              <input
+                className="input"
+                placeholder="Search diagnostics..."
+                value={state.diagnosticsSearch}
+                onChange={(event) => setState((prev) => ({ ...prev, diagnosticsSearch: event.target.value }))}
+                aria-label="Search diagnostics report"
+              />
+            </div>
+            <pre className="mono">
+              {state.diagnosticsSearch
+                ? state.diagnostics.split('\n').filter((line) => line.toLowerCase().includes(state.diagnosticsSearch.toLowerCase())).join('\n')
+                : state.diagnostics}
+            </pre>
             {state.diagnosticsExportNote && (
               <div className="provider-output-meta">{state.diagnosticsExportNote}</div>
             )}

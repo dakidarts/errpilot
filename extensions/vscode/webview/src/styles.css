@@ -1820,6 +1820,95 @@ button.danger:hover {
   box-shadow: var(--shadow-sm), 0 0 12px var(--ep-danger-glow);
 }
 
+/* Progress bar */
+.progress-bar {
+  position: relative;
+  height: 4px;
+  background: var(--ep-surface-3);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--ep-accent), var(--ep-accent-dim));
+  border-radius: var(--radius-full);
+  transition: width 0.3s ease;
+  animation: progressPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes progressPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+
+.progress-bar-label {
+  position: absolute;
+  right: 8px;
+  top: -20px;
+  font-size: 11px;
+  color: var(--ep-muted);
+  font-weight: 500;
+}
+
+/* Toast notifications */
+.toast-container {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ep-border);
+  background: var(--ep-surface-1);
+  box-shadow: var(--shadow-lg);
+  font-size: 12px;
+  font-weight: 500;
+  animation: toastIn 0.3s ease-out;
+  backdrop-filter: blur(8px);
+}
+
+.toast-info { border-left: 3px solid var(--ep-accent); }
+.toast-success { border-left: 3px solid var(--ep-success); }
+.toast-warning { border-left: 3px solid var(--ep-warning); }
+.toast-error { border-left: 3px solid var(--ep-danger); }
+
+.toast-message {
+  flex: 1;
+  line-height: 1.4;
+}
+
+.toast-close {
+  background: none;
+  border: none;
+  color: var(--ep-muted);
+  cursor: pointer;
+  font-size: 16px;
+  padding: 0 4px;
+  line-height: 1;
+}
+
+.toast-close:hover {
+  color: var(--vscode-foreground);
+}
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 /* Shimmer / skeleton loading */
 .shimmer {
   background: linear-gradient(
