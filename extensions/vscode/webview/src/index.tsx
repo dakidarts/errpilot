@@ -220,6 +220,7 @@ function App() {
   const viewMode = (window as any).__ERRPILOT_VIEW__ || 'panel';
   const brandIcon = (window as any).__ERRPILOT_BRAND_ICON__ as string | undefined;
   const [activeSection, setActiveSection] = useState<string>(() => getDefaultSection(viewMode));
+  const [renderedSections, setRenderedSections] = useState<Set<string>>(() => new Set([getDefaultSection(viewMode)]));
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [runtimeSeverity, setRuntimeSeverity] = useState<'all' | 'critical' | 'error' | 'warning'>('all');
   const [runtimeQuery, setRuntimeQuery] = useState('');
@@ -231,7 +232,39 @@ function App() {
     if (!navItems.some((item) => item.key === activeSection)) {
       setActiveSection(getDefaultSection(viewMode));
     }
+    setRenderedSections((prev) => new Set(prev).add(activeSection));
   }, [activeSection, navItems, viewMode]);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault();
+        const firstInput = document.querySelector('input[type="text"], input[type="search"]') as HTMLInputElement;
+        if (firstInput) firstInput.focus();
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const idx = navItems.findIndex((item) => item.key === activeSection);
+        if (e.key === 'ArrowLeft' && idx > 0) {
+          setActiveSection(navItems[idx - 1].key);
+          setRenderedSections((prev) => new Set(prev).add(navItems[idx - 1].key));
+        }
+        if (e.key === 'ArrowRight' && idx < navItems.length - 1) {
+          setActiveSection(navItems[idx + 1].key);
+          setRenderedSections((prev) => new Set(prev).add(navItems[idx + 1].key));
+        }
+      }
+      if (e.key >= '1' && e.key <= '9') {
+        const num = Number(e.key) - 1;
+        if (num < navItems.length) {
+          setActiveSection(navItems[num].key);
+          setRenderedSections((prev) => new Set(prev).add(navItems[num].key));
+        }
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [activeSection, navItems]);
 
 const updateSetting = (key: string, value: any) => {
   setState((prev) => ({
@@ -565,10 +598,14 @@ const updateSetting = (key: string, value: any) => {
             <button
               key={item.key}
               className={`nav-item ${activeSection === item.key ? 'active' : ''}`}
-              onClick={() => setActiveSection(item.key)}
+              onClick={() => {
+                setActiveSection(item.key);
+                setRenderedSections((prev) => new Set(prev).add(item.key));
+              }}
               role="tab"
               aria-selected={activeSection === item.key}
               aria-controls="workspace-main"
+              title={`${item.label} (${navItems.indexOf(item) + 1})`}
             >
               <span className="nav-icon" aria-hidden="true">{item.icon}</span>
               <span className="nav-label">{item.label}</span>
