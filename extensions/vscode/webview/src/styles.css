@@ -10,16 +10,17 @@
   --ep-pending: #3b82f6;
   --ep-pending-glow: color-mix(in srgb, var(--ep-pending) 20%, transparent);
 
-  --ep-bg: var(--vscode-editor-background);
-  --ep-surface-1: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, var(--vscode-editor-background)));
-  --ep-surface-2: color-mix(in srgb, var(--ep-surface-1) 96%, var(--vscode-foreground));
-  --ep-surface-3: color-mix(in srgb, var(--ep-surface-1) 92%, var(--vscode-foreground));
+  /* Safe fallbacks: always resolve to visible values */
+  --ep-bg: var(--vscode-editor-background, #ffffff);
+  --ep-surface-1: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, var(--vscode-editor-background, #f6f8fa)));
+  --ep-surface-2: color-mix(in srgb, var(--ep-surface-1) 96%, var(--vscode-foreground, #1f2328));
+  --ep-surface-3: color-mix(in srgb, var(--ep-surface-1) 92%, var(--vscode-foreground, #1f2328));
   --ep-surface-muted: color-mix(in srgb, var(--ep-surface-1) 88%, var(--ep-bg));
 
   --ep-border: var(--vscode-panel-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.22)));
-  --ep-border-strong: color-mix(in srgb, var(--ep-border) 180%, var(--vscode-foreground));
+  --ep-border-strong: color-mix(in srgb, var(--ep-border) 180%, var(--vscode-foreground, #1f2328));
 
-  --ep-muted: var(--vscode-descriptionForeground);
+  --ep-muted: var(--vscode-descriptionForeground, #656d76);
   --ep-focus: var(--ep-accent);
   --ep-danger: var(--vscode-errorForeground, #ef4444);
   --ep-danger-glow: color-mix(in srgb, var(--ep-danger) 18%, transparent);
@@ -1751,6 +1752,19 @@ button:focus-visible {
   font-size: 11.5px;
   line-height: 1.5;
   max-width: 280px;
+}
+
+/* Screen reader only */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* Shimmer / skeleton loading */

@@ -5,6 +5,21 @@ declare function acquireVsCodeApi(): any;
 
 const vscode = acquireVsCodeApi();
 
+const VALID_MESSAGE_TYPES = new Set([
+  'status', 'result', 'steps', 'recent', 'terminal', 'terminalLive',
+  'settings:data', 'signatures', 'providers:data', 'providers:auto',
+  'providers:doctor', 'providers:models', 'prompts:data', 'prompts:preview',
+  'prompts:active', 'diagnostics:data', 'diagnostics:checkerStatus',
+  'diagnostics:exported', 'liveFix', 'workspace:trust', 'provider:state',
+  'pilot:data',
+]);
+
+function isValidMessage(message: unknown): message is Record<string, unknown> {
+  if (!message || typeof message !== 'object') return false;
+  const obj = message as Record<string, unknown>;
+  return typeof obj.type === 'string' && VALID_MESSAGE_TYPES.has(obj.type);
+}
+
 type State = {
   status: string;
   steps: string;
@@ -226,6 +241,7 @@ const updateSetting = (key: string, value: any) => {
   useEffect(() => {
     const handler = (event: MessageEvent) => {
       const message = event.data || {};
+      if (!isValidMessage(message)) return;
       setState((prev) => {
         const next = { ...prev };
         if (message.type === 'status') next.status = message.text || 'Ready';
@@ -407,6 +423,13 @@ const updateSetting = (key: string, value: any) => {
   }, []);
 
   const busyStatus = useMemo(() => isBusyStatus(state.status), [state.status]);
+  const resultRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (state.result && resultRef.current) {
+      resultRef.current.focus({ preventScroll: true });
+    }
+  }, [state.result]);
 
   useEffect(() => {
     if (busyStatus) {
@@ -495,6 +518,9 @@ const updateSetting = (key: string, value: any) => {
           <span>{statusView.text}</span>
         </div>
       </header>
+      <div aria-live="polite" aria-atomic="true" className="sr-only" role="status">
+        {state.status}
+      </div>
       <div className="workspace-shell">
         <aside className="side-nav" aria-label="ErrPilot navigation">
           {navItems.map((item) => (
@@ -1354,7 +1380,19 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card interactive" data-section="analysis" data-pulse="result">
           <div className="card-title">Result {renderNewDot(state.recentUpdates, 'result', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
-          {state.result ? <pre className="mono">{state.result}</pre> : <EmptyState icon="📋" title="No result yet" desc="Run an analysis or fix to see results here." />}
+          {busyStatus ? (
+            <div aria-label="Loading analysis results">
+              <div className="shimmer" style={{ height: '16px', marginBottom: '8px', width: '80%' }} />
+              <div className="shimmer" style={{ height: '16px', marginBottom: '8px', width: '100%' }} />
+              <div className="shimmer" style={{ height: '16px', marginBottom: '8px', width: '60%' }} />
+              <div className="shimmer" style={{ height: '16px', marginBottom: '8px', width: '90%' }} />
+              <div className="shimmer" style={{ height: '16px', width: '45%' }} />
+            </div>
+          ) : state.result ? (
+            <pre className="mono" ref={resultRef} tabIndex={-1}>{state.result}</pre>
+          ) : (
+            <EmptyState icon="📋" title="No result yet" desc="Run an analysis or fix to see results here." />
+          )}
         </div>
         <div className="card" data-section="overview">
           <div className="card-title">Confidence</div>
@@ -1500,7 +1538,17 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card interactive" data-section="runtime" data-pulse="terminal">
           <div className="card-title">Terminal Summary {renderNewDot(state.recentUpdates, 'terminal', state.updateDotFadeMs, state.updateDotPulseEnabled, 'warning', state.updateDotColors)}</div>
-          {state.terminal && state.terminal !== 'No terminal summary yet.' ? <pre className="mono">{state.terminal}</pre> : <EmptyState icon="🖥️" title="No terminal summary" desc="Capture terminal output to get auto-summaries on errors." />}
+          {busyStatus && !state.terminal ? (
+            <div aria-label="Loading terminal summary">
+              <div className="shimmer" style={{ height: '14px', marginBottom: '8px', width: '70%' }} />
+              <div className="shimmer" style={{ height: '14px', marginBottom: '8px', width: '90%' }} />
+              <div className="shimmer" style={{ height: '14px', width: '50%' }} />
+            </div>
+          ) : state.terminal && state.terminal !== 'No terminal summary yet.' ? (
+            <pre className="mono">{state.terminal}</pre>
+          ) : (
+            <EmptyState icon="🖥️" title="No terminal summary" desc="Capture terminal output to get auto-summaries on errors." />
+          )}
           {state.terminalLastSummaryAt && (
             <div className="provider-output-meta">Last summary: {new Date(state.terminalLastSummaryAt).toLocaleTimeString()}</div>
           )}
@@ -1524,7 +1572,14 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card interactive" data-section="fix" data-pulse="diff">
           <div className="card-title">Diff {renderNewDot(state.recentUpdates, 'diff', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
-          {state.diff && state.diff !== 'No diff found.' ? (
+          {busyStatus && (!state.diff || state.diff === 'No diff found.') ? (
+            <div aria-label="Loading diff">
+              <div className="shimmer" style={{ height: '14px', marginBottom: '6px', width: '85%' }} />
+              <div className="shimmer" style={{ height: '14px', marginBottom: '6px', width: '65%' }} />
+              <div className="shimmer" style={{ height: '14px', marginBottom: '6px', width: '95%' }} />
+              <div className="shimmer" style={{ height: '14px', width: '40%' }} />
+            </div>
+          ) : state.diff && state.diff !== 'No diff found.' ? (
             <>
               <pre className="mono">{state.diff}</pre>
               <div className="actions">
@@ -1542,6 +1597,18 @@ const updateSetting = (key: string, value: any) => {
         </div>
         <div className="card interactive" data-section="fix" data-pulse="fix">
           <div className="card-title">Fix Review {renderNewDot(state.recentUpdates, 'fix', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
+          {busyStatus && !hasFiles ? (
+            <div aria-label="Loading fix review">
+              <div className="safety-score unknown" style={{ opacity: 0.5 }}>
+                <div className="safety-label">Safety score</div>
+                <div className="safety-bar"><div className="safety-bar-fill" style={{ width: '0%' }} /></div>
+                <div className="safety-value">—</div>
+              </div>
+              <div className="shimmer" style={{ height: '40px', marginTop: '12px', borderRadius: 'var(--radius-md)' }} />
+              <div className="shimmer" style={{ height: '40px', marginTop: '8px', borderRadius: 'var(--radius-md)' }} />
+            </div>
+          ) : (
+            <>
           <div className={`safety-score ${safetyClass}`}>
             <div className="safety-label">
               Safety score
@@ -1662,6 +1729,8 @@ const updateSetting = (key: string, value: any) => {
             </div>
           ) : (
             <EmptyState icon="📁" title="No fix files" desc="Run a fix to review and apply file changes here." />
+          )}
+            </>
           )}
         </div>
       </section>

@@ -7838,6 +7838,7 @@ export function deactivate() {
   void persistSignatureState();
   stopPilotTailLive();
   stopPilotAttachProcess();
+  stopLiveFix();
   if (statusItem) {
     statusItem.dispose();
     statusItem = undefined;
@@ -7863,6 +7864,14 @@ export function deactivate() {
     clearTimeout(liveFixDebounce);
     liveFixDebounce = null;
   }
+  if (livePilotWatcher) {
+    livePilotWatcher.close();
+    livePilotWatcher = null;
+  }
+  if (livePilotDebounce) {
+    clearTimeout(livePilotDebounce);
+    livePilotDebounce = null;
+  }
   if (terminalAutoTimer) {
     clearTimeout(terminalAutoTimer);
     terminalAutoTimer = null;
@@ -7875,4 +7884,26 @@ export function deactivate() {
     clearInterval(providerUiProbeTimer);
     providerUiProbeTimer = null;
   }
+  if (applyStatusTimer) {
+    clearInterval(applyStatusTimer);
+    applyStatusTimer = null;
+  }
+  if (workStatusTimer) {
+    clearInterval(workStatusTimer);
+    workStatusTimer = null;
+  }
+  terminalBuffers.clear();
+  signatureDiffCache.clear();
+  recentRuns.length = 0;
+  recentRunDetails.length = 0;
+  lastDiff = null;
+  pendingApplyDiff = null;
+  sidebarProvider = null;
+  settingsProvider = null;
+  providersProvider = null;
+  diagnosticsProvider = null;
+  runtimeProvider = null;
+  promptsProvider = null;
+  extensionContext = null;
+  outputChannel = null;
 }

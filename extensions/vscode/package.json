@@ -882,6 +882,98 @@
         "command": "errpilot.stopAttachProcess",
         "title": "ErrPilot: Stop Attached Process Stream"
       }
+    ],
+    "keybindings": [
+      {
+        "command": "errpilot.openPanel",
+        "key": "ctrl+shift+e",
+        "mac": "cmd+shift+e",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "errpilot.analyzeSelection",
+        "key": "ctrl+shift+a",
+        "mac": "cmd+shift+a",
+        "when": "editorTextFocus && editorHasSelection"
+      },
+      {
+        "command": "errpilot.fixWithErrpilot",
+        "key": "ctrl+shift+f",
+        "mac": "cmd+shift+f",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "errpilot.analyzeFile",
+        "key": "ctrl+shift+alt+a",
+        "mac": "cmd+shift+alt+a",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "errpilot.summarizeTerminal",
+        "key": "ctrl+shift+t",
+        "mac": "cmd+shift+t",
+        "when": "terminalFocus"
+      },
+      {
+        "command": "errpilot.selfHeal",
+        "key": "ctrl+shift+h",
+        "mac": "cmd+shift+h",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "errpilot.securityAudit",
+        "key": "ctrl+shift+alt+s",
+        "mac": "cmd+shift+alt+s",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "errpilot.analyzeSelection",
+          "group": "errpilot@1",
+          "when": "editorHasSelection"
+        },
+        {
+          "command": "errpilot.fixWithErrpilot",
+          "group": "errpilot@2",
+          "when": "editorTextFocus"
+        },
+        {
+          "command": "errpilot.securityAudit",
+          "group": "errpilot@3",
+          "when": "editorTextFocus"
+        },
+        {
+          "command": "errpilot.analyzeFile",
+          "group": "errpilot@4",
+          "when": "editorTextFocus"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "errpilot.analyzeFile",
+          "group": "errpilot@1",
+          "when": "resourceLangId != ''"
+        },
+        {
+          "command": "errpilot.securityAudit",
+          "group": "errpilot@2",
+          "when": "resourceLangId != ''"
+        }
+      ],
+      "terminal/context": [
+        {
+          "command": "errpilot.summarizeTerminal",
+          "group": "errpilot@1"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "errpilot.sidebar",
+        "contents": "Welcome to ErrPilot — your self-healing runtime incident responder.\n\n[Open Panel](command:errpilot.openPanel)\n[Configure Provider](command:errpilot.openSettings)\n[Analyze Selection](command:errpilot.analyzeSelection)\n[Fix Project](command:errpilot.fixProject)\n\n[Documentation](https://github.com/dakidarts/errpilot)"
+      }
     ]
   },
   "scripts": {
