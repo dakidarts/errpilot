@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "description": "Your self-healing runtime incident responder — autonomous intelligence for detection, diagnosis, and safe fixes.",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "extensions/*"
   ],
   "scripts": {
     "test": "npm --workspace packages/cli-node test",

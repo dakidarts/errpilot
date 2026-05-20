@@ -4,47 +4,46 @@ import * as fs from 'fs';
 import * as os from 'os';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { analyzeErrorDetailed } from '../../../packages/cli-node/src/engine.js';
-import { analyzeFixDetailed } from '../../../packages/cli-node/src/engine.js';
-import { resolveProviderConfig, getConfig } from '../../../packages/cli-node/src/config.js';
-import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '../../../packages/cli-node/src/metrics.js';
-import { getSummaryObservability, clearSummaryHistory } from '../../../packages/cli-node/src/summary.js';
-import { getConfidenceObservability, clearConfidenceHistory } from '../../../packages/cli-node/src/confidence-calibration.js';
-import { getTriageObservability, clearTriageHistory } from '../../../packages/cli-node/src/triage.js';
-import { getTelemetryObservability, clearTelemetryHistory } from '../../../packages/cli-node/src/telemetry.js';
-import { queryProvider } from '../../../packages/cli-node/src/providers/index.js';
-import { isOllamaAvailable } from '../../../packages/cli-node/src/providers/ollama.js';
-import { isLmStudioAvailable, listLmStudioModels } from '../../../packages/cli-node/src/providers/lmstudio.js';
-import { listProviderPresets } from '../../../packages/cli-node/src/providers/presets.js';
-import { buildPwdContext } from '../../../packages/cli-node/src/fix.js';
-import { detectLanguage } from '../../../packages/cli-node/src/detector.js';
-import { getPluginObservability, clearPluginHistory } from '../../../packages/cli-node/src/plugins/index.js';
-import { extractErrorBlocks, extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '../../../packages/cli-node/src/batch.js';
-import { clearCache, getCacheObservability, clearCacheHistory } from '../../../packages/cli-node/src/cache.js';
-import { getContextObservability, clearContextHistory } from '../../../packages/cli-node/src/context.js';
-import { getRedactObservability, clearRedactHistory } from '../../../packages/cli-node/src/redact.js';
-import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '../../../packages/cli-node/src/ci.js';
-import { runPolicyChecks } from '../../../packages/cli-node/src/policy.js';
-import { buildDiffIntelligence, formatDiffIntelligenceReport } from '../../../packages/cli-node/src/diff-intel.js';
+import { analyzeErrorDetailed, analyzeFixDetailed } from '@errpilot/cli-node/engine';
+import { resolveProviderConfig, getConfig } from '@errpilot/cli-node/config';
+import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '@errpilot/cli-node/metrics';
+import { getSummaryObservability, clearSummaryHistory } from '@errpilot/cli-node/summary';
+import { getConfidenceObservability, clearConfidenceHistory } from '@errpilot/cli-node/confidence-calibration';
+import { getTriageObservability, clearTriageHistory } from '@errpilot/cli-node/triage';
+import { getTelemetryObservability, clearTelemetryHistory } from '@errpilot/cli-node/telemetry';
+import { queryProvider } from '@errpilot/cli-node/providers';
+import { isOllamaAvailable } from '@errpilot/cli-node/providers/ollama';
+import { isLmStudioAvailable, listLmStudioModels } from '@errpilot/cli-node/providers/lmstudio';
+import { listProviderPresets } from '@errpilot/cli-node/providers/presets';
+import { buildPwdContext } from '@errpilot/cli-node/fix';
+import { detectLanguage } from '@errpilot/cli-node/detector';
+import { getPluginObservability, clearPluginHistory } from '@errpilot/cli-node/plugins';
+import { extractErrorBlocks, extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '@errpilot/cli-node/batch';
+import { clearCache, getCacheObservability, clearCacheHistory } from '@errpilot/cli-node/cache';
+import { getContextObservability, clearContextHistory } from '@errpilot/cli-node/context';
+import { getRedactObservability, clearRedactHistory } from '@errpilot/cli-node/redact';
+import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '@errpilot/cli-node/ci';
+import { runPolicyChecks } from '@errpilot/cli-node/policy';
+import { buildDiffIntelligence, formatDiffIntelligenceReport } from '@errpilot/cli-node/diff-intel';
 import {
   loadIncidentInput,
   buildFailingTestFirstPrompt,
   recordIncidentEvent,
   getIncidentObservability,
   clearIncidentHistory,
-} from '../../../packages/cli-node/src/incident.js';
-import { runEvalBench, loadEvalReport, listEvalReports, parseVariantSpec } from '../../../packages/cli-node/src/eval-bench.js';
-import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '../../../packages/cli-node/src/team-memory.js';
-import { probeMcpServer, detectMcpSources } from '../../../packages/cli-node/src/mcp.js';
-import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations, computeRuntimeIntelSnapshot } from '../../../packages/cli-node/src/runtime-intel.js';
-import { parseStructuredResponse } from '../../../packages/cli-node/src/formatter.js';
+} from '@errpilot/cli-node/incident';
+import { runEvalBench, loadEvalReport, listEvalReports, parseVariantSpec } from '@errpilot/cli-node/eval-bench';
+import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '@errpilot/cli-node/team-memory';
+import { probeMcpServer, detectMcpSources } from '@errpilot/cli-node/mcp';
+import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations, computeRuntimeIntelSnapshot } from '@errpilot/cli-node/runtime-intel';
+import { parseStructuredResponse } from '@errpilot/cli-node/formatter';
 import {
   getTouchedDiffPaths,
   captureRollbackSnapshot,
   restoreRollbackSnapshot,
   getRollbackObservability,
   clearRollbackHistory,
-} from '../../../packages/cli-node/src/rollback.js';
+} from '@errpilot/cli-node/rollback';
 import {
   ingestRuntimeText,
   ingestRuntimeEvents,
@@ -56,7 +55,7 @@ import {
   getKnownFingerprintSet,
   buildRuntimeFingerprint,
   buildSemanticClusterKey,
-} from '../../../packages/cli-node/src/pilot.js';
+} from '@errpilot/cli-node/pilot';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
 
@@ -99,6 +98,11 @@ let currentWorkStatus = '';
 let currentWorkMode: 'analyze' | 'fix' | 'batch' | 'doctor' | 'quickstart' | 'generic' = 'generic';
 let activeOperationToken: vscode.CancellationTokenSource | null = null;
 const DEFAULT_ANALYSIS_TIMEOUT_MS = 120000; // 2 minutes
+
+const syntaxScanVersions = new Map<string, number>();
+const syntaxScanTimers = new Map<string, NodeJS.Timeout>();
+let globalScanDebounce: NodeJS.Timeout | null = null;
+const GLOBAL_SCAN_COOLDOWN_MS = 150;
 
 type RollbackEntry = {
   id: string;
@@ -169,8 +173,6 @@ const syntaxSourceLikeExtensions = new Set([
   '.yml',
   '.yaml',
 ]);
-const syntaxScanTimers = new Map<string, NodeJS.Timeout>();
-const syntaxScanVersions = new Map<string, number>();
 const syntaxDetectorHintPattern = /\b(syntax|parse|parsing|unexpected|unterminated|invalid syntax|invalid token|expected|missing|indentation|eof|end of file|token)\b/i;
 let liveTerminalText = '';
 const signatureDiffCache = new Map<string, { diff: string; baseDir?: string; createdAt: number; lastAccessed: number }>();
@@ -874,6 +876,11 @@ function updateTrustStatus(trusted: boolean) {
 
 function scanForErrors(document: vscode.TextDocument) {
   if (document.uri.scheme !== 'file') return;
+  if (globalScanDebounce) return; // Global cooldown active, skip
+  globalScanDebounce = setTimeout(() => {
+    globalScanDebounce = null;
+  }, GLOBAL_SCAN_COOLDOWN_MS);
+
   const key = document.uri.toString();
   const version = (syntaxScanVersions.get(key) || 0) + 1;
   syntaxScanVersions.set(key, version);
@@ -8148,6 +8155,10 @@ export function deactivate() {
   }
   syntaxScanTimers.clear();
   syntaxScanVersions.clear();
+  if (globalScanDebounce) {
+    clearTimeout(globalScanDebounce);
+    globalScanDebounce = null;
+  }
   if (liveFixWatcher) {
     liveFixWatcher.close();
     liveFixWatcher = null;

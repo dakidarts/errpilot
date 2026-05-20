@@ -1,5 +1,5 @@
 {
-  "name": "errpilot",
+  "name": "@errpilot/vscode",
   "displayName": "ErrPilot",
   "description": "Your self-healing runtime incident responder inside VS Code.",
   "version": "0.1.0",
@@ -1096,6 +1096,7 @@
     "test": "npx jest --passWithNoTests"
   },
   "devDependencies": {
+    "@errpilot/cli-node": "*",
     "@types/node": "^20.11.30",
     "@types/vscode": "^1.90.0",
     "diff": "^5.2.0",

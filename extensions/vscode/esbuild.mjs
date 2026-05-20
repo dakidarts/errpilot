@@ -34,7 +34,7 @@ const buildOptions = {
   format: 'cjs',
   target: 'node18',
   outfile: outFile,
-  external: ['vscode'],
+  external: ['vscode', '@errpilot/cli-node/*'],
   sourcemap: true,
   minify: !watch,
 };
