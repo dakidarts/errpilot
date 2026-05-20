@@ -41,6 +41,7 @@
     "onView:errpilot.runtime",
     "onView:errpilot.prompts",
     "onCommand:errpilot.openPanel",
+    "onCommand:errpilot.quickWorkflow",
     "onCommand:errpilot.openSettings",
     "onCommand:errpilot.openProviders",
     "onCommand:errpilot.openDiagnostics",
@@ -735,6 +736,10 @@
       {
         "command": "errpilot.openPanel",
         "title": "ErrPilot: Open Panel"
+      },
+      {
+        "command": "errpilot.quickWorkflow",
+        "title": "ErrPilot: Quick Workflow"
       },
       {
         "command": "errpilot.analyzeSelection",

@@ -58,6 +58,9 @@ import {
 } from '@errpilot/cli-node/pilot';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
+import { ErrPilotPanel, ErrPilotSidebarProvider, ErrPilotSettingsProvider, WebviewProviderDeps } from './modules/webview-providers';
+import { createStatusBarItems, setStatusAll, resetStatus, updateTrustStatus, updateIncidentBadge, disposeStatusBar } from './modules/status-bar';
+import { showWorkflowQuickPick } from './modules/command-quickpick';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -1808,7 +1811,7 @@ async function rerunSignature(signature: string, mode: 'analyze' | 'fix') {
     void vscode.window.showWarningMessage('No stored sample for this signature.');
     return;
   }
-  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext), buildWebviewDeps());
   const cwd = entry.filePath ? getRunCwd(entry.filePath) : getRunCwd();
   setStatus(mode === 'fix' ? 'Generating fix...' : 'Re-analyzing...');
   const start = Date.now();
@@ -1991,7 +1994,7 @@ async function runFixProject() {
     prompt: 'Describe the goal for project fix',
     value: 'Review the project and propose minimal fixes.',
   });
-  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext), buildWebviewDeps());
   setStatus('Collecting project context...');
   const context = await buildPwdContext({ baseDir: root, files: [], dirs: [], discover: true, options: { maxFiles: 20 } });
   const detection = detectLanguage(context.detectionText || '');
@@ -2036,7 +2039,7 @@ async function runFixPwd() {
     value: 'Review the provided code and fix the most likely bugs.',
   });
 
-  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext), buildWebviewDeps());
   setStatus('Collecting context...');
   const context = await buildPwdContext({
     baseDir: root,
@@ -2088,7 +2091,7 @@ async function runBatchSummary() {
     void vscode.window.showWarningMessage('No error blocks found.');
     return;
   }
-  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext), buildWebviewDeps());
   setStatus('Summarizing logs...');
   const summaryPrompt = `Summarize these error logs. Group by root cause, list counts and top fixes:\\n\\n${blocks.map((b, i) => `#${i + 1}\\n${b}`).join('\\n\\n')}`;
   const options = buildEngineOptions();
@@ -2146,7 +2149,7 @@ async function runPilotStartFromLog() {
   });
   const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 5 });
 
-  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext), buildWebviewDeps());
   const lines = [
     `Pilot ingest completed for ${path.basename(logPath)}`,
     `Workspace: ${workspaceRoot}`,
@@ -2167,7 +2170,7 @@ async function runPilotTailFromWorkspace() {
   const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
   const events = getRuntimeEvents({ workspaceRoot, limit: 20 });
   const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 10 });
-  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext), buildWebviewDeps());
   if (events.length === 0) {
     postToOpenViews({ type: 'result', text: 'No runtime events found. Run Pilot Start first.', diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
     return;
@@ -2229,7 +2232,7 @@ async function startPilotTailLive(logPath: string) {
   stopPilotTailLive();
   livePilotPath = logPath;
   const workspaceRoot = getRunCwd(logPath) || getWorkspaceRoot() || process.cwd();
-  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext), buildWebviewDeps());
   const semantic = getPilotSemanticOptions();
   try {
     const initial = fs.readFileSync(logPath, 'utf8');
@@ -3230,7 +3233,7 @@ async function runFromIncidentUrl() {
     placeHolder: 'https://sentry.io/api/... or ./incident.json',
   });
   if (!input) return;
-  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext), buildWebviewDeps());
   setStatus('Loading incident...');
   const startedAt = Date.now();
   try {
@@ -3475,7 +3478,7 @@ async function runSelfHealFromEditor() {
     return;
   }
 
-  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext));
+  const panel = ErrPilotPanel.getCurrent() || ErrPilotPanel.createOrShow(extensionContext || ({} as vscode.ExtensionContext), buildWebviewDeps());
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     setStatus(`Self-heal attempt ${attempt}/${attempts}...`);
     const result = await runErrpilotFix(input, cwd);
@@ -7271,6 +7274,51 @@ async function showMultiDiffPreview(diff: string, baseDir?: string) {
   void vscode.window.showInformationMessage(`Opened ${blocks.length} diff preview(s).`);
 }
 
+function buildWebviewDeps(): WebviewProviderDeps {
+  return {
+    getWebviewHtml,
+    postMessageToAll: postAll,
+    postProviderStateToWebview,
+    ensureProviderUiStateFresh,
+    postPromptTemplates,
+    postPilotSnapshot,
+    loadPromptPreview,
+    applyPromptTemplate,
+    openPromptsFolder,
+    createPromptTemplate,
+    createPromptTemplateFromSelection,
+    applyPatchToWorkspace,
+    showDiffPreview,
+    summarizeTerminal,
+    rerunSignature,
+    previewSignature,
+    previewAndApplySignature,
+    applySignatureFix,
+    clearSignatureCache,
+    openSignatureFile,
+    runFixProject,
+    runFixPwd,
+    runSelfHealFromEditor,
+    runBatchSummary,
+    runFromIncidentUrl,
+    runRuntimeTimelineFromWorkspace,
+    runRuntimeIntelFromWorkspace,
+    runPatchPreviewFromIncident,
+    runDiffIntelSnapshotFromEditor,
+    runMemorySuggestFromWorkspace,
+    runShareIncidentReportFromWorkspace,
+    runEvalBenchFromWorkspace,
+    runEvalReportFromWorkspace,
+    recentRuns,
+    lastTerminalSummary,
+    liveTerminalText,
+    lastDiff,
+    recentRunDetails,
+    enrichSignatureCache,
+    pendingApplyDiff,
+  };
+}
+
 export function activate(context: vscode.ExtensionContext) {
   extensionContext = context;
   outputChannel = vscode.window.createOutputChannel('ErrPilot');
@@ -7296,15 +7344,16 @@ export function activate(context: vscode.ExtensionContext) {
     }
   }
   loadSignatureState();
+  loadRollbackHistory();
 
-  statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  statusItem.text = STATUS_BAR_BRAND;
-  statusItem.command = 'errpilot.openSettings';
-  statusItem.show();
-  context.subscriptions.push(statusItem);
+  const statusBars = createStatusBarItems(context, { openSettings: 'errpilot.openSettings', openPanel: 'errpilot.openPanel' });
+  statusItem = statusBars.statusItem;
+  trustStatusItem = statusBars.trustStatusItem;
+  updateTrustStatus(vscode.workspace.isTrusted);
+
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openPanel', () => {
-      ErrPilotPanel.createOrShow(context);
+      ErrPilotPanel.createOrShow(context, buildWebviewDeps());
     })
   );
   context.subscriptions.push(
@@ -7313,24 +7362,11 @@ export function activate(context: vscode.ExtensionContext) {
     })
   );
 
-  trustStatusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
-  context.subscriptions.push(trustStatusItem);
-  updateTrustStatus(vscode.workspace.isTrusted);
-
-  const incidentStatusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 98);
-  incidentStatusItem.command = 'errpilot.openPanel';
-  context.subscriptions.push(incidentStatusItem);
-
-  function updateIncidentBadge(count: number) {
-    if (count > 0) {
-      incidentStatusItem.text = `$(error) ${count}`;
-      incidentStatusItem.tooltip = `${count} pending incident${count > 1 ? 's' : ''} detected`;
-      incidentStatusItem.color = new vscode.ThemeColor('statusBarItem.errorBackground');
-      incidentStatusItem.show();
-    } else {
-      incidentStatusItem.hide();
-    }
-  }
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.quickWorkflow', async () => {
+      await showWorkflowQuickPick();
+    })
+  );
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.updateIncidentBadge', (count: number) => {
@@ -7339,11 +7375,12 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   try {
-    sidebarProvider = new ErrPilotSidebarProvider(context);
+    const webviewDeps = buildWebviewDeps();
+    sidebarProvider = new ErrPilotSidebarProvider(context, webviewDeps);
     context.subscriptions.push(
       vscode.window.registerWebviewViewProvider('errpilot.sidebar', sidebarProvider)
     );
-    settingsProvider = new ErrPilotSettingsProvider(context);
+    settingsProvider = new ErrPilotSettingsProvider(context, webviewDeps);
     context.subscriptions.push(
       vscode.window.registerWebviewViewProvider('errpilot.settings', settingsProvider)
     );
@@ -7910,7 +7947,7 @@ export function activate(context: vscode.ExtensionContext) {
         void vscode.window.showWarningMessage('An operation is already running. Cancel it first or wait.');
         return;
       }
-      const panel = ErrPilotPanel.createOrShow(context);
+      const panel = ErrPilotPanel.createOrShow(context, buildWebviewDeps());
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
         void vscode.window.showErrorMessage('No active editor.');
@@ -7968,7 +8005,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.analyzeFile', async () => {
-      const panel = ErrPilotPanel.createOrShow(context);
+      const panel = ErrPilotPanel.createOrShow(context, buildWebviewDeps());
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
         void vscode.window.showErrorMessage('No active editor.');
@@ -8006,7 +8043,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.securityAudit', async () => {
-      const panel = ErrPilotPanel.createOrShow(context);
+      const panel = ErrPilotPanel.createOrShow(context, buildWebviewDeps());
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
         void vscode.window.showErrorMessage('No active editor.');
@@ -8044,7 +8081,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.analyzeLog', async () => {
-      const panel = ErrPilotPanel.createOrShow(context);
+      const panel = ErrPilotPanel.createOrShow(context, buildWebviewDeps());
       const picked = await vscode.window.showOpenDialog({
         canSelectMany: false,
         openLabel: 'Analyze Log',
@@ -8085,7 +8122,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.providersDoctor', async () => {
-      const panel = ErrPilotPanel.createOrShow(context);
+      const panel = ErrPilotPanel.createOrShow(context, buildWebviewDeps());
       setStatusAll(panel, 'Running providers doctor...');
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
@@ -8109,7 +8146,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.quickstart', async () => {
-      const panel = ErrPilotPanel.createOrShow(context);
+      const panel = ErrPilotPanel.createOrShow(context, buildWebviewDeps());
       setStatusAll(panel, 'Running quickstart...');
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
@@ -8133,7 +8170,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.fixWithErrpilot', async (range?: vscode.Range) => {
-      const panel = ErrPilotPanel.createOrShow(context);
+      const panel = ErrPilotPanel.createOrShow(context, buildWebviewDeps());
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
         void vscode.window.showErrorMessage('No active editor.');
@@ -8179,14 +8216,7 @@ export function deactivate() {
   stopPilotTailLive();
   stopPilotAttachProcess();
   stopLiveFix();
-  if (statusItem) {
-    statusItem.dispose();
-    statusItem = undefined;
-  }
-  if (trustStatusItem) {
-    trustStatusItem.dispose();
-    trustStatusItem = undefined;
-  }
+  disposeStatusBar();
   stopApplyStatusTicker();
   stopWorkStatusTicker();
   syntaxDiagnostics.dispose();
