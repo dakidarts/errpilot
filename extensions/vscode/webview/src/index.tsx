@@ -78,11 +78,13 @@ type State = {
   updateDotPulseEnabled: boolean;
   updateDotColors: { error?: string; warning?: string; info?: string };
   providerStatus: {
-    state: 'checking' | 'connected' | 'warning';
+    state: 'checking' | 'connected' | 'warning' | 'offline';
     text: string;
     provider?: string;
     detail?: string;
     checkedAt?: number;
+    consecutiveFailures?: number;
+    isOffline?: boolean;
   };
   toasts: Array<{ id: number; message: string; type: 'info' | 'success' | 'warning' | 'error' }>;
   progress: { visible: boolean; label: string; percent?: number };
@@ -535,6 +537,13 @@ const updateSetting = (key: string, value: any) => {
         detail: state.providerStatus.detail || '',
       } as const;
     }
+    if (state.providerStatus.state === 'offline' || state.providerStatus.isOffline) {
+      return {
+        text: 'Offline',
+        tone: 'error',
+        detail: 'AI provider unavailable. Retrying automatically...',
+      } as const;
+    }
     return {
       text: state.providerStatus.text || 'Connect Provider',
       tone: 'warning',
@@ -686,6 +695,21 @@ const updateSetting = (key: string, value: any) => {
             </div>
           </div>
           <button onClick={() => vscode.postMessage({ type: 'workspace:trust' })}>Manage Trust</button>
+        </div>
+      )}
+
+      {state.providerStatus.isOffline && (viewMode === 'panel' || viewMode === 'sidebar') && (
+        <div className="offline-banner">
+          <div>
+            <strong>$(cloud-download) AI Provider Offline</strong>
+            <div className="muted">
+              ErrPilot cannot reach the configured AI provider. Retrying with exponential backoff.
+              {state.providerStatus.consecutiveFailures && state.providerStatus.consecutiveFailures > 0 && (
+                <> ({state.providerStatus.consecutiveFailures} consecutive failures)</>
+              )}
+            </div>
+          </div>
+          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:checkProvider' })}>Reconnect</button>
         </div>
       )}
 

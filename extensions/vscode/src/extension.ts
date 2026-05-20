@@ -97,6 +97,8 @@ let workStatusTimer: NodeJS.Timeout | null = null;
 let lastWorkStatusText = '';
 let currentWorkStatus = '';
 let currentWorkMode: 'analyze' | 'fix' | 'batch' | 'doctor' | 'quickstart' | 'generic' = 'generic';
+let activeOperationToken: vscode.CancellationTokenSource | null = null;
+const DEFAULT_ANALYSIS_TIMEOUT_MS = 120000; // 2 minutes
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
@@ -164,11 +166,12 @@ let signaturePersistTimer: NodeJS.Timeout | null = null;
 const SIGNATURE_STATE_KEY = 'errpilot.signatureState';
 const STATUS_BAR_BRAND = '$(shield) ErrPilot';
 type ProviderUiState = {
-  state: 'checking' | 'connected' | 'warning';
+  state: 'checking' | 'connected' | 'warning' | 'offline';
   text: string;
   provider: string;
   detail: string;
   checkedAt: number;
+  consecutiveFailures: number;
 };
 let providerUiState: ProviderUiState = {
   state: 'checking',
@@ -176,6 +179,7 @@ let providerUiState: ProviderUiState = {
   provider: '',
   detail: 'Provider health not checked yet.',
   checkedAt: 0,
+  consecutiveFailures: 0,
 };
 let providerUiProbeInFlight: Promise<void> | null = null;
 let providerUiProbeTimer: NodeJS.Timeout | null = null;
@@ -377,14 +381,23 @@ function postProviderStateToWebview(webview: vscode.Webview) {
 }
 
 function setProviderUiState(next: ProviderUiState) {
-  providerUiState = next;
+  if (next.state === 'warning' || next.state === 'offline') {
+    providerUiState.consecutiveFailures = (providerUiState.consecutiveFailures || 0) + 1;
+  } else if (next.state === 'connected') {
+    providerUiState.consecutiveFailures = 0;
+  }
+  const isOffline = providerUiState.consecutiveFailures >= 5;
+  const resolvedState = isOffline ? 'offline' : next.state;
+  providerUiState = { ...next, state: resolvedState, consecutiveFailures: providerUiState.consecutiveFailures };
   postToOpenViews({
     type: 'provider:state',
-    state: next.state,
+    state: resolvedState,
     text: next.text,
     provider: next.provider,
     detail: next.detail,
     checkedAt: next.checkedAt,
+    consecutiveFailures: providerUiState.consecutiveFailures,
+    isOffline,
   });
 }
 
@@ -470,8 +483,16 @@ async function refreshProviderUiState(force = false) {
         }
       }
       const probeResult = await promiseWithTimeout(
-        queryProvider(cfg, { system: 'You are a provider health checker.', user: 'Reply with: OK' }),
-        9000,
+        withRetry(
+          () => queryProvider(cfg, { system: 'You are a provider health checker.', user: 'Reply with: OK' }),
+          {
+            maxAttempts: 2,
+            baseDelayMS: 1000,
+            maxDelayMS: 5000,
+            backoffFactor: 2,
+          }
+        ),
+        15000,
         `${providerLabel} model handshake`
       );
       const runtimeProvider = (probeResult as any)?.stats?.providerExecution?.selectedProvider || cfg.provider;
@@ -1491,6 +1512,50 @@ async function collectLanguageServiceSyntaxDiagnostics(document: vscode.TextDocu
     if (diag.relatedInformation) cloned.relatedInformation = [...diag.relatedInformation];
     return cloned;
   });
+}
+
+interface RetryOptions {
+  maxAttempts?: number;
+  baseDelayMs?: number;
+  maxDelayMS?: number;
+  backoffFactor?: number;
+  retryableErrors?: string[];
+  onRetry?: (attempt: number, error: Error, delayMs: number) => void;
+}
+
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  options: RetryOptions = {}
+): Promise<T> {
+  const maxAttempts = options.maxAttempts ?? 3;
+  const baseDelayMS = options.baseDelayMS ?? 1000;
+  const maxDelayMS = options.maxDelayMS ?? 30000;
+  const backoffFactor = options.backoffFactor ?? 2;
+  const retryableErrors = options.retryableErrors ?? ['ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'NETWORK_ERROR', 'timeout', 'rate_limit'];
+
+  let lastError: Error | null = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      const isRetryable = retryableErrors.some((pattern) =>
+        lastError!.message.toLowerCase().includes(pattern.toLowerCase()) ||
+        (lastError as any)?.code?.toLowerCase?.().includes(pattern.toLowerCase())
+      );
+
+      if (!isRetryable || attempt === maxAttempts) {
+        throw lastError;
+      }
+
+      const jitter = Math.random() * 0.3 + 0.85;
+      const delayMs = Math.min(maxDelayMS, baseDelayMS * Math.pow(backoffFactor, attempt - 1)) * jitter;
+      options.onRetry?.(attempt, lastError, delayMs);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+
+  throw lastError ?? new Error('Retry failed');
 }
 
 async function runExecCommand(
@@ -4892,7 +4957,19 @@ async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; 
   try {
     const options = buildEngineOptions();
     logProviderMeta('analyze request', options);
-    const result = await analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false });
+    const result = await withRetry(
+      () => analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false }),
+      {
+        maxAttempts: 3,
+        baseDelayMS: 1500,
+        maxDelayMS: 15000,
+        backoffFactor: 2,
+        onRetry: (attempt, error, delayMs) => {
+          outputChannel.appendLine(`[ErrPilot] Analysis retry ${attempt}/3 after ${Math.round(delayMs)}ms: ${error.message}`);
+          vscode.window.setStatusBarMessage(`Retrying analysis (${attempt}/3)...`, 3000);
+        },
+      }
+    );
     const requestedProvider = resolveProviderConfig(options);
     const runtimeProvider = result.meta?.provider || requestedProvider.provider;
     setProviderUiState({
@@ -4924,7 +5001,19 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
   try {
     const options = buildEngineOptions();
     logProviderMeta('fix request', options);
-    const result = await analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false });
+    const result = await withRetry(
+      () => analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false }),
+      {
+        maxAttempts: 3,
+        baseDelayMS: 1500,
+        maxDelayMS: 15000,
+        backoffFactor: 2,
+        onRetry: (attempt, error, delayMs) => {
+          outputChannel.appendLine(`[ErrPilot] Fix retry ${attempt}/3 after ${Math.round(delayMs)}ms: ${error.message}`);
+          vscode.window.setStatusBarMessage(`Retrying fix generation (${attempt}/3)...`, 3000);
+        },
+      }
+    );
     const requestedProvider = resolveProviderConfig(options);
     const runtimeProvider = result.meta?.provider || requestedProvider.provider;
     setProviderUiState({
@@ -7588,7 +7677,23 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.cancelOperation', () => {
+      if (activeOperationToken) {
+        activeOperationToken.cancel();
+        activeOperationToken.dispose();
+        activeOperationToken = null;
+        outputChannel.appendLine('[ErrPilot] Operation cancelled by user.');
+        vscode.window.setStatusBarMessage('Operation cancelled', 3000);
+      }
+    })
+  );
+
+  context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.analyzeSelection', async (range?: vscode.Range) => {
+      if (activeOperationToken) {
+        void vscode.window.showWarningMessage('An operation is already running. Cancel it first or wait.');
+        return;
+      }
       const panel = ErrPilotPanel.createOrShow(context);
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
@@ -7598,13 +7703,25 @@ export function activate(context: vscode.ExtensionContext) {
       const selection = range ?? editor.selection;
       const text = selection && !selection.isEmpty ? editor.document.getText(selection) : editor.document.lineAt(selection.active.line).text;
       const filePath = editor.document.uri.fsPath;
+      activeOperationToken = new vscode.CancellationTokenSource();
+      const token = activeOperationToken.token;
+      const timeoutMs = DEFAULT_ANALYSIS_TIMEOUT_MS;
       setStatusAll(panel, 'Analyzing selection...');
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
       steps.push({ label: 'Collect input', ms: 0 });
       postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
-        const result = await runErrpilot(text, getRunCwd(filePath));
+        const result = await Promise.race([
+          runErrpilot(text, getRunCwd(filePath)),
+          new Promise<never>((_, reject) => {
+            const timer = setTimeout(() => reject(new Error(`Analysis timed out after ${timeoutMs / 1000}s. Use a smaller selection or try again.`)), timeoutMs);
+            token.onCancellationRequested(() => {
+              clearTimeout(timer);
+              reject(new Error('Analysis cancelled by user.'));
+            });
+          }),
+        ]);
         if (result.signature) recordSignature(result.signature, 'Analyze Selection', { language: result.meta?.language, filePath: result.location?.file || filePath, line: result.location?.line, sample: text });
         const diff = extractDiff(result.raw);
         const baseDir = getRunCwd(filePath);
@@ -7619,9 +7736,16 @@ export function activate(context: vscode.ExtensionContext) {
         setStatusAll(panel, 'Done');
         recordRun(panel, 'Analyze Selection', 'Done');
       } catch (err: any) {
-        setStatusAll(panel, 'Failed');
-        void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
-        recordRun(panel, 'Analyze Selection', 'Failed');
+        const isCancel = err?.message?.includes('cancelled');
+        if (!isCancel) {
+          setStatusAll(panel, 'Failed');
+          void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
+        } else {
+          setStatusAll(panel, 'Cancelled');
+        }
+        recordRun(panel, 'Analyze Selection', isCancel ? 'Cancelled' : 'Failed');
+      } finally {
+        activeOperationToken = null;
       }
     })
   );

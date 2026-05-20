@@ -452,6 +452,32 @@ body {
   font-size: 11px;
 }
 
+/* Offline banner */
+.offline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--ep-error) 45%, var(--ep-border));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ep-error) 10%, var(--ep-bg)), color-mix(in srgb, var(--ep-error) 5%, var(--ep-bg)));
+  margin-bottom: 12px;
+  font-size: 12px;
+  box-shadow: var(--shadow-sm);
+  animation: offline-pulse 3s ease-in-out infinite;
+}
+
+@keyframes offline-pulse {
+  0%, 100% { border-color: color-mix(in srgb, var(--ep-error) 45%, var(--ep-border)); }
+  50% { border-color: color-mix(in srgb, var(--ep-error) 70%, var(--ep-border)); }
+}
+
+.offline-banner .muted {
+  color: var(--ep-muted);
+  font-size: 11px;
+}
+
 /* Setting field */
 .setting {
   display: flex;
