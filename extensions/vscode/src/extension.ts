@@ -70,6 +70,7 @@ import { startOnboarding, resetOnboarding, showOnboardingQuickPick } from './mod
 import { runHealthCheck, showHealthCheck, getHealthSummary } from './modules/health-check';
 import { registerQuickFixProvider } from './modules/quick-fix';
 import { initNotificationCenter, showNotificationCenter, getNotificationSummary, addNotification, getUnreadCount, clearNotificationHistory } from './modules/notification-center';
+import { insertSnippet, showSnippetLibrary } from './modules/snippet-library';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7518,6 +7519,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.clearNotifications', () => {
       clearNotificationHistory();
       void vscode.window.showInformationMessage('Notification history cleared.');
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.insertSnippet', async () => {
+      await insertSnippet();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.snippetLibrary', async () => {
+      await showSnippetLibrary();
     })
   );
 
