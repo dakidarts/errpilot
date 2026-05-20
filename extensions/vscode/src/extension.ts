@@ -63,6 +63,7 @@ import { createStatusBarItems, setStatusAll, resetStatus, updateTrustStatus, upd
 import { showWorkflowQuickPick } from './modules/command-quickpick';
 import { exportIncidentReports, IncidentReport } from './modules/export-reports';
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
+import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetricsPanel, clearMetrics, getMetricsSnapshot } from './modules/performance';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7325,6 +7326,7 @@ export function activate(context: vscode.ExtensionContext) {
   extensionContext = context;
   outputChannel = vscode.window.createOutputChannel('ErrPilot');
   context.subscriptions.push(outputChannel);
+  context.subscriptions.push(initPerformanceMonitoring(outputChannel));
   context.subscriptions.push(syntaxDiagnostics);
   context.subscriptions.push(policyDiagnostics);
   context.subscriptions.push({
@@ -7431,10 +7433,23 @@ export function activate(context: vscode.ExtensionContext) {
       context.subscriptions.push(
         workspaceAny.onDidChangeWorkspaceTrust((trusted: boolean) => {
           handleTrustChange(Boolean(trusted));
-        })
-      );
-    } else if (typeof workspaceAny.onDidGrantWorkspaceTrust === 'function') {
-      context.subscriptions.push(
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.showMetrics', async () => {
+      await showMetricsPanel();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.clearMetrics', () => {
+      clearMetrics();
+      void vscode.window.showInformationMessage('Performance metrics cleared.');
+    })
+  );
+
+  context.subscriptions.push(
         workspaceAny.onDidGrantWorkspaceTrust(() => {
           handleTrustChange(true);
         })
@@ -8251,6 +8266,8 @@ export function activate(context: vscode.ExtensionContext) {
       }
     })
   );
+
+  setActivationTime();
 }
 
 export function deactivate() {

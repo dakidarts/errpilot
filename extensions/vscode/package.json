@@ -108,6 +108,8 @@
     "onCommand:errpilot.clearRollbackHistory",
     "onCommand:errpilot.exportIncidents",
     "onCommand:errpilot.changeLocale",
+    "onCommand:errpilot.showMetrics",
+    "onCommand:errpilot.clearMetrics",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1010,6 +1012,14 @@
       {
         "command": "errpilot.changeLocale",
         "title": "ErrPilot: Change Display Language"
+      },
+      {
+        "command": "errpilot.showMetrics",
+        "title": "ErrPilot: Show Performance Metrics"
+      },
+      {
+        "command": "errpilot.clearMetrics",
+        "title": "ErrPilot: Clear Performance Metrics"
       },
       {
         "command": "errpilot.updateIncidentBadge",
