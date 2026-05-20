@@ -940,3 +940,42 @@ export function getSkillsStatus(): { enabled: boolean; environment: string; sour
 
   return { enabled, environment, sources: activeSources.length, totalSkills };
 }
+
+export async function scoreSelection(): Promise<void> {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor) {
+    void vscode.window.showWarningMessage('No active editor.');
+    return;
+  }
+
+  const selectedText = editor.document.getText(editor.selection);
+  if (!selectedText) {
+    void vscode.window.showWarningMessage('No text selected. Select code or error text to score.');
+    return;
+  }
+
+  const skills = selectSkillsForContext(selectedText, 'analyze', 'auto');
+
+  if (skills.length === 0) {
+    void vscode.window.showInformationMessage('No skills matched the selected text.');
+    return;
+  }
+
+  const content = [
+    `# Skill Match for Selection`,
+    '',
+    `**File:** ${path.basename(editor.document.fileName)}`,
+    `**Language:** ${editor.document.languageId}`,
+    `**Selection:** ${selectedText.substring(0, 100)}${selectedText.length > 100 ? '...' : ''}`,
+    `**Matched Skills:** ${skills.length}`,
+    '',
+    ...skills.map((s, i) => `${i + 1}. **${s.name}** (score: ${s.score}) [${s.sourceType}:${s.sourcePlatform}]\n   ${s.summary}`),
+  ].join('\n');
+
+  const doc = await vscode.workspace.openTextDocument({
+    content,
+    language: 'markdown',
+  });
+
+  await vscode.window.showTextDocument(doc, { preview: true });
+}
