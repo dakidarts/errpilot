@@ -69,6 +69,7 @@ import { showSettingsRecommendations, getRecommendationsSummary } from './module
 import { startOnboarding, resetOnboarding, showOnboardingQuickPick } from './modules/onboarding';
 import { runHealthCheck, showHealthCheck, getHealthSummary } from './modules/health-check';
 import { registerQuickFixProvider } from './modules/quick-fix';
+import { initNotificationCenter, showNotificationCenter, getNotificationSummary, addNotification, getUnreadCount, clearNotificationHistory } from './modules/notification-center';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7332,6 +7333,7 @@ export function activate(context: vscode.ExtensionContext) {
   outputChannel = vscode.window.createOutputChannel('ErrPilot');
   context.subscriptions.push(outputChannel);
   context.subscriptions.push(initPerformanceMonitoring(outputChannel));
+  context.subscriptions.push(initNotificationCenter(outputChannel));
   context.subscriptions.push(syntaxDiagnostics);
   context.subscriptions.push(policyDiagnostics);
   context.subscriptions.push({
@@ -7503,6 +7505,19 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.quickHealth', async () => {
       const summary = getHealthSummary();
       void vscode.window.setStatusBarMessage(`ErrPilot: ${summary}`, 5000);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.notifications', async () => {
+      await showNotificationCenter();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.clearNotifications', () => {
+      clearNotificationHistory();
+      void vscode.window.showInformationMessage('Notification history cleared.');
     })
   );
 
