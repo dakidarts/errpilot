@@ -81,6 +81,7 @@ import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getP
 import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecording, getRecordingStatus } from './modules/session-recording';
 import { shareIncident, importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
 import { performRootCauseAnalysis, showAnalysisHistory, analyzeSelection as analyzeSelectionRCA } from './modules/root-cause-analysis';
+import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment } from './modules/skills-manager';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7741,6 +7742,26 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.analyzeSelectionRCA', async () => {
       await analyzeSelectionRCA();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.skillsBrowser', async () => {
+      await showSkillsBrowser();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.createSkill', async () => {
+      await createCustomSkill();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.skillsStatus', async () => {
+      const status = getSkillsStatus();
+      const message = `Skills: ${status.enabled ? 'ON' : 'OFF'} | Environment: ${status.environment} | Sources: ${status.sources} | Total: ${status.totalSkills} skills`;
+      void vscode.window.showInformationMessage(message);
     })
   );
 
