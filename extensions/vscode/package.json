@@ -116,6 +116,8 @@
     "onCommand:errpilot.startOnboarding",
     "onCommand:errpilot.resetOnboarding",
     "onCommand:errpilot.onboardingTopics",
+    "onCommand:errpilot.healthCheck",
+    "onCommand:errpilot.quickHealth",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1050,6 +1052,14 @@
       {
         "command": "errpilot.onboardingTopics",
         "title": "ErrPilot: Onboarding Topics"
+      },
+      {
+        "command": "errpilot.healthCheck",
+        "title": "ErrPilot: Health Check"
+      },
+      {
+        "command": "errpilot.quickHealth",
+        "title": "ErrPilot: Quick Health Status"
       },
       {
         "command": "errpilot.updateIncidentBadge",

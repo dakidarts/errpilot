@@ -67,6 +67,7 @@ import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetri
 import { getWorkspaceFolders, isMultiRootWorkspace, getActiveWorkspaceFolder, showWorkspaceFolderPicker, showWorkspaceOverview, getRunCwdForFolder } from './modules/workspace';
 import { showSettingsRecommendations, getRecommendationsSummary } from './modules/settings-recommendations';
 import { startOnboarding, resetOnboarding, showOnboardingQuickPick } from './modules/onboarding';
+import { runHealthCheck, showHealthCheck, getHealthSummary } from './modules/health-check';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7488,6 +7489,19 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.onboardingTopics', () => {
       showOnboardingQuickPick(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.healthCheck', async () => {
+      await showHealthCheck();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.quickHealth', async () => {
+      const summary = getHealthSummary();
+      void vscode.window.setStatusBarMessage(`ErrPilot: ${summary}`, 5000);
     })
   );
 
