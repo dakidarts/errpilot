@@ -110,6 +110,8 @@
     "onCommand:errpilot.changeLocale",
     "onCommand:errpilot.showMetrics",
     "onCommand:errpilot.clearMetrics",
+    "onCommand:errpilot.workspaceOverview",
+    "onCommand:errpilot.selectWorkspaceFolder",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1020,6 +1022,14 @@
       {
         "command": "errpilot.clearMetrics",
         "title": "ErrPilot: Clear Performance Metrics"
+      },
+      {
+        "command": "errpilot.workspaceOverview",
+        "title": "ErrPilot: Workspace Overview"
+      },
+      {
+        "command": "errpilot.selectWorkspaceFolder",
+        "title": "ErrPilot: Select Workspace Folder"
       },
       {
         "command": "errpilot.updateIncidentBadge",

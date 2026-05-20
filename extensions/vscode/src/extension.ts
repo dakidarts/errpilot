@@ -64,6 +64,7 @@ import { showWorkflowQuickPick } from './modules/command-quickpick';
 import { exportIncidentReports, IncidentReport } from './modules/export-reports';
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
 import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetricsPanel, clearMetrics, getMetricsSnapshot } from './modules/performance';
+import { getWorkspaceFolders, isMultiRootWorkspace, getActiveWorkspaceFolder, showWorkspaceFolderPicker, showWorkspaceOverview, getRunCwdForFolder } from './modules/workspace';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7446,6 +7447,21 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.clearMetrics', () => {
       clearMetrics();
       void vscode.window.showInformationMessage('Performance metrics cleared.');
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.workspaceOverview', async () => {
+      await showWorkspaceOverview();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.selectWorkspaceFolder', async () => {
+      const folder = await showWorkspaceFolderPicker();
+      if (folder) {
+        void vscode.window.showInformationMessage(`Selected workspace: ${folder.name}`);
+      }
     })
   );
 
