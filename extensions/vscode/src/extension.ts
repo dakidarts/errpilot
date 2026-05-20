@@ -71,6 +71,7 @@ import { runHealthCheck, showHealthCheck, getHealthSummary } from './modules/hea
 import { registerQuickFixProvider } from './modules/quick-fix';
 import { initNotificationCenter, showNotificationCenter, getNotificationSummary, addNotification, getUnreadCount, clearNotificationHistory } from './modules/notification-center';
 import { insertSnippet, showSnippetLibrary } from './modules/snippet-library';
+import { openPromptEditor, showPromptLibrary, applyPromptTemplate, listPromptTemplates } from './modules/prompt-editor';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7531,6 +7532,40 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.snippetLibrary', async () => {
       await showSnippetLibrary();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.promptLibrary', async () => {
+      await showPromptLibrary();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.createPrompt', async () => {
+      await openPromptEditor();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.applyPrompt', async () => {
+      const templates = listPromptTemplates();
+      if (templates.length === 0) {
+        void vscode.window.showInformationMessage('No prompt templates available. Create one first.');
+        return;
+      }
+      const items = templates.map((t) => ({
+        label: `$(comment) ${t.name}`,
+        description: t.category,
+        detail: t.description,
+        name: t.name,
+      }));
+      const selected = await vscode.window.showQuickPick(items, {
+        placeHolder: 'Select prompt template to apply',
+      });
+      if (selected) {
+        await applyPromptTemplate(selected.name);
+      }
     })
   );
 
