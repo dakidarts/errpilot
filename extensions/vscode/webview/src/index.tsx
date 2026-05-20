@@ -2362,6 +2362,21 @@ function EmptyState({ icon, title, desc, actions }: { icon: string; title: strin
   );
 }
 
+function CollapsibleSection({ title, section, isExpanded, onToggle, children, defaultExpanded = false, badge }: { title: string; section: string; isExpanded: boolean; onToggle: () => void; children: React.ReactNode; defaultExpanded?: boolean; badge?: string }) {
+  return (
+    <div className={`collapsible-section ${isExpanded ? 'expanded' : ''}`}>
+      <button className="collapsible-header" onClick={onToggle} aria-expanded={isExpanded} aria-controls={`collapsible-${section}`}>
+        <span className="collapsible-title">{title}</span>
+        {badge && <span className="collapsible-badge">{badge}</span>}
+        <span className={`codicon codicon-chevron-${isExpanded ? 'down' : 'right'} collapsible-icon`} />
+      </button>
+      <div id={`collapsible-${section}`} className="collapsible-content" hidden={!isExpanded}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 class ErrorBoundary extends React.Component<{ children: React.ReactNode; fallback?: React.ReactNode }, { hasError: boolean; error: Error | null }> {
   constructor(props: { children: React.ReactNode; fallback?: React.ReactNode }) {
     super(props);

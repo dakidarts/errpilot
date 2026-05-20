@@ -717,6 +717,67 @@ body {
   animation: cardPulse 0.6s ease-out;
 }
 
+/* Collapsible sections */
+.collapsible-section {
+  border: 1px solid var(--ep-border);
+  border-radius: var(--radius-lg);
+  margin-bottom: 8px;
+  background: var(--ep-surface-1);
+  overflow: hidden;
+}
+
+.collapsible-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  background: transparent;
+  border: none;
+  color: var(--vscode-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--transition-fast);
+}
+
+.collapsible-header:hover {
+  background: var(--ep-surface-2);
+}
+
+.collapsible-title {
+  flex: 1;
+}
+
+.collapsible-badge {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ep-accent);
+  background: var(--ep-accent-glow);
+  padding: 2px 6px;
+  border-radius: var(--radius-full);
+}
+
+.collapsible-icon {
+  font-size: 14px;
+  color: var(--ep-muted);
+  transition: transform var(--transition-fast);
+}
+
+.collapsible-content {
+  padding: 0 14px 14px;
+  border-top: 1px solid var(--ep-border);
+}
+
+.collapsible-content[hidden] {
+  display: none;
+}
+
+.collapsible-section.expanded .collapsible-icon {
+  transform: rotate(0deg);
+}
+
 @keyframes cardPulse {
   0% { box-shadow: 0 0 0 0 var(--ep-accent-glow); }
   70% { box-shadow: 0 0 0 8px transparent; }
