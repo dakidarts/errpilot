@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { analyzeErrorDetailed, analyzeFixDetailed } from '@errpilot/cli-node/engine';
 import { resolveProviderConfig, getConfig } from '@errpilot/cli-node/config';
-import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '@errpilot/cli-node/metrics';
+import { getProviderMetrics, getObservabilityMetrics } from '@errpilot/cli-node/metrics';
 import { getSummaryObservability, clearSummaryHistory } from '@errpilot/cli-node/summary';
 import { getConfidenceObservability, clearConfidenceHistory } from '@errpilot/cli-node/confidence-calibration';
 import { getTriageObservability, clearTriageHistory } from '@errpilot/cli-node/triage';
@@ -58,8 +58,8 @@ import {
 } from '@errpilot/cli-node/pilot';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
-import { ErrPilotPanel, ErrPilotSidebarProvider, ErrPilotSettingsProvider, WebviewProviderDeps } from './modules/webview-providers';
-import { createStatusBarItems, setStatusAll, resetStatus, updateTrustStatus, updateIncidentBadge, disposeStatusBar } from './modules/status-bar';
+import { ErrPilotPanel as ErrPilotPanelClass, ErrPilotSidebarProvider as ErrPilotSidebarProviderClass, ErrPilotSettingsProvider as ErrPilotSettingsProviderClass, WebviewProviderDeps } from './modules/webview-providers';
+import { createStatusBarItems, setStatusAll as setStatusAllFn, resetStatus, updateTrustStatus as updateTrustStatusFn, updateIncidentBadge, disposeStatusBar } from './modules/status-bar';
 import { showWorkflowQuickPick } from './modules/command-quickpick';
 import { exportIncidentReports, IncidentReport } from './modules/export-reports';
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
@@ -71,7 +71,7 @@ import { runHealthCheck, showHealthCheck, getHealthSummary } from './modules/hea
 import { registerQuickFixProvider } from './modules/quick-fix';
 import { initNotificationCenter, showNotificationCenter, getNotificationSummary, addNotification, getUnreadCount, clearNotificationHistory } from './modules/notification-center';
 import { insertSnippet, showSnippetLibrary } from './modules/snippet-library';
-import { openPromptEditor, showPromptLibrary, applyPromptTemplate, listPromptTemplates } from './modules/prompt-editor';
+import { openPromptEditor, showPromptLibrary, applyPromptTemplate as applyPromptFromModule, listPromptTemplates } from './modules/prompt-editor';
 import { checkForUpdates, showUpdateHistory, recordUpdate, configureUpdateSettings } from './modules/update-checker';
 import { showShortcutReference, searchShortcuts } from './modules/shortcut-reference';
 import { showWorkspaceTemplates, createCustomTemplate } from './modules/workspace-templates';
@@ -3549,7 +3549,7 @@ class ErrPilotPanel {
   private readonly context: vscode.ExtensionContext;
   private readonly disposables: vscode.Disposable[] = [];
 
-  static createOrShow(context: vscode.ExtensionContext): ErrPilotPanel {
+  static createOrShow(context: vscode.ExtensionContext, _deps?: WebviewProviderDeps): ErrPilotPanel {
     if (ErrPilotPanel.currentPanel) {
       ErrPilotPanel.currentPanel.panel.reveal(vscode.ViewColumn.One);
       return ErrPilotPanel.currentPanel;
@@ -5014,7 +5014,7 @@ async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; 
         maxDelayMS: 15000,
         backoffFactor: 2,
         onRetry: (attempt, error, delayMs) => {
-          outputChannel.appendLine(`[ErrPilot] Analysis retry ${attempt}/3 after ${Math.round(delayMs)}ms: ${error.message}`);
+          outputChannel?.appendLine(`[ErrPilot] Analysis retry ${attempt}/3 after ${Math.round(delayMs)}ms: ${error.message}`);
           vscode.window.setStatusBarMessage(`Retrying analysis (${attempt}/3)...`, 3000);
         },
       }
@@ -5059,7 +5059,7 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
         maxDelayMS: 15000,
         backoffFactor: 2,
         onRetry: (attempt, error, delayMs) => {
-          outputChannel.appendLine(`[ErrPilot] Fix retry ${attempt}/3 after ${Math.round(delayMs)}ms: ${error.message}`);
+          outputChannel?.appendLine(`[ErrPilot] Fix retry ${attempt}/3 after ${Math.round(delayMs)}ms: ${error.message}`);
           vscode.window.setStatusBarMessage(`Retrying fix generation (${attempt}/3)...`, 3000);
         },
       }
@@ -7085,7 +7085,7 @@ function saveRollbackHistory() {
     }));
     void extensionContext?.globalState.update(ROLLBACK_HISTORY_KEY, serializable);
   } catch {
-    outputChannel.appendLine('[ErrPilot] Failed to save rollback history.');
+    outputChannel?.appendLine('[ErrPilot] Failed to save rollback history.');
   }
 }
 
@@ -8224,7 +8224,7 @@ export function activate(context: vscode.ExtensionContext) {
         activeOperationToken.cancel();
         activeOperationToken.dispose();
         activeOperationToken = null;
-        outputChannel.appendLine('[ErrPilot] Operation cancelled by user.');
+        outputChannel?.appendLine('[ErrPilot] Operation cancelled by user.');
         vscode.window.setStatusBarMessage('Operation cancelled', 3000);
       }
     })
