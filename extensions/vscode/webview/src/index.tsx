@@ -226,7 +226,19 @@ function App() {
   const [runtimeQuery, setRuntimeQuery] = useState('');
   const [runtimeGrouping, setRuntimeGrouping] = useState<'all' | 'semantic' | 'signature'>('all');
   const [runtimeSelectedCluster, setRuntimeSelectedCluster] = useState<string>('');
+  const [theme, setTheme] = useState<'auto' | 'dark' | 'light'>('auto');
   const navItems = useMemo(() => getMenuItems(viewMode), [viewMode]);
+  const version = '0.1.0';
+
+  useEffect(() => {
+    if (theme === 'dark') {
+      document.documentElement.style.colorScheme = 'dark';
+    } else if (theme === 'light') {
+      document.documentElement.style.colorScheme = 'light';
+    } else {
+      document.documentElement.style.colorScheme = '';
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (!navItems.some((item) => item.key === activeSection)) {
@@ -567,16 +579,37 @@ const updateSetting = (key: string, value: any) => {
           <div className="title-row">
             {brandIcon && <img className="brand-icon" src={brandIcon} alt="ErrPilot" />}
             <div className="title">ErrPilot</div>
+            <span className="version-badge">v{version}</span>
           </div>
           <div className="subtitle">Enterprise debugging, right inside VS Code</div>
         </div>
-        <div className={`status status-${statusView.tone}`} title={statusView.detail || statusView.text}>
-          <span className={`status-dot dot-${statusView.tone} pulse`} />
-          <span>{statusView.text}</span>
+        <div className="header-controls">
+          <div className="theme-toggle" role="radiogroup" aria-label="Theme selection">
+            {(['auto', 'dark', 'light'] as const).map((t) => (
+              <button
+                key={t}
+                className={`theme-btn ${theme === t ? 'active' : ''}`}
+                onClick={() => setTheme(t)}
+                role="radio"
+                aria-checked={theme === t}
+                aria-label={`${t} theme`}
+                title={`${t.charAt(0).toUpperCase() + t.slice(1)} theme`}
+              >
+                {t === 'auto' ? '◐' : t === 'dark' ? '◑' : '◐'}
+              </button>
+            ))}
+          </div>
+          <div className={`status status-${statusView.tone}`} title={statusView.detail || statusView.text}>
+            <span className={`status-dot dot-${statusView.tone} pulse`} />
+            <span>{statusView.text}</span>
+          </div>
         </div>
       </header>
       <div aria-live="polite" aria-atomic="true" className="sr-only" role="status">
         {state.status}
+        {busyStatus && 'Analysis in progress. Please wait.'}
+        {state.progress.visible && `Progress: ${state.progress.label}${state.progress.percent ? `, ${Math.round(state.progress.percent)} percent complete` : ''}`}
+        {state.toasts.length > 0 && state.toasts[state.toasts.length - 1].message}
       </div>
       {state.progress.visible && (
         <div className="progress-bar" role="progressbar" aria-valuenow={state.progress.percent} aria-label={state.progress.label}>
@@ -1482,7 +1515,15 @@ const updateSetting = (key: string, value: any) => {
           ) : state.result ? (
             <pre className="mono" ref={resultRef} tabIndex={-1}>{state.result}</pre>
           ) : (
-            <EmptyState icon="$(output)" title="No result yet" desc="Run an analysis or fix to see results here." />
+            <EmptyState
+              icon="$(output)"
+              title="No result yet"
+              desc="Run an analysis or fix to see results here."
+              actions={[
+                { label: 'Analyze File', onClick: () => vscode.postMessage({ type: 'action:analyzeFile' }), primary: true },
+                { label: 'Fix File', onClick: () => vscode.postMessage({ type: 'action:fixFile' }) },
+              ]}
+            />
           )}
         </div>
         <div className="card" data-section="overview">
@@ -1571,7 +1612,15 @@ const updateSetting = (key: string, value: any) => {
               }).join('\n\n')}
             </pre>
           ) : (
-            <EmptyState icon="$(broadcast)" title="No pilot events yet" desc="Start Pilot to stream runtime events here." />
+            <EmptyState
+              icon="$(broadcast)"
+              title="No pilot events yet"
+              desc="Start Pilot to stream runtime events here."
+              actions={[
+                { label: 'Start Pilot', onClick: () => vscode.postMessage({ type: 'action:pilotStart' }), primary: true },
+                { label: 'Live Feed', onClick: () => vscode.postMessage({ type: 'action:pilotTailLive' }) },
+              ]}
+            />
           )}
           {state.pilotWorkspace && (
             <div className="provider-output-meta">Workspace: {state.pilotWorkspace}</div>
@@ -1584,7 +1633,15 @@ const updateSetting = (key: string, value: any) => {
               {state.pilotClusters.slice(0, 8).map((cluster, idx) => `${idx + 1}. [${cluster.severity || 'warning'}] ${cluster.message || 'Unknown'} (${cluster.count || 0})\nmode=${cluster.groupingMode || 'signature'}\n${cluster.rootCause || ''}`).join('\n\n')}
             </pre>
           ) : (
-            <EmptyState icon="$(folder-opened)" title="No incident clusters" desc="Runtime incidents are grouped by signature or semantic similarity." />
+            <EmptyState
+              icon="$(folder-opened)"
+              title="No incident clusters"
+              desc="Runtime incidents are grouped by signature or semantic similarity."
+              actions={[
+                { label: 'Runtime Intel', onClick: () => vscode.postMessage({ type: 'action:runtimeIntel' }), primary: true },
+                { label: 'Pilot Tail', onClick: () => vscode.postMessage({ type: 'action:pilotTail' }) },
+              ]}
+            />
           )}
         </div>
         <div className="card" data-section="overview">
@@ -1679,7 +1736,15 @@ const updateSetting = (key: string, value: any) => {
               </div>
             </>
           ) : (
-            <EmptyState icon="$(diff)" title="No diff yet" desc="Run a fix to generate a code diff." />
+            <EmptyState
+              icon="$(diff)"
+              title="No diff yet"
+              desc="Run a fix to generate a code diff."
+              actions={[
+                { label: 'Fix File', onClick: () => vscode.postMessage({ type: 'action:fixFile' }), primary: true },
+                { label: 'Fix Project', onClick: () => vscode.postMessage({ type: 'action:fixProject' }) },
+              ]}
+            />
           )}
         </div>
         <div className="card" data-section="fix">
@@ -1819,7 +1884,15 @@ const updateSetting = (key: string, value: any) => {
               </div>
             </div>
           ) : (
-            <EmptyState icon="$(folder)" title="No fix files" desc="Run a fix to review and apply file changes here." />
+            <EmptyState
+              icon="$(folder)"
+              title="No fix files"
+              desc="Run a fix to review and apply file changes here."
+              actions={[
+                { label: 'Analyze File', onClick: () => vscode.postMessage({ type: 'action:analyzeFile' }), primary: true },
+                { label: 'Fix File', onClick: () => vscode.postMessage({ type: 'action:fixFile' }) },
+              ]}
+            />
           )}
             </>
           )}
@@ -2242,7 +2315,7 @@ function filterPrompts(
   });
 }
 
-function EmptyState({ icon, title, desc }: { icon: string; title: string; desc?: string }) {
+function EmptyState({ icon, title, desc, actions }: { icon: string; title: string; desc?: string; actions?: Array<{ label: string; onClick: () => void; primary?: boolean }> }) {
   const isCodicon = icon.startsWith('$(') && icon.endsWith(')');
   const iconClass = isCodicon ? `codicon ${icon.slice(2, -1)}` : '';
   return (
@@ -2252,6 +2325,15 @@ function EmptyState({ icon, title, desc }: { icon: string; title: string; desc?:
       </div>
       <div className="empty-state-title">{title}</div>
       {desc && <div className="empty-state-desc">{desc}</div>}
+      {actions && actions.length > 0 && (
+        <div className="empty-state-actions">
+          {actions.map((action, idx) => (
+            <button key={idx} className={action.primary ? '' : 'secondary'} onClick={action.onClick}>
+              {action.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
