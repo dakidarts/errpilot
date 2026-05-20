@@ -59,7 +59,7 @@ import {
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
 import { ErrPilotPanel as ErrPilotPanelClass, ErrPilotSidebarProvider as ErrPilotSidebarProviderClass, ErrPilotSettingsProvider as ErrPilotSettingsProviderClass, WebviewProviderDeps } from './modules/webview-providers';
-import { createStatusBarItems, setStatusAll as setStatusAllFn, resetStatus, updateTrustStatus as updateTrustStatusFn, updateIncidentBadge, disposeStatusBar } from './modules/status-bar';
+import { createStatusBarItems, setStatusAll as setStatusAllFn, resetStatus, updateTrustStatus as updateTrustStatusFn, updateIncidentBadge, disposeStatusBar, updateSkillsStatus } from './modules/status-bar';
 import { showWorkflowQuickPick } from './modules/command-quickpick';
 import { exportIncidentReports, IncidentReport } from './modules/export-reports';
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
@@ -7379,10 +7379,13 @@ export function activate(context: vscode.ExtensionContext) {
   loadRollbackHistory();
   recordUpdate(context, context.extension.packageJSON.version);
 
-  const statusBars = createStatusBarItems(context, { openSettings: 'errpilot.openSettings', openPanel: 'errpilot.openPanel' });
+  const statusBars = createStatusBarItems(context, { openSettings: 'errpilot.openSettings', openPanel: 'errpilot.openPanel', skillsBrowser: 'errpilot.skillsBrowser' });
   statusItem = statusBars.statusItem;
   trustStatusItem = statusBars.trustStatusItem;
   updateTrustStatus(vscode.workspace.isTrusted);
+
+  const skillsStatus = getSkillsStatus();
+  updateSkillsStatus(skillsStatus.enabled, skillsStatus.environment, skillsStatus.totalSkills);
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openPanel', () => {

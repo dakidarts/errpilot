@@ -5,8 +5,9 @@ const STATUS_BAR_BRAND = '$(shield) ErrPilot';
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
 let incidentStatusItem: vscode.StatusBarItem | undefined;
+let skillsStatusItem: vscode.StatusBarItem | undefined;
 
-export function createStatusBarItems(context: vscode.ExtensionContext, commands: { openSettings: string; openPanel: string }) {
+export function createStatusBarItems(context: vscode.ExtensionContext, commands: { openSettings: string; openPanel: string; skillsBrowser?: string }) {
   statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusItem.text = STATUS_BAR_BRAND;
   statusItem.command = commands.openSettings;
@@ -20,7 +21,13 @@ export function createStatusBarItems(context: vscode.ExtensionContext, commands:
   incidentStatusItem.command = commands.openPanel;
   context.subscriptions.push(incidentStatusItem);
 
-  return { statusItem, trustStatusItem, incidentStatusItem };
+  skillsStatusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 97);
+  if (commands.skillsBrowser) {
+    skillsStatusItem.command = commands.skillsBrowser;
+  }
+  context.subscriptions.push(skillsStatusItem);
+
+  return { statusItem, trustStatusItem, incidentStatusItem, skillsStatusItem };
 }
 
 export function setStatusAll(text: string) {
@@ -73,4 +80,20 @@ export function disposeStatusBar() {
     incidentStatusItem.dispose();
     incidentStatusItem = undefined;
   }
+  if (skillsStatusItem) {
+    skillsStatusItem.dispose();
+    skillsStatusItem = undefined;
+  }
+}
+
+export function updateSkillsStatus(enabled: boolean, environment: string, skillCount: number) {
+  if (!skillsStatusItem) return;
+  if (!enabled) {
+    skillsStatusItem.hide();
+    return;
+  }
+  const icon = environment === 'prod' ? '$(warning)' : '$(check)';
+  skillsStatusItem.text = `${icon} Skills (${skillCount})`;
+  skillsStatusItem.tooltip = `Skills: ${environment} environment • ${skillCount} available`;
+  skillsStatusItem.show();
 }
