@@ -68,6 +68,7 @@ import { getWorkspaceFolders, isMultiRootWorkspace, getActiveWorkspaceFolder, sh
 import { showSettingsRecommendations, getRecommendationsSummary } from './modules/settings-recommendations';
 import { startOnboarding, resetOnboarding, showOnboardingQuickPick } from './modules/onboarding';
 import { runHealthCheck, showHealthCheck, getHealthSummary } from './modules/health-check';
+import { registerQuickFixProvider } from './modules/quick-fix';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7976,6 +7977,8 @@ export function activate(context: vscode.ExtensionContext) {
       providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
     })
   );
+
+  registerQuickFixProvider(context);
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.cancelOperation', () => {
