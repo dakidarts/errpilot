@@ -208,6 +208,14 @@ body {
   border-radius: var(--radius-full);
   padding: 2px 8px;
   letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.version-badge:hover {
+  color: var(--ep-accent);
+  border-color: var(--ep-accent);
+  background: var(--ep-accent-glow);
 }
 
 .theme-toggle {
@@ -476,6 +484,114 @@ body {
 .offline-banner .muted {
   color: var(--ep-muted);
   font-size: 11px;
+}
+
+/* Modal */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fade-in 0.2s ease-out;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.modal-content {
+  background: var(--ep-surface-1);
+  border: 1px solid var(--ep-border);
+  border-radius: var(--radius-xl);
+  max-width: 500px;
+  width: 90%;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-xl);
+  animation: slide-up 0.2s ease-out;
+}
+
+@keyframes slide-up {
+  from { transform: translateY(20px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--ep-border);
+}
+
+.modal-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.modal-close {
+  background: transparent;
+  border: none;
+  color: var(--ep-muted);
+  font-size: 20px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  transition: all var(--transition-fast);
+}
+
+.modal-close:hover {
+  color: var(--vscode-foreground);
+  background: var(--ep-surface-2);
+}
+
+.modal-body {
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.changelog-entry {
+  margin-bottom: 16px;
+}
+
+.changelog-version {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ep-accent);
+  margin-bottom: 8px;
+}
+
+.changelog-date {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ep-muted);
+}
+
+.changelog-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.changelog-list li {
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--ep-border);
+}
+
+.changelog-list li:last-child {
+  border-bottom: none;
+}
+
+.changelog-list li strong {
+  color: var(--vscode-foreground);
 }
 
 /* Setting field */

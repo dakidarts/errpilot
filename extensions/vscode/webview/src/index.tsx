@@ -229,6 +229,7 @@ function App() {
   const [runtimeGrouping, setRuntimeGrouping] = useState<'all' | 'semantic' | 'signature'>('all');
   const [runtimeSelectedCluster, setRuntimeSelectedCluster] = useState<string>('');
   const [theme, setTheme] = useState<'auto' | 'dark' | 'light'>('auto');
+  const [showChangelog, setShowChangelog] = useState(false);
   const navItems = useMemo(() => getMenuItems(viewMode), [viewMode]);
   const version = '0.1.0';
 
@@ -588,7 +589,9 @@ const updateSetting = (key: string, value: any) => {
           <div className="title-row">
             {brandIcon && <img className="brand-icon" src={brandIcon} alt="ErrPilot" />}
             <div className="title">ErrPilot</div>
-            <span className="version-badge">v{version}</span>
+            <button className="version-badge" onClick={() => setShowChangelog(true)} title="View changelog" aria-label="View changelog">
+              v{version}
+            </button>
           </div>
           <div className="subtitle">Enterprise debugging, right inside VS Code</div>
         </div>
@@ -1925,6 +1928,36 @@ const updateSetting = (key: string, value: any) => {
       )}
         </main>
       </div>
+
+      {showChangelog && (
+        <div className="modal-overlay" onClick={() => setShowChangelog(false)} role="dialog" aria-modal="true" aria-label="Changelog">
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Changelog</h3>
+              <button className="modal-close" onClick={() => setShowChangelog(false)} aria-label="Close changelog">×</button>
+            </div>
+            <div className="modal-body">
+              <div className="changelog-entry">
+                <div className="changelog-version">v0.1.0 <span className="changelog-date">2026-05-20</span></div>
+                <ul className="changelog-list">
+                  <li><strong>Empty State CTAs:</strong> Added actionable buttons to empty states</li>
+                  <li><strong>Theme Toggle:</strong> Added auto/dark/light theme toggle</li>
+                  <li><strong>Retry Logic:</strong> Exponential backoff retry for AI provider requests</li>
+                  <li><strong>Offline Mode:</strong> Detection after 5 consecutive failures</li>
+                  <li><strong>Timeout Handling:</strong> 2-minute timeout with user cancellation</li>
+                  <li><strong>Incident Badge:</strong> Status bar item for pending incidents</li>
+                  <li><strong>Settings UI:</strong> Proper grouping with markdown descriptions</li>
+                  <li><strong>Rollback System:</strong> Persistent rollback history for applied patches</li>
+                  <li><strong>Diff Preview:</strong> Multi-file inline diff preview support</li>
+                  <li><strong>Quick Workflow:</strong> Categorized command palette interface</li>
+                  <li><strong>Export Reports:</strong> Markdown and CSV incident export</li>
+                  <li><strong>WCAG 2.2 AA:</strong> Compliant color tokens and screen reader support</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
