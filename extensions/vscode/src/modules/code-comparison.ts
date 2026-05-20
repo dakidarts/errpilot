@@ -238,7 +238,7 @@ export async function showComparisonLibrary(): Promise<void> {
     return;
   }
 
-  const items = comparisons.map((c) => ({
+  const items: Array<{ label: string; description: string; detail: string; comparison: CodeComparison | null }> = comparisons.map((c) => ({
     label: `$(diff) ${c.title}`,
     description: new Date(c.createdAt).toLocaleDateString(),
     detail: `${c.originalLanguage} • ${c.metadata.file || 'unknown'}`,

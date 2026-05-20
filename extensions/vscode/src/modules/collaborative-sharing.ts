@@ -252,7 +252,7 @@ export async function showSharedIncidents(): Promise<void> {
 
   const statuses = Array.from(new Set(incidents.map((i) => i.status))).sort();
 
-  const statusItems = statuses.map((status) => ({
+  const statusItems: Array<{ label: string; description: string; status: string }> = statuses.map((status) => ({
     label: `$(folder) ${status}`,
     description: `${incidents.filter((i) => i.status === status).length} incidents`,
     status,

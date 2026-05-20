@@ -39,7 +39,7 @@ export interface WebviewProviderDeps {
   liveTerminalText: string;
   lastDiff: { text: string; baseDir?: string } | null;
   recentRunDetails: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt: number; line?: number }>;
-  enrichSignatureCache: (details: typeof recentRunDetails) => Array<Record<string, unknown>>;
+  enrichSignatureCache: (details: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt: number; line?: number }>) => Array<Record<string, unknown>>;
   pendingApplyDiff: { diff: string; files?: string[]; hunkPatch?: string } | null;
 }
 

@@ -10,7 +10,7 @@ export interface WorkspaceFolderInfo {
 }
 
 export function getWorkspaceFolders(): vscode.WorkspaceFolder[] {
-  return vscode.workspace.workspaceFolders || [];
+  return [...(vscode.workspace.workspaceFolders || [])];
 }
 
 export function isMultiRootWorkspace(): boolean {

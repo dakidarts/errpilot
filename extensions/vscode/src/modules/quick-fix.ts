@@ -158,7 +158,7 @@ export class ErrPilotQuickFixProvider implements vscode.CodeActionProvider {
         command: 'errpilot.analyzeSelection',
         title: 'Analyze with ErrPilot',
       };
-      analyzeAction.diagnostics = context.diagnostics;
+      analyzeAction.diagnostics = [...context.diagnostics];
       actions.push(analyzeAction);
     }
 

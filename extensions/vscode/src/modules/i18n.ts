@@ -621,10 +621,10 @@ export function getLocale(): Locale {
 
 export function t(key: string, params?: Record<string, string | number>): string {
   const bundle = translations[currentLocale] || translations.en;
-  let value = bundle[key];
+  let value: string | undefined = bundle[key] as string | undefined;
 
   if (!value) {
-    value = translations.en[key];
+    value = translations.en[key] as string | undefined;
   }
 
   if (!value) {

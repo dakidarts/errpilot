@@ -164,7 +164,7 @@ export async function showTelemetryDashboard(context: vscode.ExtensionContext): 
 
   const categories = ['usage', 'performance', 'errors', 'ai'] as const;
 
-  const categoryItems = categories.map((cat) => {
+  const categoryItems: Array<{ label: string; description: string; category: string }> = categories.map((cat) => {
     const catMetrics = metrics.filter((m) => m.category === cat);
     return {
       label: `$(graph) ${cat.charAt(0).toUpperCase() + cat.slice(1)}`,

@@ -22,7 +22,7 @@ export async function withRetry<T>(
   options: RetryOptions = {}
 ): Promise<T> {
   const maxAttempts = options.maxAttempts ?? 3;
-  const baseDelayMS = options.baseDelayMS ?? 1000;
+  const baseDelayMS = options.baseDelayMs ?? 1000;
   const maxDelayMS = options.maxDelayMS ?? 30000;
   const backoffFactor = options.backoffFactor ?? 2;
   const retryableErrors = options.retryableErrors ?? DEFAULT_RETRYABLE_ERRORS;

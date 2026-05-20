@@ -218,7 +218,7 @@ export async function showSessionRecordings(): Promise<void> {
 
   const sorted = recordings.sort((a, b) => b.startTime - a.startTime);
 
-  const items = sorted.map((r) => ({
+  const items: Array<{ label: string; description: string; detail: string; recording: SessionRecording | null; action?: string }> = sorted.map((r) => ({
     label: `$(record) ${r.name}`,
     description: formatDuration(r.duration),
     detail: `${r.eventCount} events • ${new Date(r.startTime).toLocaleDateString()}`,
@@ -260,6 +260,8 @@ export async function showSessionRecordings(): Promise<void> {
   }
 
   const recording = selected.recording;
+  if (!recording) return;
+
   const actions = ['Playback', 'Delete', 'Export'];
 
   const action = await vscode.window.showQuickPick(actions, {

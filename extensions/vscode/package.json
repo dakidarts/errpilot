@@ -1332,6 +1332,8 @@
   },
   "devDependencies": {
     "@errpilot/cli-node": "*",
+    "@types/diff": "^5.2.0",
+    "@types/jest": "^29.5.0",
     "@types/node": "^20.11.30",
     "@types/vscode": "^1.90.0",
     "diff": "^5.2.0",

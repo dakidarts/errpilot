@@ -78,7 +78,7 @@ describe('withRetry', () => {
 
     const options: RetryOptions = {
       maxAttempts: 5,
-      baseDelayMS: 500,
+      baseDelayMs: 500,
       maxDelayMS: 5000,
       backoffFactor: 3,
       retryableErrors: ['timeout'],

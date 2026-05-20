@@ -468,6 +468,7 @@ async function refreshProviderUiState(force = false) {
         provider: '',
         detail: error?.message || 'Provider configuration is invalid.',
         checkedAt: Date.now(),
+        consecutiveFailures: providerUiState.consecutiveFailures,
       });
       return;
     }
@@ -479,6 +480,7 @@ async function refreshProviderUiState(force = false) {
         provider: cfg.provider,
         detail: `Verifying ${providerLabel} endpoint and model handshake...`,
         checkedAt: Date.now(),
+        consecutiveFailures: providerUiState.consecutiveFailures,
       });
     }
 
@@ -490,6 +492,7 @@ async function refreshProviderUiState(force = false) {
           provider: cfg.provider,
           detail: `${providerLabel} API key is missing.`,
           checkedAt: Date.now(),
+          consecutiveFailures: providerUiState.consecutiveFailures,
         });
         return;
       }
@@ -502,6 +505,7 @@ async function refreshProviderUiState(force = false) {
             provider: cfg.provider,
             detail: `Ollama endpoint not reachable at ${cfg.host || 'configured host'}.`,
             checkedAt: Date.now(),
+            consecutiveFailures: providerUiState.consecutiveFailures,
           });
           return;
         }
@@ -515,6 +519,7 @@ async function refreshProviderUiState(force = false) {
             provider: cfg.provider,
             detail: `LM Studio endpoint not reachable at ${cfg.host || 'configured host'}.`,
             checkedAt: Date.now(),
+            consecutiveFailures: providerUiState.consecutiveFailures,
           });
           return;
         }
@@ -524,7 +529,7 @@ async function refreshProviderUiState(force = false) {
           () => queryProvider(cfg, { system: 'You are a provider health checker.', user: 'Reply with: OK' }),
           {
             maxAttempts: 2,
-            baseDelayMS: 1000,
+            baseDelayMs: 1000,
             maxDelayMS: 5000,
             backoffFactor: 2,
           }
@@ -543,6 +548,7 @@ async function refreshProviderUiState(force = false) {
           ? `${providerLabel} failed over to ${runtimeLabel} and responded successfully.`
           : `${runtimeLabel} endpoint and model responded successfully.`,
         checkedAt: Date.now(),
+        consecutiveFailures: providerUiState.consecutiveFailures,
       });
     } catch (error: any) {
       setProviderUiState({
@@ -551,6 +557,7 @@ async function refreshProviderUiState(force = false) {
         provider: cfg.provider,
         detail: error?.message || `${providerLabel} is not reachable right now.`,
         checkedAt: Date.now(),
+        consecutiveFailures: providerUiState.consecutiveFailures,
       });
     }
   })().finally(() => {
@@ -1570,7 +1577,7 @@ async function withRetry<T>(
   options: RetryOptions = {}
 ): Promise<T> {
   const maxAttempts = options.maxAttempts ?? 3;
-  const baseDelayMS = options.baseDelayMS ?? 1000;
+  const baseDelayMS = options.baseDelayMs ?? 1000;
   const maxDelayMS = options.maxDelayMS ?? 30000;
   const backoffFactor = options.backoffFactor ?? 2;
   const retryableErrors = options.retryableErrors ?? ['ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'NETWORK_ERROR', 'timeout', 'rate_limit'];
@@ -5003,7 +5010,7 @@ async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; 
       () => analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false }),
       {
         maxAttempts: 3,
-        baseDelayMS: 1500,
+        baseDelayMs: 1500,
         maxDelayMS: 15000,
         backoffFactor: 2,
         onRetry: (attempt, error, delayMs) => {
@@ -5022,6 +5029,7 @@ async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; 
         ? `${getProviderLabel(requestedProvider.provider)} failed over to ${getProviderLabel(runtimeProvider)} for analysis.`
         : `${getProviderLabel(runtimeProvider)} responded to analysis request.`,
       checkedAt: Date.now(),
+      consecutiveFailures: providerUiState.consecutiveFailures,
     });
     const sig = extractSignature(result.raw);
     return { raw: result.raw || '', meta: result.meta || {}, signature: sig.signature, location: sig.location };
@@ -5047,7 +5055,7 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
       () => analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false }),
       {
         maxAttempts: 3,
-        baseDelayMS: 1500,
+        baseDelayMs: 1500,
         maxDelayMS: 15000,
         backoffFactor: 2,
         onRetry: (attempt, error, delayMs) => {
@@ -5066,6 +5074,7 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
         ? `${getProviderLabel(requestedProvider.provider)} failed over to ${getProviderLabel(runtimeProvider)} for fix mode.`
         : `${getProviderLabel(runtimeProvider)} responded to fix request.`,
       checkedAt: Date.now(),
+      consecutiveFailures: providerUiState.consecutiveFailures,
     });
     const diff = extractDiff(result.raw || '');
     const diffBody = diff
@@ -7287,7 +7296,7 @@ async function showMultiDiffPreview(diff: string, baseDir?: string) {
       content: patched,
       language: originalDoc.languageId,
     });
-    const title = `ErrPilot: ${block.filePath} (${block.additions}+ ${block.deletions}-)`;
+    const title = `ErrPilot: ${block.filePath} (${block.added}+ ${block.removed}-)`;
     await vscode.commands.executeCommand('vscode.diff', originalDoc.uri, patchedDoc.uri, title);
   }
 
@@ -8299,7 +8308,7 @@ export function activate(context: vscode.ExtensionContext) {
         return;
       }
       const selection = range ?? editor.selection;
-      const text = selection && !selection.isEmpty ? editor.document.getText(selection) : editor.document.lineAt(selection.active.line).text;
+      const text = selection && !selection.isEmpty ? editor.document.getText(selection) : editor.document.lineAt(selection.start.line).text;
       const filePath = editor.document.uri.fsPath;
       activeOperationToken = new vscode.CancellationTokenSource();
       const token = activeOperationToken.token;
@@ -8522,7 +8531,7 @@ export function activate(context: vscode.ExtensionContext) {
         return;
       }
       const selection = range ?? editor.selection;
-      const text = selection && !selection.isEmpty ? editor.document.getText(selection) : editor.document.lineAt(selection.active.line).text;
+      const text = selection && !selection.isEmpty ? editor.document.getText(selection) : editor.document.lineAt(selection.start.line).text;
       const filePath = editor.document.uri.fsPath;
       setStatusAll(panel, 'Generating fix...');
       const start = Date.now();

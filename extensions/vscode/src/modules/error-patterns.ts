@@ -385,7 +385,7 @@ export async function showErrorPatternLibrary(): Promise<void> {
   const patterns = listPatterns();
   const categories = Array.from(new Set(patterns.map((p) => p.category))).sort();
 
-  const categoryItems = categories.map((cat) => ({
+  const categoryItems: Array<{ label: string; description: string; category: string }> = categories.map((cat) => ({
     label: `$(folder) ${cat}`,
     description: `${patterns.filter((p) => p.category === cat).length} patterns`,
     category: cat,

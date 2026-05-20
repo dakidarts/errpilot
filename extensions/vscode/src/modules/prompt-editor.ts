@@ -258,7 +258,7 @@ export async function showPromptLibrary() {
     return;
   }
 
-  const items = templates.map((t) => ({
+  const items: Array<{ label: string; description: string; detail: string; template: PromptTemplate | null }> = templates.map((t) => ({
     label: `$(comment) ${t.name}`,
     description: t.category,
     detail: t.description,

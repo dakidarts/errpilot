@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { https } from 'https';
+import * as https from 'https';
 
 const EXTENSION_ID = 'errpilot.vscode';
 const MARKETPLACE_API = 'https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery';
@@ -60,9 +60,9 @@ async function fetchMarketplaceVersion(extensionId: string): Promise<string | nu
       },
     };
 
-    const req = https.request(url.toString(), options, (res) => {
+    const req = https.request(url.toString(), options, (res: import('http').IncomingMessage) => {
       let data = '';
-      res.on('data', (chunk) => (data += chunk));
+      res.on('data', (chunk: Buffer) => (data += chunk));
       res.on('end', () => {
         try {
           const response: ExtensionQueryResponse = JSON.parse(data);

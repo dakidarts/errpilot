@@ -506,7 +506,7 @@ export async function showWorkspaceTemplates(): Promise<void> {
 
   const categories = Array.from(new Set(templates.map((t) => t.category))).sort();
 
-  const categoryItems = categories.map((cat) => ({
+  const categoryItems: Array<{ label: string; description: string; category: string }> = categories.map((cat) => ({
     label: `$(folder) ${cat}`,
     description: `${templates.filter((t) => t.category === cat).length} templates`,
     category: cat,
