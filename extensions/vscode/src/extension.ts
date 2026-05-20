@@ -73,6 +73,7 @@ import { initNotificationCenter, showNotificationCenter, getNotificationSummary,
 import { insertSnippet, showSnippetLibrary } from './modules/snippet-library';
 import { openPromptEditor, showPromptLibrary, applyPromptTemplate, listPromptTemplates } from './modules/prompt-editor';
 import { checkForUpdates, showUpdateHistory, recordUpdate, configureUpdateSettings } from './modules/update-checker';
+import { showShortcutReference, searchShortcuts } from './modules/shortcut-reference';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7586,6 +7587,18 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.updateSettings', async () => {
       await configureUpdateSettings();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.shortcuts', async () => {
+      await showShortcutReference();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.searchShortcuts', async () => {
+      await searchShortcuts();
     })
   );
 

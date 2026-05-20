@@ -128,6 +128,8 @@
     "onCommand:errpilot.checkForUpdates",
     "onCommand:errpilot.updateHistory",
     "onCommand:errpilot.updateSettings",
+    "onCommand:errpilot.shortcuts",
+    "onCommand:errpilot.searchShortcuts",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1110,6 +1112,14 @@
       {
         "command": "errpilot.updateSettings",
         "title": "ErrPilot: Update Settings"
+      },
+      {
+        "command": "errpilot.shortcuts",
+        "title": "ErrPilot: Keyboard Shortcuts"
+      },
+      {
+        "command": "errpilot.searchShortcuts",
+        "title": "ErrPilot: Search Shortcuts"
       },
       {
         "command": "errpilot.updateIncidentBadge",
