@@ -979,3 +979,85 @@ export async function scoreSelection(): Promise<void> {
 
   await vscode.window.showTextDocument(doc, { preview: true });
 }
+
+const LANGUAGE_SKILL_MAP: Record<string, string[]> = {
+  typescript: ['Dev Static Quality Gates', 'Dev Reproduction Loop'],
+  javascript: ['Dev Static Quality Gates', 'Dev Reproduction Loop'],
+  python: ['Dev Static Quality Gates', 'Dev Reproduction Loop', 'Dev Dependency Discipline'],
+  java: ['Dev Static Quality Gates', 'Dev Reproduction Loop'],
+  go: ['Dev Static Quality Gates', 'Dev Reproduction Loop'],
+  rust: ['Dev Static Quality Gates', 'Dev Reproduction Loop'],
+  ruby: ['Dev Static Quality Gates', 'Dev Reproduction Loop'],
+  php: ['Dev Static Quality Gates', 'Dev Reproduction Loop'],
+  dockerfile: ['Prod Safe Rollout and Rollback'],
+  yaml: ['Prod Observability Standards'],
+  json: ['Dev Dependency Discipline'],
+};
+
+export async function recommendSkillsForFile(): Promise<void> {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor) {
+    void vscode.window.showWarningMessage('No active editor.');
+    return;
+  }
+
+  const languageId = editor.document.languageId;
+  const recommendedNames = LANGUAGE_SKILL_MAP[languageId] || [];
+
+  if (recommendedNames.length === 0) {
+    void vscode.window.showInformationMessage(`No specific skill recommendations for ${languageId} files.`);
+    return;
+  }
+
+  const workspaceRoot = getWorkspaceRoot() || process.cwd();
+  const sources = detectSkillSources(workspaceRoot);
+  const allSkills: SkillRecord[] = [];
+
+  for (const source of sources) {
+    if (!source.exists) continue;
+    const records = readSourceRecords(source);
+    for (const record of records) {
+      const builtin = BUILTIN_SKILLS.find((s) => s.name === record.name);
+      allSkills.push({
+        id: `${source.id}:${record.name}`,
+        name: record.name,
+        sourceId: source.id,
+        sourceType: source.kind === 'builtin' ? 'builtin' : 'external',
+        sourcePlatform: source.platform,
+        sourcePath: source.path,
+        environment: builtin?.environment || 'auto',
+        modes: builtin?.modes || [],
+        keywords: builtin?.keywords || [],
+        summary: record.summary,
+        content: builtin?.content || record.summary,
+        enabled: true,
+        score: 0,
+      });
+    }
+  }
+
+  const recommended = allSkills.filter((s) => recommendedNames.includes(s.name));
+
+  if (recommended.length === 0) {
+    void vscode.window.showInformationMessage(`No skills found for ${languageId} recommendations.`);
+    return;
+  }
+
+  const content = [
+    `# Skill Recommendations for ${languageId}`,
+    '',
+    `**File:** ${path.basename(editor.document.fileName)}`,
+    `**Recommended Skills:** ${recommended.length}`,
+    '',
+    ...recommended.map((s, i) => `${i + 1}. **${s.name}** [${s.sourceType}:${s.environment}]\n   ${s.summary}`),
+    '',
+    'Run "ErrPilot: Score Selection with Skills" on error text to see live skill matching.',
+  ].join('\n');
+
+  const doc = await vscode.workspace.openTextDocument({
+    content,
+    language: 'markdown',
+  });
+
+  await vscode.window.showTextDocument(doc, { preview: true });
+}

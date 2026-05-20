@@ -81,7 +81,7 @@ import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getP
 import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecording, getRecordingStatus } from './modules/session-recording';
 import { shareIncident, importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
 import { performRootCauseAnalysis, showAnalysisHistory, analyzeSelection as analyzeSelectionRCA } from './modules/root-cause-analysis';
-import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection } from './modules/skills-manager';
+import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile } from './modules/skills-manager';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7771,6 +7771,12 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.scoreSelection', async () => {
       await scoreSelection();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.recommendSkills', async () => {
+      await recommendSkillsForFile();
     })
   );
 

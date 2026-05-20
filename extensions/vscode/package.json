@@ -155,6 +155,7 @@
     "onCommand:errpilot.createSkill",
     "onCommand:errpilot.skillsStatus",
     "onCommand:errpilot.scoreSelection",
+    "onCommand:errpilot.recommendSkills",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1247,6 +1248,10 @@
         "title": "ErrPilot: Score Selection with Skills"
       },
       {
+        "command": "errpilot.recommendSkills",
+        "title": "ErrPilot: Recommend Skills for File"
+      },
+      {
         "command": "errpilot.updateIncidentBadge",
         "title": "ErrPilot: Update Incident Badge"
       }
@@ -1326,6 +1331,11 @@
           "command": "errpilot.scoreSelection",
           "group": "errpilot@6",
           "when": "editorHasSelection"
+        },
+        {
+          "command": "errpilot.recommendSkills",
+          "group": "errpilot@7",
+          "when": "editorTextFocus"
         }
       ],
       "explorer/context": [
