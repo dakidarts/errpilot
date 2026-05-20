@@ -72,6 +72,7 @@ import { registerQuickFixProvider } from './modules/quick-fix';
 import { initNotificationCenter, showNotificationCenter, getNotificationSummary, addNotification, getUnreadCount, clearNotificationHistory } from './modules/notification-center';
 import { insertSnippet, showSnippetLibrary } from './modules/snippet-library';
 import { openPromptEditor, showPromptLibrary, applyPromptTemplate, listPromptTemplates } from './modules/prompt-editor';
+import { checkForUpdates, showUpdateHistory, recordUpdate, configureUpdateSettings } from './modules/update-checker';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7358,6 +7359,7 @@ export function activate(context: vscode.ExtensionContext) {
   }
   loadSignatureState();
   loadRollbackHistory();
+  recordUpdate(context, context.extension.packageJSON.version);
 
   const statusBars = createStatusBarItems(context, { openSettings: 'errpilot.openSettings', openPanel: 'errpilot.openPanel' });
   statusItem = statusBars.statusItem;
@@ -7566,6 +7568,24 @@ export function activate(context: vscode.ExtensionContext) {
       if (selected) {
         await applyPromptTemplate(selected.name);
       }
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.checkForUpdates', async () => {
+      await checkForUpdates(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.updateHistory', async () => {
+      await showUpdateHistory(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.updateSettings', async () => {
+      await configureUpdateSettings();
     })
   );
 
@@ -8396,6 +8416,13 @@ export function activate(context: vscode.ExtensionContext) {
     setTimeout(() => {
       void startOnboarding(context);
     }, 2000);
+  }
+
+  const config = vscode.workspace.getConfiguration('errpilot');
+  if (config.get<boolean>('autoCheckUpdates', true)) {
+    setTimeout(() => {
+      void checkForUpdates(context);
+    }, 5000);
   }
 }
 
