@@ -79,6 +79,7 @@ import { showTelemetryDashboard, resetAllMetrics, recordEvent, incrementMetric, 
 import { createComparisonFromSelection, createComparisonFromClipboard, showComparisonLibrary, compareWithFile } from './modules/code-comparison';
 import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getPatternCount } from './modules/error-patterns';
 import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecording, getRecordingStatus } from './modules/session-recording';
+import { shareIncident, importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7688,6 +7689,30 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.sessionRecordings', async () => {
       await showSessionRecordings();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.sharedIncidents', async () => {
+      await showSharedIncidents();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.shareIncident', async () => {
+      await shareIncident();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.importIncident', async () => {
+      await importSharedIncident();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.createIncident', async () => {
+      await createSharedIncident();
     })
   );
 

@@ -144,6 +144,10 @@
     "onCommand:errpilot.startRecording",
     "onCommand:errpilot.stopRecording",
     "onCommand:errpilot.sessionRecordings",
+    "onCommand:errpilot.sharedIncidents",
+    "onCommand:errpilot.shareIncident",
+    "onCommand:errpilot.importIncident",
+    "onCommand:errpilot.createIncident",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1190,6 +1194,22 @@
       {
         "command": "errpilot.sessionRecordings",
         "title": "ErrPilot: Session Recordings"
+      },
+      {
+        "command": "errpilot.sharedIncidents",
+        "title": "ErrPilot: Shared Incidents"
+      },
+      {
+        "command": "errpilot.shareIncident",
+        "title": "ErrPilot: Share Incident"
+      },
+      {
+        "command": "errpilot.importIncident",
+        "title": "ErrPilot: Import Shared Incident"
+      },
+      {
+        "command": "errpilot.createIncident",
+        "title": "ErrPilot: Create Incident"
       },
       {
         "command": "errpilot.updateIncidentBadge",
