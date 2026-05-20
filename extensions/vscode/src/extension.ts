@@ -78,6 +78,7 @@ import { showWorkspaceTemplates, createCustomTemplate } from './modules/workspac
 import { showTelemetryDashboard, resetAllMetrics, recordEvent, incrementMetric, collectMetrics } from './modules/telemetry-dashboard';
 import { createComparisonFromSelection, createComparisonFromClipboard, showComparisonLibrary, compareWithFile } from './modules/code-comparison';
 import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getPatternCount } from './modules/error-patterns';
+import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecording, getRecordingStatus } from './modules/session-recording';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7669,6 +7670,24 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.createErrorPattern', async () => {
       await createCustomPattern();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.startRecording', async () => {
+      await startRecording();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.stopRecording', async () => {
+      await stopRecording();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.sessionRecordings', async () => {
+      await showSessionRecordings();
     })
   );
 
