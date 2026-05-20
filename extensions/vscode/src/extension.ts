@@ -75,6 +75,7 @@ import { openPromptEditor, showPromptLibrary, applyPromptTemplate, listPromptTem
 import { checkForUpdates, showUpdateHistory, recordUpdate, configureUpdateSettings } from './modules/update-checker';
 import { showShortcutReference, searchShortcuts } from './modules/shortcut-reference';
 import { showWorkspaceTemplates, createCustomTemplate } from './modules/workspace-templates';
+import { showTelemetryDashboard, resetAllMetrics, recordEvent, incrementMetric, collectMetrics } from './modules/telemetry-dashboard';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7612,6 +7613,18 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.createTemplate', async () => {
       await createCustomTemplate();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.telemetryDashboard', async () => {
+      await showTelemetryDashboard(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.resetMetrics', async () => {
+      resetAllMetrics(context);
     })
   );
 
