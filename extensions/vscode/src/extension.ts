@@ -77,6 +77,7 @@ import { showShortcutReference, searchShortcuts } from './modules/shortcut-refer
 import { showWorkspaceTemplates, createCustomTemplate } from './modules/workspace-templates';
 import { showTelemetryDashboard, resetAllMetrics, recordEvent, incrementMetric, collectMetrics } from './modules/telemetry-dashboard';
 import { createComparisonFromSelection, createComparisonFromClipboard, showComparisonLibrary, compareWithFile } from './modules/code-comparison';
+import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getPatternCount } from './modules/error-patterns';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7650,6 +7651,24 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.compareWithFile', async () => {
       await compareWithFile();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.errorPatterns', async () => {
+      await showErrorPatternLibrary();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.searchErrorPatterns', async () => {
+      await searchErrorPatterns();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.createErrorPattern', async () => {
+      await createCustomPattern();
     })
   );
 
