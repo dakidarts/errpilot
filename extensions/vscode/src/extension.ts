@@ -7230,7 +7230,10 @@ async function showDiffPreview(diff: string, baseDir?: string, preferFile?: stri
   if (patched === false) return;
   const originalDoc = await vscode.workspace.openTextDocument(originalPath);
   const patchedDoc = await vscode.workspace.openTextDocument({ content: patched, language: originalDoc.languageId });
-  await vscode.commands.executeCommand('vscode.diff', originalDoc.uri, patchedDoc.uri, 'ErrPilot: Proposed Fix');
+  const title = blocks.length > 1
+    ? `ErrPilot: Proposed Fix (${first.filePath}) [1/${blocks.length}]`
+    : 'ErrPilot: Proposed Fix';
+  await vscode.commands.executeCommand('vscode.diff', originalDoc.uri, patchedDoc.uri, title);
   const line = extractFirstHunkLine(patchToApply);
   if (line) {
     const editor = await vscode.window.showTextDocument(patchedDoc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
@@ -7238,6 +7241,34 @@ async function showDiffPreview(diff: string, baseDir?: string, preferFile?: stri
     editor.selection = new vscode.Selection(pos, pos);
     editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
   }
+}
+
+async function showMultiDiffPreview(diff: string, baseDir?: string) {
+  const blocks = parsePatchBlocks(diff, getFileStats);
+  if (!blocks.length) {
+    void vscode.window.showInformationMessage('No diff files to preview.');
+    return;
+  }
+  const root = baseDir || getRunCwd();
+  if (!root) return;
+
+  for (const block of blocks) {
+    const originalPath = path.isAbsolute(block.filePath) ? block.filePath : path.join(root, block.filePath);
+    if (!fs.existsSync(originalPath)) continue;
+    const original = fs.readFileSync(originalPath, 'utf8');
+    const patched = applyUnifiedPatch(original, block.patch);
+    if (patched === false) continue;
+
+    const originalDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(originalPath));
+    const patchedDoc = await vscode.workspace.openTextDocument({
+      content: patched,
+      language: originalDoc.languageId,
+    });
+    const title = `ErrPilot: ${block.filePath} (${block.additions}+ ${block.deletions}-)`;
+    await vscode.commands.executeCommand('vscode.diff', originalDoc.uri, patchedDoc.uri, title);
+  }
+
+  void vscode.window.showInformationMessage(`Opened ${blocks.length} diff preview(s).`);
 }
 
 export function activate(context: vscode.ExtensionContext) {
@@ -7717,6 +7748,16 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.patchPreview', async () => {
       await runPatchPreviewFromIncident();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.previewAllDiffs', async () => {
+      if (!lastDiff || !lastDiff.text) {
+        void vscode.window.showInformationMessage('No diff available. Run a fix first.');
+        return;
+      }
+      await showMultiDiffPreview(lastDiff.text, lastDiff.baseDir);
     })
   );
 

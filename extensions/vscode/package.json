@@ -92,6 +92,7 @@
     "onCommand:errpilot.pilotCiCheck",
     "onCommand:errpilot.timeline",
     "onCommand:errpilot.patchPreview",
+    "onCommand:errpilot.previewAllDiffs",
     "onCommand:errpilot.diffIntel",
     "onCommand:errpilot.memorySuggest",
     "onCommand:errpilot.shareIncident",
@@ -950,6 +951,10 @@
       {
         "command": "errpilot.patchPreview",
         "title": "ErrPilot: Patch Preview"
+      },
+      {
+        "command": "errpilot.previewAllDiffs",
+        "title": "ErrPilot: Preview All Diffs"
       },
       {
         "command": "errpilot.diffIntel",
