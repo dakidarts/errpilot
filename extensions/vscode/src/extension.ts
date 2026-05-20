@@ -7158,6 +7158,27 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(trustStatusItem);
   updateTrustStatus(vscode.workspace.isTrusted);
 
+  const incidentStatusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 98);
+  incidentStatusItem.command = 'errpilot.openPanel';
+  context.subscriptions.push(incidentStatusItem);
+
+  function updateIncidentBadge(count: number) {
+    if (count > 0) {
+      incidentStatusItem.text = `$(error) ${count}`;
+      incidentStatusItem.tooltip = `${count} pending incident${count > 1 ? 's' : ''} detected`;
+      incidentStatusItem.color = new vscode.ThemeColor('statusBarItem.errorBackground');
+      incidentStatusItem.show();
+    } else {
+      incidentStatusItem.hide();
+    }
+  }
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.updateIncidentBadge', (count: number) => {
+      updateIncidentBadge(count);
+    })
+  );
+
   try {
     sidebarProvider = new ErrPilotSidebarProvider(context);
     context.subscriptions.push(

@@ -109,42 +109,56 @@
         "errpilot.provider": {
           "type": "string",
           "default": "",
-          "description": "Provider override for ErrPilot (e.g. ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)."
+          "order": 1,
+          "markdownDescription": "Provider override for ErrPilot (e.g. `ollama`, `lmstudio`, `openai`, `anthropic`, `google`, `mistral`, `alibaba`, `kimi`, `minimax`, `deepseek`, `zai`, `nvidia`, `meta-llama`, `meta`, `nemotron`, `xai`, `openai-compatible`)."
         },
         "errpilot.model": {
           "type": "string",
           "default": "",
-          "description": "Model override for the selected provider."
+          "order": 2,
+          "markdownDescription": "Model override for the selected provider."
         },
         "errpilot.providerFallbacks": {
           "type": "array",
           "default": [],
-          "description": "Ordered fallback providers to try when the primary provider fails."
+          "order": 3,
+          "markdownDescription": "Ordered fallback providers to try when the primary provider fails."
         },
         "errpilot.providerAutoFallback": {
           "type": "boolean",
           "default": true,
-          "description": "Automatically append standard fallback providers after manual fallbacks."
+          "order": 4,
+          "markdownDescription": "Automatically append standard fallback providers after manual fallbacks."
         },
         "errpilot.apiKey": {
           "type": "string",
           "default": "",
-          "description": "API key override for the selected provider."
+          "order": 5,
+          "markdownDescription": "API key override for the selected provider."
+        },
+        "errpilot.baseUrl": {
+          "type": "string",
+          "default": "",
+          "order": 6,
+          "markdownDescription": "Base URL override for OpenAI-compatible providers."
         },
         "errpilot.prompt": {
           "type": "string",
           "default": "",
-          "description": "Prompt template name to force-apply (from prompts/)."
+          "order": 10,
+          "markdownDescription": "Prompt template name to force-apply (from `prompts/`)."
         },
         "errpilot.promptTopK": {
           "type": "number",
           "default": 4,
-          "description": "Number of runtime prompt templates to include."
+          "order": 11,
+          "markdownDescription": "Number of runtime prompt templates to include."
         },
         "errpilot.promptMaxChars": {
           "type": "number",
           "default": 2800,
-          "description": "Maximum prompt runtime context characters injected per run."
+          "order": 12,
+          "markdownDescription": "Maximum prompt runtime context characters injected per run."
         },
         "errpilot.promptEnvironment": {
           "type": "string",
@@ -154,37 +168,38 @@
             "prod"
           ],
           "default": "auto",
-          "description": "Choose prompt environment mode (auto infers from runtime signals)."
+          "order": 13,
+          "markdownDescription": "Choose prompt environment mode (auto infers from runtime signals)."
         },
         "errpilot.promptCustomPaths": {
           "type": "array",
           "default": [],
-          "description": "Additional directories/files for prompt template discovery."
-        },
-        "errpilot.baseUrl": {
-          "type": "string",
-          "default": "",
-          "description": "Base URL override for OpenAI-compatible providers."
+          "order": 14,
+          "markdownDescription": "Additional directories/files for prompt template discovery."
         },
         "errpilot.mcpEnabled": {
           "type": "boolean",
           "default": false,
-          "description": "Enable MCP server tool calling for additional context."
+          "order": 20,
+          "markdownDescription": "Enable MCP server tool calling for additional context."
         },
         "errpilot.mcpServerConfigs": {
           "type": "array",
           "default": [],
-          "description": "Workspace MCP servers. Each entry: { name, command, args, tool, enabled, environment, modes, tags, priority }."
+          "order": 21,
+          "markdownDescription": "Workspace MCP servers. Each entry: `{ name, command, args, tool, enabled, environment, modes, tags, priority }`."
         },
         "errpilot.mcpTimeoutMs": {
           "type": "number",
           "default": 3500,
-          "description": "MCP call timeout in milliseconds."
+          "order": 22,
+          "markdownDescription": "MCP call timeout in milliseconds."
         },
         "errpilot.mcpMaxContextChars": {
           "type": "number",
           "default": 5000,
-          "description": "Maximum MCP context characters injected per run."
+          "order": 23,
+          "markdownDescription": "Maximum MCP context characters injected per run."
         },
         "errpilot.mcpEnvironment": {
           "type": "string",
@@ -194,32 +209,38 @@
             "prod"
           ],
           "default": "auto",
-          "description": "Choose MCP environment mode (auto infers from runtime signals)."
+          "order": 24,
+          "markdownDescription": "Choose MCP environment mode (auto infers from runtime signals)."
         },
         "errpilot.mcpMaxCalls": {
           "type": "number",
           "default": 3,
-          "description": "Maximum MCP server calls per run."
+          "order": 25,
+          "markdownDescription": "Maximum MCP server calls per run."
         },
         "errpilot.mcpCustomPaths": {
           "type": "array",
           "default": [],
-          "description": "Additional directories/files for MCP adapter discovery."
+          "order": 26,
+          "markdownDescription": "Additional directories/files for MCP adapter discovery."
         },
         "errpilot.ragEnabled": {
           "type": "boolean",
           "default": false,
-          "description": "Enable local RAG citation context from indexed docs/code."
+          "order": 30,
+          "markdownDescription": "Enable local RAG citation context from indexed docs/code."
         },
         "errpilot.ragTopK": {
           "type": "number",
           "default": 4,
-          "description": "Number of top RAG citations to include."
+          "order": 31,
+          "markdownDescription": "Number of top RAG citations to include."
         },
         "errpilot.ragMaxChars": {
           "type": "number",
           "default": 3500,
-          "description": "Maximum RAG context characters injected per run."
+          "order": 32,
+          "markdownDescription": "Maximum RAG context characters injected per run."
         },
         "errpilot.ragEnvironment": {
           "type": "string",
@@ -229,22 +250,26 @@
             "prod"
           ],
           "default": "auto",
-          "description": "Choose RAG environment mode (auto infers from runtime signals)."
+          "order": 33,
+          "markdownDescription": "Choose RAG environment mode (auto infers from runtime signals)."
         },
         "errpilot.ragAutoBuild": {
           "type": "boolean",
           "default": true,
-          "description": "Auto-build local workspace RAG index when missing."
+          "order": 34,
+          "markdownDescription": "Auto-build local workspace RAG index when missing."
         },
         "errpilot.ragCustomPaths": {
           "type": "array",
           "default": [],
-          "description": "Additional directories or index files for RAG adapters."
+          "order": 35,
+          "markdownDescription": "Additional directories or index files for RAG adapters."
         },
         "errpilot.triageEnabled": {
           "type": "boolean",
           "default": false,
-          "description": "Enable multi-agent triage lanes with consensus merge."
+          "order": 40,
+          "markdownDescription": "Enable multi-agent triage lanes with consensus merge."
         },
         "errpilot.triageEnvironment": {
           "type": "string",
@@ -254,7 +279,8 @@
             "prod"
           ],
           "default": "auto",
-          "description": "Choose triage environment mode (auto infers from runtime signals)."
+          "order": 41,
+          "markdownDescription": "Choose triage environment mode (auto infers from runtime signals)."
         },
         "errpilot.triageProfile": {
           "type": "string",
@@ -265,17 +291,20 @@
             "deep"
           ],
           "default": "auto",
-          "description": "Choose triage lane profile depth (lean, standard, deep)."
+          "order": 42,
+          "markdownDescription": "Choose triage lane profile depth (`lean`, `standard`, `deep`)."
         },
         "errpilot.telemetry": {
           "type": "boolean",
           "default": false,
-          "description": "Enable telemetry delivery for analyze/fix engine runs."
+          "order": 50,
+          "markdownDescription": "Enable telemetry delivery for analyze/fix engine runs."
         },
         "errpilot.telemetryEndpoint": {
           "type": "string",
           "default": "",
-          "description": "Telemetry endpoint URL (HTTP POST JSON)."
+          "order": 51,
+          "markdownDescription": "Telemetry endpoint URL (HTTP POST JSON)."
         },
         "errpilot.telemetryEnvironment": {
           "type": "string",
@@ -285,68 +314,81 @@
             "prod"
           ],
           "default": "auto",
-          "description": "Choose telemetry environment mode (auto infers from runtime context)."
+          "order": 52,
+          "markdownDescription": "Choose telemetry environment mode (auto infers from runtime context)."
         },
         "errpilot.telemetryTimeoutMs": {
           "type": "number",
           "default": 2000,
-          "description": "Telemetry request timeout in milliseconds."
+          "order": 53,
+          "markdownDescription": "Telemetry request timeout in milliseconds."
         },
         "errpilot.telemetrySampleRate": {
           "type": "number",
           "default": 1,
-          "description": "Telemetry sampling rate from 0 to 1."
+          "order": 54,
+          "markdownDescription": "Telemetry sampling rate from 0 to 1."
         },
         "errpilot.telemetryMaxPayloadBytes": {
           "type": "number",
           "default": 24000,
-          "description": "Maximum telemetry payload size in bytes before dropping."
+          "order": 55,
+          "markdownDescription": "Maximum telemetry payload size in bytes before dropping."
         },
         "errpilot.selfHealEnabled": {
           "type": "boolean",
           "default": false,
-          "description": "Enable one-click self-healing workflow from the extension UI."
+          "order": 60,
+          "markdownDescription": "Enable one-click self-healing workflow from the extension UI."
         },
         "errpilot.selfHealMaxAttempts": {
           "type": "number",
           "default": 3,
-          "description": "Maximum self-heal attempts before giving up."
+          "order": 61,
+          "markdownDescription": "Maximum self-heal attempts before giving up."
         },
         "errpilot.selfHealValidateCommand": {
           "type": "string",
           "default": "",
-          "description": "Validation command used by self-heal (for example: npm test)."
+          "order": 62,
+          "markdownDescription": "Validation command used by self-heal (for example: `npm test`)."
         },
         "errpilot.autopatchPolicy": {
           "type": "string",
           "enum": ["strict", "balanced", "aggressive"],
           "default": "balanced",
-          "description": "Attach autopatch policy profile used for guarded runtime fixes."
+          "order": 63,
+          "markdownDescription": "Attach autopatch policy profile used for guarded runtime fixes."
         },
         "errpilot.autopatchMaxLines": {
           "type": "number",
           "default": 0,
-          "description": "Override max changed lines for attach autopatch. Set 0 to use profile defaults."
+          "order": 64,
+          "markdownDescription": "Override max changed lines for attach autopatch. Set 0 to use profile defaults."
         },
         "errpilot.autopatchMaxAttempts": {
           "type": "number",
           "default": 0,
-          "description": "Override max attach autopatch attempts per incident fingerprint. Set 0 to use profile defaults."
+          "order": 65,
+          "markdownDescription": "Override max attach autopatch attempts per incident fingerprint. Set 0 to use profile defaults."
         },
         "errpilot.autopatchMinConfidence": {
           "type": "number",
           "default": -1,
-          "description": "Override minimum confidence (0-1) for attach autopatch. Set -1 to use profile defaults."
+          "order": 66,
+          "markdownDescription": "Override minimum confidence (0-1) for attach autopatch. Set -1 to use profile defaults."
         },
         "errpilot.confidenceCalibrate": {
           "type": "boolean",
           "default": true,
-          "description": "Calibrate confidence using historical fix success rates."
+          "order": 67,
+          "markdownDescription": "Calibrate confidence using historical fix success rates."
         },
         "errpilot.skillsEnabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable ErrPilot builtin skills and external Codex/Claude/VS Code skills."
+          "order": 70,
+          "markdownDescription": "Enable ErrPilot builtin skills and external Codex/Claude/VS Code skills."
         },
         "errpilot.skillsEnvironment": {
           "type": "string",
@@ -356,42 +398,50 @@
             "prod"
           ],
           "default": "auto",
-          "description": "Choose skills environment mode (auto infers from runtime signals)."
+          "order": 71,
+          "markdownDescription": "Choose skills environment mode (auto infers from runtime signals)."
         },
         "errpilot.skillsCustomPaths": {
           "type": "array",
           "default": [],
-          "description": "Additional skill directories to include in discovery."
+          "order": 72,
+          "markdownDescription": "Additional skill directories to include in discovery."
         },
         "errpilot.policyEnabled": {
           "type": "boolean",
           "default": true,
-          "description": "Run security/license/style policy checks before patch apply."
+          "order": 80,
+          "markdownDescription": "Run security/license/style policy checks before patch apply."
         },
         "errpilot.policyMaxLineLength": {
           "type": "number",
           "default": 140,
-          "description": "Policy style threshold for max line length."
+          "order": 81,
+          "markdownDescription": "Policy style threshold for max line length."
         },
         "errpilot.streamDiffIntelligence": {
           "type": "boolean",
           "default": false,
-          "description": "Stream hunk-level risk commentary for generated patches."
+          "order": 82,
+          "markdownDescription": "Stream hunk-level risk commentary for generated patches."
         },
         "errpilot.teamMemoryEnabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable team memory suggestions from accepted/rejected fixes."
+          "order": 90,
+          "markdownDescription": "Enable team memory suggestions from accepted/rejected fixes."
         },
         "errpilot.memoryTopK": {
           "type": "number",
           "default": 5,
-          "description": "Number of memory matches to include in runtime context."
+          "order": 91,
+          "markdownDescription": "Number of memory matches to include in runtime context."
         },
         "errpilot.memoryMaxChars": {
           "type": "number",
           "default": 2400,
-          "description": "Maximum memory context characters injected per run."
+          "order": 92,
+          "markdownDescription": "Maximum memory context characters injected per run."
         },
         "errpilot.memoryEnvironment": {
           "type": "string",
@@ -401,117 +451,140 @@
             "prod"
           ],
           "default": "auto",
-          "description": "Choose memory environment mode (auto infers from runtime signals)."
+          "order": 93,
+          "markdownDescription": "Choose memory environment mode (auto infers from runtime signals)."
         },
         "errpilot.memoryCustomPaths": {
           "type": "array",
           "default": [],
-          "description": "Additional memory files/directories for adapter discovery."
+          "order": 94,
+          "markdownDescription": "Additional memory files/directories for adapter discovery."
         },
         "errpilot.cache": {
           "type": "boolean",
           "default": true,
-          "description": "Enable response caching."
+          "order": 100,
+          "markdownDescription": "Enable response caching."
         },
         "errpilot.cacheTtlHours": {
           "type": "number",
           "default": 48,
-          "description": "Cache TTL in hours."
+          "order": 101,
+          "markdownDescription": "Cache TTL in hours."
         },
         "errpilot.signatureCachePersist": {
           "type": "boolean",
           "default": true,
-          "description": "Persist signature diff cache to disk for faster previews."
+          "order": 102,
+          "markdownDescription": "Persist signature diff cache to disk for faster previews."
         },
         "errpilot.signatureCacheMax": {
           "type": "number",
           "default": 50,
-          "description": "Maximum number of signature diffs to keep in memory."
+          "order": 103,
+          "markdownDescription": "Maximum number of signature diffs to keep in memory."
         },
         "errpilot.signatureHistoryMax": {
           "type": "number",
           "default": 20,
-          "description": "Maximum number of signature entries to keep in the recent list."
+          "order": 104,
+          "markdownDescription": "Maximum number of signature entries to keep in the recent list."
         },
         "errpilot.redact": {
           "type": "boolean",
           "default": true,
-          "description": "Redact secrets from prompts."
+          "order": 110,
+          "markdownDescription": "Redact secrets from prompts."
         },
         "errpilot.redactEmails": {
           "type": "boolean",
           "default": false,
-          "description": "Redact emails from prompts."
+          "order": 111,
+          "markdownDescription": "Redact emails from prompts."
         },
         "errpilot.theme": {
           "type": "string",
           "default": "",
-          "description": "Theme override (neon, mono, ocean)."
+          "order": 120,
+          "markdownDescription": "Theme override (`neon`, `mono`, `ocean`)."
         },
         "errpilot.compact": {
           "type": "boolean",
           "default": false,
-          "description": "Use compact output mode."
+          "order": 121,
+          "markdownDescription": "Use compact output mode."
         },
         "errpilot.highlight": {
           "type": "boolean",
           "default": true,
-          "description": "Enable syntax highlighting in responses."
+          "order": 122,
+          "markdownDescription": "Enable syntax highlighting in responses."
         },
         "errpilot.security": {
           "type": "boolean",
           "default": false,
-          "description": "Add security-focused guidance to responses."
+          "order": 123,
+          "markdownDescription": "Add security-focused guidance to responses."
         },
         "errpilot.debug": {
           "type": "boolean",
           "default": false,
-          "description": "Show debug metadata in responses."
+          "order": 124,
+          "markdownDescription": "Show debug metadata in responses."
         },
         "errpilot.terminalCapture": {
           "type": "boolean",
           "default": true,
-          "description": "Capture terminal output for ErrPilot summaries."
+          "order": 130,
+          "markdownDescription": "Capture terminal output for ErrPilot summaries."
         },
         "errpilot.terminalCaptureMaxChars": {
           "type": "number",
           "default": 12000,
-          "description": "Maximum characters to retain from terminal output."
+          "order": 131,
+          "markdownDescription": "Maximum characters to retain from terminal output."
         },
         "errpilot.terminalAutoSummary": {
           "type": "boolean",
           "default": true,
-          "description": "Automatically summarize terminal output when error patterns are detected."
+          "order": 132,
+          "markdownDescription": "Automatically summarize terminal output when error patterns are detected."
         },
         "errpilot.terminalAutoCooldownMs": {
           "type": "number",
           "default": 15000,
-          "description": "Cooldown between auto terminal summaries (ms)."
+          "order": 133,
+          "markdownDescription": "Cooldown between auto terminal summaries (ms)."
         },
         "errpilot.terminalAutoNotify": {
           "type": "boolean",
           "default": true,
-          "description": "Show a notification when auto terminal summaries are ready."
+          "order": 134,
+          "markdownDescription": "Show a notification when auto terminal summaries are ready."
         },
         "errpilot.statusAnimationMs": {
           "type": "number",
           "default": 1000,
-          "description": "Status bar animation interval (ms)."
+          "order": 140,
+          "markdownDescription": "Status bar animation interval (ms)."
         },
         "errpilot.statusAnimationEnabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable animated status bar messages."
+          "order": 141,
+          "markdownDescription": "Enable animated status bar messages."
         },
         "errpilot.updateDotFadeMs": {
           "type": "number",
           "default": 4000,
-          "description": "Duration for update dot fade-out (ms)."
+          "order": 142,
+          "markdownDescription": "Duration for update dot fade-out (ms)."
         },
         "errpilot.updateDotPulseEnabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable pulse animation on update dots."
+          "order": 143,
+          "markdownDescription": "Enable pulse animation on update dots."
         },
         "errpilot.updateDotColors": {
           "type": "object",
@@ -520,77 +593,92 @@
             "warning": "#f59e0b",
             "info": ""
           },
-          "description": "Override update dot colors (hex). Leave info empty to use theme accent."
+          "order": 144,
+          "markdownDescription": "Override update dot colors (hex). Leave `info` empty to use theme accent."
         },
         "errpilot.fixSafetyHighThreshold": {
           "type": "number",
           "default": 75,
-          "description": "Safety score threshold for High rating (0-100)."
+          "order": 150,
+          "markdownDescription": "Safety score threshold for High rating (0-100)."
         },
         "errpilot.fixSafetyMediumThreshold": {
           "type": "number",
           "default": 50,
-          "description": "Safety score threshold for Medium rating (0-100)."
+          "order": 151,
+          "markdownDescription": "Safety score threshold for Medium rating (0-100)."
         },
         "errpilot.pilotAiGroupEnabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable semantic grouping mode for runtime pilot ingestion in the extension."
+          "order": 160,
+          "markdownDescription": "Enable semantic grouping mode for runtime pilot ingestion in the extension."
         },
         "errpilot.pilotSemanticMergeThreshold": {
           "type": "number",
           "default": 0.74,
-          "description": "Semantic merge threshold (0-1) for runtime incident clustering."
+          "order": 161,
+          "markdownDescription": "Semantic merge threshold (0-1) for runtime incident clustering."
         },
         "errpilot.pilotSemanticLexicalThreshold": {
           "type": "number",
           "default": 0.62,
-          "description": "Lexical fallback merge threshold (0-1) when embeddings are weak/unavailable."
+          "order": 162,
+          "markdownDescription": "Lexical fallback merge threshold (0-1) when embeddings are weak/unavailable."
         },
         "errpilot.pilotSemanticEmbeddingThreshold": {
           "type": "number",
           "default": 0.84,
-          "description": "Embedding similarity floor (0-1) for semantic merges."
+          "order": 163,
+          "markdownDescription": "Embedding similarity floor (0-1) for semantic merges."
         },
         "errpilot.pilotProviderEmbeddings": {
           "type": "boolean",
           "default": true,
-          "description": "Use provider-backed embeddings for runtime semantic clustering."
+          "order": 164,
+          "markdownDescription": "Use provider-backed embeddings for runtime semantic clustering."
         },
         "errpilot.pilotEmbeddingModel": {
           "type": "string",
           "default": "",
-          "description": "Optional embedding model override for runtime semantic clustering."
+          "order": 165,
+          "markdownDescription": "Optional embedding model override for runtime semantic clustering."
         },
         "errpilot.pilotEmbeddingCacheTtlHours": {
           "type": "number",
           "default": 24,
-          "description": "Runtime embedding cache TTL in hours."
+          "order": 166,
+          "markdownDescription": "Runtime embedding cache TTL in hours."
         },
         "errpilot.pilotEmbeddingCacheMax": {
           "type": "number",
           "default": 400,
-          "description": "Maximum number of cached runtime embeddings."
+          "order": 167,
+          "markdownDescription": "Maximum number of cached runtime embeddings."
         },
         "errpilot.runtimeSloTarget": {
           "type": "number",
           "default": 99.9,
-          "description": "SLO target (%) used to compute runtime incident burn-rate signals."
+          "order": 170,
+          "markdownDescription": "SLO target (%) used to compute runtime incident burn-rate signals."
         },
         "errpilot.runtimeSloWindowHours": {
           "type": "number",
           "default": 24,
-          "description": "Lookback window (hours) for runtime SLO burn-rate calculations."
+          "order": 171,
+          "markdownDescription": "Lookback window (hours) for runtime SLO burn-rate calculations."
         },
         "errpilot.patchPreviewVerifyCommand": {
           "type": "string",
           "default": "",
-          "description": "Optional command run in patch preview verification mode (applies patch, validates, then rolls back)."
+          "order": 180,
+          "markdownDescription": "Optional command run in patch preview verification mode (applies patch, validates, then rolls back)."
         },
         "errpilot.patchPreviewVerifyTimeout": {
           "type": "number",
           "default": 300,
-          "description": "Timeout in seconds for patch preview verification command."
+          "order": 181,
+          "markdownDescription": "Timeout in seconds for patch preview verification command."
         }
       }
     },
