@@ -62,6 +62,7 @@ import { ErrPilotPanel, ErrPilotSidebarProvider, ErrPilotSettingsProvider, Webvi
 import { createStatusBarItems, setStatusAll, resetStatus, updateTrustStatus, updateIncidentBadge, disposeStatusBar } from './modules/status-bar';
 import { showWorkflowQuickPick } from './modules/command-quickpick';
 import { exportIncidentReports, IncidentReport } from './modules/export-reports';
+import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7960,6 +7961,25 @@ export function activate(context: vscode.ExtensionContext) {
         status: 'open',
       }));
       await exportIncidentReports(reports);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.changeLocale', async () => {
+      const locales = getAvailableLocales();
+      const current = getLocale();
+      const items = locales.map((locale) => ({
+        label: locale.code === current ? `$(check) ${locale.label}` : locale.label,
+        description: locale.code,
+        code: locale.code,
+      }));
+      const selected = await vscode.window.showQuickPick(items, {
+        placeHolder: 'Select display language',
+      });
+      if (selected) {
+        setLocale(selected.code);
+        void vscode.window.showInformationMessage(`Language changed to ${selected.label}. Restart VS Code to apply.`);
+      }
     })
   );
 
