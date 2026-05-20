@@ -66,6 +66,7 @@ import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
 import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetricsPanel, clearMetrics, getMetricsSnapshot } from './modules/performance';
 import { getWorkspaceFolders, isMultiRootWorkspace, getActiveWorkspaceFolder, showWorkspaceFolderPicker, showWorkspaceOverview, getRunCwdForFolder } from './modules/workspace';
 import { showSettingsRecommendations, getRecommendationsSummary } from './modules/settings-recommendations';
+import { startOnboarding, resetOnboarding, showOnboardingQuickPick } from './modules/onboarding';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7473,6 +7474,24 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.startOnboarding', async () => {
+      await startOnboarding(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.resetOnboarding', async () => {
+      await resetOnboarding(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.onboardingTopics', () => {
+      showOnboardingQuickPick(context);
+    })
+  );
+
+  context.subscriptions.push(
         workspaceAny.onDidGrantWorkspaceTrust(() => {
           handleTrustChange(true);
         })
@@ -8291,6 +8310,13 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   setActivationTime();
+
+  const isOnboardingComplete = context.globalState.get<boolean>('errpilot.onboardingComplete', false);
+  if (!isOnboardingComplete) {
+    setTimeout(() => {
+      void startOnboarding(context);
+    }, 2000);
+  }
 }
 
 export function deactivate() {
