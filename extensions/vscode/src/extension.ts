@@ -76,6 +76,7 @@ import { checkForUpdates, showUpdateHistory, recordUpdate, configureUpdateSettin
 import { showShortcutReference, searchShortcuts } from './modules/shortcut-reference';
 import { showWorkspaceTemplates, createCustomTemplate } from './modules/workspace-templates';
 import { showTelemetryDashboard, resetAllMetrics, recordEvent, incrementMetric, collectMetrics } from './modules/telemetry-dashboard';
+import { createComparisonFromSelection, createComparisonFromClipboard, showComparisonLibrary, compareWithFile } from './modules/code-comparison';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7625,6 +7626,30 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.resetMetrics', async () => {
       resetAllMetrics(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.createComparison', async () => {
+      await createComparisonFromSelection();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.comparisonFromClipboard', async () => {
+      await createComparisonFromClipboard();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.comparisonLibrary', async () => {
+      await showComparisonLibrary();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.compareWithFile', async () => {
+      await compareWithFile();
     })
   );
 
