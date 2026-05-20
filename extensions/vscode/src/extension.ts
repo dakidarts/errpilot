@@ -61,6 +61,7 @@ import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkL
 import { ErrPilotPanel, ErrPilotSidebarProvider, ErrPilotSettingsProvider, WebviewProviderDeps } from './modules/webview-providers';
 import { createStatusBarItems, setStatusAll, resetStatus, updateTrustStatus, updateIncidentBadge, disposeStatusBar } from './modules/status-bar';
 import { showWorkflowQuickPick } from './modules/command-quickpick';
+import { exportIncidentReports, IncidentReport } from './modules/export-reports';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7938,6 +7939,27 @@ export function activate(context: vscode.ExtensionContext) {
       rollbackHistory = [];
       saveRollbackHistory();
       void vscode.window.showInformationMessage('Rollback history cleared.');
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.exportIncidents', async () => {
+      const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
+      const events = getRuntimeEvents({ workspaceRoot });
+      const clusters = state.pilotClusters || [];
+      const reports: IncidentReport[] = events.map((event: any, idx: number) => ({
+        id: `INC-${String(idx + 1).padStart(4, '0')}`,
+        timestamp: event.ts || new Date().toISOString(),
+        severity: event.severity || 'warning',
+        message: event.message || 'Unknown error',
+        rootCause: event.rootCause,
+        suggestion: event.suggestion,
+        fingerprint: event.fingerprint,
+        source: event.source,
+        location: event.location,
+        status: 'open',
+      }));
+      await exportIncidentReports(reports);
     })
   );
 

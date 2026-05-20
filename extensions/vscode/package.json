@@ -106,6 +106,7 @@
     "onCommand:errpilot.rollbackPatch",
     "onCommand:errpilot.rollbackLast",
     "onCommand:errpilot.clearRollbackHistory",
+    "onCommand:errpilot.exportIncidents",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1000,6 +1001,10 @@
       {
         "command": "errpilot.clearRollbackHistory",
         "title": "ErrPilot: Clear Rollback History"
+      },
+      {
+        "command": "errpilot.exportIncidents",
+        "title": "ErrPilot: Export Incidents"
       },
       {
         "command": "errpilot.updateIncidentBadge",
