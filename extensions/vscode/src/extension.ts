@@ -65,6 +65,7 @@ import { exportIncidentReports, IncidentReport } from './modules/export-reports'
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
 import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetricsPanel, clearMetrics, getMetricsSnapshot } from './modules/performance';
 import { getWorkspaceFolders, isMultiRootWorkspace, getActiveWorkspaceFolder, showWorkspaceFolderPicker, showWorkspaceOverview, getRunCwdForFolder } from './modules/workspace';
+import { showSettingsRecommendations, getRecommendationsSummary } from './modules/settings-recommendations';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7462,6 +7463,12 @@ export function activate(context: vscode.ExtensionContext) {
       if (folder) {
         void vscode.window.showInformationMessage(`Selected workspace: ${folder.name}`);
       }
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.settingsRecommendations', async () => {
+      await showSettingsRecommendations();
     })
   );
 
