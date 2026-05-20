@@ -99,6 +99,18 @@ let currentWorkStatus = '';
 let currentWorkMode: 'analyze' | 'fix' | 'batch' | 'doctor' | 'quickstart' | 'generic' = 'generic';
 let activeOperationToken: vscode.CancellationTokenSource | null = null;
 const DEFAULT_ANALYSIS_TIMEOUT_MS = 120000; // 2 minutes
+
+type RollbackEntry = {
+  id: string;
+  timestamp: number;
+  label: string;
+  snapshots: Map<string, string>;
+  files: string[];
+  baseDir: string;
+};
+const ROLLBACK_HISTORY_KEY = 'errpilot.rollbackHistory';
+let rollbackHistory: RollbackEntry[] = [];
+let rollbackHistoryMax = 20;
 const terminalBuffers = new Map<string, string>();
 let lastTerminalSummary = 'No terminal summary yet.';
 let terminalAutoTimer: NodeJS.Timeout | null = null;
@@ -6993,8 +7005,10 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     failed += 1;
   }
   if (applied > 0) {
+    const affectedFiles = Array.from(snapshots.keys());
+    addRollbackEntry(`Patch applied to ${applied} file(s)`, snapshots, affectedFiles, runCwd);
     logInfo(`Applied patch to ${applied} file(s).`);
-    void vscode.window.showInformationMessage(`ErrPilot applied patch to ${applied} file(s).`);
+    void vscode.window.showInformationMessage(`ErrPilot applied patch to ${applied} file(s). Use "ErrPilot: Rollback Patch" to undo.`);
   } else if (failed > 0) {
     const restore = await vscode.window.showWarningMessage('Hunk apply failed. Roll back changes?', 'Rollback', 'Keep');
     if (restore === 'Rollback') {
@@ -7007,6 +7021,113 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
   } else {
     logInfo('Patch apply failed.');
     void vscode.window.showErrorMessage('Failed to apply patch.');
+  }
+}
+
+function loadRollbackHistory() {
+  try {
+    const stored = extensionContext?.globalState.get<Array<{ id: string; timestamp: number; label: string; snapshots: Array<[string, string]>; files: string[]; baseDir: string }>>(ROLLBACK_HISTORY_KEY);
+    if (stored && Array.isArray(stored)) {
+      rollbackHistory = stored.map((entry) => ({
+        ...entry,
+        snapshots: new Map(entry.snapshots),
+      }));
+    }
+  } catch {
+    rollbackHistory = [];
+  }
+}
+
+function saveRollbackHistory() {
+  try {
+    const serializable = rollbackHistory.map((entry) => ({
+      ...entry,
+      snapshots: Array.from(entry.snapshots.entries()),
+    }));
+    void extensionContext?.globalState.update(ROLLBACK_HISTORY_KEY, serializable);
+  } catch {
+    outputChannel.appendLine('[ErrPilot] Failed to save rollback history.');
+  }
+}
+
+function addRollbackEntry(label: string, snapshots: Map<string, string>, files: string[], baseDir: string) {
+  const entry: RollbackEntry = {
+    id: `rollback-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    timestamp: Date.now(),
+    label,
+    snapshots,
+    files,
+    baseDir,
+  };
+  rollbackHistory.unshift(entry);
+  if (rollbackHistory.length > rollbackHistoryMax) {
+    rollbackHistory = rollbackHistory.slice(0, rollbackHistoryMax);
+  }
+  saveRollbackHistory();
+  return entry.id;
+}
+
+async function rollbackPatch(entryId: string) {
+  const entry = rollbackHistory.find((e) => e.id === entryId);
+  if (!entry) {
+    void vscode.window.showErrorMessage('Rollback entry not found.');
+    return;
+  }
+  if (!vscode.workspace.isTrusted) {
+    void vscode.window.showWarningMessage('Cannot rollback in an untrusted workspace.');
+    return;
+  }
+  const confirm = await vscode.window.showWarningMessage(
+    `Rollback "${entry.label}"? This will restore ${entry.files.length} file(s) to their pre-patch state.`,
+    'Rollback',
+    'Cancel'
+  );
+  if (confirm !== 'Rollback') return;
+
+  let restored = 0;
+  let failed = 0;
+  for (const [filePath, original] of entry.snapshots.entries()) {
+    try {
+      if (fs.existsSync(filePath)) {
+        fs.writeFileSync(filePath, original, 'utf8');
+        restored += 1;
+      } else {
+        failed += 1;
+      }
+    } catch {
+      failed += 1;
+    }
+  }
+
+  rollbackHistory = rollbackHistory.filter((e) => e.id !== entryId);
+  saveRollbackHistory();
+
+  if (restored > 0) {
+    logInfo(`Rollback complete: restored ${restored} file(s).`);
+    void vscode.window.showInformationMessage(`ErrPilot rolled back ${restored} file(s).`);
+  } else {
+    void vscode.window.showErrorMessage(`Rollback failed: ${failed} file(s) could not be restored.`);
+  }
+}
+
+async function showRollbackHistory() {
+  if (rollbackHistory.length === 0) {
+    void vscode.window.showInformationMessage('No rollback history available.');
+    return;
+  }
+  const items = rollbackHistory.map((entry) => ({
+    label: `$(history) ${entry.label}`,
+    description: `${entry.files.length} file(s) · ${new Date(entry.timestamp).toLocaleString()}`,
+    detail: entry.files.slice(0, 3).join(', ') + (entry.files.length > 3 ? ` +${entry.files.length - 3} more` : ''),
+    entryId: entry.id,
+  }));
+  const selected = await vscode.window.showQuickPick(items, {
+    placeHolder: 'Select a patch to rollback',
+    matchOnDescription: true,
+    matchOnDetail: true,
+  });
+  if (selected) {
+    await rollbackPatch(selected.entryId);
   }
 }
 
@@ -7264,7 +7385,8 @@ export function activate(context: vscode.ExtensionContext) {
             void extensionContext.globalState.update(SIGNATURE_STATE_KEY, undefined);
           }
           if (persist) {
-            loadSignatureState();
+  loadSignatureState();
+  loadRollbackHistory();
             postToOpenViews({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
           }
         }
@@ -7706,6 +7828,31 @@ export function activate(context: vscode.ExtensionContext) {
         outputChannel.appendLine('[ErrPilot] Operation cancelled by user.');
         vscode.window.setStatusBarMessage('Operation cancelled', 3000);
       }
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.rollbackPatch', async () => {
+      await showRollbackHistory();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.rollbackLast', async () => {
+      if (rollbackHistory.length === 0) {
+        void vscode.window.showInformationMessage('No patches to rollback.');
+        return;
+      }
+      const lastEntry = rollbackHistory[0];
+      await rollbackPatch(lastEntry.id);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.clearRollbackHistory', () => {
+      rollbackHistory = [];
+      saveRollbackHistory();
+      void vscode.window.showInformationMessage('Rollback history cleared.');
     })
   );
 
