@@ -5378,11 +5378,42 @@ function buildInsightsPayload(meta: any) {
   const diffIntelligence = meta?.diffIntelligence || null;
   const similarFixes = Array.isArray(meta?.similarFixes) ? meta.similarFixes : [];
   const skills = meta?.skills || null;
+  const diff = meta?.diff || null;
   const cfg = vscode.workspace.getConfiguration('errpilot');
   const memoryCustomPaths = cfg.get<string[]>('memoryCustomPaths') || [];
   const mcpCustomPaths = cfg.get<string[]>('mcpCustomPaths') || [];
   const mcpSources = detectMcpSources({ rootDir: getWorkspaceRoot() || process.cwd(), customPaths: mcpCustomPaths });
   const memoryStats = getTeamMemoryStats({ rootDir: getWorkspaceRoot() || process.cwd(), customPaths: memoryCustomPaths });
+
+  let fixConfidence = confidence;
+  if (diff && confidence) {
+    const blocks = parsePatchBlocks(diff, getFileStats);
+    const totalFiles = blocks.length;
+    const totalLines = blocks.reduce((sum, b) => sum + b.added + b.removed, 0);
+    const highRisk = blocks.filter((b) => b.risk === 'high').length;
+    const policyViolations = policy?.violations?.length || 0;
+
+    let adjustment = 0;
+    if (totalFiles === 1) adjustment += 0.05;
+    else if (totalFiles > 3) adjustment -= 0.1;
+
+    if (totalLines <= 10) adjustment += 0.1;
+    else if (totalLines > 100) adjustment -= 0.1;
+
+    if (highRisk > 0) adjustment -= 0.15 * highRisk;
+    if (policyViolations > 0) adjustment -= 0.1 * policyViolations;
+
+    const baseScore = confidence.score || 0.5;
+    fixConfidence = {
+      ...confidence,
+      score: Math.max(0, Math.min(1, baseScore + adjustment)),
+      level: baseScore + adjustment > 0.8 ? 'high' : baseScore + adjustment > 0.5 ? 'medium' : 'low',
+      calibration: {
+        ...calibration,
+        reason: `${calibration?.reason || ''} [Fix: ${totalFiles} file(s), ${totalLines} lines, ${highRisk} high-risk, ${policyViolations} policy violations]`.trim(),
+      },
+    };
+  }
 
   if (skills?.selected?.length) {
     void recordSkillUsage({
@@ -5400,8 +5431,8 @@ function buildInsightsPayload(meta: any) {
   }
 
   return {
-    confidence,
-    confidenceReason: calibration?.reason || '',
+    confidence: fixConfidence,
+    confidenceReason: fixConfidence?.calibration?.reason || '',
     triage,
     rag,
     mcp,
