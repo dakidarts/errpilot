@@ -58,6 +58,7 @@ import {
 } from '@errpilot/cli-node/pilot';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
+import { validatePatch } from './patch-validation';
 import { ErrPilotPanel as ErrPilotPanelClass, ErrPilotSidebarProvider as ErrPilotSidebarProviderClass, ErrPilotSettingsProvider as ErrPilotSettingsProviderClass, WebviewProviderDeps } from './modules/webview-providers';
 import { createStatusBarItems, setStatusAll as setStatusAllFn, resetStatus, updateTrustStatus as updateTrustStatusFn, updateIncidentBadge, disposeStatusBar, updateSkillsStatus } from './modules/status-bar';
 import { showWorkflowQuickPick } from './modules/command-quickpick';
@@ -82,6 +83,104 @@ import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecord
 import { shareIncident, importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
 import { performRootCauseAnalysis, showAnalysisHistory, analyzeSelection as analyzeSelectionRCA } from './modules/root-cause-analysis';
 import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills, showSkillHistory, clearSkillHistory, recordSkillUsage, startSkillFileWatcher, editSkill, validateSkill, exportSkills, importSkills, showSkillEffectiveness, clearSkillEffectiveness, recordSkillEffectiveness } from './modules/skills-manager';
+
+export interface FixOutcome {
+  id: string;
+  timestamp: number;
+  signature: string;
+  provider: string;
+  model: string;
+  diffSize: number;
+  filesChanged: number;
+  safetyScore: number;
+  confidenceScore: number;
+  policyViolations: number;
+  applied: boolean;
+  accepted: boolean;
+  rolledBack: boolean;
+  validationPassed: boolean;
+}
+
+const FIX_OUTCOMES_KEY = 'errpilot.fixOutcomes';
+
+export function getFixOutcomes(): FixOutcome[] {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  return cfg.get<FixOutcome[]>('fixOutcomes') || [];
+}
+
+export async function recordFixOutcome(outcome: FixOutcome): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const history = cfg.get<FixOutcome[]>('fixOutcomes') || [];
+  history.unshift(outcome);
+  const maxEntries = 200;
+  if (history.length > maxEntries) {
+    history.length = maxEntries;
+  }
+  await cfg.update('fixOutcomes', history, vscode.ConfigurationTarget.Global);
+}
+
+export async function showFixHistory(): Promise<void> {
+  const outcomes = getFixOutcomes();
+
+  if (outcomes.length === 0) {
+    void vscode.window.showInformationMessage('No fix history yet. Apply some fixes to start tracking.');
+    return;
+  }
+
+  const stats = {
+    total: outcomes.length,
+    applied: outcomes.filter((o) => o.applied).length,
+    accepted: outcomes.filter((o) => o.accepted).length,
+    rolledBack: outcomes.filter((o) => o.rolledBack).length,
+    validationPassed: outcomes.filter((o) => o.validationPassed).length,
+    avgSafety: outcomes.reduce((sum, o) => sum + o.safetyScore, 0) / outcomes.length,
+    avgConfidence: outcomes.reduce((sum, o) => sum + o.confidenceScore, 0) / outcomes.length,
+  };
+
+  const content = [
+    `# Fix History & Audit Report`,
+    '',
+    `**Total Fixes:** ${stats.total}`,
+    `**Applied:** ${stats.applied} (${Math.round((stats.applied / stats.total) * 100)}%)`,
+    `**Accepted:** ${stats.accepted} (${Math.round((stats.accepted / stats.total) * 100)}%)`,
+    `**Rolled Back:** ${stats.rolledBack} (${Math.round((stats.rolledBack / stats.total) * 100)}%)`,
+    `**Validation Passed:** ${stats.validationPassed} (${Math.round((stats.validationPassed / stats.total) * 100)}%)`,
+    `**Avg Safety Score:** ${Math.round(stats.avgSafety * 100)}%`,
+    `**Avg Confidence:** ${Math.round(stats.avgConfidence * 100)}%`,
+    '',
+    '## Recent Fixes',
+    '',
+    ...outcomes.slice(0, 20).map((o, i) => {
+      const time = new Date(o.timestamp).toLocaleString();
+      return `### Fix ${i + 1} - ${time}`,
+        `- **Signature:** ${o.signature}`,
+        `- **Provider:** ${o.provider} / ${o.model}`,
+        `- **Files Changed:** ${o.filesChanged}`,
+        `- **Diff Size:** ${o.diffSize} lines`,
+        `- **Safety Score:** ${Math.round(o.safetyScore * 100)}%`,
+        `- **Confidence:** ${Math.round(o.confidenceScore * 100)}%`,
+        `- **Policy Violations:** ${o.policyViolations}`,
+        `- **Applied:** ${o.applied ? 'Yes' : 'No'}`,
+        `- **Accepted:** ${o.accepted ? 'Yes' : 'No'}`,
+        `- **Rolled Back:** ${o.rolledBack ? 'Yes' : 'No'}`,
+        `- **Validation:** ${o.validationPassed ? 'Passed' : 'Failed'}`,
+        '';
+    }).flat(),
+  ].join('\n');
+
+  const doc = await vscode.workspace.openTextDocument({
+    content,
+    language: 'markdown',
+  });
+
+  await vscode.window.showTextDocument(doc, { preview: true });
+}
+
+export async function clearFixHistory(): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  await cfg.update('fixOutcomes', [], vscode.ConfigurationTarget.Global);
+  void vscode.window.showInformationMessage('Fix history cleared.');
+}
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -5210,10 +5309,11 @@ function extractFixSafety(text: string): string | null {
   return extractSection(text, '✅ Why this fix is safe:', ['📁 Patched Files:', '🧾 Diff:', '🧪 Tests:', '⚠️ Notes:']);
 }
 
-function computeFixSafetyScore(text: string | null): number | null {
+function computeFixSafetyScore(text: string | null, diff?: string, policy?: any): number | null {
   if (!text || !text.trim()) return null;
   const lower = text.toLowerCase();
   let score = 0.5;
+
   if (/minimal|localized|scoped|narrow|small change|tiny diff|small diff|one-?line/.test(lower)) score += 0.18;
   if (/single file|one file|single module/.test(lower)) score += 0.08;
   if (/no behavior change|non-?breaking|backwards compatible|backward compatible|safe|no runtime impact/.test(lower)) score += 0.18;
@@ -5221,12 +5321,38 @@ function computeFixSafetyScore(text: string | null): number | null {
   if (/docs? only|comments? only|formatting only|refactor only/.test(lower)) score += 0.06;
   if (/risk|breaking|side effect|unsafe|unknown|impact|needs review|unverified/.test(lower)) score -= 0.22;
   if (/large change|many files|broad change|touches many files/.test(lower)) score -= 0.12;
+
+  if (diff) {
+    const blocks = parsePatchBlocks(diff, getFileStats);
+    const totalFiles = blocks.length;
+    const totalLines = blocks.reduce((sum, b) => sum + b.added + b.removed, 0);
+    const highRisk = blocks.filter((b) => b.risk === 'high').length;
+
+    if (totalFiles === 1) score += 0.1;
+    else if (totalFiles > 3) score -= 0.1;
+
+    if (totalLines <= 10) score += 0.15;
+    else if (totalLines <= 30) score += 0.05;
+    else if (totalLines > 100) score -= 0.15;
+
+    if (highRisk > 0) score -= 0.2 * highRisk;
+  }
+
+  if (policy) {
+    const violations = policy.violations || [];
+    const highSeverity = violations.filter((v: any) => v.severity === 'high').length;
+    if (highSeverity > 0) score -= 0.25 * highSeverity;
+    if (violations.length > 3) score -= 0.1;
+  }
+
   return Math.max(0.05, Math.min(0.95, score));
 }
 
 function withFixSafety(payload: Record<string, unknown>, text: string) {
   const safety = extractFixSafety(text);
-  const safetyScore = computeFixSafetyScore(safety);
+  const diff = (payload as any).diff || '';
+  const policy = (payload as any).policy || null;
+  const safetyScore = computeFixSafetyScore(safety, diff !== 'No diff found.' ? diff : undefined, policy);
   return { ...payload, fixSafety: safety, fixSafetyScore: safetyScore ?? undefined };
 }
 
@@ -7008,6 +7134,54 @@ function getLastAppliedSkills(): Array<{ id: string; name: string }> | null {
   return lastAppliedSkills;
 }
 
+async function applyPatchAtomically(
+  diff: string,
+  baseDir: string,
+  files?: string[],
+  hunkPatch?: string
+): Promise<{ applied: number; failed: number; snapshots: Map<string, string> }> {
+  const blocks = parsePatchBlocks(diff, getFileStats);
+  const snapshots = new Map<string, string>();
+  let applied = 0;
+  let failed = 0;
+
+  for (const block of blocks) {
+    if (files && files.length && !files.includes(block.filePath)) continue;
+    if (hunkPatch && block.patch !== hunkPatch) continue;
+    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
+    if (!fs.existsSync(filePath)) {
+      failed++;
+      continue;
+    }
+    const original = fs.readFileSync(filePath, 'utf8');
+    snapshots.set(filePath, original);
+  }
+
+  for (const block of blocks) {
+    if (files && files.length && !files.includes(block.filePath)) continue;
+    if (hunkPatch && block.patch !== hunkPatch) continue;
+    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
+    if (!snapshots.has(filePath)) continue;
+
+    const original = snapshots.get(filePath)!;
+    const patched = applyUnifiedPatch(original, hunkPatch || block.patch);
+    if (patched === false) {
+      failed++;
+    } else {
+      fs.writeFileSync(filePath, patched, 'utf8');
+      applied++;
+    }
+  }
+
+  if (failed > 0 && applied === 0) {
+    for (const [filePath, original] of snapshots.entries()) {
+      fs.writeFileSync(filePath, original, 'utf8');
+    }
+  }
+
+  return { applied, failed, snapshots };
+}
+
 async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?: string) {
   const runCwd = lastDiff?.baseDir || getRunCwd();
   if (!runCwd) {
@@ -7051,6 +7225,33 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     void vscode.window.showWarningMessage('No diff to apply.');
     return;
   }
+
+  const validation = await validatePatch(diff, runCwd);
+  if (!validation.valid) {
+    const showDetails = await vscode.window.showErrorMessage(
+      `Patch validation failed: ${validation.issues.length} issue(s) found.`,
+      'Show Details',
+      'Apply Anyway',
+      'Cancel'
+    );
+
+    if (showDetails === 'Show Details') {
+      const doc = await vscode.workspace.openTextDocument({
+        content: `# Patch Validation Issues\n\n${validation.issues.map((i) => `- ${i}`).join('\n')}\n\n## Warnings\n\n${validation.warnings.map((w) => `- ${w}`).join('\n')}`,
+        language: 'markdown',
+      });
+      await vscode.window.showTextDocument(doc, { preview: true });
+    }
+
+    if (showDetails !== 'Apply Anyway') {
+      return;
+    }
+  } else if (validation.warnings.length > 0) {
+    void vscode.window.showWarningMessage(
+      `Patch validation passed with warnings: ${validation.warnings.join('; ')}`
+    );
+  }
+
   const blocks = parsePatchBlocks(diff, getFileStats);
   if (!blocks.length) {
     void vscode.window.showWarningMessage('No patch blocks found.');
@@ -7059,20 +7260,28 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
   let applied = 0;
   let failed = 0;
   const snapshots = new Map<string, string>();
-  for (const block of blocks) {
-    if (files && files.length && !files.includes(block.filePath)) continue;
-    if (hunkPatch && block.patch !== hunkPatch) continue;
-    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(runCwd, block.filePath);
-    if (!fs.existsSync(filePath)) continue;
-    const original = fs.readFileSync(filePath, 'utf8');
-    snapshots.set(filePath, original);
-    const patched = applyUnifiedPatch(original, hunkPatch || block.patch);
-    if (patched === false) continue;
-    fs.writeFileSync(filePath, patched, 'utf8');
-    applied += 1;
-  }
-  if (hunkPatch && applied === 0) {
-    failed += 1;
+
+  if (!hunkPatch && blocks.length > 1) {
+    const result = await applyPatchAtomically(diff, runCwd, files, hunkPatch);
+    applied = result.applied;
+    failed = result.failed;
+    result.snapshots.forEach((content, filePath) => snapshots.set(filePath, content));
+  } else {
+    for (const block of blocks) {
+      if (files && files.length && !files.includes(block.filePath)) continue;
+      if (hunkPatch && block.patch !== hunkPatch) continue;
+      const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(runCwd, block.filePath);
+      if (!fs.existsSync(filePath)) continue;
+      const original = fs.readFileSync(filePath, 'utf8');
+      snapshots.set(filePath, original);
+      const patched = applyUnifiedPatch(original, hunkPatch || block.patch);
+      if (patched === false) continue;
+      fs.writeFileSync(filePath, patched, 'utf8');
+      applied += 1;
+    }
+    if (hunkPatch && applied === 0) {
+      failed += 1;
+    }
   }
   if (applied > 0) {
     const affectedFiles = Array.from(snapshots.keys());
@@ -7981,6 +8190,18 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.clearSkillEffectiveness', async () => {
       await clearSkillEffectiveness();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.fixHistory', async () => {
+      await showFixHistory();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.clearFixHistory', async () => {
+      await clearFixHistory();
     })
   );
 

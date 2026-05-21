@@ -165,6 +165,8 @@
     "onCommand:errpilot.importSkills",
     "onCommand:errpilot.skillEffectiveness",
     "onCommand:errpilot.clearSkillEffectiveness",
+    "onCommand:errpilot.fixHistory",
+    "onCommand:errpilot.clearFixHistory",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -504,6 +506,12 @@
           "default": [],
           "order": 77,
           "markdownDescription": "Skill effectiveness tracking (auto-populated). Records acceptance/rejection of fixes per skill."
+        },
+        "errpilot.fixOutcomes": {
+          "type": "array",
+          "default": [],
+          "order": 78,
+          "markdownDescription": "Fix outcome tracking (auto-populated). Records fix application results for audit and calibration."
         },
         "errpilot.policyEnabled": {
           "type": "boolean",
@@ -1327,6 +1335,14 @@
       {
         "command": "errpilot.clearSkillEffectiveness",
         "title": "ErrPilot: Clear Skill Effectiveness"
+      },
+      {
+        "command": "errpilot.fixHistory",
+        "title": "ErrPilot: Show Fix History"
+      },
+      {
+        "command": "errpilot.clearFixHistory",
+        "title": "ErrPilot: Clear Fix History"
       },
       {
         "command": "errpilot.updateIncidentBadge",
