@@ -921,64 +921,182 @@ export async function createCustomSkill(): Promise<void> {
   }
 
   const name = await vscode.window.showInputBox({
-    prompt: 'Skill name',
+    prompt: 'Skill name (kebab-case)',
     placeHolder: 'e.g., my-custom-skill',
-    validateInput: (v) => (!v || !v.trim() ? 'Name is required' : null),
+    validateInput: (v) => {
+      if (!v || !v.trim()) return 'Name is required';
+      if (!/^[a-z0-9-]+$/.test(v)) return 'Use lowercase letters, numbers, and hyphens only';
+      if (v.length > 50) return 'Name must be 50 characters or less';
+      return null;
+    },
   });
 
   if (!name) return;
 
-  const summary = await vscode.window.showInputBox({
-    prompt: 'Skill summary',
-    placeHolder: 'Brief description of what this skill does',
-  });
-
-  if (summary === undefined) return;
-
-  const content = await vscode.window.showInputBox({
-    prompt: 'Skill guidance (markdown)',
-    placeHolder: 'Detailed guidance for the AI',
-  });
-
-  if (content === undefined) return;
+  const skillsDir = path.join(workspaceRoot, '.errpilot', 'skills', name);
+  if (fs.existsSync(skillsDir)) {
+    const overwrite = await vscode.window.showWarningMessage(
+      `Skill "${name}" already exists. Overwrite?`,
+      'Overwrite',
+      'Cancel'
+    );
+    if (overwrite !== 'Overwrite') return;
+  } else {
+    fs.mkdirSync(skillsDir, { recursive: true });
+  }
 
   const environment = await vscode.window.showQuickPick(
-    ['dev', 'prod', 'auto'].map((e) => ({ label: e, description: `${e} environment` })),
-    { placeHolder: 'Select environment' }
+    [
+      { label: 'auto', description: 'Auto-detect from runtime signals' },
+      { label: 'dev', description: 'Development-focused skills' },
+      { label: 'prod', description: 'Production-focused skills' },
+    ],
+    { placeHolder: 'Select environment mode' }
   );
 
   if (!environment) return;
 
-  const skillsDir = path.join(workspaceRoot, '.errpilot', 'skills', name);
-  if (!fs.existsSync(skillsDir)) {
-    fs.mkdirSync(skillsDir, { recursive: true });
-  }
-
-  const skillMd = [
+  const template = [
     `---`,
     `name: ${name}`,
     `environment: ${environment.label}`,
+    `version: 1.0.0`,
+    `author: ${os.userInfo().username}`,
+    `created: ${new Date().toISOString().split('T')[0]}`,
     `---`,
     '',
     `# ${name}`,
     '',
-    summary || '',
+    `## Summary`,
     '',
-    '## Guidance',
+    `Brief description of what this skill does and when it should be activated.`,
     '',
-    content || '',
+    `## When to Use`,
+    '',
+    `- Describe the error patterns, file types, or contexts that trigger this skill`,
+    `- List specific keywords or signatures that indicate this skill should apply`,
+    '',
+    `## Guidance`,
+    '',
+    `Detailed instructions for the AI when this skill is active.`,
+    '',
+    `### Steps`,
+    '',
+    `1. First step to take`,
+    `2. Second step to take`,
+    `3. Third step to take`,
+    '',
+    `### Examples`,
+    '',
+    `\`\`\`typescript`,
+    `// Example of what to do`,
+    `const result = analyzeError(error);`,
+    `\`\`\``,
+    '',
+    `## Keywords`,
+    '',
+    `- keyword1`,
+    `- keyword2`,
+    `- keyword3`,
+    '',
   ].join('\n');
 
   const skillFile = path.join(skillsDir, 'SKILL.md');
-  fs.writeFileSync(skillFile, skillMd, 'utf8');
+  fs.writeFileSync(skillFile, template, 'utf8');
 
   void vscode.window.showInformationMessage(`Custom skill "${name}" created at ${skillFile}`);
 
-  const open = await vscode.window.showInformationMessage('Open skill file?', 'Open', 'Cancel');
-  if (open === 'Open') {
-    const uri = vscode.Uri.file(skillFile);
-    await vscode.window.showTextDocument(uri);
+  const doc = await vscode.workspace.openTextDocument({
+    content: template,
+    language: 'markdown',
+  });
+
+  await vscode.window.showTextDocument(doc, { preview: false });
+
+  void vscode.window.showInformationMessage(
+    'Edit the skill template and save to activate. The file watcher will detect changes.'
+  );
+}
+
+export async function editSkill(skillId: string): Promise<void> {
+  const workspaceRoot = getWorkspaceRoot() || process.cwd();
+  const sources = detectSkillSources(workspaceRoot);
+
+  let skillPath: string | null = null;
+  for (const source of sources) {
+    if (!source.exists) continue;
+    const records = readSourceRecords(source);
+    for (const record of records) {
+      if (record.name === skillId || `${source.id}:${record.name}` === skillId) {
+        skillPath = record.location;
+        break;
+      }
+    }
+    if (skillPath) break;
   }
+
+  if (!skillPath || !fs.existsSync(skillPath)) {
+    void vscode.window.showErrorMessage(`Skill file not found: ${skillId}`);
+    return;
+  }
+
+  const uri = vscode.Uri.file(skillPath);
+  await vscode.window.showTextDocument(uri);
+}
+
+export async function validateSkill(skillId: string): Promise<string[]> {
+  const workspaceRoot = getWorkspaceRoot() || process.cwd();
+  const sources = detectSkillSources(workspaceRoot);
+  const issues: string[] = [];
+
+  let skillPath: string | null = null;
+  let skillName = skillId;
+  for (const source of sources) {
+    if (!source.exists) continue;
+    const records = readSourceRecords(source);
+    for (const record of records) {
+      if (record.name === skillId || `${source.id}:${record.name}` === skillId) {
+        skillPath = record.location;
+        skillName = record.name;
+        break;
+      }
+    }
+    if (skillPath) break;
+  }
+
+  if (!skillPath || !fs.existsSync(skillPath)) {
+    return [`Skill file not found: ${skillId}`];
+  }
+
+  const content = fs.readFileSync(skillPath, 'utf8');
+
+  if (!content.includes('---')) {
+    issues.push('Missing YAML front matter (--- delimiters)');
+  }
+
+  if (!content.match(/^name:\s+/m)) {
+    issues.push('Missing "name" field in front matter');
+  }
+
+  if (!content.match(/^environment:\s+(dev|prod|auto)/m)) {
+    issues.push('Missing or invalid "environment" field (must be dev, prod, or auto)');
+  }
+
+  if (!content.includes('## Summary') && !content.includes('## Guidance')) {
+    issues.push('Missing Summary or Guidance sections');
+  }
+
+  if (content.length < 100) {
+    issues.push('Skill content is very short (< 100 characters)');
+  }
+
+  if (issues.length === 0) {
+    void vscode.window.showInformationMessage(`Skill "${skillName}" passed validation ✓`);
+  } else {
+    void vscode.window.showWarningMessage(`Skill "${skillName}" has ${issues.length} issue(s): ${issues.join('; ')}`);
+  }
+
+  return issues;
 }
 
 export function getSkillsStatus(): { enabled: boolean; environment: string; sources: number; totalSkills: number } {

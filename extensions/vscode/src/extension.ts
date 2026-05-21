@@ -81,7 +81,7 @@ import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getP
 import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecording, getRecordingStatus } from './modules/session-recording';
 import { shareIncident, importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
 import { performRootCauseAnalysis, showAnalysisHistory, analyzeSelection as analyzeSelectionRCA } from './modules/root-cause-analysis';
-import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills, showSkillHistory, clearSkillHistory, recordSkillUsage, startSkillFileWatcher } from './modules/skills-manager';
+import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills, showSkillHistory, clearSkillHistory, recordSkillUsage, startSkillFileWatcher, editSkill, validateSkill } from './modules/skills-manager';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7851,6 +7851,56 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.clearSkillHistory', async () => {
       await clearSkillHistory();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.editSkill', async () => {
+      const workspaceRoot = getWorkspaceRoot() || process.cwd();
+      const sources = detectSkillSources(workspaceRoot);
+      const allSkills: Array<{ id: string; name: string }> = [];
+
+      for (const source of sources) {
+        if (!source.exists) continue;
+        const records = (require('./modules/skills-manager') as any).readSourceRecords ? (require('./modules/skills-manager') as any).readSourceRecords(source) : [];
+        for (const record of records) {
+          allSkills.push({ id: `${source.id}:${record.name}`, name: record.name });
+        }
+      }
+
+      const selected = await vscode.window.showQuickPick(
+        allSkills.map((s) => ({ label: s.name, description: s.id, skill: s })),
+        { placeHolder: 'Select a skill to edit' }
+      );
+
+      if (selected) {
+        await editSkill(selected.skill.id);
+      }
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.validateSkill', async () => {
+      const workspaceRoot = getWorkspaceRoot() || process.cwd();
+      const sources = detectSkillSources(workspaceRoot);
+      const allSkills: Array<{ id: string; name: string }> = [];
+
+      for (const source of sources) {
+        if (!source.exists) continue;
+        const records = (require('./modules/skills-manager') as any).readSourceRecords ? (require('./modules/skills-manager') as any).readSourceRecords(source) : [];
+        for (const record of records) {
+          allSkills.push({ id: `${source.id}:${record.name}`, name: record.name });
+        }
+      }
+
+      const selected = await vscode.window.showQuickPick(
+        allSkills.map((s) => ({ label: s.name, description: s.id, skill: s })),
+        { placeHolder: 'Select a skill to validate' }
+      );
+
+      if (selected) {
+        await validateSkill(selected.skill.id);
+      }
     })
   );
 
