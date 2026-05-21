@@ -1240,6 +1240,98 @@ export async function importSkills(): Promise<void> {
   void vscode.window.showInformationMessage(`Imported ${imported} skills${skipped > 0 ? `, skipped ${skipped}` : ''}.`);
 }
 
+export interface SkillEffectivenessRecord {
+  skillId: string;
+  skillName: string;
+  timestamp: string;
+  outcome: 'accepted' | 'rejected' | 'partial';
+  mode: 'analyze' | 'fix';
+}
+
+const SKILL_EFFECTIVENESS_KEY = 'errpilot.skillEffectiveness';
+
+export function getSkillEffectiveness(): SkillEffectivenessRecord[] {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  return cfg.get<SkillEffectivenessRecord[]>('skillEffectiveness') || [];
+}
+
+export async function recordSkillEffectiveness(records: SkillEffectivenessRecord[]): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const history = cfg.get<SkillEffectivenessRecord[]>('skillEffectiveness') || [];
+  history.push(...records);
+  const maxEntries = 500;
+  if (history.length > maxEntries) {
+    history.splice(0, history.length - maxEntries);
+  }
+  await cfg.update('skillEffectiveness', history, vscode.ConfigurationTarget.Global);
+}
+
+export async function showSkillEffectiveness(): Promise<void> {
+  const effectiveness = getSkillEffectiveness();
+
+  if (effectiveness.length === 0) {
+    void vscode.window.showInformationMessage('No skill effectiveness data yet. Accept or reject fixes to start tracking.');
+    return;
+  }
+
+  const skillStats: Record<string, { accepted: number; rejected: number; partial: number; total: number }> = {};
+
+  for (const record of effectiveness) {
+    if (!skillStats[record.skillName]) {
+      skillStats[record.skillName] = { accepted: 0, rejected: 0, partial: 0, total: 0 };
+    }
+    skillStats[record.skillName][record.outcome]++;
+    skillStats[record.skillName].total++;
+  }
+
+  const sorted = Object.entries(skillStats)
+    .sort((a, b) => {
+      const rateA = a[1].total > 0 ? a[1].accepted / a[1].total : 0;
+      const rateB = b[1].total > 0 ? b[1].accepted / b[1].total : 0;
+      return rateB - rateA || b[1].total - a[1].total;
+    });
+
+  const content = [
+    `# Skill Effectiveness Report`,
+    '',
+    `**Total Records:** ${effectiveness.length}`,
+    `**Unique Skills:** ${Object.keys(skillStats).length}`,
+    '',
+    '## Skills by Acceptance Rate',
+    '',
+    ...sorted.map(([name, stats], i) => {
+      const rate = stats.total > 0 ? Math.round((stats.accepted / stats.total) * 100) : 0;
+      return `${i + 1}. **${name}** - ${rate}% acceptance (${stats.accepted}/${stats.total})`;
+    }),
+    '',
+    '## Detailed Stats',
+    '',
+    ...sorted.map(([name, stats]) => {
+      const rate = stats.total > 0 ? Math.round((stats.accepted / stats.total) * 100) : 0;
+      return `### ${name}`,
+        `- **Acceptance Rate:** ${rate}%`,
+        `- **Accepted:** ${stats.accepted}`,
+        `- **Rejected:** ${stats.rejected}`,
+        `- **Partial:** ${stats.partial}`,
+        `- **Total Uses:** ${stats.total}`,
+        '';
+    }).flat(),
+  ].join('\n');
+
+  const doc = await vscode.workspace.openTextDocument({
+    content,
+    language: 'markdown',
+  });
+
+  await vscode.window.showTextDocument(doc, { preview: true });
+}
+
+export async function clearSkillEffectiveness(): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  await cfg.update('skillEffectiveness', [], vscode.ConfigurationTarget.Global);
+  void vscode.window.showInformationMessage('Skill effectiveness data cleared.');
+}
+
 export function getSkillsStatus(): { enabled: boolean; environment: string; sources: number; totalSkills: number } {
   const workspaceRoot = getWorkspaceRoot() || process.cwd();
   const config = vscode.workspace.getConfiguration('errpilot');
