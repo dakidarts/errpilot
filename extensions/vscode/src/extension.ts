@@ -5106,6 +5106,8 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
       }
     }
     const sig = extractSignature(result.raw);
+    const skills = result.meta?.skills?.selected || [];
+    setLastAppliedSkills(skills.map((s: any) => ({ id: s.id || '', name: s.name || '' })));
     return { raw: result.raw || '', formatted: result.formatted || result.raw || '', meta: result.meta || {}, signature: sig.signature, location: sig.location };
   } finally {
     if (cwd) {
@@ -6996,6 +6998,16 @@ async function runQuickstartSample(cwd?: string): Promise<string> {
   return result.formatted || result.raw || '';
 }
 
+let lastAppliedSkills: Array<{ id: string; name: string }> | null = null;
+
+function setLastAppliedSkills(skills: Array<{ id: string; name: string }> | null) {
+  lastAppliedSkills = skills;
+}
+
+function getLastAppliedSkills(): Array<{ id: string; name: string }> | null {
+  return lastAppliedSkills;
+}
+
 async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?: string) {
   const runCwd = lastDiff?.baseDir || getRunCwd();
   if (!runCwd) {
@@ -7067,6 +7079,17 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     addRollbackEntry(`Patch applied to ${applied} file(s)`, snapshots, affectedFiles, runCwd);
     logInfo(`Applied patch to ${applied} file(s).`);
     void vscode.window.showInformationMessage(`ErrPilot applied patch to ${applied} file(s). Use "ErrPilot: Rollback Patch" to undo.`);
+
+    const skills = getLastAppliedSkills();
+    if (skills?.length) {
+      void recordSkillEffectiveness(skills.map((s) => ({
+        skillId: s.id,
+        skillName: s.name,
+        timestamp: new Date().toISOString(),
+        outcome: 'accepted',
+        mode: 'fix',
+      })));
+    }
   } else if (failed > 0) {
     const restore = await vscode.window.showWarningMessage('Hunk apply failed. Roll back changes?', 'Rollback', 'Keep');
     if (restore === 'Rollback') {
@@ -7075,10 +7098,43 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
       }
       logInfo('Rollback complete.');
       void vscode.window.showInformationMessage('Rollback complete.');
+
+      const skills = getLastAppliedSkills();
+      if (skills?.length) {
+        void recordSkillEffectiveness(skills.map((s) => ({
+          skillId: s.id,
+          skillName: s.name,
+          timestamp: new Date().toISOString(),
+          outcome: 'rejected',
+          mode: 'fix',
+        })));
+      }
+    } else {
+      const skills = getLastAppliedSkills();
+      if (skills?.length) {
+        void recordSkillEffectiveness(skills.map((s) => ({
+          skillId: s.id,
+          skillName: s.name,
+          timestamp: new Date().toISOString(),
+          outcome: 'partial',
+          mode: 'fix',
+        })));
+      }
     }
   } else {
     logInfo('Patch apply failed.');
     void vscode.window.showErrorMessage('Failed to apply patch.');
+
+    const skills = getLastAppliedSkills();
+    if (skills?.length) {
+      void recordSkillEffectiveness(skills.map((s) => ({
+        skillId: s.id,
+        skillName: s.name,
+        timestamp: new Date().toISOString(),
+        outcome: 'rejected',
+        mode: 'fix',
+      })));
+    }
   }
 }
 
