@@ -156,6 +156,7 @@
     "onCommand:errpilot.skillsStatus",
     "onCommand:errpilot.scoreSelection",
     "onCommand:errpilot.recommendSkills",
+    "onCommand:errpilot.toggleSkill",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -477,6 +478,12 @@
           "default": 5200,
           "order": 74,
           "markdownDescription": "Maximum characters for skills context injected into prompts."
+        },
+        "errpilot.skillsDisabledIds": {
+          "type": "array",
+          "default": [],
+          "order": 75,
+          "markdownDescription": "Skill IDs to exclude from analysis/fix context. Managed via Skills Browser toggles."
         },
         "errpilot.policyEnabled": {
           "type": "boolean",
@@ -1264,6 +1271,10 @@
       {
         "command": "errpilot.recommendSkills",
         "title": "ErrPilot: Recommend Skills for File"
+      },
+      {
+        "command": "errpilot.toggleSkill",
+        "title": "ErrPilot: Toggle Skill Enable/Disable"
       },
       {
         "command": "errpilot.updateIncidentBadge",

@@ -449,7 +449,7 @@ export function selectSkillsForContext(
       enabled: true,
       score: scoreBuiltinSkill(skill, runtime),
     }))
-    .filter((entry) => entry.score > 0)
+    .filter((entry) => entry.score > 0 && !isSkillDisabled(entry.id))
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 
   const discovered: SkillRecord[] = [];
@@ -476,7 +476,7 @@ export function selectSkillsForContext(
   }
 
   const scoredExternal = discovered
-    .filter((entry) => entry.score > 0)
+    .filter((entry) => entry.score > 0 && !isSkillDisabled(entry.id))
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 
   const selected: SkillRecord[] = [];
@@ -646,21 +646,46 @@ async function showAllSkills(sources: SkillSource[]): Promise<void> {
     return;
   }
 
-  const items = allSkills.map((s) => ({
-    label: `$(book) ${s.name}`,
-    description: s.sourceType === 'builtin' ? 'builtin' : s.sourcePlatform,
-    detail: s.summary.substring(0, 80),
-    skill: s,
-  }));
+  const quickPick = vscode.window.createQuickPick();
+  quickPick.placeholder = `Browse ${allSkills.length} skills (click icon to toggle)`;
+  quickPick.matchOnDescription = true;
 
-  const selected = await vscode.window.showQuickPick(items, {
-    placeHolder: `Browse ${allSkills.length} skills`,
-    matchOnDescription: true,
+  const refreshItems = () => {
+    quickPick.items = allSkills.map((s) => {
+      const disabled = isSkillDisabled(s.id);
+      return {
+        label: `${disabled ? '$(circle-slash)' : '$(check)'} ${s.name}`,
+        description: s.sourceType === 'builtin' ? 'builtin' : s.sourcePlatform,
+        detail: s.summary.substring(0, 80),
+        skill: s,
+        buttons: [{
+          iconPath: new vscode.ThemeIcon(disabled ? 'circle-slash' : 'check'),
+          tooltip: disabled ? 'Enable skill' : 'Disable skill',
+        }],
+      };
+    });
+  };
+
+  refreshItems();
+
+  quickPick.onDidTriggerItemButton(async (e) => {
+    const item = e.item as any;
+    if (item.skill) {
+      const wasDisabled = await toggleSkillDisabled(item.skill.id);
+      void vscode.window.showInformationMessage(`${item.skill.name} ${wasDisabled ? 'disabled' : 'enabled'}`);
+      refreshItems();
+    }
   });
 
-  if (selected) {
-    await showSkillDetails(selected.skill);
-  }
+  quickPick.onDidAccept(async () => {
+    const selected = quickPick.selectedItems[0] as any;
+    if (selected?.skill) {
+      quickPick.hide();
+      await showSkillDetails(selected.skill);
+    }
+  });
+
+  quickPick.show();
 }
 
 async function showSourceSkills(source: SkillSource): Promise<void> {
@@ -671,21 +696,48 @@ async function showSourceSkills(source: SkillSource): Promise<void> {
     return;
   }
 
-  const items = records.map((r) => ({
-    label: `$(book) ${r.name}`,
-    description: source.platform,
-    detail: r.summary.substring(0, 80),
-    record: r,
-    source,
-  }));
+  const quickPick = vscode.window.createQuickPick();
+  quickPick.placeholder = `${source.platform} skills (${records.length}) - click icon to toggle`;
 
-  const selected = await vscode.window.showQuickPick(items, {
-    placeHolder: `${source.platform} skills (${records.length})`,
+  const refreshItems = () => {
+    quickPick.items = records.map((r) => {
+      const skillId = `${source.id}:${r.name}`;
+      const disabled = isSkillDisabled(skillId);
+      return {
+        label: `${disabled ? '$(circle-slash)' : '$(check)'} ${r.name}`,
+        description: source.platform,
+        detail: r.summary.substring(0, 80),
+        record: r,
+        source,
+        skillId,
+        buttons: [{
+          iconPath: new vscode.ThemeIcon(disabled ? 'circle-slash' : 'check'),
+          tooltip: disabled ? 'Enable skill' : 'Disable skill',
+        }],
+      };
+    });
+  };
+
+  refreshItems();
+
+  quickPick.onDidTriggerItemButton(async (e) => {
+    const item = e.item as any;
+    if (item.skillId) {
+      const wasDisabled = await toggleSkillDisabled(item.skillId);
+      void vscode.window.showInformationMessage(`${item.record.name} ${wasDisabled ? 'disabled' : 'enabled'}`);
+      refreshItems();
+    }
   });
 
-  if (selected) {
-    await showSkillRecordDetails(selected.record, selected.source);
-  }
+  quickPick.onDidAccept(async () => {
+    const selected = quickPick.selectedItems[0] as any;
+    if (selected?.record) {
+      quickPick.hide();
+      await showSkillRecordDetails(selected.record, selected.source);
+    }
+  });
+
+  quickPick.show();
 }
 
 async function showSkillDetails(skill: SkillRecord): Promise<void> {
@@ -1060,4 +1112,30 @@ export async function recommendSkillsForFile(): Promise<void> {
   });
 
   await vscode.window.showTextDocument(doc, { preview: true });
+}
+
+const DISABLED_SKILLS_KEY = 'errpilot.disabledSkills';
+
+export function getDisabledSkills(): string[] {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  return cfg.get<string[]>('skillsDisabledIds') || [];
+}
+
+export async function toggleSkillDisabled(skillId: string): Promise<boolean> {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const disabled = cfg.get<string[]>('skillsDisabledIds') || [];
+  const idx = disabled.indexOf(skillId);
+  if (idx >= 0) {
+    disabled.splice(idx, 1);
+    await cfg.update('skillsDisabledIds', disabled, vscode.ConfigurationTarget.Global);
+    return false;
+  } else {
+    disabled.push(skillId);
+    await cfg.update('skillsDisabledIds', disabled, vscode.ConfigurationTarget.Global);
+    return true;
+  }
+}
+
+export function isSkillDisabled(skillId: string): boolean {
+  return getDisabledSkills().includes(skillId);
 }

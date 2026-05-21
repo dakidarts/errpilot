@@ -81,7 +81,7 @@ import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getP
 import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecording, getRecordingStatus } from './modules/session-recording';
 import { shareIncident, importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
 import { performRootCauseAnalysis, showAnalysisHistory, analyzeSelection as analyzeSelectionRCA } from './modules/root-cause-analysis';
-import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile } from './modules/skills-manager';
+import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills } from './modules/skills-manager';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7779,6 +7779,49 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.recommendSkills', async () => {
       await recommendSkillsForFile();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.toggleSkill', async () => {
+      const disabled = getDisabledSkills();
+      const quickPick = vscode.window.createQuickPick();
+      quickPick.placeholder = 'Select a skill to toggle (enabled/disabled)';
+
+      const workspaceRoot = getWorkspaceRoot() || process.cwd();
+      const sources = detectSkillSources(workspaceRoot);
+      const allSkills: Array<{ id: string; name: string; disabled: boolean }> = [];
+
+      for (const source of sources) {
+        if (!source.exists) continue;
+        const records = require('./modules/skills-manager').readSourceRecords ? (require('./modules/skills-manager') as any).readSourceRecords(source) : [];
+        for (const record of records) {
+          const skillId = `${source.id}:${record.name}`;
+          allSkills.push({
+            id: skillId,
+            name: record.name,
+            disabled: disabled.includes(skillId),
+          });
+        }
+      }
+
+      quickPick.items = allSkills.map((s) => ({
+        label: `${s.disabled ? '$(circle-slash)' : '$(check)'} ${s.name}`,
+        description: s.disabled ? 'disabled' : 'enabled',
+        detail: s.id,
+        skill: s,
+      }));
+
+      quickPick.onDidAccept(async () => {
+        const selected = quickPick.selectedItems[0] as any;
+        if (selected?.skill) {
+          const wasDisabled = await toggleSkillDisabled(selected.skill.id);
+          void vscode.window.showInformationMessage(`${selected.skill.name} ${wasDisabled ? 'disabled' : 'enabled'}`);
+          quickPick.hide();
+        }
+      });
+
+      quickPick.show();
     })
   );
 
