@@ -182,6 +182,90 @@ export async function clearFixHistory(): Promise<void> {
   void vscode.window.showInformationMessage('Fix history cleared.');
 }
 
+export async function showFixQualityMetrics(): Promise<void> {
+  const outcomes = getFixOutcomes();
+
+  if (outcomes.length === 0) {
+    void vscode.window.showInformationMessage('No fix data yet. Apply some fixes to see quality metrics.');
+    return;
+  }
+
+  const total = outcomes.length;
+  const applied = outcomes.filter((o) => o.applied).length;
+  const accepted = outcomes.filter((o) => o.accepted).length;
+  const rolledBack = outcomes.filter((o) => o.rolledBack).length;
+  const validationPassed = outcomes.filter((o) => o.validationPassed).length;
+
+  const avgSafety = outcomes.reduce((sum, o) => sum + o.safetyScore, 0) / total;
+  const avgConfidence = outcomes.reduce((sum, o) => sum + o.confidenceScore, 0) / total;
+  const avgDiffSize = outcomes.reduce((sum, o) => sum + o.diffSize, 0) / total;
+  const avgFilesChanged = outcomes.reduce((sum, o) => sum + o.filesChanged, 0) / total;
+  const avgPolicyViolations = outcomes.reduce((sum, o) => sum + o.policyViolations, 0) / total;
+
+  const providerStats: Record<string, { count: number; accepted: number; avgSafety: number; avgConfidence: number }> = {};
+  for (const o of outcomes) {
+    const key = `${o.provider}/${o.model}`;
+    if (!providerStats[key]) {
+      providerStats[key] = { count: 0, accepted: 0, avgSafety: 0, avgConfidence: 0 };
+    }
+    providerStats[key].count++;
+    if (o.accepted) providerStats[key].accepted++;
+    providerStats[key].avgSafety += o.safetyScore;
+    providerStats[key].avgConfidence += o.confidenceScore;
+  }
+
+  const providerRows = Object.entries(providerStats)
+    .sort((a, b) => b[1].count - a[1].count)
+    .map(([key, stats]) => {
+      const rate = stats.count > 0 ? Math.round((stats.accepted / stats.count) * 100) : 0;
+      return `- **${key}**: ${stats.count} fixes, ${rate}% accepted, avg safety ${Math.round((stats.avgSafety / stats.count) * 100)}%, avg confidence ${Math.round((stats.avgConfidence / stats.count) * 100)}%`;
+    });
+
+  const recentTrend = outcomes.slice(0, 10);
+  const recentAcceptance = recentTrend.filter((o) => o.accepted).length;
+  const recentRate = recentTrend.length > 0 ? Math.round((recentAcceptance / recentTrend.length) * 100) : 0;
+
+  const content = [
+    `# Fix Quality Metrics Dashboard`,
+    '',
+    `**Total Fixes:** ${total}`,
+    `**Applied:** ${applied} (${Math.round((applied / total) * 100)}%)`,
+    `**Accepted:** ${accepted} (${Math.round((accepted / total) * 100)}%)`,
+    `**Rolled Back:** ${rolledBack} (${Math.round((rolledBack / total) * 100)}%)`,
+    `**Validation Passed:** ${validationPassed} (${Math.round((validationPassed / total) * 100)}%)`,
+    '',
+    '## Averages',
+    '',
+    `- **Safety Score:** ${Math.round(avgSafety * 100)}%`,
+    `- **Confidence:** ${Math.round(avgConfidence * 100)}%`,
+    `- **Diff Size:** ${Math.round(avgDiffSize)} lines`,
+    `- **Files Changed:** ${avgFilesChanged.toFixed(1)}`,
+    `- **Policy Violations:** ${avgPolicyViolations.toFixed(2)}`,
+    '',
+    '## Recent Trend (Last 10)',
+    '',
+    `- **Acceptance Rate:** ${recentRate}%`,
+    '',
+    '## Provider Performance',
+    '',
+    ...providerRows,
+    '',
+    '## Health Indicators',
+    '',
+    `- ${rolledBack === 0 ? '✅' : '⚠️'} Rollback rate: ${Math.round((rolledBack / total) * 100)}%`,
+    `- ${avgSafety > 0.6 ? '✅' : '⚠️'} Avg safety score: ${Math.round(avgSafety * 100)}%`,
+    `- ${avgConfidence > 0.6 ? '✅' : '⚠️'} Avg confidence: ${Math.round(avgConfidence * 100)}%`,
+    `- ${avgPolicyViolations < 0.5 ? '✅' : '⚠️'} Avg policy violations: ${avgPolicyViolations.toFixed(2)}`,
+  ].join('\n');
+
+  const doc = await vscode.workspace.openTextDocument({
+    content,
+    language: 'markdown',
+  });
+
+  await vscode.window.showTextDocument(doc, { preview: true });
+}
+
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
 const recentRuns: string[] = [];
@@ -8278,6 +8362,12 @@ export function activate(context: vscode.ExtensionContext) {
         fixCancellationTokenSource.cancel();
         void vscode.window.showInformationMessage('Cancelling fix generation...');
       }
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.fixQualityMetrics', async () => {
+      await showFixQualityMetrics();
     })
   );
 

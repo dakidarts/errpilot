@@ -168,6 +168,7 @@
     "onCommand:errpilot.fixHistory",
     "onCommand:errpilot.clearFixHistory",
     "onCommand:errpilot.cancelFix",
+    "onCommand:errpilot.fixQualityMetrics",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1370,6 +1371,10 @@
       {
         "command": "errpilot.cancelFix",
         "title": "ErrPilot: Cancel Fix Generation"
+      },
+      {
+        "command": "errpilot.fixQualityMetrics",
+        "title": "ErrPilot: Show Fix Quality Metrics"
       },
       {
         "command": "errpilot.updateIncidentBadge",
