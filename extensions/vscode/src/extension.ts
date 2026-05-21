@@ -81,7 +81,7 @@ import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getP
 import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecording, getRecordingStatus } from './modules/session-recording';
 import { shareIncident, importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
 import { performRootCauseAnalysis, showAnalysisHistory, analyzeSelection as analyzeSelectionRCA } from './modules/root-cause-analysis';
-import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills, showSkillHistory, clearSkillHistory, recordSkillUsage } from './modules/skills-manager';
+import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills, showSkillHistory, clearSkillHistory, recordSkillUsage, startSkillFileWatcher } from './modules/skills-manager';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -7404,6 +7404,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   const skillsStatus = getSkillsStatus();
   updateSkillsStatus(skillsStatus.enabled, skillsStatus.environment, skillsStatus.totalSkills);
+  startSkillFileWatcher(context);
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openPanel', () => {

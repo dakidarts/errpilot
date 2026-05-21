@@ -1140,6 +1140,41 @@ export function isSkillDisabled(skillId: string): boolean {
   return getDisabledSkills().includes(skillId);
 }
 
+let skillFileWatcher: vscode.FileSystemWatcher | null = null;
+
+export function startSkillFileWatcher(context: vscode.ExtensionContext): void {
+  if (skillFileWatcher) {
+    skillFileWatcher.dispose();
+  }
+
+  const workspaceRoot = getWorkspaceRoot();
+  if (!workspaceRoot) return;
+
+  const pattern = new vscode.RelativePattern(workspaceRoot, '.errpilot/skills/**/SKILL.md');
+  skillFileWatcher = vscode.workspace.createFileSystemWatcher(pattern, false, false, false);
+
+  skillFileWatcher.onDidChange((uri) => {
+    void vscode.window.showInformationMessage(`Skill file updated: ${path.basename(path.dirname(uri.fsPath))}`);
+  });
+
+  skillFileWatcher.onDidCreate((uri) => {
+    void vscode.window.showInformationMessage(`New skill detected: ${path.basename(path.dirname(uri.fsPath))}`);
+  });
+
+  skillFileWatcher.onDidDelete((uri) => {
+    void vscode.window.showInformationMessage(`Skill file removed: ${path.basename(path.dirname(uri.fsPath))}`);
+  });
+
+  context.subscriptions.push(skillFileWatcher);
+}
+
+export function stopSkillFileWatcher(): void {
+  if (skillFileWatcher) {
+    skillFileWatcher.dispose();
+    skillFileWatcher = null;
+  }
+}
+
 export interface SkillUsageRecord {
   timestamp: string;
   mode: 'analyze' | 'fix';
