@@ -161,6 +161,8 @@
     "onCommand:errpilot.clearSkillHistory",
     "onCommand:errpilot.editSkill",
     "onCommand:errpilot.validateSkill",
+    "onCommand:errpilot.exportSkills",
+    "onCommand:errpilot.importSkills",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1301,6 +1303,14 @@
       {
         "command": "errpilot.validateSkill",
         "title": "ErrPilot: Validate Skill"
+      },
+      {
+        "command": "errpilot.exportSkills",
+        "title": "ErrPilot: Export Skills"
+      },
+      {
+        "command": "errpilot.importSkills",
+        "title": "ErrPilot: Import Skills"
       },
       {
         "command": "errpilot.updateIncidentBadge",

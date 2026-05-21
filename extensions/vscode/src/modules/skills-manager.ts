@@ -1099,6 +1099,147 @@ export async function validateSkill(skillId: string): Promise<string[]> {
   return issues;
 }
 
+export interface SkillExportData {
+  version: string;
+  exportedAt: string;
+  skills: Array<{
+    name: string;
+    environment: string;
+    content: string;
+  }>;
+}
+
+export async function exportSkills(): Promise<void> {
+  const workspaceRoot = getWorkspaceRoot();
+  if (!workspaceRoot) {
+    void vscode.window.showErrorMessage('No workspace folder open.');
+    return;
+  }
+
+  const skillsDir = path.join(workspaceRoot, '.errpilot', 'skills');
+  if (!fs.existsSync(skillsDir)) {
+    void vscode.window.showInformationMessage('No custom skills to export.');
+    return;
+  }
+
+  const skillFolders = fs.readdirSync(skillsDir).filter((f) => {
+    const fullPath = path.join(skillsDir, f);
+    return fs.statSync(fullPath).isDirectory();
+  });
+
+  if (skillFolders.length === 0) {
+    void vscode.window.showInformationMessage('No custom skills to export.');
+    return;
+  }
+
+  const exportData: SkillExportData = {
+    version: '1.0.0',
+    exportedAt: new Date().toISOString(),
+    skills: [],
+  };
+
+  for (const folder of skillFolders) {
+    const skillFile = path.join(skillsDir, folder, 'SKILL.md');
+    if (fs.existsSync(skillFile)) {
+      const content = fs.readFileSync(skillFile, 'utf8');
+      const envMatch = content.match(/^environment:\s+(.+)$/m);
+      exportData.skills.push({
+        name: folder,
+        environment: envMatch ? envMatch[1].trim() : 'auto',
+        content,
+      });
+    }
+  }
+
+  const saveUri = await vscode.window.showSaveDialog({
+    filters: { 'Skill Export': ['json'] },
+    defaultUri: vscode.Uri.file(path.join(workspaceRoot, `errpilot-skills-${new Date().toISOString().split('T')[0]}.json`)),
+    title: 'Export Skills',
+  });
+
+  if (!saveUri) return;
+
+  fs.writeFileSync(saveUri.fsPath, JSON.stringify(exportData, null, 2), 'utf8');
+  void vscode.window.showInformationMessage(`Exported ${exportData.skills.length} skills to ${saveUri.fsPath}`);
+}
+
+export async function importSkills(): Promise<void> {
+  const openUri = await vscode.window.showOpenDialog({
+    filters: { 'Skill Export': ['json'] },
+    canSelectMany: false,
+    title: 'Import Skills',
+  });
+
+  if (!openUri || openUri.length === 0) return;
+
+  const content = fs.readFileSync(openUri[0].fsPath, 'utf8');
+  let exportData: SkillExportData;
+
+  try {
+    exportData = JSON.parse(content);
+  } catch {
+    void vscode.window.showErrorMessage('Invalid skill export file.');
+    return;
+  }
+
+  if (!exportData.skills || !Array.isArray(exportData.skills)) {
+    void vscode.window.showErrorMessage('Invalid skill export format.');
+    return;
+  }
+
+  const workspaceRoot = getWorkspaceRoot();
+  if (!workspaceRoot) {
+    void vscode.window.showErrorMessage('No workspace folder open.');
+    return;
+  }
+
+  const skillsDir = path.join(workspaceRoot, '.errpilot', 'skills');
+  let imported = 0;
+  let skipped = 0;
+
+  for (const skill of exportData.skills) {
+    const skillDir = path.join(skillsDir, skill.name);
+    const skillFile = path.join(skillDir, 'SKILL.md');
+
+    if (fs.existsSync(skillFile)) {
+      const overwrite = await vscode.window.showWarningMessage(
+        `Skill "${skill.name}" already exists. Overwrite?`,
+        'Overwrite All',
+        'Overwrite',
+        'Skip'
+      );
+
+      if (overwrite === 'Skip') {
+        skipped++;
+        continue;
+      }
+
+      if (overwrite === 'Overwrite All') {
+        fs.mkdirSync(skillDir, { recursive: true });
+        fs.writeFileSync(skillFile, skill.content, 'utf8');
+        imported++;
+        continue;
+      }
+
+      if (overwrite === 'Overwrite') {
+        fs.mkdirSync(skillDir, { recursive: true });
+        fs.writeFileSync(skillFile, skill.content, 'utf8');
+        imported++;
+        continue;
+      }
+
+      skipped++;
+      continue;
+    }
+
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(skillFile, skill.content, 'utf8');
+    imported++;
+  }
+
+  void vscode.window.showInformationMessage(`Imported ${imported} skills${skipped > 0 ? `, skipped ${skipped}` : ''}.`);
+}
+
 export function getSkillsStatus(): { enabled: boolean; environment: string; sources: number; totalSkills: number } {
   const workspaceRoot = getWorkspaceRoot() || process.cwd();
   const config = vscode.workspace.getConfiguration('errpilot');
