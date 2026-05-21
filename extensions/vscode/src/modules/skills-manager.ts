@@ -1139,3 +1139,86 @@ export async function toggleSkillDisabled(skillId: string): Promise<boolean> {
 export function isSkillDisabled(skillId: string): boolean {
   return getDisabledSkills().includes(skillId);
 }
+
+export interface SkillUsageRecord {
+  timestamp: string;
+  mode: 'analyze' | 'fix';
+  environment: 'dev' | 'prod';
+  skills: Array<{ id: string; name: string; score: number; sourceType: string }>;
+  errorSample: string;
+}
+
+const SKILL_HISTORY_KEY = 'errpilot.skillHistory';
+const MAX_HISTORY_ENTRIES = 100;
+
+export function getSkillHistory(): SkillUsageRecord[] {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  return cfg.get<SkillUsageRecord[]>('skillHistory') || [];
+}
+
+export async function recordSkillUsage(record: SkillUsageRecord): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  const history = cfg.get<SkillUsageRecord[]>('skillHistory') || [];
+  history.unshift(record);
+  if (history.length > MAX_HISTORY_ENTRIES) {
+    history.length = MAX_HISTORY_ENTRIES;
+  }
+  await cfg.update('skillHistory', history, vscode.ConfigurationTarget.Global);
+}
+
+export async function clearSkillHistory(): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('errpilot');
+  await cfg.update('skillHistory', [], vscode.ConfigurationTarget.Global);
+  void vscode.window.showInformationMessage('Skill history cleared.');
+}
+
+export async function showSkillHistory(): Promise<void> {
+  const history = getSkillHistory();
+
+  if (history.length === 0) {
+    void vscode.window.showInformationMessage('No skill usage history yet. Run an analysis or fix to start tracking.');
+    return;
+  }
+
+  const skillCounts: Record<string, number> = {};
+  for (const entry of history) {
+    for (const skill of entry.skills) {
+      skillCounts[skill.name] = (skillCounts[skill.name] || 0) + 1;
+    }
+  }
+
+  const topSkills = Object.entries(skillCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10);
+
+  const content = [
+    `# Skill Usage History`,
+    '',
+    `**Total Runs:** ${history.length}`,
+    `**Unique Skills Used:** ${Object.keys(skillCounts).length}`,
+    '',
+    '## Top Skills by Usage',
+    '',
+    ...topSkills.map(([name, count], i) => `${i + 1}. **${name}** - used ${count} times`),
+    '',
+    '## Recent Runs',
+    '',
+    ...history.slice(0, 20).map((entry, i) => {
+      const time = new Date(entry.timestamp).toLocaleString();
+      const skills = entry.skills.map((s) => `${s.name} (${s.score})`).join(', ');
+      return `### Run ${i + 1} - ${time}`,
+        `- **Mode:** ${entry.mode}`,
+        `- **Environment:** ${entry.environment}`,
+        `- **Error:** ${entry.errorSample.substring(0, 100)}${entry.errorSample.length > 100 ? '...' : ''}`,
+        `- **Skills:** ${skills}`,
+        '';
+    }).flat(),
+  ].join('\n');
+
+  const doc = await vscode.workspace.openTextDocument({
+    content,
+    language: 'markdown',
+  });
+
+  await vscode.window.showTextDocument(doc, { preview: true });
+}

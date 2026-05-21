@@ -81,7 +81,7 @@ import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getP
 import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecording, getRecordingStatus } from './modules/session-recording';
 import { shareIncident, importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
 import { performRootCauseAnalysis, showAnalysisHistory, analyzeSelection as analyzeSelectionRCA } from './modules/root-cause-analysis';
-import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills } from './modules/skills-manager';
+import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills, showSkillHistory, clearSkillHistory, recordSkillUsage } from './modules/skills-manager';
 
 let statusItem: vscode.StatusBarItem | undefined;
 let trustStatusItem: vscode.StatusBarItem | undefined;
@@ -5245,6 +5245,22 @@ function buildInsightsPayload(meta: any) {
   const mcpCustomPaths = cfg.get<string[]>('mcpCustomPaths') || [];
   const mcpSources = detectMcpSources({ rootDir: getWorkspaceRoot() || process.cwd(), customPaths: mcpCustomPaths });
   const memoryStats = getTeamMemoryStats({ rootDir: getWorkspaceRoot() || process.cwd(), customPaths: memoryCustomPaths });
+
+  if (skills?.selected?.length) {
+    void recordSkillUsage({
+      timestamp: new Date().toISOString(),
+      mode: meta?.mode || 'analyze',
+      environment: meta?.environment || 'auto',
+      skills: skills.selected.map((s: any) => ({
+        id: s.id || '',
+        name: s.name || '',
+        score: s.score || 0,
+        sourceType: s.sourceType || 'builtin',
+      })),
+      errorSample: meta?.errorSample || '',
+    });
+  }
+
   return {
     confidence,
     confidenceReason: calibration?.reason || '',
@@ -7822,6 +7838,18 @@ export function activate(context: vscode.ExtensionContext) {
       });
 
       quickPick.show();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.skillHistory', async () => {
+      await showSkillHistory();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.clearSkillHistory', async () => {
+      await clearSkillHistory();
     })
   );
 
