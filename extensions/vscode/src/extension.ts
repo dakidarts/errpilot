@@ -5249,15 +5249,15 @@ function buildInsightsPayload(meta: any) {
   if (skills?.selected?.length) {
     void recordSkillUsage({
       timestamp: new Date().toISOString(),
-      mode: meta?.mode || 'analyze',
-      environment: meta?.environment || 'auto',
+      mode: skills.mode || 'analyze',
+      environment: skills.environment || 'auto',
       skills: skills.selected.map((s: any) => ({
         id: s.id || '',
         name: s.name || '',
         score: s.score || 0,
         sourceType: s.sourceType || 'builtin',
       })),
-      errorSample: meta?.errorSample || '',
+      errorSample: '',
     });
   }
 
@@ -6991,7 +6991,7 @@ async function runQuickstartSample(cwd?: string): Promise<string> {
   const sample = `Traceback (most recent call last):\n  File \"app.py\", line 2, in <module>\n    print(\"age: \" + 42)\nTypeError: can only concatenate str (not \"int\") to str`;
   const prevCwd = process.cwd();
   if (cwd) process.chdir(cwd);
-  const result = await analyzeErrorDetailed(sample, { noSpinner: true, highlight: false });
+  const result = await analyzeErrorDetailed(sample, { ...buildEngineOptions(), noSpinner: true, highlight: false });
   if (cwd) process.chdir(prevCwd);
   return result.formatted || result.raw || '';
 }
