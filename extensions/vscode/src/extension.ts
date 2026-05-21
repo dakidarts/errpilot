@@ -5140,7 +5140,9 @@ async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; 
   }
 }
 
-async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: string; formatted: string; meta: any; signature?: string; location?: { file?: string; line?: number } }> {
+let fixCancellationTokenSource: vscode.CancellationTokenSource | null = null;
+
+async function runErrpilotFix(input: string, cwd?: string, token?: vscode.CancellationToken): Promise<{ raw: string; formatted: string; meta: any; signature?: string; location?: { file?: string; line?: number } }> {
   if (!input || !input.trim()) {
     throw new Error('No error text provided.');
   }
@@ -5152,13 +5154,21 @@ async function runErrpilotFix(input: string, cwd?: string): Promise<{ raw: strin
     const options = buildEngineOptions();
     logProviderMeta('fix request', options);
     const result = await withRetry(
-      () => analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false }),
+      () => {
+        if (token?.isCancellationRequested) {
+          throw new Error('Fix generation cancelled.');
+        }
+        return analyzeFixDetailed(input, { ...options, noSpinner: true, highlight: false });
+      },
       {
         maxAttempts: 3,
         baseDelayMs: 1500,
         maxDelayMS: 15000,
         backoffFactor: 2,
         onRetry: (attempt, error, delayMs) => {
+          if (token?.isCancellationRequested) {
+            throw new Error('Fix generation cancelled.');
+          }
           outputChannel?.appendLine(`[ErrPilot] Fix retry ${attempt}/3 after ${Math.round(delayMs)}ms: ${error.message}`);
           vscode.window.setStatusBarMessage(`Retrying fix generation (${attempt}/3)...`, 3000);
         },
@@ -8206,6 +8216,15 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.cancelFix', async () => {
+      if (fixCancellationTokenSource) {
+        fixCancellationTokenSource.cancel();
+        void vscode.window.showInformationMessage('Cancelling fix generation...');
+      }
+    })
+  );
+
+  context.subscriptions.push(
         workspaceAny.onDidGrantWorkspaceTrust(() => {
           handleTrustChange(true);
         })
@@ -8999,8 +9018,22 @@ export function activate(context: vscode.ExtensionContext) {
       const steps: Array<{ label: string; ms: number }> = [];
       steps.push({ label: 'Collect input', ms: 0 });
       postAll(panel, { type: 'steps', text: formatSteps(steps) });
+
+      if (fixCancellationTokenSource) {
+        fixCancellationTokenSource.cancel();
+        fixCancellationTokenSource.dispose();
+      }
+      fixCancellationTokenSource = new vscode.CancellationTokenSource();
+      const token = fixCancellationTokenSource.token;
+
+      const cancelStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
+      cancelStatus.text = '$(stop) Cancel Fix';
+      cancelStatus.tooltip = 'Cancel fix generation';
+      cancelStatus.command = 'errpilot.cancelFix';
+      cancelStatus.show();
+
       try {
-        const result = await runErrpilotFix(text, getRunCwd(filePath));
+        const result = await runErrpilotFix(text, getRunCwd(filePath), token);
         if (result.signature) recordSignature(result.signature, 'Fix', { language: result.meta?.language, filePath: result.location?.file || filePath, line: result.location?.line, sample: text });
         const diff = extractDiff(result.raw);
         const baseDir = getRunCwd(filePath);
@@ -9018,9 +9051,18 @@ export function activate(context: vscode.ExtensionContext) {
           void showDiffPreview(diff, getRunCwd(filePath));
         }
       } catch (err: any) {
-        setStatusAll(panel, 'Failed');
-        void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
-        recordRun(panel, 'Fix with ErrPilot', 'Failed');
+        if (err?.message?.includes('cancelled') || err?.message?.includes('Cancel')) {
+          setStatusAll(panel, 'Cancelled');
+          void vscode.window.showInformationMessage('Fix generation cancelled.');
+          recordRun(panel, 'Fix with ErrPilot', 'Cancelled');
+        } else {
+          setStatusAll(panel, 'Failed');
+          void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
+          recordRun(panel, 'Fix with ErrPilot', 'Failed');
+        }
+      } finally {
+        cancelStatus.dispose();
+        fixCancellationTokenSource = null;
       }
     })
   );
@@ -9043,6 +9085,11 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {
+  if (fixCancellationTokenSource) {
+    fixCancellationTokenSource.cancel();
+    fixCancellationTokenSource.dispose();
+    fixCancellationTokenSource = null;
+  }
   void persistSignatureState();
   stopPilotTailLive();
   stopPilotAttachProcess();
