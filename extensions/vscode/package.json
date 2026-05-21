@@ -464,6 +464,20 @@
           "order": 72,
           "markdownDescription": "Additional skill directories to include in discovery."
         },
+        "errpilot.skillsMaxSelected": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 8,
+          "order": 73,
+          "markdownDescription": "Maximum number of skills to include per analysis/fix context."
+        },
+        "errpilot.skillsContextMaxChars": {
+          "type": "number",
+          "default": 5200,
+          "order": 74,
+          "markdownDescription": "Maximum characters for skills context injected into prompts."
+        },
         "errpilot.policyEnabled": {
           "type": "boolean",
           "default": true,
