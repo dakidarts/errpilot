@@ -58,7 +58,7 @@ import {
 } from '@errpilot/cli-node/pilot';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
-import { validatePatch } from './patch-validation';
+import { validatePatch, orderPatchesByDependency } from './patch-validation';
 import { showInlineFixPreviewForDiff, clearInlineFixPreview } from './inline-fix-preview';
 import { ErrPilotPanel as ErrPilotPanelClass, ErrPilotSidebarProvider as ErrPilotSidebarProviderClass, ErrPilotSettingsProvider as ErrPilotSettingsProviderClass, WebviewProviderDeps } from './modules/webview-providers';
 import { createStatusBarItems, setStatusAll as setStatusAllFn, resetStatus, updateTrustStatus as updateTrustStatusFn, updateIncidentBadge, disposeStatusBar, updateSkillsStatus } from './modules/status-bar';
@@ -7293,11 +7293,17 @@ async function applyPatchAtomically(
   hunkPatch?: string
 ): Promise<{ applied: number; failed: number; snapshots: Map<string, string> }> {
   const blocks = parsePatchBlocks(diff, getFileStats);
+  const { ordered, hasCircular, warnings } = orderPatchesByDependency(blocks, baseDir);
+
+  if (warnings.length > 0) {
+    void vscode.window.showWarningMessage(warnings.join('; '));
+  }
+
   const snapshots = new Map<string, string>();
   let applied = 0;
   let failed = 0;
 
-  for (const block of blocks) {
+  for (const block of ordered) {
     if (files && files.length && !files.includes(block.filePath)) continue;
     if (hunkPatch && block.patch !== hunkPatch) continue;
     const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
@@ -7309,7 +7315,7 @@ async function applyPatchAtomically(
     snapshots.set(filePath, original);
   }
 
-  for (const block of blocks) {
+  for (const block of ordered) {
     if (files && files.length && !files.includes(block.filePath)) continue;
     if (hunkPatch && block.patch !== hunkPatch) continue;
     const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);

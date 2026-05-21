@@ -12,6 +12,12 @@ export interface PatchValidationResult {
   syntaxCheckPassed: boolean;
 }
 
+export interface DependencyOrderResult {
+  ordered: DiffBlock[];
+  hasCircular: boolean;
+  warnings: string[];
+}
+
 export function validateDiffFormat(diff: string): string[] {
   const issues: string[] = [];
 
@@ -189,4 +195,119 @@ export async function validatePatch(
     dryRunPassed: dryRun.passed,
     syntaxCheckPassed: syntaxCheck.passed,
   };
+}
+
+function extractImports(content: string, language: string): string[] {
+  const imports: string[] = [];
+
+  if (language === 'typescript' || language === 'javascript') {
+    const importMatches = content.matchAll(/(?:import\s+.*?from\s+['"](.+?)['"]|require\s*\(\s*['"](.+?)['"]\s*\))/g);
+    for (const match of importMatches) {
+      const path = match[1] || match[2];
+      if (path && !path.startsWith('.') === false) {
+        imports.push(path);
+      }
+    }
+  } else if (language === 'python') {
+    const importMatches = content.matchAll(/(?:from\s+(\S+)\s+import|import\s+(\S+))/g);
+    for (const match of importMatches) {
+      const path = match[1] || match[2];
+      if (path) {
+        imports.push(path);
+      }
+    }
+  } else if (language === 'java') {
+    const importMatches = content.matchAll(/import\s+([\w.]+);/g);
+    for (const match of importMatches) {
+      imports.push(match[1]);
+    }
+  }
+
+  return imports;
+}
+
+function resolveDependencyGraph(
+  blocks: DiffBlock[],
+  baseDir: string
+): Map<string, Set<string>> {
+  const graph = new Map<string, Set<string>>();
+  const fileContents = new Map<string, string>();
+
+  for (const block of blocks) {
+    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
+    if (fs.existsSync(filePath)) {
+      fileContents.set(block.filePath, fs.readFileSync(filePath, 'utf8'));
+    }
+    graph.set(block.filePath, new Set());
+  }
+
+  for (const [filePath, content] of fileContents.entries()) {
+    const block = blocks.find((b) => b.filePath === filePath);
+    if (!block) continue;
+
+    const imports = extractImports(content, block.language);
+    for (const imp of imports) {
+      const resolvedPath = imp.replace(/\./g, path.sep);
+      for (const otherPath of graph.keys()) {
+        if (otherPath.includes(resolvedPath) || resolvedPath.includes(otherPath.replace(/\.\w+$/, ''))) {
+          graph.get(filePath)?.add(otherPath);
+        }
+      }
+    }
+  }
+
+  return graph;
+}
+
+function topologicalSort(graph: Map<string, Set<string>>): { ordered: string[]; hasCircular: boolean } {
+  const visited = new Set<string>();
+  const inStack = new Set<string>();
+  const ordered: string[] = [];
+  let hasCircular = false;
+
+  const visit = (node: string) => {
+    if (inStack.has(node)) {
+      hasCircular = true;
+      return;
+    }
+    if (visited.has(node)) return;
+
+    inStack.add(node);
+    const deps = graph.get(node) || new Set();
+    for (const dep of deps) {
+      visit(dep);
+    }
+    inStack.delete(node);
+    visited.add(node);
+    ordered.push(node);
+  };
+
+  for (const node of graph.keys()) {
+    visit(node);
+  }
+
+  return { ordered, hasCircular };
+}
+
+export function orderPatchesByDependency(
+  blocks: DiffBlock[],
+  baseDir: string
+): DependencyOrderResult {
+  if (blocks.length <= 1) {
+    return { ordered: blocks, hasCircular: false, warnings: [] };
+  }
+
+  const graph = resolveDependencyGraph(blocks, baseDir);
+  const { ordered, hasCircular } = topologicalSort(graph);
+
+  const warnings: string[] = [];
+  if (hasCircular) {
+    warnings.push('Circular dependency detected; using original order');
+  }
+
+  const orderedBlocks = hasCircular
+    ? blocks
+    : ordered.map((filePath) => blocks.find((b) => b.filePath === filePath)!).filter(Boolean);
+
+  return { ordered: orderedBlocks, hasCircular, warnings };
 }
