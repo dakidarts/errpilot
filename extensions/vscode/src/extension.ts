@@ -5261,8 +5261,34 @@ async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: n
         liveFixLastHash = hash;
         if (liveFixAutoApply) {
           const changed = countDiffChangedLines(diff);
-          if (changed <= liveFixMaxLines) {
+          const cfg = vscode.workspace.getConfiguration('errpilot');
+          const minConfidence = cfg.get<number>('liveFixMinConfidence', 0.6);
+          const minSafetyScore = cfg.get<number>('liveFixMinSafetyScore', 0.5);
+          const requirePolicyPass = cfg.get<boolean>('liveFixRequirePolicyPass', true);
+
+          const confidenceScore = result.meta?.analysisConfidence?.score || 0;
+          const policyViolations = result.meta?.policy?.violations?.length || 0;
+          const hasHighSeverityPolicy = result.meta?.policy?.violations?.some((v: any) => v.severity === 'high') || false;
+
+          const confidenceOk = confidenceScore >= minConfidence;
+          const safetyOk = (safetyScore ?? 0) >= minSafetyScore;
+          const policyOk = !requirePolicyPass || (policyViolations === 0 && !hasHighSeverityPolicy);
+          const sizeOk = changed <= liveFixMaxLines;
+
+          if (confidenceOk && safetyOk && policyOk && sizeOk) {
             await applyPatchToWorkspace(diff);
+            void vscode.window.showInformationMessage(
+              `Live Fix auto-applied (${changed} lines, confidence: ${Math.round(confidenceScore * 100)}%, safety: ${Math.round((safetyScore ?? 0) * 100)}%)`
+            );
+          } else {
+            const reasons: string[] = [];
+            if (!confidenceOk) reasons.push(`confidence ${Math.round(confidenceScore * 100)}% < ${Math.round(minConfidence * 100)}%`);
+            if (!safetyOk) reasons.push(`safety ${Math.round((safetyScore ?? 0) * 100)}% < ${Math.round(minSafetyScore * 100)}%`);
+            if (!policyOk) reasons.push(`policy violations: ${policyViolations}`);
+            if (!sizeOk) reasons.push(`${changed} lines > ${liveFixMaxLines} max`);
+            void vscode.window.showWarningMessage(
+              `Live Fix auto-apply skipped: ${reasons.join('; ')}`
+            );
           }
         }
       } else {

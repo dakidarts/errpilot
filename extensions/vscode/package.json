@@ -453,6 +453,28 @@
           "order": 67,
           "markdownDescription": "Calibrate confidence using historical fix success rates."
         },
+        "errpilot.liveFixMinConfidence": {
+          "type": "number",
+          "default": 0.6,
+          "minimum": 0,
+          "maximum": 1,
+          "order": 68,
+          "markdownDescription": "Minimum confidence score (0-1) required for Live Fix auto-apply."
+        },
+        "errpilot.liveFixMinSafetyScore": {
+          "type": "number",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 1,
+          "order": 69,
+          "markdownDescription": "Minimum safety score (0-1) required for Live Fix auto-apply."
+        },
+        "errpilot.liveFixRequirePolicyPass": {
+          "type": "boolean",
+          "default": true,
+          "order": 70,
+          "markdownDescription": "Require policy checks to pass before Live Fix auto-apply."
+        },
         "errpilot.skillsEnabled": {
           "type": "boolean",
           "default": true,
