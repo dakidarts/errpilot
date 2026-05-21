@@ -5239,6 +5239,7 @@ function buildInsightsPayload(meta: any) {
   const policy = meta?.policy || null;
   const diffIntelligence = meta?.diffIntelligence || null;
   const similarFixes = Array.isArray(meta?.similarFixes) ? meta.similarFixes : [];
+  const skills = meta?.skills || null;
   const cfg = vscode.workspace.getConfiguration('errpilot');
   const memoryCustomPaths = cfg.get<string[]>('memoryCustomPaths') || [];
   const mcpCustomPaths = cfg.get<string[]>('mcpCustomPaths') || [];
@@ -5257,6 +5258,7 @@ function buildInsightsPayload(meta: any) {
     similarFixes,
     mcpSources,
     memoryStats,
+    skills,
   };
 }
 

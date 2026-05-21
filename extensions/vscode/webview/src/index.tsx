@@ -42,6 +42,7 @@ type State = {
   policy: { summary?: { total?: number; high?: number; medium?: number; low?: number }; violations?: Array<{ id: string; severity: string; filePath: string; message: string; suggestion: string }> } | null;
   diffIntelligence: { summary?: { totalHunks?: number; highRisk?: number; mediumRisk?: number; lowRisk?: number }; hunks?: Array<{ commentary: string; risk: string; filePath: string; header: string }> } | null;
   similarFixes: Array<{ signature?: string; summary?: string; score?: number; outcome?: string }>;
+  skills: { selected?: Array<{ id?: string; name?: string; score?: number; sourceType?: string; sourcePlatform?: string; summary?: string }>; contextChars?: number } | null;
   memoryStats: { total?: number; accepted?: number; rejected?: number; acceptanceRate?: number } | null;
   incident: { source?: string } | null;
   pilotWorkspace: string;
@@ -118,6 +119,7 @@ const initialState: State = {
   policy: null,
   diffIntelligence: null,
   similarFixes: [],
+  skills: null,
   memoryStats: null,
   incident: null,
   pilotWorkspace: '',
@@ -314,6 +316,7 @@ const updateSetting = (key: string, value: any) => {
           next.policy = message.policy || null;
           next.diffIntelligence = message.diffIntelligence || null;
           next.similarFixes = Array.isArray(message.similarFixes) ? message.similarFixes : [];
+          next.skills = message.skills || null;
           next.memoryStats = message.memoryStats || null;
           next.incident = message.incident || null;
           if (message.fixSafety) next.fixSafety = message.fixSafety;
@@ -1626,6 +1629,21 @@ const updateSetting = (key: string, value: any) => {
           {state.memoryStats && (
             <div className="provider-output-meta">
               Memory: {state.memoryStats.total || 0} entries · accepted {state.memoryStats.accepted || 0} · rejected {state.memoryStats.rejected || 0}
+            </div>
+          )}
+        </div>
+        <div className="card" data-section="analysis">
+          <div className="card-title">Applied Skills</div>
+          {state.skills?.selected?.length ? (
+            <pre className="mono">
+              {state.skills.selected.map((skill, idx) => `${idx + 1}. ${skill.name || '(unnamed)'} (score: ${skill.score ?? 0}) [${skill.sourceType || 'builtin'}:${skill.sourcePlatform || 'errpilot'}]\n   ${skill.summary || ''}`).join('\n\n')}
+            </pre>
+          ) : (
+            <EmptyState icon="$(lightbulb)" title="No skills applied" desc="Skills are auto-selected based on error context and environment." />
+          )}
+          {state.skills?.contextChars != null && (
+            <div className="provider-output-meta">
+              Skills context: {state.skills.contextChars} chars injected into prompt
             </div>
           )}
         </div>
