@@ -13,13 +13,50 @@ export type DiffBlock = {
 };
 
 export function extractDiff(text: string): string | null {
+  // Strategy 1: Fenced code block with diff language
   const fenced = text.match(/```diff\n([\s\S]*?)\n```/i);
   if (fenced) return fenced[1].trim();
+
+  // Strategy 2: Fenced code block without language tag (common LLM output)
+  const fencedGeneric = text.match(/```\n([\s\S]*?)\n```/);
+  if (fencedGeneric && (fencedGeneric[1].includes('diff --git') || fencedGeneric[1].includes('--- ') || fencedGeneric[1].includes('@@ '))) {
+    return fencedGeneric[1].trim();
+  }
+
+  // Strategy 3: Git diff format
   const idx = text.indexOf('diff --git');
   if (idx >= 0) return text.slice(idx).trim();
+
+  // Strategy 4: Unified diff --- / +++ pattern
   const plusMinus = text.match(/(^---[\s\S]*?^\+\+\+)/m);
   if (plusMinus) return plusMinus[0].trim();
+
+  // Strategy 5: Look for @@ hunk headers (minimal diff)
+  const hunkOnly = text.match(/((?:^@@[\s\S]*?)(?:\n|$))+/m);
+  if (hunkOnly) return hunkOnly[0].trim();
+
   return null;
+}
+
+export function isValidDiff(diff: string): boolean {
+  if (!diff || !diff.trim()) return false;
+
+  const lines = diff.split('\n');
+  let hasFileHeader = false;
+  let hasHunk = false;
+
+  for (const line of lines) {
+    if (line.startsWith('diff --git') || line.startsWith('--- ')) {
+      hasFileHeader = true;
+    }
+    if (line.startsWith('@@')) {
+      hasHunk = true;
+      const hunkMatch = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (!hunkMatch) return false;
+    }
+  }
+
+  return hasFileHeader && hasHunk;
 }
 
 export function countDiffChangedLines(diffBody: string): number {
