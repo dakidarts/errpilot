@@ -169,6 +169,8 @@
     "onCommand:errpilot.clearFixHistory",
     "onCommand:errpilot.cancelFix",
     "onCommand:errpilot.fixQualityMetrics",
+    "onCommand:errpilot.inlineFixPreview",
+    "onCommand:errpilot.clearInlineFixPreview",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1375,6 +1377,14 @@
       {
         "command": "errpilot.fixQualityMetrics",
         "title": "ErrPilot: Show Fix Quality Metrics"
+      },
+      {
+        "command": "errpilot.inlineFixPreview",
+        "title": "ErrPilot: Show Inline Fix Preview"
+      },
+      {
+        "command": "errpilot.clearInlineFixPreview",
+        "title": "ErrPilot: Clear Inline Fix Preview"
       },
       {
         "command": "errpilot.updateIncidentBadge",

@@ -59,6 +59,7 @@ import {
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
 import { validatePatch } from './patch-validation';
+import { showInlineFixPreviewForDiff, clearInlineFixPreview } from './inline-fix-preview';
 import { ErrPilotPanel as ErrPilotPanelClass, ErrPilotSidebarProvider as ErrPilotSidebarProviderClass, ErrPilotSettingsProvider as ErrPilotSettingsProviderClass, WebviewProviderDeps } from './modules/webview-providers';
 import { createStatusBarItems, setStatusAll as setStatusAllFn, resetStatus, updateTrustStatus as updateTrustStatusFn, updateIncidentBadge, disposeStatusBar, updateSkillsStatus } from './modules/status-bar';
 import { showWorkflowQuickPick } from './modules/command-quickpick';
@@ -8368,6 +8369,34 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.fixQualityMetrics', async () => {
       await showFixQualityMetrics();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.inlineFixPreview', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        void vscode.window.showErrorMessage('No active editor.');
+        return;
+      }
+
+      if (!lastDiff?.text) {
+        void vscode.window.showInformationMessage('No diff available. Run a fix first.');
+        return;
+      }
+
+      const files = parsePatchBlocks(lastDiff.text, getFileStats);
+      showInlineFixPreviewForDiff(editor, files);
+      void vscode.window.showInformationMessage('Inline fix preview shown. Click "Accept" or "Reject" in the editor.');
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.clearInlineFixPreview', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (editor) {
+        clearInlineFixPreview(editor);
+      }
     })
   );
 
