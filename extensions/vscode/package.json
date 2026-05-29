@@ -179,6 +179,10 @@
     "onCommand:errpilot.clearProviderComparisons",
     "onCommand:errpilot.showErrorClusters",
     "onCommand:errpilot.clearErrorClusters",
+    "onCommand:errpilot.exportFix",
+    "onCommand:errpilot.importFix",
+    "onCommand:errpilot.exportFixHistory",
+    "onCommand:errpilot.importFixHistory",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -1443,6 +1447,22 @@
       {
         "command": "errpilot.clearErrorClusters",
         "title": "ErrPilot: Clear Error Clusters"
+      },
+      {
+        "command": "errpilot.exportFix",
+        "title": "ErrPilot: Export Fix"
+      },
+      {
+        "command": "errpilot.importFix",
+        "title": "ErrPilot: Import Fix"
+      },
+      {
+        "command": "errpilot.exportFixHistory",
+        "title": "ErrPilot: Export Fix History"
+      },
+      {
+        "command": "errpilot.importFixHistory",
+        "title": "ErrPilot: Import Fix History"
       },
       {
         "command": "errpilot.updateIncidentBadge",

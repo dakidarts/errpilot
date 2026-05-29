@@ -8455,6 +8455,30 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.exportFix', async () => {
+      await (await import('./fix-sharing')).exportFix();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.importFix', async () => {
+      await (await import('./fix-sharing')).importFix();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.exportFixHistory', async () => {
+      await (await import('./fix-sharing')).exportFixHistory();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.importFixHistory', async () => {
+      await (await import('./fix-sharing')).importFixHistory();
+    })
+  );
+
+  context.subscriptions.push(
         workspaceAny.onDidGrantWorkspaceTrust(() => {
           handleTrustChange(true);
         })
