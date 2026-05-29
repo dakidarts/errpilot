@@ -8407,6 +8407,24 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.showFixTemplates', async () => {
+      await (await import('./fix-templates')).showFixTemplates();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.createFixTemplate', async () => {
+      await (await import('./fix-templates')).createFixTemplate();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.clearFixTemplates', async () => {
+      await (await import('./fix-templates')).clearFixTemplates();
+    })
+  );
+
+  context.subscriptions.push(
         workspaceAny.onDidGrantWorkspaceTrust(() => {
           handleTrustChange(true);
         })
