@@ -1592,6 +1592,22 @@ body {
   gap: 10px;
 }
 
+.review-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--ep-surface-muted);
+  font-size: 11px;
+  color: var(--ep-text-secondary);
+  flex-wrap: wrap;
+}
+
+.review-summary button {
+  margin-left: auto;
+}
+
 .review-item {
   display: flex;
   align-items: flex-start;
@@ -1609,6 +1625,17 @@ body {
 .review-item:hover {
   border-color: color-mix(in srgb, var(--ep-accent) 25%, var(--ep-border));
   box-shadow: var(--shadow-sm);
+}
+
+.review-item-rejected {
+  opacity: 0.5;
+  border-color: var(--ep-error);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ep-error) 5%, var(--ep-surface-muted)), var(--ep-surface-1));
+}
+
+.review-item-rejected label span {
+  text-decoration: line-through;
+  color: var(--ep-text-secondary);
 }
 
 .review-item label {
@@ -1875,6 +1902,16 @@ button.secondary::after {
 button.secondary:hover {
   border-color: color-mix(in srgb, var(--ep-accent) 40%, var(--ep-border));
   box-shadow: var(--shadow-sm);
+}
+
+button.secondary.danger {
+  color: var(--ep-error);
+  border-color: color-mix(in srgb, var(--ep-error) 30%, var(--ep-border));
+}
+
+button.secondary.danger:hover {
+  background: color-mix(in srgb, var(--ep-error) 10%, var(--vscode-button-secondaryBackground));
+  border-color: color-mix(in srgb, var(--ep-error) 50%, var(--ep-border));
 }
 
 button.small {

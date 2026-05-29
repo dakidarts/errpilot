@@ -1861,8 +1861,19 @@ const updateSetting = (key: string, value: any) => {
           )}
           {hasFiles ? (
             <div className="review-list">
+              <div className="review-summary">
+                <span>{state.diffFiles.filter(f => f.selected).length} of {state.diffFiles.length} files selected</span>
+                <span>· +{state.diffFiles.filter(f => f.selected).reduce((s, f) => s + f.added, 0)} / -{state.diffFiles.filter(f => f.selected).reduce((s, f) => s + f.removed, 0)} lines</span>
+                <span>· {state.diffFiles.filter(f => f.selected && f.risk === 'high').length} high-risk</span>
+                <button className="secondary small" onClick={() => {
+                  const allSelected = state.diffFiles.every(f => f.selected);
+                  setState((prev) => ({ ...prev, diffFiles: prev.diffFiles.map(f => ({ ...f, selected: !allSelected })) }));
+                }}>
+                  {state.diffFiles.every(f => f.selected) ? 'Deselect All' : 'Select All'}
+                </button>
+              </div>
               {state.diffFiles.map((file, idx) => (
-                <div className="review-item" key={`${file.filePath}-${idx}`}>
+                <div className={`review-item ${file.selected ? '' : 'review-item-rejected'}`} key={`${file.filePath}-${idx}`}>
                   <label>
                     <input
                       type="checkbox"
@@ -1878,7 +1889,12 @@ const updateSetting = (key: string, value: any) => {
                   <div className={`risk risk-${file.risk}`}>{file.risk.toUpperCase()}</div>
                   <div className="stats">{`+${file.added} / -${file.removed} · ${file.hunks} hunks · ${(file.sizeBytes / 1024).toFixed(1)}kb · ${file.language}`}</div>
                   <div className="review-actions">
-                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'previewDiff', filePath: file.filePath, patch: file.patch })}>Preview</button>
+                    <button className="secondary small" onClick={() => vscode.postMessage({ type: 'previewDiff', filePath: file.filePath, patch: file.patch })}>Preview</button>
+                    <button className="secondary small danger" onClick={() => {
+                      const next = [...state.diffFiles];
+                      next[idx] = { ...next[idx], selected: false };
+                      setState((prev) => ({ ...prev, diffFiles: next }));
+                    }}>Reject</button>
                   </div>
                   {file.hunkHeaders.length > 0 && (
                     <div className="hunks">
@@ -1925,7 +1941,10 @@ const updateSetting = (key: string, value: any) => {
                 </div>
               ))}
               <div className="actions">
-                <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff, files: state.diffFiles.filter(f => f.selected).map(f => f.filePath) })}>Apply Selected</button>
+                <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff, files: state.diffFiles.filter(f => f.selected).map(f => f.filePath) })}>Apply Selected ({state.diffFiles.filter(f => f.selected).length})</button>
+                <button className="secondary danger" onClick={() => {
+                  setState((prev) => ({ ...prev, diffFiles: prev.diffFiles.map(f => ({ ...f, selected: false })) }));
+                }}>Reject All</button>
               </div>
             </div>
           ) : (
