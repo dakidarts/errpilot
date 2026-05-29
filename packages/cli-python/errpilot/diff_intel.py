@@ -243,3 +243,49 @@ def format_diff_intelligence_report(payload: Dict[str, Any], top: int = 8, risk:
             )
             lines.append(f"   {row.get('summary') or row.get('commentary') or ''}")
     return "\n".join(lines)
+
+
+def stream_diff_commentary(diff_body: str, on_chunk=None) -> List[Dict[str, Any]]:
+    """Stream hunk commentary and risk hotspots for live diff intelligence."""
+    hunks = _parse_hunks(diff_body)
+    results = []
+
+    for hunk in hunks:
+        signals = _collect_signals(hunk)
+        score = _score_risk(hunk, signals)
+        risk = _risk_from_score(score)
+
+        commentary_parts = []
+        if "security-surface" in signals:
+            commentary_parts.append("Security-sensitive changes detected")
+        if "destructive-data-op" in signals:
+            commentary_parts.append("Destructive data operation")
+        if "large-change" in signals or "very-large-change" in signals:
+            commentary_parts.append("Large change volume")
+        if "error-path-change" in signals:
+            commentary_parts.append("Error handling modified")
+        if "runtime-behavior-change" in signals:
+            commentary_parts.append("Runtime behavior changed")
+        if "test-coverage-change" in signals:
+            commentary_parts.append("Test coverage affected")
+
+        commentary = "; ".join(commentary_parts) if commentary_parts else "Standard changes"
+
+        result = {
+            "filePath": hunk.get("filePath", "unknown"),
+            "header": hunk.get("header", ""),
+            "startLine": hunk.get("startLine", 1),
+            "added": hunk.get("added", 0),
+            "removed": hunk.get("removed", 0),
+            "risk": risk,
+            "score": score,
+            "signals": signals,
+            "commentary": commentary,
+        }
+        results.append(result)
+
+        if on_chunk:
+            on_chunk(f"[{risk.upper()}] {hunk.get('filePath', 'unknown')}:{hunk.get('startLine', 1)} "
+                     f"+{hunk.get('added', 0)}/-{hunk.get('removed', 0)} — {commentary}")
+
+    return results

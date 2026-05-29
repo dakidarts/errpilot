@@ -44,7 +44,7 @@ from .incident import (
     get_incident_observability,
     clear_incident_history,
 )
-from .diff_intel import build_diff_intelligence, format_diff_intelligence_report
+from .diff_intel import build_diff_intelligence, format_diff_intelligence_report, stream_diff_commentary
 from . import __version__
 from .providers import (
     list_providers,
@@ -2218,7 +2218,7 @@ def fix(
     watch_interval: float = typer.Option(1.0, "--watch-interval"),
     auto_apply_safe: bool = typer.Option(False, "--auto-apply-safe"),
     auto_apply_max_lines: int = typer.Option(6, "--auto-apply-max-lines"),
-    auto_iterate: bool = typer.Option(False, "--auto-iterate"),
+    auto_iterate: bool = typer.Option(False, "--auto-iterate/--self-heal"),
     max_attempts: int = typer.Option(3, "--max-attempts"),
     validate: Optional[str] = typer.Option(None, "--validate"),
     dry_run: bool = typer.Option(False, "--dry-run"),
@@ -2269,6 +2269,7 @@ def fix(
     theme: Optional[str] = typer.Option(None, "--theme"),
     policy: bool = typer.Option(True, "--policy/--no-policy"),
     policy_max_line: int = typer.Option(140, "--policy-max-line"),
+    stream_commentary: bool = typer.Option(False, "--stream-commentary"),
 ):
     if ctx.invoked_subcommand is not None:
         return
@@ -2570,6 +2571,12 @@ def fix(
                     typer.echo(f"  🟢 Low: {len(low)}")
                 if debug:
                     typer.echo("\n" + json.dumps(policy_report, indent=2))
+
+        if stream_commentary and diff_body:
+            typer.echo("\n📡 Streaming Diff Intelligence:")
+            hunks = stream_diff_commentary(diff_body, on_chunk=typer.echo)
+            if debug:
+                typer.echo("\n" + json.dumps(hunks, indent=2))
 
         applied = False
         rollback_state = None
