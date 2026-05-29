@@ -397,6 +397,7 @@ function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
     ['--prompt-top-k <n>', 'Number of runtime prompt templates to include'],
     ['--prompt-max-chars <n>', 'Maximum runtime prompt context characters'],
     ['--prompt-env <env>', 'Prompt environment: auto, dev, or prod'],
+    ['--debug', 'Show debug metadata in output'],
     ['--prompt-custom-paths <path...>', 'Additional prompt template directories/files'],
     ['--mcp', 'Enable MCP tool calling for extra context'],
     ['--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds'],
@@ -1946,6 +1947,7 @@ const fixCmd = program
   .option('--compact', 'Compact output (minimal lines)')
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
+  .option('--debug', 'Show debug metadata in output')
   .option('--provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)', undefined)
   .option('--model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
@@ -2643,6 +2645,250 @@ fixCmd
               restoreRollbackSnapshot(rollbackSnapshot, {
                 unstage: Boolean(options.applyStage),
                 command: 'fix pwd',
+                mode: 'fix',
+                source: 'cli-node',
+              });
+              formatWarning('Tests failed; changes rolled back.');
+            }
+            process.exitCode = exitCode;
+          } else {
+            formatSuccess('Tests passed.');
+          }
+        }
+      }
+
+      if (options.out) {
+        writeFileSync(options.out, output, 'utf8');
+        formatSuccess(`Wrote fix output to ${options.out}`);
+      } else {
+        console.log(output);
+      }
+      if (steps) steps.stop();
+    } catch (error) {
+      if (steps) steps.fail('Fix failed');
+      formatError(error.message);
+      process.exit(1);
+    }
+  });
+
+fixCmd
+  .command('project')
+  .description('Analyze the current project and generate a patch from discovered context')
+  .option('--goal <text>', 'Describe the goal or problem to fix')
+  .option('--security', 'Focus on defensive security hardening')
+  .option('--max-files <n>', 'Max files to include', parseInt)
+  .option('--max-file-bytes <bytes>', 'Max file size for full context', parseInt)
+  .option('--context-lines <n>', 'Context lines when snippetting', parseInt)
+  .option('--prompt <name>', 'Force a prompt template name')
+  .option('--prompt-top-k <n>', 'Number of runtime prompt templates to include', parseInt)
+  .option('--prompt-max-chars <n>', 'Maximum runtime prompt context characters', parseInt)
+  .option('--prompt-env <env>', 'Prompt environment: auto, dev, or prod')
+  .option('--prompt-custom-paths <path...>', 'Additional prompt template directories/files')
+  .option('--mcp', 'Enable MCP tool calling for extra context')
+  .option('--no-mcp', 'Disable MCP tool calling for extra context')
+  .option('--mcp-timeout-ms <ms>', 'MCP call timeout in milliseconds', parseInt)
+  .option('--mcp-max-context-chars <n>', 'Maximum MCP context characters', parseInt)
+  .option('--mcp-max-calls <n>', 'Maximum MCP server calls per run', parseInt)
+  .option('--mcp-env <env>', 'MCP environment: auto, dev, or prod')
+  .option('--mcp-custom-paths <path...>', 'Additional MCP adapter paths')
+  .option('--rag', 'Enable local RAG context from indexed docs/code')
+  .option('--rag-top-k <n>', 'Number of RAG citations to include', parseInt)
+  .option('--rag-max-chars <n>', 'Maximum RAG context characters', parseInt)
+  .option('--rag-env <env>', 'RAG environment: auto, dev, or prod')
+  .option('--multi-agent', 'Enable parallel triage lanes with consensus merge')
+  .option('--triage-env <env>', 'Triage environment: auto, dev, or prod')
+  .option('--triage-profile <profile>', 'Triage profile: auto, lean, standard, or deep')
+  .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
+  .option('--no-skills', 'Disable skills auto-detection context')
+  .option('--skills-env <env>', 'Skills environment: auto, dev, or prod')
+  .option('--memory', 'Enable memory runtime context from team fix outcomes')
+  .option('--no-memory', 'Disable memory runtime context')
+  .option('--memory-top-k <n>', 'Number of memory matches to include', parseInt)
+  .option('--memory-max-chars <n>', 'Maximum memory context characters', parseInt)
+  .option('--memory-env <env>', 'Memory environment: auto, dev, or prod')
+  .option('--full-file', 'Always include full file content')
+  .option('--snippet', 'Always include snippets only')
+  .option('--out <file>', 'Write output to a file')
+  .option('--diff-only', 'Only output the diff section')
+  .option('--code-only', 'Only output patched code section')
+  .option('--apply', 'Apply the diff to the working tree')
+  .option('--apply-check', 'Validate diff applies cleanly without changes')
+  .option('--apply-stage', 'Auto-stage changes after applying the diff')
+  .option('--apply-backup [file]', 'Save diff to a file before applying')
+  .option('--apply-rollback', 'Revert applied changes if tests fail')
+  .option('--test <command...>', 'Run tests after patch generation')
+  .option('--json', 'Output structured JSON')
+  .option('--raw', 'Output raw LLM response without formatting')
+  .option('--no-cache', 'Disable response cache')
+  .option('--cache-ttl <hours>', 'Cache TTL in hours', parseFloat)
+  .option('--no-redact', 'Disable secret redaction')
+  .option('--redact-emails', 'Redact emails as well')
+  .option('--no-color', 'Disable color output')
+  .option('--compact', 'Compact output (minimal lines)')
+  .option('--no-highlight', 'Disable syntax highlighting')
+  .option('--theme <name>', 'Color theme (neon, mono, ocean)')
+  .option('--provider <provider>', 'LLM provider', undefined)
+  .option('--model <model>', 'LLM model name', undefined)
+  .option('--api-key <key>', 'Override API key for the selected provider')
+  .option('--base-url <url>', 'Override API base URL for the selected provider')
+  .option('--provider-fallbacks <provider...>', 'Ordered fallback providers to try if primary fails')
+  .option('--provider-auto-fallback', 'Auto-append standard fallback providers')
+  .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
+  .option('--dry-run', 'No-op (for CI smoke checks)')
+  .action(async (options) => {
+    let steps = null;
+    try {
+      if (options.dryRun) return;
+      steps = createStepper(4);
+      if (options.color === false) {
+        chalk.level = 0;
+      }
+      const customThemes = getConfig('customThemes') || {};
+      const customThemesOnly = getConfig('customThemesOnly') || false;
+      if (!options.theme) {
+        options.theme = getConfig('theme');
+      }
+
+      steps.next('Discovering project files');
+      const { contextText, detectionText, files: includedFiles, totalBytes } = await buildPwdContext({
+        baseDir: process.cwd(),
+        files: [],
+        dirs: [],
+        discover: true,
+        options: { ...options, maxFiles: options.maxFiles || 12 },
+      });
+
+      renderFileSummary(includedFiles);
+      if (totalBytes) {
+        console.log(chalk.dim(`  Total size: ${formatBytes(totalBytes)}`));
+      }
+
+      steps.next('Detecting language');
+      const detection = detectLanguage(detectionText || '');
+      console.log(chalk.dim(`  Detected language: ${detection.language}`));
+      if (detection.framework) {
+        console.log(chalk.dim(`  Detected framework: ${detection.framework}`));
+      }
+      console.log(chalk.dim(`  Top extensions: ${summarizeExtensions(includedFiles)}`));
+
+      const goal = options.goal || 'Review the project context, identify likely issues, and propose safe minimal fixes with a unified diff.';
+      const goalText = options.security
+        ? `${goal}\nFocus on defensive security hardening and safe fixes.`
+        : goal;
+
+      steps.next('Analyzing project');
+      const analysisOptions = {
+        ...options,
+        extraContext: contextText,
+        customThemes,
+        customThemesOnly,
+        languageHint: detection.language !== 'unknown' ? detection : undefined,
+      };
+
+      const result = await analyzeFixDetailed(goalText, analysisOptions);
+
+      steps.next('Preparing output');
+      let output = '';
+
+      if (options.raw) {
+        output = result.raw;
+      } else if (options.json) {
+        output = formatFixJsonResponse(result.raw, result.meta);
+      } else if (options.diffOnly || options.codeOnly) {
+        if (options.diffOnly) {
+          output = extractDiff(result.raw) || result.formatted;
+        } else if (options.codeOnly) {
+          output = extractPatchedFiles(result.raw) || result.formatted;
+        } else {
+          output = result.formatted;
+        }
+      } else {
+        output = result.formatted;
+      }
+
+      let rollbackSnapshot = null;
+      if (options.apply || options.applyCheck) {
+        const diffSection = extractDiff(result.raw);
+        if (!diffSection) {
+          throw new Error('No diff section found in fix response.');
+        }
+        const diffLines = diffSection.split('\n');
+        const diffBody = diffLines.slice(1).join('\n').trim();
+        if (!diffBody) {
+          throw new Error('Diff section is empty.');
+        }
+        const patchPath = path.join(tmpdir(), `errpilot-fix-project-${Date.now()}.patch`);
+        writeFileSync(patchPath, diffBody, 'utf8');
+        if (options.applyBackup !== undefined) {
+          const backupPath = options.applyBackup === true || options.applyBackup === ''
+            ? path.join(process.cwd(), `errpilot-fix-project-${Date.now()}.patch`)
+            : String(options.applyBackup);
+          writeFileSync(backupPath, diffBody, 'utf8');
+          formatSuccess(`Saved patch backup to ${backupPath}`);
+        }
+        rollbackSnapshot = options.applyCheck
+          ? null
+          : captureRollbackSnapshot(diffBody, process.cwd(), {
+            command: 'fix project',
+            mode: 'fix',
+            source: 'cli-node',
+          });
+        const touchedPaths = getTouchedDiffPaths(diffBody, {
+          command: 'fix project',
+          mode: 'fix',
+          source: 'cli-node',
+          record: false,
+        });
+        const applyArgs = options.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
+        const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
+        if (applyResult.status !== 0) {
+          const err = applyResult.stderr || applyResult.stdout || 'git apply failed';
+          throw new Error(err.trim());
+        }
+        if (options.applyCheck) {
+          formatSuccess('Diff applies cleanly (check only).');
+        } else {
+          formatSuccess('Diff applied to working tree.');
+          if (options.applyStage) {
+            const stageArgs = touchedPaths.length > 0 ? ['add', '--', ...touchedPaths] : ['add', '-A'];
+            const stageResult = spawnSync('git', stageArgs, { encoding: 'utf8' });
+            if (stageResult.status !== 0) {
+              const err = stageResult.stderr || stageResult.stdout || 'git add failed';
+              throw new Error(err.trim());
+            }
+            formatSuccess('Changes staged.');
+          }
+        }
+      }
+
+      if (options.test) {
+        if (!options.apply) {
+          formatWarning('Skipping tests: --test requires --apply.');
+        } else {
+          const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
+          console.log(chalk.bold(`  🧪 Running tests: ${testCmd}`));
+          const testResult = spawnSync(testCmd, {
+            encoding: 'utf8',
+            shell: true,
+            stdio: 'inherit',
+          });
+          const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
+          const success = exitCode === 0;
+          recordFixOutcome({
+            command: 'fix project',
+            language: result?.meta?.language || 'unknown',
+            provider: result?.meta?.provider || 'unknown',
+            model: result?.meta?.model || 'unknown',
+            success,
+            score: Number(result?.meta?.analysisConfidence?.score),
+            level: String(result?.meta?.analysisConfidence?.level || ''),
+            source: 'validate',
+          });
+          if (exitCode !== 0) {
+            if (options.applyRollback) {
+              restoreRollbackSnapshot(rollbackSnapshot, {
+                unstage: Boolean(options.applyStage),
+                command: 'fix project',
                 mode: 'fix',
                 source: 'cli-node',
               });

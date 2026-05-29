@@ -2267,6 +2267,8 @@ def fix(
     memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
     memory_env: str = typer.Option("auto", "--memory-env"),
     theme: Optional[str] = typer.Option(None, "--theme"),
+    policy: bool = typer.Option(True, "--policy/--no-policy"),
+    policy_max_line: int = typer.Option(140, "--policy-max-line"),
 ):
     if ctx.invoked_subcommand is not None:
         return
@@ -2548,6 +2550,26 @@ def fix(
         diff_body = ""
         if diff_section:
             diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
+
+        if policy and diff_body:
+            from .policy import run_policy_checks
+            policy_report = run_policy_checks(diff_body, max_line_length=policy_max_line)
+            if policy_report.get("violations"):
+                violations = policy_report["violations"]
+                high = [v for v in violations if v.get("severity") == "high"]
+                medium = [v for v in violations if v.get("severity") == "medium"]
+                low = [v for v in violations if v.get("severity") == "low"]
+                typer.echo(f"\n🛡️  Policy Check: {len(violations)} violation(s) found")
+                if high:
+                    typer.echo(f"  🔴 High: {len(high)}")
+                    for v in high[:3]:
+                        typer.echo(f"     - [{v.get('id')}] {v.get('message', '')[:80]}")
+                if medium:
+                    typer.echo(f"  🟡 Medium: {len(medium)}")
+                if low:
+                    typer.echo(f"  🟢 Low: {len(low)}")
+                if debug:
+                    typer.echo("\n" + json.dumps(policy_report, indent=2))
 
         applied = False
         rollback_state = None
@@ -3081,6 +3103,181 @@ def fix_project(
                         source="cli-python",
                     )
                     typer.echo("Tests failed; changes rolled back.")
+
+@fix_app.command("heal")
+def heal(
+    log_file: Path = typer.Argument(..., help="Path to log file with error"),
+    validate: str = typer.Option(..., "--validate", "-v", help="Validation command to run after applying fix"),
+    max_attempts: int = typer.Option(3, "--max-attempts", help="Maximum number of fix attempts"),
+    auto_apply_safe: bool = typer.Option(True, "--auto-apply-safe/--no-auto-apply", help="Auto-apply safe fixes"),
+    auto_apply_max_lines: int = typer.Option(8, "--auto-apply-max-lines", help="Max lines for auto-apply"),
+    provider: Optional[str] = typer.Option(None, "--provider", "-p"),
+    model: Optional[str] = typer.Option(None, "--model", "-m"),
+    api_key: Optional[str] = typer.Option(None, "--api-key"),
+    base_url: Optional[str] = typer.Option(None, "--base-url"),
+    provider_fallbacks: Optional[str] = typer.Option(None, "--provider-fallbacks"),
+    provider_auto_fallback: Optional[bool] = typer.Option(None, "--provider-auto-fallback/--no-provider-auto-fallback"),
+    cache: bool = typer.Option(True, "--cache/--no-cache"),
+    cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
+    rag: bool = typer.Option(False, "--rag/--no-rag"),
+    rag_top_k: int = typer.Option(4, "--rag-top-k"),
+    rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
+    rag_env: str = typer.Option("auto", "--rag-env"),
+    mcp: bool = typer.Option(False, "--mcp/--no-mcp"),
+    mcp_timeout_ms: int = typer.Option(3500, "--mcp-timeout-ms"),
+    mcp_max_context_chars: int = typer.Option(5000, "--mcp-max-context-chars"),
+    mcp_max_calls: int = typer.Option(3, "--mcp-max-calls"),
+    mcp_env: str = typer.Option("auto", "--mcp-env"),
+    mcp_custom_paths: Optional[list[str]] = typer.Option(None, "--mcp-custom-paths"),
+    redact: bool = typer.Option(True, "--redact/--no-redact"),
+    redact_emails: bool = typer.Option(False, "--redact-emails"),
+    no_color: bool = typer.Option(False, "--no-color"),
+    no_highlight: bool = typer.Option(False, "--no-highlight"),
+    debug: bool = typer.Option(False, "--debug"),
+    skills: bool = typer.Option(True, "--skills/--no-skills"),
+    skills_env: str = typer.Option("auto", "--skills-env"),
+    memory: bool = typer.Option(True, "--memory/--no-memory"),
+    memory_top_k: int = typer.Option(5, "--memory-top-k"),
+    memory_max_chars: int = typer.Option(2400, "--memory-max-chars"),
+    memory_env: str = typer.Option("auto", "--memory-env"),
+    theme: Optional[str] = typer.Option(None, "--theme"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    json_out: bool = typer.Option(False, "--json"),
+    raw: bool = typer.Option(False, "--raw"),
+    compact: bool = typer.Option(False, "--compact"),
+):
+    """Self-healing fix loop: propose patch, apply, validate, rollback, retry."""
+    if dry_run:
+        return
+    apply_color_setting(no_color)
+    custom_themes, custom_only = get_theme_config()
+    if should_render_banner(json_out, raw, compact):
+        render_banner(theme or get_config("theme"), __version__, custom_themes, custom_only)
+
+    try:
+        log_text = log_file.read_text()
+    except Exception as exc:
+        render_error(f"Cannot read log file: {exc}", theme or get_config("theme"), custom_themes, custom_only)
+        raise typer.Exit(1)
+
+    if not log_text.strip():
+        render_error("Log file is empty.", theme or get_config("theme"), custom_themes, custom_only)
+        raise typer.Exit(1)
+
+    with Progress(SpinnerColumn(), TextColumn("{task.description}"), TimeElapsedColumn(), transient=True) as progress:
+        task = progress.add_task(f"Healing (attempt 1/{max_attempts})...", total=None)
+        for attempt in range(1, max_attempts + 1):
+            progress.update(task, description=f"Healing (attempt {attempt}/{max_attempts})...")
+            try:
+                result = analyze_fix_detailed(log_text, {
+                    "provider": provider,
+                    "model": model,
+                    "api_key": api_key,
+                    "base_url": base_url,
+                    "provider_fallbacks": provider_fallbacks,
+                    "provider_auto_fallback": provider_auto_fallback,
+                    "cache": cache,
+                    "cache_ttl_hours": cache_ttl,
+                    "redact": redact,
+                    "redact_emails": redact_emails,
+                    "timeout": timeout,
+                    "retries": retries,
+                    "retry_backoff": retry_backoff,
+                    "mcp": mcp,
+                    "mcp_timeout_ms": mcp_timeout_ms,
+                    "mcp_max_context_chars": mcp_max_context_chars,
+                    "mcp_max_calls": mcp_max_calls,
+                    "mcp_env": mcp_env,
+                    "mcp_custom_paths": mcp_custom_paths,
+                    "rag": rag,
+                    "rag_top_k": rag_top_k,
+                    "rag_max_chars": rag_max_chars,
+                    "rag_env": rag_env,
+                    "skills": skills,
+                    "skills_env": skills_env,
+                    "memory": memory,
+                    "memory_top_k": memory_top_k,
+                    "memory_max_chars": memory_max_chars,
+                    "memory_env": memory_env,
+                })
+            except Exception as exc:
+                progress.stop()
+                render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
+                raise typer.Exit(1)
+
+            diff_section = extract_diff(result["raw"])
+            if not diff_section:
+                progress.stop()
+                render_error("No diff found in fix response.", theme or get_config("theme"), custom_themes, custom_only)
+                raise typer.Exit(1)
+
+            diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
+            if not diff_body:
+                progress.stop()
+                render_error("Diff section is empty.", theme or get_config("theme"), custom_themes, custom_only)
+                raise typer.Exit(1)
+
+            touched_paths = [str(p) for p in extract_diff_paths(diff_body, command="fix heal", mode="fix", source="cli-python", record=False)]
+            rollback_state = capture_snapshot(
+                [Path(p) for p in touched_paths],
+                Path.cwd(),
+                command="fix heal",
+                mode="fix",
+                source="cli-python",
+            )
+
+            patch_path = Path(os.getenv("TMPDIR", "/tmp")) / f"errpilot-heal-{os.getpid()}.patch"
+            patch_path.write_text(diff_body)
+            res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
+            if res.returncode != 0:
+                progress.stop()
+                render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+                raise typer.Exit(1)
+
+            progress.update(task, description=f"Validating (attempt {attempt}/{max_attempts})...")
+            test_res = subprocess.run(validate, shell=True, capture_output=True, text=True)
+            if test_res.returncode == 0:
+                progress.stop()
+                if debug:
+                    typer.echo("\n🧪 Debug\n" + format_debug(result["meta"]))
+                typer.echo(f"✅ Heal succeeded on attempt {attempt}")
+                record_fix_outcome({
+                    "command": "fix heal",
+                    "language": str(result.get("meta", {}).get("language") or "unknown"),
+                    "provider": str(result.get("meta", {}).get("provider") or "unknown"),
+                    "model": str(result.get("meta", {}).get("model") or "unknown"),
+                    "success": True,
+                    "score": result.get("meta", {}).get("analysisConfidence", {}).get("score"),
+                    "level": str(result.get("meta", {}).get("analysisConfidence", {}).get("level") or ""),
+                    "source": "validate",
+                })
+                return
+
+            progress.update(task, description=f"Validation failed, rolling back (attempt {attempt}/{max_attempts})...")
+            restore_snapshot(
+                rollback_state,
+                unstage=False,
+                command="fix heal",
+                mode="fix",
+                source="cli-python",
+            )
+            record_fix_outcome({
+                "command": "fix heal",
+                "language": str(result.get("meta", {}).get("language") or "unknown"),
+                "provider": str(result.get("meta", {}).get("provider") or "unknown"),
+                "model": str(result.get("meta", {}).get("model") or "unknown"),
+                "success": False,
+                "score": result.get("meta", {}).get("analysisConfidence", {}).get("score"),
+                "level": str(result.get("meta", {}).get("analysisConfidence", {}).get("level") or ""),
+                "source": "validate",
+            })
+
+        progress.stop()
+        render_error(f"Heal failed after {max_attempts} attempts.", theme or get_config("theme"), custom_themes, custom_only)
+        raise typer.Exit(1)
 
 @app.command()
 def run(
@@ -3922,6 +4119,66 @@ def themes_preview(custom_only: bool = typer.Option(False, "--custom-only")):
     themes = get_available_themes(custom, custom_flag)
     for name in themes:
         render_output(f"Theme preview: {name}", name, compact=False, custom_themes=custom, custom_only=custom_flag, highlight=True)
+
+
+@themes_app.command("template")
+def themes_template(name: str = typer.Option("my-theme", "--name", "-n", help="Theme name")):
+    """Generate a starter custom theme template file."""
+    template = {
+        name: {
+            "primary": "#00ff00",
+            "accent": "#00ccff",
+            "success": "#00ff00",
+            "warning": "#ffcc00",
+            "error": "#ff0000",
+            "muted": "#666666",
+            "background": "#000000",
+            "foreground": "#ffffff",
+        }
+    }
+    output_file = Path(f"{name}.json")
+    output_file.write_text(json.dumps(template, indent=2))
+    typer.echo(f"Theme template written to {output_file}")
+    typer.echo("Edit the colors and import with: errpilot themes import <file>")
+
+
+@themes_app.command("validate")
+def themes_validate(file: Path):
+    """Validate a custom theme JSON file."""
+    if not file.exists():
+        render_error(f"File not found: {file}", get_config("theme"))
+        raise typer.Exit(1)
+    try:
+        raw = file.read_text()
+        data = json.loads(raw)
+    except json.JSONDecodeError as e:
+        render_error(f"Invalid JSON: {e}", get_config("theme"))
+        raise typer.Exit(1)
+
+    required_keys = {"primary", "accent", "success", "warning", "error", "muted", "background", "foreground"}
+    errors = []
+
+    if not isinstance(data, dict):
+        errors.append("Root must be a JSON object")
+    else:
+        for theme_name, theme_data in data.items():
+            if not isinstance(theme_data, dict):
+                errors.append(f"Theme '{theme_name}' must be an object")
+                continue
+            missing = required_keys - set(theme_data.keys())
+            if missing:
+                errors.append(f"Theme '{theme_name}' missing keys: {', '.join(sorted(missing))}")
+            for key, value in theme_data.items():
+                if not isinstance(value, str) or not value.startswith('#'):
+                    errors.append(f"Theme '{theme_name}' key '{key}' must be a hex color string starting with #")
+
+    if errors:
+        render_error(f"Validation failed with {len(errors)} error(s):", get_config("theme"))
+        for err in errors:
+            typer.echo(f"  - {err}")
+        raise typer.Exit(1)
+    else:
+        typer.echo(f"✅ Theme file is valid ({len(data)} theme(s))")
 
 
 @plugins_app.command("list")
