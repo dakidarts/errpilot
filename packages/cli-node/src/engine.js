@@ -387,6 +387,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       stats,
       analysisConfidence: calibratedConfidence,
       searchSuggestion,
+      security: Boolean(securityMode),
       ragCitations: ragContext.citations || [],
       rag: {
         enabled: ragEnabled,
