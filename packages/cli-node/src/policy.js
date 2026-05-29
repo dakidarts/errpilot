@@ -187,7 +187,7 @@ export function runPolicyChecks(diffBody = '', { maxLineLength = 140 } = {}) {
         });
       }
 
-      if (/^[ \t]+$/.test(addedLine)) {
+      if (/[ \t]$/.test(addedLine)) {
         violations.push({
           id: 'style.trailing-whitespace',
           severity: 'low',

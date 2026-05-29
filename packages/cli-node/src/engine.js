@@ -201,7 +201,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         customPaths: options.ragCustomPaths,
         autoBuild: typeof options.ragAutoBuild === 'boolean' ? options.ragAutoBuild : undefined,
       })
-      : { text: '', citations: [] };
+      : { text: '', citations: [], sources: [], reason: 'disabled' };
     const memoryEnabled = options.memory ?? options.memoryEnabled ?? options.teamMemoryEnabled ?? getConfig('memoryEnabled') ?? (getConfig('teamMemoryEnabled') !== false);
     const memoryContext = buildMemoryContext(redacted, {
       rootDir: process.cwd(),

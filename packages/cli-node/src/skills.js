@@ -158,12 +158,17 @@ function summarizeSkillMarkdown(markdown, maxChars = 900) {
 
 function listSkillRecordsFromDir(dirPath) {
   if (!existsSync(dirPath)) return [];
+  let dirEntries;
+  try {
+    dirEntries = readdirSync(dirPath);
+  } catch {
+    return [];
+  }
   const records = [];
-  for (const item of readdirSync(dirPath)) {
+  for (const item of dirEntries) {
     const fullPath = path.join(dirPath, item);
     try {
-      const stats = statSync(fullPath);
-      if (!stats.isDirectory()) continue;
+      if (!statSync(fullPath).isDirectory()) continue;
       const skillFile = path.join(fullPath, 'SKILL.md');
       if (!existsSync(skillFile)) continue;
       const markdown = readFileSync(skillFile, 'utf8');
@@ -286,7 +291,7 @@ function inferFromRuntimeSignals(errorText) {
 }
 
 export function inferSkillsEnvironment({ requestedEnvironment = 'auto', errorText = '' } = {}) {
-  const requested = normalizeEnvironment(requestedEnvironment);
+  const requested = normalizeEnvironment(typeof requestedEnvironment === 'string' ? requestedEnvironment : 'auto');
   if (requested !== 'auto') {
     return { requested, resolved: requested, reason: 'explicit' };
   }
@@ -458,14 +463,17 @@ export function buildSkillsContext({
   errorText = '',
   maxSelected,
 } = {}) {
+  const normalizedMode = mode === 'fix' ? 'fix' : 'analyze';
   const isEnabled = typeof enabled === 'boolean' ? enabled : getConfig('skillsEnabled');
+  const requestedEnvironment = normalizeEnvironment(environment || getConfig('skillsEnvironment'));
+
   if (isEnabled === false) {
     return {
       enabled: false,
       text: '',
-      mode,
+      mode: normalizedMode,
       environment: null,
-      requestedEnvironment: normalizeEnvironment(environment || getConfig('skillsEnvironment')),
+      requestedEnvironment,
       environmentReason: 'disabled',
       selectedSkills: [],
       sources: [],
@@ -474,11 +482,10 @@ export function buildSkillsContext({
 
   const sources = detectSkillSources({ workspaceRoot, customPaths });
   const activeSources = sources.filter((source) => source.exists && source.skillCount > 0);
-  const requestedEnvironment = normalizeEnvironment(environment || getConfig('skillsEnvironment'));
   const env = inferSkillsEnvironment({ requestedEnvironment, errorText });
 
   const selectedSkills = selectSkills({
-    mode,
+    mode: normalizedMode,
     environment: env.resolved,
     errorText,
     sources,
@@ -487,7 +494,7 @@ export function buildSkillsContext({
 
   const contextMaxChars = Number(getConfig('skillsContextMaxChars') || DEFAULT_CONTEXT_MAX_CHARS);
   const text = trimContext(buildSkillsPromptContext({
-    mode: mode === 'fix' ? 'fix' : 'analyze',
+    mode: normalizedMode,
     environment: env.resolved,
     selectedSkills,
     activeSources,
@@ -496,7 +503,7 @@ export function buildSkillsContext({
   return {
     enabled: true,
     text,
-    mode: mode === 'fix' ? 'fix' : 'analyze',
+    mode: normalizedMode,
     environment: env.resolved,
     requestedEnvironment: env.requested,
     environmentReason: env.reason,

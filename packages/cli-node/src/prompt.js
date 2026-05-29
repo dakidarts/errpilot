@@ -35,6 +35,35 @@ Rules:
 - Do not wrap the response in markdown code blocks
 - Do not add any preamble or closing remarks outside the format`;
 
+/**
+ * Normalize a detection object, safely defaulting missing fields.
+ * @param {any} detection
+ * @returns {{ language: string, framework: string|null }}
+ */
+function normalizeDetection(detection) {
+  const d = detection && typeof detection === 'object' ? detection : {};
+  const language = typeof d.language === 'string' ? d.language : 'unknown';
+  const framework = typeof d.framework === 'string' && d.framework ? d.framework : null;
+  return { language, framework };
+}
+
+/**
+ * Append language/framework info to a system message if language is recognized.
+ * @param {string} systemMessage
+ * @param {{ language: string, framework: string|null }} detection
+ * @returns {string}
+ */
+function appendDetectionContext(systemMessage, detection) {
+  const { language, framework } = detection;
+  if (language && language !== 'unknown') {
+    systemMessage += `\n\nThe error is from a ${language} program.`;
+    if (framework) {
+      systemMessage += ` The framework being used is ${framework}.`;
+    }
+  }
+  return systemMessage;
+}
+
 const FIX_SYSTEM_PROMPT = `You are ErrPilot Fix Mode, an expert software debugging assistant.
 Your job is to produce a high-confidence patch based on an error log and provided file context.
 
@@ -141,17 +170,12 @@ Rules:
  * @param {string} errorText - The raw error text
  * @param {{ language: string, framework: string|null }} detection - Detected language info
  * @param {string|null} pluginContext - Additional context from a language plugin
+ * @param {string|null} extraContext - Additional context (file snippets, logs)
  * @returns {{ system: string, user: string }}
  */
 export function buildPrompt(errorText, detection, pluginContext = null, extraContext = null) {
-  let systemMessage = SYSTEM_PROMPT;
-
-  if (detection.language !== 'unknown') {
-    systemMessage += `\n\nThe error is from a ${detection.language} program.`;
-    if (detection.framework) {
-      systemMessage += ` The framework being used is ${detection.framework}.`;
-    }
-  }
+  const d = normalizeDetection(detection);
+  let systemMessage = appendDetectionContext(SYSTEM_PROMPT, d);
 
   if (pluginContext) {
     systemMessage += `\n\nAdditional context from analysis:\n${pluginContext}`;
@@ -175,14 +199,8 @@ export function buildPrompt(errorText, detection, pluginContext = null, extraCon
  * @returns {{ system: string, user: string }}
  */
 export function buildFixPrompt(errorText, detection, pluginContext = null, extraContext = null) {
-  let systemMessage = FIX_SYSTEM_PROMPT;
-
-  if (detection.language !== 'unknown') {
-    systemMessage += `\n\nThe error is from a ${detection.language} program.`;
-    if (detection.framework) {
-      systemMessage += ` The framework being used is ${detection.framework}.`;
-    }
-  }
+  const d = normalizeDetection(detection);
+  let systemMessage = appendDetectionContext(FIX_SYSTEM_PROMPT, d);
 
   if (pluginContext) {
     systemMessage += `\n\nAdditional context from analysis:\n${pluginContext}`;
@@ -206,14 +224,8 @@ export function buildFixPrompt(errorText, detection, pluginContext = null, extra
  * @returns {{ system: string, user: string }}
  */
 export function buildSecurityPrompt(errorText, detection, pluginContext = null, extraContext = null) {
-  let systemMessage = SECURITY_SYSTEM_PROMPT;
-
-  if (detection.language !== 'unknown') {
-    systemMessage += `\n\nThe error is from a ${detection.language} program.`;
-    if (detection.framework) {
-      systemMessage += ` The framework being used is ${detection.framework}.`;
-    }
-  }
+  const d = normalizeDetection(detection);
+  let systemMessage = appendDetectionContext(SECURITY_SYSTEM_PROMPT, d);
 
   if (pluginContext) {
     systemMessage += `\n\nAdditional context from analysis:\n${pluginContext}`;
@@ -237,14 +249,8 @@ export function buildSecurityPrompt(errorText, detection, pluginContext = null, 
  * @returns {{ system: string, user: string }}
  */
 export function buildSecurityFixPrompt(errorText, detection, pluginContext = null, extraContext = null) {
-  let systemMessage = SECURITY_FIX_SYSTEM_PROMPT;
-
-  if (detection.language !== 'unknown') {
-    systemMessage += `\n\nThe error is from a ${detection.language} program.`;
-    if (detection.framework) {
-      systemMessage += ` The framework being used is ${detection.framework}.`;
-    }
-  }
+  const d = normalizeDetection(detection);
+  let systemMessage = appendDetectionContext(SECURITY_FIX_SYSTEM_PROMPT, d);
 
   if (pluginContext) {
     systemMessage += `\n\nAdditional context from analysis:\n${pluginContext}`;
