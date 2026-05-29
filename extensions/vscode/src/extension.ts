@@ -8443,6 +8443,18 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.showErrorClusters', async () => {
+      await (await import('./error-clustering')).showErrorClusters();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.clearErrorClusters', async () => {
+      await (await import('./error-clustering')).clearErrorClusters();
+    })
+  );
+
+  context.subscriptions.push(
         workspaceAny.onDidGrantWorkspaceTrust(() => {
           handleTrustChange(true);
         })
