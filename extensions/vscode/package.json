@@ -174,6 +174,9 @@
     "onCommand:errpilot.showFixTemplates",
     "onCommand:errpilot.createFixTemplate",
     "onCommand:errpilot.clearFixTemplates",
+    "onCommand:errpilot.runProviderComparison",
+    "onCommand:errpilot.showProviderComparisons",
+    "onCommand:errpilot.clearProviderComparisons",
     "onCommand:errpilot.updateIncidentBadge"
   ],
   "main": "./dist/extension.cjs",
@@ -547,6 +550,12 @@
           "default": [],
           "order": 79,
           "markdownDescription": "Saved fix templates for reusable fix patterns. Created from successful fixes."
+        },
+        "errpilot.providerComparisons": {
+          "type": "array",
+          "default": [],
+          "order": 80,
+          "markdownDescription": "Provider comparison history (auto-populated). Tracks A/B test results across providers."
         },
         "errpilot.policyEnabled": {
           "type": "boolean",
@@ -1406,6 +1415,18 @@
       {
         "command": "errpilot.clearFixTemplates",
         "title": "ErrPilot: Clear Fix Templates"
+      },
+      {
+        "command": "errpilot.runProviderComparison",
+        "title": "ErrPilot: Run Provider Comparison"
+      },
+      {
+        "command": "errpilot.showProviderComparisons",
+        "title": "ErrPilot: Show Provider Comparisons"
+      },
+      {
+        "command": "errpilot.clearProviderComparisons",
+        "title": "ErrPilot: Clear Provider Comparisons"
       },
       {
         "command": "errpilot.updateIncidentBadge",

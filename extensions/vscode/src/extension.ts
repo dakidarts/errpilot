@@ -8425,6 +8425,24 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.runProviderComparison', async () => {
+      await (await import('./provider-comparison')).runProviderComparison();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.showProviderComparisons', async () => {
+      await (await import('./provider-comparison')).showProviderComparisons();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.clearProviderComparisons', async () => {
+      await (await import('./provider-comparison')).clearProviderComparisons();
+    })
+  );
+
+  context.subscriptions.push(
         workspaceAny.onDidGrantWorkspaceTrust(() => {
           handleTrustChange(true);
         })
