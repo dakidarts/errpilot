@@ -120,13 +120,16 @@ export function analyzeJavaScript(errorText) {
   }
 
   // Extract stack trace locations
-  const stackLines = errorText.match(/at .+\((.+):(\d+):(\d+)\)/g);
+  const stackLines = errorText.match(/^\s*at\s+.*$/gm);
   if (stackLines) {
     context.push('\nStack trace locations:');
     stackLines.slice(0, 5).forEach(line => {
-      const match = line.match(/at (.+)\((.+):(\d+):(\d+)\)/);
-      if (match) {
-        context.push(`  - ${match[2]}:${match[3]}:${match[4]} in ${match[1].trim()}`);
+      const matchWithFn = line.match(/^\s*at\s+(.+?)\s+\((.+?):(\d+):(\d+)\)/);
+      const matchWithoutFn = line.match(/^\s*at\s+(.+?):(\d+):(\d+)/);
+      if (matchWithFn) {
+        context.push(`  - ${matchWithFn[2]}:${matchWithFn[3]}:${matchWithFn[4]} in ${matchWithFn[1].trim()}`);
+      } else if (matchWithoutFn) {
+        context.push(`  - ${matchWithoutFn[1]}:${matchWithoutFn[2]}:${matchWithoutFn[3]}`);
       }
     });
   }

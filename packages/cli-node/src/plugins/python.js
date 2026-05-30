@@ -124,13 +124,17 @@ export function analyzePython(errorText) {
   }
 
   // Extract file and line info from traceback
-  const tracebackLines = errorText.match(/File "(.+)", line (\d+), in (.+)/g);
+  const tracebackLines = errorText.match(/File "([^"]+)", line (\d+)(?:, in (.+))?/g);
   if (tracebackLines) {
     context.push('\nTraceback locations:');
     tracebackLines.forEach(line => {
-      const match = line.match(/File "(.+)", line (\d+), in (.+)/);
+      const match = line.match(/File "([^"]+)", line (\d+)(?:, in (.+))?/);
       if (match) {
-        context.push(`  - ${match[1]}:${match[2]} in ${match[3]}`);
+        if (match[3]) {
+          context.push(`  - ${match[1]}:${match[2]} in ${match[3]}`);
+        } else {
+          context.push(`  - ${match[1]}:${match[2]}`);
+        }
       }
     });
   }
