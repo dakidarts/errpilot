@@ -312,6 +312,7 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
 
             openai_kwargs: Dict[str, Any] = {"timeout": timeout, "max_tokens": max_output_tokens}
             if cfg.get("provider") == "openai":
+                openai_kwargs["provider_type"] = "openai"
                 reasoning_effort = get_config("reasoning_effort")
                 if reasoning_effort:
                     openai_kwargs["reasoning_effort"] = reasoning_effort

@@ -298,13 +298,12 @@ def list_models_lmstudio(host: str, timeout: int = 10) -> list[str]:
 
 
 def probe_openai_compat_detail(base_url: str, api_key: str, model: str, timeout: int = 10) -> dict:
-    import time
-    start = time.time()
+    start = _time.monotonic()
     try:
         query_openai_compat(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
-        return {"ok": True, "latency_ms": int((time.time() - start) * 1000)}
+        return {"ok": True, "latency_ms": int((_time.monotonic() - start) * 1000)}
     except Exception as exc:
-        return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(exc)}
+        return {"ok": False, "latency_ms": int((_time.monotonic() - start) * 1000), "error": str(exc)}
 
 
 def probe_openai_compat(base_url: str, api_key: str, model: str, timeout: int = 10) -> bool:
@@ -312,13 +311,12 @@ def probe_openai_compat(base_url: str, api_key: str, model: str, timeout: int = 
 
 
 def probe_anthropic_detail(base_url: str, api_key: str, model: str, timeout: int = 10) -> dict:
-    import time
-    start = time.time()
+    start = _time.monotonic()
     try:
         query_anthropic(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
-        return {"ok": True, "latency_ms": int((time.time() - start) * 1000)}
+        return {"ok": True, "latency_ms": int((_time.monotonic() - start) * 1000)}
     except Exception as exc:
-        return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(exc)}
+        return {"ok": False, "latency_ms": int((_time.monotonic() - start) * 1000), "error": str(exc)}
 
 
 def probe_anthropic(base_url: str, api_key: str, model: str, timeout: int = 10) -> bool:
@@ -326,13 +324,12 @@ def probe_anthropic(base_url: str, api_key: str, model: str, timeout: int = 10) 
 
 
 def probe_google_detail(base_url: str, api_key: str, model: str, timeout: int = 10) -> dict:
-    import time
-    start = time.time()
+    start = _time.monotonic()
     try:
         query_google(base_url, api_key, model, "You are a health check.", "Reply with OK.", timeout=timeout)
-        return {"ok": True, "latency_ms": int((time.time() - start) * 1000)}
+        return {"ok": True, "latency_ms": int((_time.monotonic() - start) * 1000)}
     except Exception as exc:
-        return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(exc)}
+        return {"ok": False, "latency_ms": int((_time.monotonic() - start) * 1000), "error": str(exc)}
 
 
 def probe_google(base_url: str, api_key: str, model: str, timeout: int = 10) -> bool:
@@ -340,13 +337,12 @@ def probe_google(base_url: str, api_key: str, model: str, timeout: int = 10) -> 
 
 
 def probe_ollama_detail(host: str, model: str, timeout: int = 10) -> dict:
-    import time
-    start = time.time()
+    start = _time.monotonic()
     try:
         query_ollama(host, model, "You are a health check.", "Reply with OK.", timeout=timeout)
-        return {"ok": True, "latency_ms": int((time.time() - start) * 1000)}
+        return {"ok": True, "latency_ms": int((_time.monotonic() - start) * 1000)}
     except Exception as exc:
-        return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(exc)}
+        return {"ok": False, "latency_ms": int((_time.monotonic() - start) * 1000), "error": str(exc)}
 
 
 def probe_ollama(host: str, model: str, timeout: int = 10) -> bool:
@@ -354,13 +350,12 @@ def probe_ollama(host: str, model: str, timeout: int = 10) -> bool:
 
 
 def probe_lmstudio_detail(host: str, model: str, timeout: int = 10) -> dict:
-    import time
-    start = time.time()
+    start = _time.monotonic()
     try:
         query_lmstudio(host, model, "You are a health check.", "Reply with OK.", timeout=timeout)
-        return {"ok": True, "latency_ms": int((time.time() - start) * 1000)}
+        return {"ok": True, "latency_ms": int((_time.monotonic() - start) * 1000)}
     except Exception as exc:
-        return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(exc)}
+        return {"ok": False, "latency_ms": int((_time.monotonic() - start) * 1000), "error": str(exc)}
 
 
 def probe_lmstudio(host: str, model: str, timeout: int = 10) -> bool:
