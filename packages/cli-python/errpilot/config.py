@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 import re
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from platformdirs import user_config_path
 
@@ -51,6 +51,8 @@ DEFAULTS: Dict[str, Any] = {
     "llama_model": "",
     "meta_model": "",
     "nemotron_model": "",
+    "compat_key": "",
+    "compat_model": "",
     "openai_compatible_key": "",
     "openai_compatible_model": "",
     "cache": True,
@@ -150,6 +152,50 @@ DEFAULTS: Dict[str, Any] = {
 CONFIG_DIR = user_config_path("errpilot")
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 
+_cache: Optional[Dict[str, Any]] = None
+
+AUTO_FALLBACK_ORDER = [
+    "ollama",
+    "lmstudio",
+    "openai",
+    "anthropic",
+    "google",
+    "mistral",
+    "deepseek",
+    "xai",
+    "zai",
+    "alibaba",
+    "kimi",
+    "minimax",
+    "nvidia",
+    "meta-llama",
+    "meta",
+    "nemotron",
+    "openai-compatible",
+    "compat",
+]
+
+PROVIDER_MODEL_KEYS: Dict[str, str] = {
+    "ollama": "ollama_model",
+    "lmstudio": "lmstudio_model",
+    "openai": "openai_model",
+    "anthropic": "anthropic_model",
+    "google": "google_model",
+    "mistral": "mistral_model",
+    "alibaba": "alibaba_model",
+    "kimi": "kimi_model",
+    "minimax": "minimax_model",
+    "deepseek": "deepseek_model",
+    "xai": "xai_model",
+    "zai": "zai_model",
+    "nvidia": "nvidia_model",
+    "meta-llama": "llama_model",
+    "meta": "meta_model",
+    "nemotron": "nemotron_model",
+    "openai-compatible": "openai_compatible_model",
+    "compat": "compat_model",
+}
+
 
 def _parse_basic_toml(text: str) -> Dict[str, Any]:
     parsed: Dict[str, Any] = {}
@@ -197,9 +243,45 @@ def _parse_basic_toml(text: str) -> Dict[str, Any]:
     return parsed
 
 
+def _toml_escape_string(s: str) -> str:
+    s = s.replace("\\", "\\\\")
+    s = s.replace('"', '\\"')
+    s = s.replace("\n", "\\n")
+    s = s.replace("\t", "\\t")
+    return s
+
+
+def _toml_serialize_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return '""'
+    if isinstance(value, str):
+        return f'"{_toml_escape_string(value)}"'
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return str(value)
+    if isinstance(value, list):
+        items = [_toml_serialize_value(item) for item in value]
+        return "[" + ", ".join(items) + "]"
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        items = []
+        for k, v in value.items():
+            items.append(f"{k} = {_toml_serialize_value(v)}")
+        return "{ " + ", ".join(items) + " }"
+    return _toml_escape_string(str(value))
+
+
 def _load() -> Dict[str, Any]:
+    global _cache
+    if _cache is not None:
+        return _cache
     if not CONFIG_FILE.exists():
-        return DEFAULTS.copy()
+        _cache = DEFAULTS.copy()
+        return _cache
     data: Dict[str, Any] = {}
     try:
         raw = CONFIG_FILE.read_text()
@@ -211,35 +293,45 @@ def _load() -> Dict[str, Any]:
         data = {}
     merged = DEFAULTS.copy()
     merged.update(data)
-    return merged
+    _cache = merged
+    return _cache
+
+
+def _invalidate_cache() -> None:
+    global _cache
+    _cache = None
 
 
 def _save(data: Dict[str, Any]) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     try:
         import tomli_w
+
         CONFIG_FILE.write_text(tomli_w.dumps(data))
+        _invalidate_cache()
         return
     except Exception:
         pass
     lines = []
     for key, value in data.items():
-        if isinstance(value, str):
-            lines.append(f"{key} = \"{value}\"")
-        elif isinstance(value, bool):
-            lines.append(f"{key} = {'true' if value else 'false'}")
-        else:
-            lines.append(f"{key} = {value}")
-    CONFIG_FILE.write_text("\n".join(lines))
+        lines.append(f"{key} = {_toml_serialize_value(value)}")
+    CONFIG_FILE.write_text("\n".join(lines) + "\n")
+    _invalidate_cache()
 
 
-def get_config(key: str) -> Any:
-    return _load().get(key)
+def get_config(key: str, default: Any = None) -> Any:
+    return _load().get(key, default)
 
 
 def set_config(key: str, value: Any) -> None:
     data = _load()
     data[key] = value
+    _save(data)
+
+
+def delete_config(key: str) -> None:
+    data = _load()
+    data.pop(key, None)
     _save(data)
 
 
@@ -249,3 +341,44 @@ def get_all_config() -> Dict[str, Any]:
 
 def reset_config() -> None:
     _save(DEFAULTS.copy())
+
+
+def get_effective_model(provider: Optional[str] = None) -> str:
+    active_provider = provider or get_config("provider", "ollama")
+    model_override = get_config("model", "")
+    if model_override:
+        return model_override
+    model_key = PROVIDER_MODEL_KEYS.get(active_provider, "")
+    if model_key:
+        return get_config(model_key, "")
+    return ""
+
+
+def parse_boolean_like(value: Any, fallback: bool = False) -> bool:
+    if value is None:
+        return fallback
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value != 0
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in ("1", "true", "yes", "on"):
+            return True
+        if normalized in ("0", "false", "no", "off"):
+            return False
+    return fallback
+
+
+def parse_provider_fallback_input(input_val: Any) -> list:
+    if isinstance(input_val, list):
+        result = []
+        for item in input_val:
+            result.extend(str(item or "").split(","))
+        return [s.strip() for s in result if s.strip()]
+    if isinstance(input_val, str):
+        normalized = input_val.strip()
+        if not normalized:
+            return []
+        return [s.strip() for s in normalized.split(",") if s.strip()]
+    return []

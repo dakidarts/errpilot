@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from .batch import extract_error_blocks
 
@@ -28,31 +28,47 @@ ALLOWED_FILES = {
     "pubspec.yaml",
 }
 
-FILE_REF_PATTERNS = [
-    re.compile(r"File \"(.+?)\", line (\d+)", re.I),
-    re.compile(r"\((.+?\.(?:js|ts|jsx|tsx|mjs|cjs)):(\d+):(\d+)\)"),
-    re.compile(r"(^|\s)([^\s]+?\.(?:js|ts|jsx|tsx|mjs|cjs)):(\d+):(\d+)", re.M),
-    re.compile(r"(^|\s)([^\s]+?\.go):(\d+)", re.M),
-    re.compile(r"--> (.+?):(\d+):(\d+)", re.M),
-    re.compile(r"\(([^()]+?\.java):(\d+)\)"),
-    re.compile(r"(^|\s)([^\s]+?\.(?:c|cc|cpp|cxx|h|hpp|hh)):(\d+)", re.M),
+FILE_REF_PATTERNS: List[Tuple[re.Pattern, int, Optional[int], Optional[int]]] = [
+    # Python: File "app.py", line 42
+    (re.compile(r"File \"(.+?)\", line (\d+)", re.I), 1, 2, None),
+    # JS/TS: at foo (path/file.js:12:34)
+    (re.compile(r"\((.+?\.(?:js|ts|jsx|tsx|mjs|cjs)):(\d+):(\d+)\)"), 1, 2, 3),
+    # JS/TS: path/file.js:12:34
+    (re.compile(r"(^|\s)([^\s]+?\.(?:js|ts|jsx|tsx|mjs|cjs)):(\d+):(\d+)", re.M), 2, 3, 4),
+    # Go: path/file.go:12
+    (re.compile(r"(^|\s)([^\s]+?\.go):(\d+)", re.M), 2, 3, None),
+    # Rust: --> src/main.rs:12:8
+    (re.compile(r"--> (.+?):(\d+):(\d+)", re.M), 1, 2, 3),
+    # Java: (Foo.java:123)
+    (re.compile(r"\(([^()]+?\.java):(\d+)\)"), 1, 2, None),
+    # C/C++: file.c:123
+    (re.compile(r"(^|\s)([^\s]+?\.(?:c|cc|cpp|cxx|h|hpp|hh)):(\d+)", re.M), 2, 3, None),
 ]
 
 
 def extract_file_refs(text: str) -> List[dict]:
     refs = []
-    for pattern in FILE_REF_PATTERNS:
+    for pattern, file_idx, line_idx, col_idx in FILE_REF_PATTERNS:
         for match in pattern.finditer(text):
             groups = match.groups()
-            file = groups[0] if groups else None
+            file = groups[file_idx - 1] if file_idx and file_idx <= len(groups) else None
             line = None
-            if len(groups) >= 2:
+            if line_idx and line_idx <= len(groups):
                 try:
-                    line = int(groups[1])
-                except Exception:
+                    line = int(groups[line_idx - 1])
+                except (ValueError, IndexError):
                     line = None
+            col = None
+            if col_idx and col_idx <= len(groups):
+                try:
+                    col = int(groups[col_idx - 1])
+                except (ValueError, IndexError):
+                    col = None
             if file:
-                refs.append({"file": file, "line": line})
+                entry: dict = {"file": file, "line": line}
+                if col is not None:
+                    entry["col"] = col
+                refs.append(entry)
     return refs
 
 
@@ -170,7 +186,11 @@ def build_fix_context(
             contexts.append({"file": file, "missing": True})
             continue
         ref = next((r for r in refs if r.get("file") == file), {})
-        ctx = read_file_context(path, ref.get("line"), context_lines, max_bytes, full_file, snippet_only)
+        try:
+            ctx = read_file_context(path, ref.get("line"), context_lines, max_bytes, full_file, snippet_only)
+        except Exception as exc:
+            contexts.append({"file": file, "missing": True, "error": str(exc)})
+            continue
         contexts.append({
             "file": file,
             "missing": False,
@@ -273,22 +293,33 @@ def build_pwd_context(
     unique: list[Path] = []
     seen: set[str] = set()
     for fp in resolved_files:
-        rel = fp.relative_to(base_dir)
-        if str(rel) in seen:
+        try:
+            rel = fp.relative_to(base_dir)
+        except ValueError:
+            rel = fp
+        key = str(rel)
+        if key in seen:
             continue
-        seen.add(str(rel))
+        seen.add(key)
         unique.append(fp)
 
     total_bytes = 0
     file_contexts: list[dict] = []
     for fp in unique[:max_files]:
-        rel = fp.relative_to(base_dir)
+        try:
+            rel = fp.relative_to(base_dir)
+        except ValueError:
+            rel = fp
         if not fp.exists():
             file_contexts.append({"file": str(rel), "resolved": str(fp), "missing": True})
             continue
         size = fp.stat().st_size
         total_bytes += size
-        ctx = read_file_context(fp, None, context_lines, max_bytes, full_file, snippet_only)
+        try:
+            ctx = read_file_context(fp, None, context_lines, max_bytes, full_file, snippet_only)
+        except Exception as exc:
+            file_contexts.append({"file": str(rel), "resolved": str(fp), "missing": True, "error": str(exc)})
+            continue
         file_contexts.append({
             "file": str(rel),
             "resolved": str(fp),
