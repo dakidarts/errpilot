@@ -63,7 +63,11 @@ export async function queryOllama({ host, model, system, user, timeout = 60000, 
 
     const data = await response.json();
     const durationMs = Date.now() - startTime;
-    const text = data.message?.content || '';
+    if (data.error) {
+      throw new Error(`Ollama returned error: ${data.error}`);
+    }
+
+    const text = data.message?.content ?? '';
 
     const promptTokens = Number(data.prompt_eval_count ?? 0) || null;
     const completionTokens = Number(data.eval_count ?? 0) || null;
@@ -115,19 +119,23 @@ export async function probeOllama(host, model, timeout = 10000) {
 /**
  * List available models from Ollama.
  * @param {string} host
+ * @param {number} [timeout=10000] - Request timeout in ms
  * @returns {Promise<string[]>}
  */
-export async function listOllamaModels(host) {
+export async function listOllamaModels(host, timeout = 10000) {
   const cleanHost = host.replace(/\/+$/, '');
   const response = await fetch(`${cleanHost}/api/tags`, {
     method: 'GET',
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) {
     const errorBody = await response.text();
     throw new Error(`Ollama API error (${response.status}): ${errorBody}`);
   }
   const data = await response.json();
+  if (data.error) {
+    throw new Error(`Ollama returned error: ${data.error}`);
+  }
   const list = Array.isArray(data.models) ? data.models.map(m => m.name).filter(Boolean) : [];
   return list;
 }
