@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import select
 import subprocess
@@ -93,7 +94,7 @@ def _normalize_server(server: Dict[str, Any] | None = None, fallback_id: str = "
     except Exception:
         priority = 0.0
 
-    sid = str(payload.get("id") or payload.get("name") or fallback_id or f"mcp-{int(time.time() * 1000)}")
+    sid = str(payload.get("id") or payload.get("name") or fallback_id or f"mcp-{int(time.time() * 1000)}-{random.randint(0, 0xFFFF):04x}")
     return {
         "id": sid,
         "name": str(payload.get("name") or payload.get("id") or fallback_id or "mcp-server"),
@@ -436,13 +437,15 @@ def _read_with_timeout(stream: Any, timeout_sec: float) -> bytes:
     return chunk
 
 
-def _read_jsonrpc_message(stream: Any, buffer: bytes, timeout_sec: float) -> Tuple[Dict[str, Any], bytes]:
+def _read_jsonrpc_message(stream: Any, buffer: bytes, timeout_sec: float, state: Dict[str, Any] | None = None) -> Tuple[Dict[str, Any], bytes]:
     deadline = time.monotonic() + max(0.1, timeout_sec)
     data = buffer
 
     while b"\r\n\r\n" not in data:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
+            if state is not None:
+                state["buffer"] = data
             raise TimeoutError("Timed out waiting for MCP frame header")
         data += _read_with_timeout(stream, remaining)
 
@@ -457,6 +460,8 @@ def _read_jsonrpc_message(stream: Any, buffer: bytes, timeout_sec: float) -> Tup
     while len(data) < frame_start + length:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
+            if state is not None:
+                state["buffer"] = data
             raise TimeoutError("Timed out waiting for MCP frame body")
         data += _read_with_timeout(stream, remaining)
 
@@ -480,15 +485,18 @@ def _request_jsonrpc(
 ) -> Dict[str, Any]:
     req_id = int(state.get("next_id") or 1)
     state["next_id"] = req_id + 1
-    proc.stdin.write(_encode_message({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params}))
-    proc.stdin.flush()
+    try:
+        proc.stdin.write(_encode_message({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params}))
+        proc.stdin.flush()
+    except Exception as exc:
+        raise RuntimeError(f"Failed to write MCP request: {exc}") from exc
 
     deadline = time.monotonic() + max(0.2, timeout_sec)
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError(f"MCP request timed out: {method}")
-        msg, state["buffer"] = _read_jsonrpc_message(proc.stdout, state.get("buffer", b""), remaining)
+        msg, state["buffer"] = _read_jsonrpc_message(proc.stdout, state.get("buffer", b""), remaining, state=state)
         if msg.get("id") != req_id:
             continue
         if isinstance(msg.get("error"), dict):

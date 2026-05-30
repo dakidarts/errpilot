@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import time as _time
 from typing import Any, Dict
 from pathlib import Path
 from datetime import datetime, timezone
@@ -52,7 +53,7 @@ def _update_entry(entry: Dict[str, Any] | None, ok: bool, latency_ms: float) -> 
         entry["failure"] += 1
     entry["avgLatencyMs"] = ((entry["avgLatencyMs"] * (entry["total"] - 1)) + latency_ms) / entry["total"]
     entry["lastLatencyMs"] = latency_ms
-    entry["lastTs"] = int(__import__("time").time() * 1000)
+    entry["lastTs"] = int(_time.time() * 1000)
     entry["latencies"] = (entry.get("latencies") or []) + [latency_ms]
     entry["latencies"] = entry["latencies"][-MAX_SAMPLES:]
     return entry

@@ -125,13 +125,17 @@ def clear_rollback_history() -> None:
 def _matches(event: dict[str, Any], filters: dict[str, Any]) -> bool:
     for key in ("op", "command", "mode", "source"):
         expected = str(filters.get(key) or "").strip()
-        if expected and str(event.get(key) or "") != expected:
+        if not expected:
+            continue
+        if str(event.get(key) or "") != expected:
             return False
     for key in ("success", "unstage"):
         expected = str(filters.get(key) or "").strip().lower()
-        if expected == "true" and bool(event.get(key)) is not True:
+        if not expected:
+            continue
+        if expected == "true" and event.get(key) is not True:
             return False
-        if expected == "false" and bool(event.get(key)) is not False:
+        if expected == "false" and event.get(key) is not False:
             return False
     return True
 
@@ -179,7 +183,9 @@ def _summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
         if total
         else 0.0
     )
-    latest = sorted(events, key=lambda row: _parse_ts(row.get("ts")), reverse=True)
+    last_seen = ""
+    if events:
+        last_seen = max((str(e.get("ts") or "") for e in events), key=_parse_ts)
     return {
         "total": total,
         "success": success,
@@ -196,7 +202,7 @@ def _summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
         "commands": len(set(str(event.get("command") or "fix") for event in events)),
         "modes": len(set(str(event.get("mode") or "fix") for event in events)),
         "sources": len(set(str(event.get("source") or "cli-python") for event in events)),
-        "lastSeen": str((latest[0] if latest else {}).get("ts") or ""),
+        "lastSeen": last_seen,
     }
 
 

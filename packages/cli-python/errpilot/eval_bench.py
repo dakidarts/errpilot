@@ -106,7 +106,10 @@ def _normalize_case(item: Any, index: int) -> dict[str, Any]:
 
 
 def load_corpus(corpus_file: str) -> list[dict[str, Any]]:
-    parsed = json.loads(Path(corpus_file).read_text())
+    try:
+        parsed = json.loads(Path(corpus_file).read_text())
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in corpus file: {corpus_file}") from exc
     rows = _parse_corpus_shape(parsed)
     return [_normalize_case(item, idx) for idx, item in enumerate(rows)]
 
@@ -119,7 +122,10 @@ def score_case(output: str, case: dict[str, Any]) -> dict[str, Any]:
     contains_hits: list[str] = []
     contains_misses: list[str] = []
     for token in expect_contains:
-        if token.lower() in lower:
+        key = str(token or "").lower().strip()
+        if not key:
+            continue
+        if key in lower:
             contains_hits.append(token)
         else:
             contains_misses.append(token)
@@ -127,7 +133,10 @@ def score_case(output: str, case: dict[str, Any]) -> dict[str, Any]:
     unexpected_hits: list[str] = []
     avoided: list[str] = []
     for token in expect_not_contains:
-        if token.lower() in lower:
+        key = str(token or "").lower().strip()
+        if not key:
+            continue
+        if key in lower:
             unexpected_hits.append(token)
         else:
             avoided.append(token)
@@ -175,6 +184,40 @@ def _strip_control_options(options: dict[str, Any]) -> dict[str, Any]:
 def _safe_report_id(ts: str | None = None) -> str:
     value = ts or datetime.now(timezone.utc).isoformat()
     return re.sub(r"[.:]", "-", str(value))
+
+
+def _parse_report_timestamp(value: str | None = None) -> float:
+    raw = str(value or "").strip()
+    if not raw:
+        return 0.0
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+    except (ValueError, TypeError):
+        safe_iso = re.match(
+            r"^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z?$",
+            raw,
+        )
+        if safe_iso:
+            from calendar import timegm
+            from datetime import datetime as _dt
+
+            groups = safe_iso.groups()
+            return float(
+                timegm(
+                    _dt(
+                        int(groups[0]),
+                        int(groups[1]),
+                        int(groups[2]),
+                        int(groups[3]),
+                        int(groups[4]),
+                        int(groups[5]),
+                        int(groups[6]),
+                    ).utctimetuple()
+                )
+            )
+    except Exception:
+        pass
+    return 0.0
 
 
 def resolve_reports_dir(root_dir: str | None = None) -> Path:
@@ -236,7 +279,10 @@ def run_eval_bench(
         runs: list[dict[str, Any]] = []
         for item in cases:
             merged_options = {**base_options, **dict((variant or {}).get("options") or {})}
-            result = fix_fn(item["input"], merged_options) if normalized_mode == "fix" else analyze_fn(item["input"], merged_options)
+            try:
+                result = fix_fn(item["input"], merged_options) if normalized_mode == "fix" else analyze_fn(item["input"], merged_options)
+            except Exception as exc:
+                result = {"raw": "", "error": str(getattr(exc, "message", None) or exc)}
             scoring = score_case(str((result or {}).get("raw") or ""), item)
             score_value = float(scoring.get("score") or 0.0)
             min_score = float(item.get("minScore") or 0.75)
@@ -325,7 +371,10 @@ def list_eval_reports(*, root_dir: str | None = None, limit: int = 20) -> list[d
                 "createdAt": str(payload.get("startedAt") or ""),
             }
         )
-    rows.sort(key=lambda row: row.get("id") or "", reverse=True)
+    rows.sort(
+        key=lambda row: _parse_report_timestamp(row.get("createdAt") or row.get("id") or ""),
+        reverse=True,
+    )
     return rows[: max(1, int(limit or 20))]
 
 
@@ -342,7 +391,10 @@ def load_eval_report(*, root_dir: str | None = None, timestamp: str = "", last: 
             raise ValueError(f"Eval report not found for timestamp/id: {timestamp}")
         target = match
 
-    payload = json.loads(Path(str(target.get("path") or "")).read_text())
+    try:
+        payload = json.loads(Path(str(target.get("path") or "")).read_text())
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in eval report: {target.get('path')}") from exc
     payload["reportPath"] = target.get("path")
     payload["reportId"] = target.get("id")
     return payload

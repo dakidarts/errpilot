@@ -82,7 +82,10 @@ def _parse_ts(value: Any) -> float:
     try:
         if text.endswith("Z"):
             text = text[:-1] + "+00:00"
-        return datetime.fromisoformat(text).timestamp() * 1000.0
+        dt = datetime.fromisoformat(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp() * 1000.0
     except Exception:
         return 0.0
 
@@ -161,7 +164,7 @@ def _build_lane_plan(mode: str = "analyze", environment: str = "dev", profile: s
         if lane in LANE_DEFINITIONS and lane not in seen:
             seen.add(lane)
             out.append(lane)
-    return out
+    return [lane for lane in out if lane in LANE_DEFINITIONS]
 
 
 def _build_lane_prompt(

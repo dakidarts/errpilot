@@ -26,6 +26,46 @@ SEMANTIC_LEXICAL_THRESHOLD_DEFAULT = 0.62
 SEMANTIC_EMBEDDING_THRESHOLD_DEFAULT = 0.84
 
 
+def _to_finite_number(value: Any, fallback: float) -> float:
+    try:
+        num = float(value)
+        if num == num and num != float("inf") and num != float("-inf"):
+            return num
+    except (TypeError, ValueError):
+        pass
+    return fallback
+
+
+_CRIT_RE = re.compile(
+    r"(segmentation fault|core dumped|panic:|fatal|assertion failed|out of memory|stack overflow|heap corruption|use-?after-?free|data race|deadlock|security breach|CVE-\d{4}-\d+|SQL injection|remote code execution)",
+    re.I,
+)
+_ERR_RE = re.compile(r"(error|exception|failed|traceback|typeerror|referenceerror|syntaxerror|nullpointer|segfault|panic|fatal)", re.I)
+
+_INSIGHT_RULES = [
+    {
+        "pattern": re.compile(r"(undefined is not a function|cannot read (properties|property) of undefined|none type|attributeerror: 'nonetype')", re.I),
+        "rootCause": "A nullable object is used without a guard or contract check.",
+        "suggestion": "Add a null/type guard before the call path and validate upstream payload shape.",
+    },
+    {
+        "pattern": re.compile(r"(connection refused|timeout|timed out|econnreset|503|502|gateway timeout)", re.I),
+        "rootCause": "A downstream service is unavailable or saturated.",
+        "suggestion": "Add retry with bounded backoff, timeout budgets, and fallback behavior around this dependency.",
+    },
+    {
+        "pattern": re.compile(r"(permission denied|eacces|unauthorized|forbidden|401|403)", re.I),
+        "rootCause": "Missing or invalid credentials/permissions for the requested operation.",
+        "suggestion": "Verify token/secret scope and ensure runtime identity has required permissions.",
+    },
+    {
+        "pattern": re.compile(r"(out of memory|oom|heap out of memory|memoryerror)", re.I),
+        "rootCause": "Memory pressure exceeded process or container limits.",
+        "suggestion": "Profile hot allocations, bound in-memory buffers, and raise memory limits only after code-level controls.",
+    },
+]
+
+
 def runtime_store_path(workspace_root: str | Path | None = None) -> Path:
     root = Path(workspace_root or os.getcwd()).resolve()
     return root / ".errpilot" / "runtime-store.json"
@@ -50,7 +90,7 @@ def _default_data() -> dict[str, Any]:
 def _normalize_events(events: list[dict[str, Any]] | None, max_events: int = MAX_EVENTS_DEFAULT) -> list[dict[str, Any]]:
     if not isinstance(events, list):
         return []
-    limit = max(1, int(max_events or MAX_EVENTS_DEFAULT))
+    limit = max(1, int(_to_finite_number(max_events, MAX_EVENTS_DEFAULT)))
     return events[-limit:]
 
 
@@ -94,14 +134,9 @@ def set_pilot_state(patch: dict[str, Any], workspace_root: str | Path | None = N
 
 
 def classify_runtime_severity(text: str) -> str:
-    critical = re.compile(
-        r"(segmentation fault|core dumped|panic:|fatal|assertion failed|out of memory|stack overflow|heap corruption|use-?after-?free|data race|deadlock|security breach|CVE-\d{4}-\d+|SQL injection|remote code execution)",
-        re.I,
-    )
-    error = re.compile(r"(error|exception|failed|traceback|typeerror|referenceerror|syntaxerror|nullpointer|segfault|panic|fatal)", re.I)
-    if critical.search(text or ""):
+    if _CRIT_RE.search(text or ""):
         return "critical"
-    if error.search(text or ""):
+    if _ERR_RE.search(text or ""):
         return "error"
     return "warning"
 
@@ -208,30 +243,7 @@ def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float | None:
 
 
 def infer_runtime_insight(text: str) -> dict[str, str]:
-    rules = [
-        {
-            "pattern": re.compile(r"(undefined is not a function|cannot read (properties|property) of undefined|none type|attributeerror: 'nonetype')", re.I),
-            "rootCause": "A nullable object is used without a guard or contract check.",
-            "suggestion": "Add a null/type guard before the call path and validate upstream payload shape.",
-        },
-        {
-            "pattern": re.compile(r"(connection refused|timeout|timed out|econnreset|503|502|gateway timeout)", re.I),
-            "rootCause": "A downstream service is unavailable or saturated.",
-            "suggestion": "Add retry with bounded backoff, timeout budgets, and fallback behavior around this dependency.",
-        },
-        {
-            "pattern": re.compile(r"(permission denied|eacces|unauthorized|forbidden|401|403)", re.I),
-            "rootCause": "Missing or invalid credentials/permissions for the requested operation.",
-            "suggestion": "Verify token/secret scope and ensure runtime identity has required permissions.",
-        },
-        {
-            "pattern": re.compile(r"(out of memory|oom|heap out of memory|memoryerror)", re.I),
-            "rootCause": "Memory pressure exceeded process or container limits.",
-            "suggestion": "Profile hot allocations, bound in-memory buffers, and raise memory limits only after code-level controls.",
-        },
-    ]
-
-    for rule in rules:
+    for rule in _INSIGHT_RULES:
         if rule["pattern"].search(text or ""):
             return {"rootCause": rule["rootCause"], "suggestion": rule["suggestion"]}
 

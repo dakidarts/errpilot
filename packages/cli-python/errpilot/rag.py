@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import os
 import re
+from collections import deque
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -122,11 +124,11 @@ def _walk_files(root_path: Path, include_paths: List[str], max_files: int) -> Li
         for path in include_paths
     ] if include_paths else [root_path]
 
-    queue: List[Path] = [root for root in roots if root.exists()]
+    queue: deque[Path] = deque(root for root in roots if root.exists())
     files: List[Path] = []
 
     while queue and len(files) < max_files:
-        current = queue.pop(0)
+        current = queue.popleft()
         try:
             if current.is_dir():
                 base = current.name
@@ -167,7 +169,7 @@ def _build_index_from_chunks(root_dir: str, chunks: List[Dict[str, Any]], versio
 
     return {
         "version": version,
-        "generatedAt": __import__("datetime").datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
+        "generatedAt": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
         "rootDir": root_dir,
         "filesIndexed": len(set(chunk.get("filePath") for chunk in normalized_chunks)),
         "chunksIndexed": len(normalized_chunks),
@@ -191,7 +193,7 @@ def _build_index_from_files(root_dir: str, include_paths: List[str], max_files: 
 
     index = _build_index_from_chunks(root_dir, chunks, version=2)
     index["filesIndexed"] = len(files)
-    return index
+    return {"files": files, "index": index}
 
 
 def _ensure_builtin_index() -> Dict[str, Any]:
@@ -275,7 +277,8 @@ def _score_hits(query: str, index: Dict[str, Any], top_k: int, source: Dict[str,
 def build_rag_index(workspace_root: str | None = None, include_paths: List[str] | None = None, max_files: int = DEFAULT_MAX_FILES) -> Dict[str, Any]:
     root = workspace_root or os.getcwd()
     paths = include_paths if include_paths else (get_config("rag_paths") or DEFAULT_INCLUDE_PATHS)
-    index = _build_index_from_files(root, list(paths), int(max_files))
+    result = _build_index_from_files(root, list(paths), int(max_files))
+    index = result["index"]
 
     out_dir = Path(root) / INDEX_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -512,7 +515,8 @@ def _query_source(source: Dict[str, Any], query: str, root: str, top_k: int, max
 
         paths = cfg.get("paths") if isinstance(cfg.get("paths"), list) else []
         if paths:
-            index = _build_index_from_files(root, [str(path) for path in paths], max_files)
+            result = _build_index_from_files(root, [str(path) for path in paths], max_files)
+            index = result["index"]
             resolved_source = dict(source)
             resolved_source["kind"] = "ephemeral"
             return _score_hits(query, index, top_k, resolved_source)
