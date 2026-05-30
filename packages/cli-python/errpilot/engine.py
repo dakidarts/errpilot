@@ -339,8 +339,6 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
                 continue
             fallback_ok, reason = _classify_fallback_error(exc)
             raise ProviderError(str(exc), cfg["provider"], cfg.get("base_url"), retryable=fallback_ok, reason=reason)
-    fallback_ok, reason = _classify_fallback_error(last_error or Exception("Unknown error"))
-    raise ProviderError(str(last_error) if last_error else "Unknown error", cfg["provider"], cfg.get("base_url"), retryable=fallback_ok, reason=reason)
 
 
 def query_provider(cfg: Dict[str, Any], prompt: Dict[str, str], timeout: float, retries: int, backoff: float) -> Dict[str, Any]:
@@ -670,6 +668,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         "redactionChanged": redaction_changed,
         "redactionRuleHits": redaction_rule_hits,
         "promptVersion": PROMPT_VERSION,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "stats": stats,
         "analysisConfidence": calibrated_confidence,
         "searchSuggestion": search_suggestion,
@@ -1018,6 +1017,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         "redactionChanged": redaction_changed,
         "redactionRuleHits": redaction_rule_hits,
         "promptVersion": FIX_PROMPT_VERSION,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "stats": stats,
         "analysisConfidence": calibrated_confidence,
         "searchSuggestion": search_suggestion,
