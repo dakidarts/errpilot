@@ -294,13 +294,8 @@ def build_security_prompt(error_text: str, detection: Dict[str, Any], plugin_con
 
 
 def build_security_fix_prompt(error_text: str, detection: Dict[str, Any], plugin_context: str | None = None, extra_context: str | None = None):
-    system_message = SECURITY_FIX_SYSTEM_PROMPT
-    language = detection.get("language")
-    framework = detection.get("framework")
-    if language and language != "unknown":
-        system_message += f"\n\nThe error is from a {language} program."
-        if framework:
-            system_message += f" The framework being used is {framework}."
+    d = normalize_detection(detection)
+    system_message = append_detection_context(SECURITY_FIX_SYSTEM_PROMPT, d)
     if plugin_context:
         system_message += f"\n\nAdditional context from analysis:\n{plugin_context}"
     if extra_context:
@@ -645,6 +640,8 @@ def _score_template(query: str, template: Dict[str, Any], mode: str, environment
 def _trim_context(text: str, max_chars: int) -> str:
     if len(text) <= max_chars:
         return text
+    if max_chars <= 32:
+        return text[:max_chars]
     return f"{text[: max_chars - 32].rstrip()}\n[prompt-context-truncated]"
 
 
@@ -655,6 +652,8 @@ def _trim_template_body(content: str, max_chars: int = 720) -> str:
         return ""
     if len(body) <= max_chars:
         return body
+    if max_chars <= 26:
+        return body[:max_chars]
     return f"{body[: max_chars - 26].rstrip()}\n[prompt-template-truncated]"
 
 

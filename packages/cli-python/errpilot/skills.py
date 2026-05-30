@@ -417,6 +417,7 @@ def _select_skills(mode: str, environment: str, error_text: str, sources: List[D
                 "sourceId": source.get("id"),
                 "sourceType": "external",
                 "sourcePlatform": source.get("platform") or "custom",
+                "sourcePath": source.get("path") or "",
                 "environment": "auto",
                 "summary": record.get("summary", ""),
                 "content": record.get("summary", ""),
