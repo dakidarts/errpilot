@@ -138,8 +138,8 @@ function normalizeEntry(entry, { fallbackId = '', fallbackTs = '' } = {}) {
 }
 
 function parseEntriesPayload(payload) {
-  if (Array.isArray(payload)) return payload;
-  if (payload && typeof payload === 'object' && Array.isArray(payload.entries)) return payload.entries;
+  if (Array.isArray(payload)) return payload.filter((item) => item && typeof item === 'object' && !Array.isArray(item));
+  if (payload && typeof payload === 'object' && Array.isArray(payload.entries)) return payload.entries.filter((item) => item && typeof item === 'object' && !Array.isArray(item));
   return [];
 }
 
@@ -356,7 +356,7 @@ export function searchSimilarFixes(query, {
   if (!text) return [];
 
   const memoryTopKRaw = Number(topK ?? getConfig('memoryTopK') ?? DEFAULT_TOP_K);
-  const memoryTopK = Number.isFinite(memoryTopKRaw) && memoryTopKRaw > 0 ? Math.min(12, memoryTopKRaw) : DEFAULT_TOP_K;
+  const memoryTopK = Number.isFinite(memoryTopKRaw) && memoryTopKRaw > 0 ? Math.max(1, Math.min(12, memoryTopKRaw)) : DEFAULT_TOP_K;
   const env = inferMemoryEnvironment({
     requestedEnvironment: environment || getConfig('memoryEnvironment'),
     query: text,
