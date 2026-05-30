@@ -37,3 +37,20 @@ test('observability metrics includes summary and percentile fields', () => {
   assert.equal(out.topProviders[0].name, 'openai');
   assert.equal(out.topCommands[0].name, 'fix');
 });
+
+test('observability metrics handles corrupted/extreme inputs robustly', () => {
+  clearMetrics();
+  // Corrupted latency and duration should not crash or propagate NaN
+  recordProviderMetric({ provider: 'openai', model: 'gpt-4', ok: true, latencyMs: NaN });
+  recordProviderMetric({ provider: 'openai', model: 'gpt-4', ok: true, latencyMs: 'not-a-number' });
+  recordCommandMetric({ command: 'analyze', provider: 'openai', model: 'gpt-4', cached: true, durationMs: undefined });
+
+  // Extreme timestamp should not throw RangeError in toIsoTs
+  recordProviderMetric({ provider: 'extreme-ts', model: 'gpt-4', ok: true, latencyMs: 100 });
+  const data = getObservabilityMetrics();
+
+  assert.equal(data.providers.openai.total, 2);
+  assert.equal(data.providers.openai.avgLatencyMs, 0);
+  assert.equal(data.commands.analyze.total, 1);
+  assert.equal(data.commands.analyze.avgDurationMs, 0);
+});

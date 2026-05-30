@@ -20,14 +20,33 @@ let metricsStore = null;
 
 function getMetricsStore() {
   if (metricsStore) return metricsStore;
+  let store;
   try {
-    metricsStore = new Conf({
+    store = new Conf({
       projectName: 'errpilot-metrics',
     });
   } catch {
     // Fall back to in-memory metrics when persistent storage is unavailable.
-    metricsStore = createFallbackMetricsStore();
+    store = createFallbackMetricsStore();
   }
+
+  const fallbackStore = createFallbackMetricsStore();
+  metricsStore = {
+    get(key) {
+      try {
+        return store.get(key);
+      } catch {
+        return fallbackStore.get(key);
+      }
+    },
+    set(key, value) {
+      try {
+        store.set(key, value);
+      } catch {
+        fallbackStore.set(key, value);
+      }
+    },
+  };
   return metricsStore;
 }
 
@@ -56,11 +75,21 @@ function percentile(samples = [], pct = 95) {
 
 function toIsoTs(ms) {
   const ts = toFiniteNumber(ms, 0);
-  return ts > 0 ? new Date(ts).toISOString() : '';
+  if (ts <= 0) return '';
+  try {
+    const d = new Date(ts);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toISOString();
+    }
+  } catch {
+    // ignore invalid dates
+  }
+  return '';
 }
 
 function updateEntry(entry, ok, latencyMs) {
-  const next = entry || {
+  const latency = toFiniteNumber(latencyMs, 0);
+  const next = entry && typeof entry === 'object' ? entry : {
     total: 0,
     success: 0,
     failure: 0,
@@ -74,14 +103,15 @@ function updateEntry(entry, ok, latencyMs) {
   next.total += 1;
   if (ok) next.success += 1;
   else next.failure += 1;
-  next.avgLatencyMs = ((next.avgLatencyMs * (next.total - 1)) + latencyMs) / next.total;
-  next.lastLatencyMs = latencyMs;
+  next.avgLatencyMs = ((next.avgLatencyMs * (next.total - 1)) + latency) / next.total;
+  next.lastLatencyMs = latency;
   next.lastTs = Date.now();
-  next.latencies = [...(next.latencies || []), latencyMs].slice(-MAX_SAMPLES);
+  next.latencies = [...(next.latencies || []), latency].slice(-MAX_SAMPLES);
   return next;
 }
 
-function normalizeProviderEntry(entry = {}) {
+function normalizeProviderEntry(rawEntry) {
+  const entry = rawEntry && typeof rawEntry === 'object' ? rawEntry : {};
   const total = toFiniteNumber(entry.total, 0);
   const success = toFiniteNumber(entry.success, 0);
   const latencies = Array.isArray(entry.latencies) ? entry.latencies : [];
@@ -99,7 +129,8 @@ function normalizeProviderEntry(entry = {}) {
   };
 }
 
-function normalizeCommandEntry(entry = {}) {
+function normalizeCommandEntry(rawEntry) {
+  const entry = rawEntry && typeof rawEntry === 'object' ? rawEntry : {};
   const total = toFiniteNumber(entry.total, 0);
   const cached = toFiniteNumber(entry.cached, 0);
   const durations = Array.isArray(entry.durations) ? entry.durations : [];
@@ -113,14 +144,15 @@ function normalizeCommandEntry(entry = {}) {
     durationP50Ms: percentile(durations, 50),
     durationP95Ms: percentile(durations, 95),
     lastSeen: toIsoTs(entry.lastTs || 0),
-    providerCount: Object.keys(entry.provider || {}).length,
-    modelCount: Object.keys(entry.model || {}).length,
+    providerCount: Object.keys(entry.provider && typeof entry.provider === 'object' ? entry.provider : {}).length,
+    modelCount: Object.keys(entry.model && typeof entry.model === 'object' ? entry.model : {}).length,
   };
 }
 
 export function recordProviderMetric({ provider, model, ok, latencyMs }) {
   if (!provider) return;
-  const data = getMetricsStore().get('providers') || {};
+  const rawData = getMetricsStore().get('providers');
+  const data = rawData && typeof rawData === 'object' ? rawData : {};
   const entry = updateEntry(data[provider], ok, latencyMs);
   entry.lastModel = model || entry.lastModel;
   entry.models = entry.models || {};
@@ -132,8 +164,9 @@ export function recordProviderMetric({ provider, model, ok, latencyMs }) {
 
 export function recordCommandMetric({ command, provider, model, cached, durationMs }) {
   if (!command) return;
-  const data = getMetricsStore().get('commands') || {};
-  const entry = data[command] || {
+  const rawData = getMetricsStore().get('commands');
+  const data = rawData && typeof rawData === 'object' ? rawData : {};
+  const entry = data[command] && typeof data[command] === 'object' ? data[command] : {
     total: 0,
     cached: 0,
     avgDurationMs: 0,
@@ -145,15 +178,17 @@ export function recordCommandMetric({ command, provider, model, cached, duration
   };
   entry.total += 1;
   if (cached) entry.cached += 1;
-  const duration = Number.isFinite(durationMs) ? durationMs : 0;
+  const duration = toFiniteNumber(durationMs, 0);
   entry.avgDurationMs = ((entry.avgDurationMs * (entry.total - 1)) + duration) / entry.total;
   entry.lastDurationMs = duration;
   entry.lastTs = Date.now();
   entry.durations = [...(entry.durations || []), duration].slice(-MAX_SAMPLES);
   if (provider) {
+    entry.provider = entry.provider && typeof entry.provider === 'object' ? entry.provider : {};
     entry.provider[provider] = (entry.provider[provider] || 0) + 1;
   }
   if (model) {
+    entry.model = entry.model && typeof entry.model === 'object' ? entry.model : {};
     entry.model[model] = (entry.model[model] || 0) + 1;
   }
   data[command] = entry;
@@ -162,7 +197,8 @@ export function recordCommandMetric({ command, provider, model, cached, duration
 
 export function getObservabilityMetrics() {
   const providers = getProviderMetrics();
-  const commandsRaw = getMetricsStore().get('commands') || {};
+  const rawData = getMetricsStore().get('commands');
+  const commandsRaw = rawData && typeof rawData === 'object' ? rawData : {};
   const commands = {};
   for (const [name, entry] of Object.entries(commandsRaw)) {
     commands[name] = normalizeCommandEntry(entry);
@@ -224,11 +260,12 @@ export function clearMetrics() {
 }
 
 export function getProviderMetrics() {
-  const data = getMetricsStore().get('providers') || {};
+  const rawData = getMetricsStore().get('providers');
+  const data = rawData && typeof rawData === 'object' ? rawData : {};
   const out = {};
   for (const [provider, entry] of Object.entries(data)) {
     const models = {};
-    for (const [model, mEntry] of Object.entries(entry.models || {})) {
+    for (const [model, mEntry] of Object.entries((entry && entry.models) || {})) {
       models[model] = normalizeProviderEntry(mEntry);
     }
     out[provider] = { ...normalizeProviderEntry(entry), modelCount: Object.keys(models).length, models };
