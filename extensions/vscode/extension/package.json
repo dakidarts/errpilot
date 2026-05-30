@@ -1,0 +1,1600 @@
+{
+  "name": "errpilot-vscode",
+  "displayName": "ErrPilot",
+  "description": "Your self-healing runtime incident responder inside VS Code.",
+  "version": "0.1.0",
+  "publisher": "dakidarts",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dakidarts/errpilot.git",
+    "directory": "extensions/vscode"
+  },
+  "homepage": "https://github.com/dakidarts/errpilot",
+  "bugs": {
+    "url": "https://github.com/dakidarts/errpilot/issues"
+  },
+  "icon": "media/img/vsc-colored-logo.png",
+  "galleryBanner": {
+    "color": "#0B1220",
+    "theme": "dark"
+  },
+  "keywords": [
+    "debugging",
+    "ai",
+    "incident-response",
+    "runtime",
+    "sre",
+    "observability",
+    "autofix",
+    "vscode"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["Other", "Debuggers"],
+  "activationEvents": [
+    "onStartupFinished",
+    "onView:errpilot.sidebar",
+    "onView:errpilot.settings",
+    "onView:errpilot.providers",
+    "onView:errpilot.diagnostics",
+    "onView:errpilot.runtime",
+    "onView:errpilot.prompts",
+    "onCommand:errpilot.openPanel",
+    "onCommand:errpilot.quickWorkflow",
+    "onCommand:errpilot.openSettings",
+    "onCommand:errpilot.openProviders",
+    "onCommand:errpilot.openDiagnostics",
+    "onCommand:errpilot.metricsSnapshot",
+    "onCommand:errpilot.metricsClear",
+    "onCommand:errpilot.cacheSnapshot",
+    "onCommand:errpilot.cacheClear",
+    "onCommand:errpilot.contextSnapshot",
+    "onCommand:errpilot.contextClear",
+    "onCommand:errpilot.summarySnapshot",
+    "onCommand:errpilot.summaryClear",
+    "onCommand:errpilot.batchSnapshot",
+    "onCommand:errpilot.batchClear",
+    "onCommand:errpilot.incidentSnapshot",
+    "onCommand:errpilot.incidentClear",
+    "onCommand:errpilot.confidenceSnapshot",
+    "onCommand:errpilot.confidenceClear",
+    "onCommand:errpilot.triageSnapshot",
+    "onCommand:errpilot.triageClear",
+    "onCommand:errpilot.telemetrySnapshot",
+    "onCommand:errpilot.telemetryClear",
+    "onCommand:errpilot.redactSnapshot",
+    "onCommand:errpilot.redactClear",
+    "onCommand:errpilot.pluginsSnapshot",
+    "onCommand:errpilot.pluginsClear",
+    "onCommand:errpilot.rollbackSnapshot",
+    "onCommand:errpilot.rollbackClear",
+    "onCommand:errpilot.openRuntime",
+    "onCommand:errpilot.openPrompts",
+    "onCommand:errpilot.summarizeTerminal",
+    "onCommand:errpilot.analyzeSelection",
+    "onCommand:errpilot.analyzeFile",
+    "onCommand:errpilot.securityAudit",
+    "onCommand:errpilot.analyzeLog",
+    "onCommand:errpilot.providersDoctor",
+    "onCommand:errpilot.quickstart",
+    "onCommand:errpilot.fixProject",
+    "onCommand:errpilot.fixPwd",
+    "onCommand:errpilot.fixWithErrpilot",
+    "onCommand:errpilot.selfHeal",
+    "onCommand:errpilot.fromIncidentUrl",
+    "onCommand:errpilot.runEvalBench",
+    "onCommand:errpilot.evalReport",
+    "onCommand:errpilot.runtimeIntel",
+    "onCommand:errpilot.pilotStart",
+    "onCommand:errpilot.pilotTail",
+    "onCommand:errpilot.pilotTailLive",
+    "onCommand:errpilot.pilotExplainLastError",
+    "onCommand:errpilot.pilotCiCheck",
+    "onCommand:errpilot.timeline",
+    "onCommand:errpilot.patchPreview",
+    "onCommand:errpilot.previewAllDiffs",
+    "onCommand:errpilot.diffIntel",
+    "onCommand:errpilot.memorySuggest",
+    "onCommand:errpilot.shareIncident",
+    "onCommand:errpilot.attachProcess",
+    "onCommand:errpilot.attachProcessAutopatch",
+    "onCommand:errpilot.stopAttachProcess",
+    "onCommand:errpilot.liveFix",
+    "onCommand:errpilot.stopLiveFix",
+    "onCommand:errpilot.cancelOperation",
+    "onCommand:errpilot.rollbackPatch",
+    "onCommand:errpilot.rollbackLast",
+    "onCommand:errpilot.clearRollbackHistory",
+    "onCommand:errpilot.exportIncidents",
+    "onCommand:errpilot.changeLocale",
+    "onCommand:errpilot.showMetrics",
+    "onCommand:errpilot.clearMetrics",
+    "onCommand:errpilot.workspaceOverview",
+    "onCommand:errpilot.selectWorkspaceFolder",
+    "onCommand:errpilot.settingsRecommendations",
+    "onCommand:errpilot.startOnboarding",
+    "onCommand:errpilot.resetOnboarding",
+    "onCommand:errpilot.onboardingTopics",
+    "onCommand:errpilot.healthCheck",
+    "onCommand:errpilot.quickHealth",
+    "onCommand:errpilot.notifications",
+    "onCommand:errpilot.clearNotifications",
+    "onCommand:errpilot.insertSnippet",
+    "onCommand:errpilot.snippetLibrary",
+    "onCommand:errpilot.promptLibrary",
+    "onCommand:errpilot.createPrompt",
+    "onCommand:errpilot.applyPrompt",
+    "onCommand:errpilot.checkForUpdates",
+    "onCommand:errpilot.updateHistory",
+    "onCommand:errpilot.updateSettings",
+    "onCommand:errpilot.shortcuts",
+    "onCommand:errpilot.searchShortcuts",
+    "onCommand:errpilot.workspaceTemplates",
+    "onCommand:errpilot.createTemplate",
+    "onCommand:errpilot.telemetryDashboard",
+    "onCommand:errpilot.resetMetrics",
+    "onCommand:errpilot.createComparison",
+    "onCommand:errpilot.comparisonFromClipboard",
+    "onCommand:errpilot.comparisonLibrary",
+    "onCommand:errpilot.compareWithFile",
+    "onCommand:errpilot.errorPatterns",
+    "onCommand:errpilot.searchErrorPatterns",
+    "onCommand:errpilot.createErrorPattern",
+    "onCommand:errpilot.startRecording",
+    "onCommand:errpilot.stopRecording",
+    "onCommand:errpilot.sessionRecordings",
+    "onCommand:errpilot.sharedIncidents",
+    "onCommand:errpilot.shareIncident",
+    "onCommand:errpilot.importIncident",
+    "onCommand:errpilot.createIncident",
+    "onCommand:errpilot.rootCauseAnalysis",
+    "onCommand:errpilot.analysisHistory",
+    "onCommand:errpilot.analyzeSelectionRCA",
+    "onCommand:errpilot.skillsBrowser",
+    "onCommand:errpilot.createSkill",
+    "onCommand:errpilot.skillsStatus",
+    "onCommand:errpilot.scoreSelection",
+    "onCommand:errpilot.recommendSkills",
+    "onCommand:errpilot.toggleSkill",
+    "onCommand:errpilot.skillHistory",
+    "onCommand:errpilot.clearSkillHistory",
+    "onCommand:errpilot.editSkill",
+    "onCommand:errpilot.validateSkill",
+    "onCommand:errpilot.exportSkills",
+    "onCommand:errpilot.importSkills",
+    "onCommand:errpilot.skillEffectiveness",
+    "onCommand:errpilot.clearSkillEffectiveness",
+    "onCommand:errpilot.fixHistory",
+    "onCommand:errpilot.clearFixHistory",
+    "onCommand:errpilot.cancelFix",
+    "onCommand:errpilot.fixQualityMetrics",
+    "onCommand:errpilot.inlineFixPreview",
+    "onCommand:errpilot.clearInlineFixPreview",
+    "onCommand:errpilot.showFixTemplates",
+    "onCommand:errpilot.createFixTemplate",
+    "onCommand:errpilot.clearFixTemplates",
+    "onCommand:errpilot.runProviderComparison",
+    "onCommand:errpilot.showProviderComparisons",
+    "onCommand:errpilot.clearProviderComparisons",
+    "onCommand:errpilot.showErrorClusters",
+    "onCommand:errpilot.clearErrorClusters",
+    "onCommand:errpilot.exportFix",
+    "onCommand:errpilot.importFix",
+    "onCommand:errpilot.exportFixHistory",
+    "onCommand:errpilot.importFixHistory",
+    "onCommand:errpilot.updateIncidentBadge"
+  ],
+  "main": "./dist/extension.cjs",
+  "contributes": {
+    "configuration": {
+      "title": "ErrPilot",
+      "properties": {
+        "errpilot.provider": {
+          "type": "string",
+          "default": "",
+          "order": 1,
+          "markdownDescription": "Provider override for ErrPilot (e.g. `ollama`, `lmstudio`, `openai`, `anthropic`, `google`, `mistral`, `alibaba`, `kimi`, `minimax`, `deepseek`, `zai`, `nvidia`, `meta-llama`, `meta`, `nemotron`, `xai`, `openai-compatible`)."
+        },
+        "errpilot.model": {
+          "type": "string",
+          "default": "",
+          "order": 2,
+          "markdownDescription": "Model override for the selected provider."
+        },
+        "errpilot.providerFallbacks": {
+          "type": "array",
+          "default": [],
+          "order": 3,
+          "markdownDescription": "Ordered fallback providers to try when the primary provider fails."
+        },
+        "errpilot.providerAutoFallback": {
+          "type": "boolean",
+          "default": true,
+          "order": 4,
+          "markdownDescription": "Automatically append standard fallback providers after manual fallbacks."
+        },
+        "errpilot.apiKey": {
+          "type": "string",
+          "default": "",
+          "order": 5,
+          "markdownDescription": "API key override for the selected provider."
+        },
+        "errpilot.baseUrl": {
+          "type": "string",
+          "default": "",
+          "order": 6,
+          "markdownDescription": "Base URL override for OpenAI-compatible providers."
+        },
+        "errpilot.prompt": {
+          "type": "string",
+          "default": "",
+          "order": 10,
+          "markdownDescription": "Prompt template name to force-apply (from `prompts/`)."
+        },
+        "errpilot.promptTopK": {
+          "type": "number",
+          "default": 4,
+          "order": 11,
+          "markdownDescription": "Number of runtime prompt templates to include."
+        },
+        "errpilot.promptMaxChars": {
+          "type": "number",
+          "default": 2800,
+          "order": 12,
+          "markdownDescription": "Maximum prompt runtime context characters injected per run."
+        },
+        "errpilot.promptEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "order": 13,
+          "markdownDescription": "Choose prompt environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.promptCustomPaths": {
+          "type": "array",
+          "default": [],
+          "order": 14,
+          "markdownDescription": "Additional directories/files for prompt template discovery."
+        },
+        "errpilot.mcpEnabled": {
+          "type": "boolean",
+          "default": false,
+          "order": 20,
+          "markdownDescription": "Enable MCP server tool calling for additional context."
+        },
+        "errpilot.mcpServerConfigs": {
+          "type": "array",
+          "default": [],
+          "order": 21,
+          "markdownDescription": "Workspace MCP servers. Each entry: `{ name, command, args, tool, enabled, environment, modes, tags, priority }`."
+        },
+        "errpilot.mcpTimeoutMs": {
+          "type": "number",
+          "default": 3500,
+          "order": 22,
+          "markdownDescription": "MCP call timeout in milliseconds."
+        },
+        "errpilot.mcpMaxContextChars": {
+          "type": "number",
+          "default": 5000,
+          "order": 23,
+          "markdownDescription": "Maximum MCP context characters injected per run."
+        },
+        "errpilot.mcpEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "order": 24,
+          "markdownDescription": "Choose MCP environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.mcpMaxCalls": {
+          "type": "number",
+          "default": 3,
+          "order": 25,
+          "markdownDescription": "Maximum MCP server calls per run."
+        },
+        "errpilot.mcpCustomPaths": {
+          "type": "array",
+          "default": [],
+          "order": 26,
+          "markdownDescription": "Additional directories/files for MCP adapter discovery."
+        },
+        "errpilot.ragEnabled": {
+          "type": "boolean",
+          "default": false,
+          "order": 30,
+          "markdownDescription": "Enable local RAG citation context from indexed docs/code."
+        },
+        "errpilot.ragTopK": {
+          "type": "number",
+          "default": 4,
+          "order": 31,
+          "markdownDescription": "Number of top RAG citations to include."
+        },
+        "errpilot.ragMaxChars": {
+          "type": "number",
+          "default": 3500,
+          "order": 32,
+          "markdownDescription": "Maximum RAG context characters injected per run."
+        },
+        "errpilot.ragEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "order": 33,
+          "markdownDescription": "Choose RAG environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.ragAutoBuild": {
+          "type": "boolean",
+          "default": true,
+          "order": 34,
+          "markdownDescription": "Auto-build local workspace RAG index when missing."
+        },
+        "errpilot.ragCustomPaths": {
+          "type": "array",
+          "default": [],
+          "order": 35,
+          "markdownDescription": "Additional directories or index files for RAG adapters."
+        },
+        "errpilot.triageEnabled": {
+          "type": "boolean",
+          "default": false,
+          "order": 40,
+          "markdownDescription": "Enable multi-agent triage lanes with consensus merge."
+        },
+        "errpilot.triageEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "order": 41,
+          "markdownDescription": "Choose triage environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.triageProfile": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "lean",
+            "standard",
+            "deep"
+          ],
+          "default": "auto",
+          "order": 42,
+          "markdownDescription": "Choose triage lane profile depth (`lean`, `standard`, `deep`)."
+        },
+        "errpilot.telemetry": {
+          "type": "boolean",
+          "default": false,
+          "order": 50,
+          "markdownDescription": "Enable telemetry delivery for analyze/fix engine runs."
+        },
+        "errpilot.telemetryEndpoint": {
+          "type": "string",
+          "default": "",
+          "order": 51,
+          "markdownDescription": "Telemetry endpoint URL (HTTP POST JSON)."
+        },
+        "errpilot.telemetryEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "order": 52,
+          "markdownDescription": "Choose telemetry environment mode (auto infers from runtime context)."
+        },
+        "errpilot.telemetryTimeoutMs": {
+          "type": "number",
+          "default": 2000,
+          "order": 53,
+          "markdownDescription": "Telemetry request timeout in milliseconds."
+        },
+        "errpilot.telemetrySampleRate": {
+          "type": "number",
+          "default": 1,
+          "order": 54,
+          "markdownDescription": "Telemetry sampling rate from 0 to 1."
+        },
+        "errpilot.telemetryMaxPayloadBytes": {
+          "type": "number",
+          "default": 24000,
+          "order": 55,
+          "markdownDescription": "Maximum telemetry payload size in bytes before dropping."
+        },
+        "errpilot.selfHealEnabled": {
+          "type": "boolean",
+          "default": false,
+          "order": 60,
+          "markdownDescription": "Enable one-click self-healing workflow from the extension UI."
+        },
+        "errpilot.selfHealMaxAttempts": {
+          "type": "number",
+          "default": 3,
+          "order": 61,
+          "markdownDescription": "Maximum self-heal attempts before giving up."
+        },
+        "errpilot.selfHealValidateCommand": {
+          "type": "string",
+          "default": "",
+          "order": 62,
+          "markdownDescription": "Validation command used by self-heal (for example: `npm test`)."
+        },
+        "errpilot.autopatchPolicy": {
+          "type": "string",
+          "enum": ["strict", "balanced", "aggressive"],
+          "default": "balanced",
+          "order": 63,
+          "markdownDescription": "Attach autopatch policy profile used for guarded runtime fixes."
+        },
+        "errpilot.autopatchMaxLines": {
+          "type": "number",
+          "default": 0,
+          "order": 64,
+          "markdownDescription": "Override max changed lines for attach autopatch. Set 0 to use profile defaults."
+        },
+        "errpilot.autopatchMaxAttempts": {
+          "type": "number",
+          "default": 0,
+          "order": 65,
+          "markdownDescription": "Override max attach autopatch attempts per incident fingerprint. Set 0 to use profile defaults."
+        },
+        "errpilot.autopatchMinConfidence": {
+          "type": "number",
+          "default": -1,
+          "order": 66,
+          "markdownDescription": "Override minimum confidence (0-1) for attach autopatch. Set -1 to use profile defaults."
+        },
+        "errpilot.confidenceCalibrate": {
+          "type": "boolean",
+          "default": true,
+          "order": 67,
+          "markdownDescription": "Calibrate confidence using historical fix success rates."
+        },
+        "errpilot.liveFixMinConfidence": {
+          "type": "number",
+          "default": 0.6,
+          "minimum": 0,
+          "maximum": 1,
+          "order": 68,
+          "markdownDescription": "Minimum confidence score (0-1) required for Live Fix auto-apply."
+        },
+        "errpilot.liveFixMinSafetyScore": {
+          "type": "number",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 1,
+          "order": 69,
+          "markdownDescription": "Minimum safety score (0-1) required for Live Fix auto-apply."
+        },
+        "errpilot.liveFixRequirePolicyPass": {
+          "type": "boolean",
+          "default": true,
+          "order": 70,
+          "markdownDescription": "Require policy checks to pass before Live Fix auto-apply."
+        },
+        "errpilot.skillsEnabled": {
+          "type": "boolean",
+          "default": true,
+          "order": 70,
+          "markdownDescription": "Enable ErrPilot builtin skills and external Codex/Claude/VS Code skills."
+        },
+        "errpilot.skillsEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "order": 71,
+          "markdownDescription": "Choose skills environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.skillsCustomPaths": {
+          "type": "array",
+          "default": [],
+          "order": 72,
+          "markdownDescription": "Additional skill directories to include in discovery."
+        },
+        "errpilot.skillsMaxSelected": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 8,
+          "order": 73,
+          "markdownDescription": "Maximum number of skills to include per analysis/fix context."
+        },
+        "errpilot.skillsContextMaxChars": {
+          "type": "number",
+          "default": 5200,
+          "order": 74,
+          "markdownDescription": "Maximum characters for skills context injected into prompts."
+        },
+        "errpilot.skillsDisabledIds": {
+          "type": "array",
+          "default": [],
+          "order": 75,
+          "markdownDescription": "Skill IDs to exclude from analysis/fix context. Managed via Skills Browser toggles."
+        },
+        "errpilot.skillHistory": {
+          "type": "array",
+          "default": [],
+          "order": 76,
+          "markdownDescription": "Skill usage history (auto-populated). Shows which skills were applied during analyses."
+        },
+        "errpilot.skillEffectiveness": {
+          "type": "array",
+          "default": [],
+          "order": 77,
+          "markdownDescription": "Skill effectiveness tracking (auto-populated). Records acceptance/rejection of fixes per skill."
+        },
+        "errpilot.fixOutcomes": {
+          "type": "array",
+          "default": [],
+          "order": 78,
+          "markdownDescription": "Fix outcome tracking (auto-populated). Records fix application results for audit and calibration."
+        },
+        "errpilot.fixTemplates": {
+          "type": "array",
+          "default": [],
+          "order": 79,
+          "markdownDescription": "Saved fix templates for reusable fix patterns. Created from successful fixes."
+        },
+        "errpilot.providerComparisons": {
+          "type": "array",
+          "default": [],
+          "order": 80,
+          "markdownDescription": "Provider comparison history (auto-populated). Tracks A/B test results across providers."
+        },
+        "errpilot.errorClusters": {
+          "type": "array",
+          "default": [],
+          "order": 81,
+          "markdownDescription": "Error signature clusters (auto-populated). Groups similar errors for pattern analysis."
+        },
+        "errpilot.policyEnabled": {
+          "type": "boolean",
+          "default": true,
+          "order": 80,
+          "markdownDescription": "Run security/license/style policy checks before patch apply."
+        },
+        "errpilot.policyMaxLineLength": {
+          "type": "number",
+          "default": 140,
+          "order": 81,
+          "markdownDescription": "Policy style threshold for max line length."
+        },
+        "errpilot.streamDiffIntelligence": {
+          "type": "boolean",
+          "default": false,
+          "order": 82,
+          "markdownDescription": "Stream hunk-level risk commentary for generated patches."
+        },
+        "errpilot.teamMemoryEnabled": {
+          "type": "boolean",
+          "default": true,
+          "order": 90,
+          "markdownDescription": "Enable team memory suggestions from accepted/rejected fixes."
+        },
+        "errpilot.memoryTopK": {
+          "type": "number",
+          "default": 5,
+          "order": 91,
+          "markdownDescription": "Number of memory matches to include in runtime context."
+        },
+        "errpilot.memoryMaxChars": {
+          "type": "number",
+          "default": 2400,
+          "order": 92,
+          "markdownDescription": "Maximum memory context characters injected per run."
+        },
+        "errpilot.memoryEnvironment": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dev",
+            "prod"
+          ],
+          "default": "auto",
+          "order": 93,
+          "markdownDescription": "Choose memory environment mode (auto infers from runtime signals)."
+        },
+        "errpilot.memoryCustomPaths": {
+          "type": "array",
+          "default": [],
+          "order": 94,
+          "markdownDescription": "Additional memory files/directories for adapter discovery."
+        },
+        "errpilot.cache": {
+          "type": "boolean",
+          "default": true,
+          "order": 100,
+          "markdownDescription": "Enable response caching."
+        },
+        "errpilot.cacheTtlHours": {
+          "type": "number",
+          "default": 48,
+          "order": 101,
+          "markdownDescription": "Cache TTL in hours."
+        },
+        "errpilot.signatureCachePersist": {
+          "type": "boolean",
+          "default": true,
+          "order": 102,
+          "markdownDescription": "Persist signature diff cache to disk for faster previews."
+        },
+        "errpilot.signatureCacheMax": {
+          "type": "number",
+          "default": 50,
+          "order": 103,
+          "markdownDescription": "Maximum number of signature diffs to keep in memory."
+        },
+        "errpilot.signatureHistoryMax": {
+          "type": "number",
+          "default": 20,
+          "order": 104,
+          "markdownDescription": "Maximum number of signature entries to keep in the recent list."
+        },
+        "errpilot.redact": {
+          "type": "boolean",
+          "default": true,
+          "order": 110,
+          "markdownDescription": "Redact secrets from prompts."
+        },
+        "errpilot.redactEmails": {
+          "type": "boolean",
+          "default": false,
+          "order": 111,
+          "markdownDescription": "Redact emails from prompts."
+        },
+        "errpilot.theme": {
+          "type": "string",
+          "default": "",
+          "order": 120,
+          "markdownDescription": "Theme override (`neon`, `mono`, `ocean`)."
+        },
+        "errpilot.compact": {
+          "type": "boolean",
+          "default": false,
+          "order": 121,
+          "markdownDescription": "Use compact output mode."
+        },
+        "errpilot.highlight": {
+          "type": "boolean",
+          "default": true,
+          "order": 122,
+          "markdownDescription": "Enable syntax highlighting in responses."
+        },
+        "errpilot.security": {
+          "type": "boolean",
+          "default": false,
+          "order": 123,
+          "markdownDescription": "Add security-focused guidance to responses."
+        },
+        "errpilot.debug": {
+          "type": "boolean",
+          "default": false,
+          "order": 124,
+          "markdownDescription": "Show debug metadata in responses."
+        },
+        "errpilot.terminalCapture": {
+          "type": "boolean",
+          "default": true,
+          "order": 130,
+          "markdownDescription": "Capture terminal output for ErrPilot summaries."
+        },
+        "errpilot.terminalCaptureMaxChars": {
+          "type": "number",
+          "default": 12000,
+          "order": 131,
+          "markdownDescription": "Maximum characters to retain from terminal output."
+        },
+        "errpilot.terminalAutoSummary": {
+          "type": "boolean",
+          "default": true,
+          "order": 132,
+          "markdownDescription": "Automatically summarize terminal output when error patterns are detected."
+        },
+        "errpilot.terminalAutoCooldownMs": {
+          "type": "number",
+          "default": 15000,
+          "order": 133,
+          "markdownDescription": "Cooldown between auto terminal summaries (ms)."
+        },
+        "errpilot.terminalAutoNotify": {
+          "type": "boolean",
+          "default": true,
+          "order": 134,
+          "markdownDescription": "Show a notification when auto terminal summaries are ready."
+        },
+        "errpilot.statusAnimationMs": {
+          "type": "number",
+          "default": 1000,
+          "order": 140,
+          "markdownDescription": "Status bar animation interval (ms)."
+        },
+        "errpilot.statusAnimationEnabled": {
+          "type": "boolean",
+          "default": true,
+          "order": 141,
+          "markdownDescription": "Enable animated status bar messages."
+        },
+        "errpilot.updateDotFadeMs": {
+          "type": "number",
+          "default": 4000,
+          "order": 142,
+          "markdownDescription": "Duration for update dot fade-out (ms)."
+        },
+        "errpilot.updateDotPulseEnabled": {
+          "type": "boolean",
+          "default": true,
+          "order": 143,
+          "markdownDescription": "Enable pulse animation on update dots."
+        },
+        "errpilot.updateDotColors": {
+          "type": "object",
+          "default": {
+            "error": "#ef4444",
+            "warning": "#f59e0b",
+            "info": ""
+          },
+          "order": 144,
+          "markdownDescription": "Override update dot colors (hex). Leave `info` empty to use theme accent."
+        },
+        "errpilot.fixSafetyHighThreshold": {
+          "type": "number",
+          "default": 75,
+          "order": 150,
+          "markdownDescription": "Safety score threshold for High rating (0-100)."
+        },
+        "errpilot.fixSafetyMediumThreshold": {
+          "type": "number",
+          "default": 50,
+          "order": 151,
+          "markdownDescription": "Safety score threshold for Medium rating (0-100)."
+        },
+        "errpilot.pilotAiGroupEnabled": {
+          "type": "boolean",
+          "default": true,
+          "order": 160,
+          "markdownDescription": "Enable semantic grouping mode for runtime pilot ingestion in the extension."
+        },
+        "errpilot.pilotSemanticMergeThreshold": {
+          "type": "number",
+          "default": 0.74,
+          "order": 161,
+          "markdownDescription": "Semantic merge threshold (0-1) for runtime incident clustering."
+        },
+        "errpilot.pilotSemanticLexicalThreshold": {
+          "type": "number",
+          "default": 0.62,
+          "order": 162,
+          "markdownDescription": "Lexical fallback merge threshold (0-1) when embeddings are weak/unavailable."
+        },
+        "errpilot.pilotSemanticEmbeddingThreshold": {
+          "type": "number",
+          "default": 0.84,
+          "order": 163,
+          "markdownDescription": "Embedding similarity floor (0-1) for semantic merges."
+        },
+        "errpilot.pilotProviderEmbeddings": {
+          "type": "boolean",
+          "default": true,
+          "order": 164,
+          "markdownDescription": "Use provider-backed embeddings for runtime semantic clustering."
+        },
+        "errpilot.pilotEmbeddingModel": {
+          "type": "string",
+          "default": "",
+          "order": 165,
+          "markdownDescription": "Optional embedding model override for runtime semantic clustering."
+        },
+        "errpilot.pilotEmbeddingCacheTtlHours": {
+          "type": "number",
+          "default": 24,
+          "order": 166,
+          "markdownDescription": "Runtime embedding cache TTL in hours."
+        },
+        "errpilot.pilotEmbeddingCacheMax": {
+          "type": "number",
+          "default": 400,
+          "order": 167,
+          "markdownDescription": "Maximum number of cached runtime embeddings."
+        },
+        "errpilot.runtimeSloTarget": {
+          "type": "number",
+          "default": 99.9,
+          "order": 170,
+          "markdownDescription": "SLO target (%) used to compute runtime incident burn-rate signals."
+        },
+        "errpilot.runtimeSloWindowHours": {
+          "type": "number",
+          "default": 24,
+          "order": 171,
+          "markdownDescription": "Lookback window (hours) for runtime SLO burn-rate calculations."
+        },
+        "errpilot.patchPreviewVerifyCommand": {
+          "type": "string",
+          "default": "",
+          "order": 180,
+          "markdownDescription": "Optional command run in patch preview verification mode (applies patch, validates, then rolls back)."
+        },
+        "errpilot.patchPreviewVerifyTimeout": {
+          "type": "number",
+          "default": 300,
+          "order": 181,
+          "markdownDescription": "Timeout in seconds for patch preview verification command."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "errpilot",
+          "title": "ErrPilot",
+          "icon": "media/img/logo-icon-colored.svg"
+        }
+      ]
+    },
+    "views": {
+      "errpilot": [
+        {
+          "id": "errpilot.sidebar",
+          "name": "ErrPilot",
+          "type": "webview"
+        },
+        {
+          "id": "errpilot.settings",
+          "name": "Settings",
+          "type": "webview"
+        },
+        {
+          "id": "errpilot.providers",
+          "name": "Providers",
+          "type": "webview"
+        },
+        {
+          "id": "errpilot.diagnostics",
+          "name": "Diagnostics",
+          "type": "webview"
+        },
+        {
+          "id": "errpilot.runtime",
+          "name": "Runtime Incidents",
+          "type": "webview"
+        },
+        {
+          "id": "errpilot.prompts",
+          "name": "Prompt Templates",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "errpilot.openPanel",
+        "title": "ErrPilot: Open Panel"
+      },
+      {
+        "command": "errpilot.quickWorkflow",
+        "title": "ErrPilot: Quick Workflow"
+      },
+      {
+        "command": "errpilot.analyzeSelection",
+        "title": "ErrPilot: Analyze Selection"
+      },
+      {
+        "command": "errpilot.analyzeFile",
+        "title": "ErrPilot: Analyze File"
+      },
+      {
+        "command": "errpilot.securityAudit",
+        "title": "ErrPilot: Security Audit"
+      },
+      {
+        "command": "errpilot.analyzeLog",
+        "title": "ErrPilot: Analyze Log File"
+      },
+      {
+        "command": "errpilot.providersDoctor",
+        "title": "ErrPilot: Providers Doctor"
+      },
+      {
+        "command": "errpilot.quickstart",
+        "title": "ErrPilot: Quickstart"
+      },
+      {
+        "command": "errpilot.summarizeTerminal",
+        "title": "ErrPilot: Summarize Terminal"
+      },
+      {
+        "command": "errpilot.openSettings",
+        "title": "ErrPilot: Settings"
+      },
+      {
+        "command": "errpilot.openProviders",
+        "title": "ErrPilot: Providers Panel"
+      },
+      {
+        "command": "errpilot.openDiagnostics",
+        "title": "ErrPilot: Diagnostics"
+      },
+      {
+        "command": "errpilot.metricsSnapshot",
+        "title": "ErrPilot: Metrics Snapshot"
+      },
+      {
+        "command": "errpilot.metricsClear",
+        "title": "ErrPilot: Clear Metrics"
+      },
+      {
+        "command": "errpilot.cacheSnapshot",
+        "title": "ErrPilot: Cache Snapshot"
+      },
+      {
+        "command": "errpilot.cacheClear",
+        "title": "ErrPilot: Clear Cache"
+      },
+      {
+        "command": "errpilot.contextSnapshot",
+        "title": "ErrPilot: Context Snapshot"
+      },
+      {
+        "command": "errpilot.contextClear",
+        "title": "ErrPilot: Clear Context History"
+      },
+      {
+        "command": "errpilot.summarySnapshot",
+        "title": "ErrPilot: Summary Snapshot"
+      },
+      {
+        "command": "errpilot.summaryClear",
+        "title": "ErrPilot: Clear Summary History"
+      },
+      {
+        "command": "errpilot.batchSnapshot",
+        "title": "ErrPilot: Batch Snapshot"
+      },
+      {
+        "command": "errpilot.batchClear",
+        "title": "ErrPilot: Clear Batch History"
+      },
+      {
+        "command": "errpilot.incidentSnapshot",
+        "title": "ErrPilot: Incident Snapshot"
+      },
+      {
+        "command": "errpilot.incidentClear",
+        "title": "ErrPilot: Clear Incident History"
+      },
+      {
+        "command": "errpilot.confidenceSnapshot",
+        "title": "ErrPilot: Confidence Snapshot"
+      },
+      {
+        "command": "errpilot.confidenceClear",
+        "title": "ErrPilot: Clear Confidence History"
+      },
+      {
+        "command": "errpilot.triageSnapshot",
+        "title": "ErrPilot: Triage Snapshot"
+      },
+      {
+        "command": "errpilot.triageClear",
+        "title": "ErrPilot: Clear Triage History"
+      },
+      {
+        "command": "errpilot.telemetrySnapshot",
+        "title": "ErrPilot: Telemetry Snapshot"
+      },
+      {
+        "command": "errpilot.telemetryClear",
+        "title": "ErrPilot: Clear Telemetry History"
+      },
+      {
+        "command": "errpilot.redactSnapshot",
+        "title": "ErrPilot: Redaction Snapshot"
+      },
+      {
+        "command": "errpilot.redactClear",
+        "title": "ErrPilot: Clear Redaction History"
+      },
+      {
+        "command": "errpilot.pluginsSnapshot",
+        "title": "ErrPilot: Plugin Snapshot"
+      },
+      {
+        "command": "errpilot.pluginsClear",
+        "title": "ErrPilot: Clear Plugin History"
+      },
+      {
+        "command": "errpilot.rollbackSnapshot",
+        "title": "ErrPilot: Rollback Snapshot"
+      },
+      {
+        "command": "errpilot.rollbackClear",
+        "title": "ErrPilot: Clear Rollback History"
+      },
+      {
+        "command": "errpilot.openRuntime",
+        "title": "ErrPilot: Runtime Incidents"
+      },
+      {
+        "command": "errpilot.openPrompts",
+        "title": "ErrPilot: Prompt Templates"
+      },
+      {
+        "command": "errpilot.fixProject",
+        "title": "ErrPilot: Fix Project"
+      },
+      {
+        "command": "errpilot.fixPwd",
+        "title": "ErrPilot: Fix PWD"
+      },
+      {
+        "command": "errpilot.liveFix",
+        "title": "ErrPilot: Live Fix (Watch Log)"
+      },
+      {
+        "command": "errpilot.stopLiveFix",
+        "title": "ErrPilot: Stop Live Fix"
+      },
+      {
+        "command": "errpilot.batchSummary",
+        "title": "ErrPilot: Batch Log Summary"
+      },
+      {
+        "command": "errpilot.fixWithErrpilot",
+        "title": "ErrPilot: Fix with ErrPilot"
+      },
+      {
+        "command": "errpilot.selfHeal",
+        "title": "ErrPilot: Self Heal"
+      },
+      {
+        "command": "errpilot.fromIncidentUrl",
+        "title": "ErrPilot: From Incident URL"
+      },
+      {
+        "command": "errpilot.runEvalBench",
+        "title": "ErrPilot: Run Eval Bench"
+      },
+      {
+        "command": "errpilot.evalReport",
+        "title": "ErrPilot: Show Eval Report"
+      },
+      {
+        "command": "errpilot.runtimeIntel",
+        "title": "ErrPilot: Runtime Intel Snapshot"
+      },
+      {
+        "command": "errpilot.pilotStart",
+        "title": "ErrPilot: Pilot Start (Ingest Log)"
+      },
+      {
+        "command": "errpilot.pilotTail",
+        "title": "ErrPilot: Pilot Tail"
+      },
+      {
+        "command": "errpilot.pilotTailLive",
+        "title": "ErrPilot: Pilot Tail Live Feed"
+      },
+      {
+        "command": "errpilot.pilotExplainLastError",
+        "title": "ErrPilot: Pilot Explain Last Error"
+      },
+      {
+        "command": "errpilot.pilotCiCheck",
+        "title": "ErrPilot: Pilot CI Check"
+      },
+      {
+        "command": "errpilot.timeline",
+        "title": "ErrPilot: Incident Timeline"
+      },
+      {
+        "command": "errpilot.patchPreview",
+        "title": "ErrPilot: Patch Preview"
+      },
+      {
+        "command": "errpilot.previewAllDiffs",
+        "title": "ErrPilot: Preview All Diffs"
+      },
+      {
+        "command": "errpilot.diffIntel",
+        "title": "ErrPilot: Diff Intel Snapshot"
+      },
+      {
+        "command": "errpilot.memorySuggest",
+        "title": "ErrPilot: Memory Suggest"
+      },
+      {
+        "command": "errpilot.shareIncident",
+        "title": "ErrPilot: Share Incident Report"
+      },
+      {
+        "command": "errpilot.attachProcess",
+        "title": "ErrPilot: Attach to Running Process"
+      },
+      {
+        "command": "errpilot.attachProcessAutopatch",
+        "title": "ErrPilot: Attach + Autopatch"
+      },
+      {
+        "command": "errpilot.stopAttachProcess",
+        "title": "ErrPilot: Stop Attached Process Stream"
+      },
+      {
+        "command": "errpilot.cancelOperation",
+        "title": "ErrPilot: Cancel Operation"
+      },
+      {
+        "command": "errpilot.rollbackPatch",
+        "title": "ErrPilot: Rollback Patch"
+      },
+      {
+        "command": "errpilot.rollbackLast",
+        "title": "ErrPilot: Rollback Last Patch"
+      },
+      {
+        "command": "errpilot.clearRollbackHistory",
+        "title": "ErrPilot: Clear Rollback History"
+      },
+      {
+        "command": "errpilot.exportIncidents",
+        "title": "ErrPilot: Export Incidents"
+      },
+      {
+        "command": "errpilot.changeLocale",
+        "title": "ErrPilot: Change Display Language"
+      },
+      {
+        "command": "errpilot.showMetrics",
+        "title": "ErrPilot: Show Performance Metrics"
+      },
+      {
+        "command": "errpilot.clearMetrics",
+        "title": "ErrPilot: Clear Performance Metrics"
+      },
+      {
+        "command": "errpilot.workspaceOverview",
+        "title": "ErrPilot: Workspace Overview"
+      },
+      {
+        "command": "errpilot.selectWorkspaceFolder",
+        "title": "ErrPilot: Select Workspace Folder"
+      },
+      {
+        "command": "errpilot.settingsRecommendations",
+        "title": "ErrPilot: Settings Recommendations"
+      },
+      {
+        "command": "errpilot.startOnboarding",
+        "title": "ErrPilot: Start Onboarding"
+      },
+      {
+        "command": "errpilot.resetOnboarding",
+        "title": "ErrPilot: Reset Onboarding"
+      },
+      {
+        "command": "errpilot.onboardingTopics",
+        "title": "ErrPilot: Onboarding Topics"
+      },
+      {
+        "command": "errpilot.healthCheck",
+        "title": "ErrPilot: Health Check"
+      },
+      {
+        "command": "errpilot.quickHealth",
+        "title": "ErrPilot: Quick Health Status"
+      },
+      {
+        "command": "errpilot.notifications",
+        "title": "ErrPilot: Notification Center"
+      },
+      {
+        "command": "errpilot.clearNotifications",
+        "title": "ErrPilot: Clear Notifications"
+      },
+      {
+        "command": "errpilot.insertSnippet",
+        "title": "ErrPilot: Insert Debug Snippet"
+      },
+      {
+        "command": "errpilot.snippetLibrary",
+        "title": "ErrPilot: Snippet Library"
+      },
+      {
+        "command": "errpilot.promptLibrary",
+        "title": "ErrPilot: Prompt Library"
+      },
+      {
+        "command": "errpilot.createPrompt",
+        "title": "ErrPilot: Create Prompt Template"
+      },
+      {
+        "command": "errpilot.applyPrompt",
+        "title": "ErrPilot: Apply Prompt Template"
+      },
+      {
+        "command": "errpilot.checkForUpdates",
+        "title": "ErrPilot: Check for Updates"
+      },
+      {
+        "command": "errpilot.updateHistory",
+        "title": "ErrPilot: Update History"
+      },
+      {
+        "command": "errpilot.updateSettings",
+        "title": "ErrPilot: Update Settings"
+      },
+      {
+        "command": "errpilot.shortcuts",
+        "title": "ErrPilot: Keyboard Shortcuts"
+      },
+      {
+        "command": "errpilot.searchShortcuts",
+        "title": "ErrPilot: Search Shortcuts"
+      },
+      {
+        "command": "errpilot.workspaceTemplates",
+        "title": "ErrPilot: Workspace Templates"
+      },
+      {
+        "command": "errpilot.createTemplate",
+        "title": "ErrPilot: Create Workspace Template"
+      },
+      {
+        "command": "errpilot.telemetryDashboard",
+        "title": "ErrPilot: Telemetry Dashboard"
+      },
+      {
+        "command": "errpilot.resetMetrics",
+        "title": "ErrPilot: Reset Metrics"
+      },
+      {
+        "command": "errpilot.createComparison",
+        "title": "ErrPilot: Create Code Comparison"
+      },
+      {
+        "command": "errpilot.comparisonFromClipboard",
+        "title": "ErrPilot: Compare from Clipboard"
+      },
+      {
+        "command": "errpilot.comparisonLibrary",
+        "title": "ErrPilot: Comparison Library"
+      },
+      {
+        "command": "errpilot.compareWithFile",
+        "title": "ErrPilot: Compare with File"
+      },
+      {
+        "command": "errpilot.errorPatterns",
+        "title": "ErrPilot: Error Pattern Library"
+      },
+      {
+        "command": "errpilot.searchErrorPatterns",
+        "title": "ErrPilot: Search Error Patterns"
+      },
+      {
+        "command": "errpilot.createErrorPattern",
+        "title": "ErrPilot: Create Error Pattern"
+      },
+      {
+        "command": "errpilot.startRecording",
+        "title": "ErrPilot: Start Session Recording"
+      },
+      {
+        "command": "errpilot.stopRecording",
+        "title": "ErrPilot: Stop Session Recording"
+      },
+      {
+        "command": "errpilot.sessionRecordings",
+        "title": "ErrPilot: Session Recordings"
+      },
+      {
+        "command": "errpilot.sharedIncidents",
+        "title": "ErrPilot: Shared Incidents"
+      },
+      {
+        "command": "errpilot.shareIncident",
+        "title": "ErrPilot: Share Incident"
+      },
+      {
+        "command": "errpilot.importIncident",
+        "title": "ErrPilot: Import Shared Incident"
+      },
+      {
+        "command": "errpilot.createIncident",
+        "title": "ErrPilot: Create Incident"
+      },
+      {
+        "command": "errpilot.rootCauseAnalysis",
+        "title": "ErrPilot: Root Cause Analysis"
+      },
+      {
+        "command": "errpilot.analysisHistory",
+        "title": "ErrPilot: Analysis History"
+      },
+      {
+        "command": "errpilot.analyzeSelectionRCA",
+        "title": "ErrPilot: Analyze Selection (RCA)"
+      },
+      {
+        "command": "errpilot.skillsBrowser",
+        "title": "ErrPilot: Skills Browser"
+      },
+      {
+        "command": "errpilot.createSkill",
+        "title": "ErrPilot: Create Custom Skill"
+      },
+      {
+        "command": "errpilot.skillsStatus",
+        "title": "ErrPilot: Skills Status"
+      },
+      {
+        "command": "errpilot.scoreSelection",
+        "title": "ErrPilot: Score Selection with Skills"
+      },
+      {
+        "command": "errpilot.recommendSkills",
+        "title": "ErrPilot: Recommend Skills for File"
+      },
+      {
+        "command": "errpilot.toggleSkill",
+        "title": "ErrPilot: Toggle Skill Enable/Disable"
+      },
+      {
+        "command": "errpilot.skillHistory",
+        "title": "ErrPilot: Show Skill Usage History"
+      },
+      {
+        "command": "errpilot.clearSkillHistory",
+        "title": "ErrPilot: Clear Skill Usage History"
+      },
+      {
+        "command": "errpilot.editSkill",
+        "title": "ErrPilot: Edit Skill"
+      },
+      {
+        "command": "errpilot.validateSkill",
+        "title": "ErrPilot: Validate Skill"
+      },
+      {
+        "command": "errpilot.exportSkills",
+        "title": "ErrPilot: Export Skills"
+      },
+      {
+        "command": "errpilot.importSkills",
+        "title": "ErrPilot: Import Skills"
+      },
+      {
+        "command": "errpilot.skillEffectiveness",
+        "title": "ErrPilot: Show Skill Effectiveness"
+      },
+      {
+        "command": "errpilot.clearSkillEffectiveness",
+        "title": "ErrPilot: Clear Skill Effectiveness"
+      },
+      {
+        "command": "errpilot.fixHistory",
+        "title": "ErrPilot: Show Fix History"
+      },
+      {
+        "command": "errpilot.clearFixHistory",
+        "title": "ErrPilot: Clear Fix History"
+      },
+      {
+        "command": "errpilot.cancelFix",
+        "title": "ErrPilot: Cancel Fix Generation"
+      },
+      {
+        "command": "errpilot.fixQualityMetrics",
+        "title": "ErrPilot: Show Fix Quality Metrics"
+      },
+      {
+        "command": "errpilot.inlineFixPreview",
+        "title": "ErrPilot: Show Inline Fix Preview"
+      },
+      {
+        "command": "errpilot.clearInlineFixPreview",
+        "title": "ErrPilot: Clear Inline Fix Preview"
+      },
+      {
+        "command": "errpilot.showFixTemplates",
+        "title": "ErrPilot: Show Fix Templates"
+      },
+      {
+        "command": "errpilot.createFixTemplate",
+        "title": "ErrPilot: Create Fix Template"
+      },
+      {
+        "command": "errpilot.clearFixTemplates",
+        "title": "ErrPilot: Clear Fix Templates"
+      },
+      {
+        "command": "errpilot.runProviderComparison",
+        "title": "ErrPilot: Run Provider Comparison"
+      },
+      {
+        "command": "errpilot.showProviderComparisons",
+        "title": "ErrPilot: Show Provider Comparisons"
+      },
+      {
+        "command": "errpilot.clearProviderComparisons",
+        "title": "ErrPilot: Clear Provider Comparisons"
+      },
+      {
+        "command": "errpilot.showErrorClusters",
+        "title": "ErrPilot: Show Error Clusters"
+      },
+      {
+        "command": "errpilot.clearErrorClusters",
+        "title": "ErrPilot: Clear Error Clusters"
+      },
+      {
+        "command": "errpilot.exportFix",
+        "title": "ErrPilot: Export Fix"
+      },
+      {
+        "command": "errpilot.importFix",
+        "title": "ErrPilot: Import Fix"
+      },
+      {
+        "command": "errpilot.exportFixHistory",
+        "title": "ErrPilot: Export Fix History"
+      },
+      {
+        "command": "errpilot.importFixHistory",
+        "title": "ErrPilot: Import Fix History"
+      },
+      {
+        "command": "errpilot.updateIncidentBadge",
+        "title": "ErrPilot: Update Incident Badge"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "errpilot.openPanel",
+        "key": "ctrl+shift+e",
+        "mac": "cmd+shift+e",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "errpilot.analyzeSelection",
+        "key": "ctrl+shift+a",
+        "mac": "cmd+shift+a",
+        "when": "editorTextFocus && editorHasSelection"
+      },
+      {
+        "command": "errpilot.fixWithErrpilot",
+        "key": "ctrl+shift+f",
+        "mac": "cmd+shift+f",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "errpilot.analyzeFile",
+        "key": "ctrl+shift+alt+a",
+        "mac": "cmd+shift+alt+a",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "errpilot.summarizeTerminal",
+        "key": "ctrl+shift+t",
+        "mac": "cmd+shift+t",
+        "when": "terminalFocus"
+      },
+      {
+        "command": "errpilot.selfHeal",
+        "key": "ctrl+shift+h",
+        "mac": "cmd+shift+h",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "errpilot.securityAudit",
+        "key": "ctrl+shift+alt+s",
+        "mac": "cmd+shift+alt+s",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "errpilot.analyzeSelection",
+          "group": "errpilot@1",
+          "when": "editorHasSelection"
+        },
+        {
+          "command": "errpilot.fixWithErrpilot",
+          "group": "errpilot@2",
+          "when": "editorTextFocus"
+        },
+        {
+          "command": "errpilot.securityAudit",
+          "group": "errpilot@3",
+          "when": "editorTextFocus"
+        },
+        {
+          "command": "errpilot.analyzeFile",
+          "group": "errpilot@4",
+          "when": "editorTextFocus"
+        },
+        {
+          "command": "errpilot.skillsBrowser",
+          "group": "errpilot@5",
+          "when": "editorTextFocus"
+        },
+        {
+          "command": "errpilot.scoreSelection",
+          "group": "errpilot@6",
+          "when": "editorHasSelection"
+        },
+        {
+          "command": "errpilot.recommendSkills",
+          "group": "errpilot@7",
+          "when": "editorTextFocus"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "errpilot.analyzeFile",
+          "group": "errpilot@1",
+          "when": "resourceLangId != ''"
+        },
+        {
+          "command": "errpilot.securityAudit",
+          "group": "errpilot@2",
+          "when": "resourceLangId != ''"
+        }
+      ],
+      "terminal/context": [
+        {
+          "command": "errpilot.summarizeTerminal",
+          "group": "errpilot@1"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "errpilot.sidebar",
+        "contents": "Welcome to ErrPilot — your self-healing runtime incident responder.\n\n[Open Panel](command:errpilot.openPanel)\n[Configure Provider](command:errpilot.openSettings)\n[Analyze Selection](command:errpilot.analyzeSelection)\n[Fix Project](command:errpilot.fixProject)\n\n[Documentation](https://github.com/dakidarts/errpilot)"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node ./esbuild.mjs",
+    "watch": "node ./esbuild.mjs --watch",
+    "vscode:prepublish": "npm run build",
+    "test": "npx jest --passWithNoTests"
+  },
+  "devDependencies": {
+    "@errpilot/cli-node": "*",
+    "@types/diff": "^5.2.0",
+    "@types/jest": "^29.5.0",
+    "@types/node": "^20.11.30",
+    "@types/vscode": "^1.90.0",
+    "diff": "^5.2.0",
+    "esbuild": "^0.25.0",
+    "jest": "^29.7.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "ts-jest": "^29.1.2",
+    "typescript": "^5.6.3"
+  }
+}
