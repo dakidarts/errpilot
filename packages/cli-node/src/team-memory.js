@@ -439,7 +439,7 @@ export function buildMemoryContext(query, {
   const legacyEnabled = getConfig('teamMemoryEnabled');
   const isEnabled = typeof enabled === 'boolean'
     ? enabled
-    : (typeof defaultEnabled === 'boolean' ? defaultEnabled : (legacyEnabled !== false));
+    : (typeof defaultEnabled === 'boolean' ? defaultEnabled : (legacyEnabled !== undefined ? legacyEnabled !== false : true));
 
   const requestedEnvironment = normalizeEnvironment(environment || getConfig('memoryEnvironment'));
   if (isEnabled === false) {

@@ -16,9 +16,9 @@ const START_PATTERNS = [
   /ERR_MODULE_NOT_FOUND/i,
   /Cannot find module/i,
   /error TS\d+/i,
-  /TypeError:/,
-  /ReferenceError:/,
-  /SyntaxError:/,
+  /TypeError:/i,
+  /ReferenceError:/i,
+  /SyntaxError:/i,
 ];
 
 const TRACEBACK_START_PATTERN = /Traceback \(most recent call last\)/;
@@ -99,8 +99,15 @@ function inferErrorType(block = '') {
 }
 
 function normalizeBatchEvent(event = {}) {
+  let ts = new Date().toISOString();
+  if (event.ts) {
+    const parsed = new Date(event.ts);
+    if (Number.isFinite(parsed.getTime())) {
+      ts = parsed.toISOString();
+    }
+  }
   return {
-    ts: event.ts ? new Date(event.ts).toISOString() : new Date().toISOString(),
+    ts,
     command: String(event.command || 'batch'),
     mode: String(event.mode || 'analyze'),
     source: String(event.source || 'cli-node'),

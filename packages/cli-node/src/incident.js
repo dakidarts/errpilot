@@ -93,7 +93,11 @@ function inferSeverity(text = '') {
 function inferSourceType(input = '', options = {}) {
   if (options.stdinText !== undefined || input === '-') return 'stdin';
   if (/^https?:\/\//i.test(input)) return 'url';
-  if (existsSync(input)) return 'file';
+  try {
+    if (existsSync(input)) return 'file';
+  } catch {
+    // permission errors or invalid paths fall through to 'raw'
+  }
   return 'raw';
 }
 
@@ -148,11 +152,13 @@ function normalizeIncidentEvent(event = {}) {
 
 export function recordIncidentEvent(event = {}) {
   const history = readHistory();
-  history.events.push(normalizeIncidentEvent(event));
+  const normalized = normalizeIncidentEvent(event);
+  history.events.push(normalized);
   if (history.events.length > MAX_HISTORY_ENTRIES) {
     history.events = history.events.slice(history.events.length - MAX_HISTORY_ENTRIES);
   }
   writeHistory(history);
+  return normalized;
 }
 
 function matchEvent(event, filters = {}) {
@@ -339,6 +345,7 @@ export async function loadIncidentInput(input, options = {}) {
   if (!input) throw new Error('Incident input is required.');
   const startedAt = Date.now();
   const sourceType = inferSourceType(input, options);
+  const timeoutSec = toFiniteNumber(options.timeoutSec, 20);
   const context = {
     command: options.command || 'incident',
     mode: options.mode || 'fix',
@@ -351,9 +358,19 @@ export async function loadIncidentInput(input, options = {}) {
     let urlHost = '';
 
     if (sourceType === 'url') {
-      const response = await fetch(input, { method: 'GET' });
-      if (!response.ok) throw new Error(`Failed to fetch incident URL: HTTP ${response.status}`);
-      text = await response.text();
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), Math.max(1, timeoutSec) * 1000);
+      try {
+        const response = await fetch(input, {
+          method: 'GET',
+          headers: { 'User-Agent': 'errpilot-node-cli' },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`Failed to fetch incident URL: HTTP ${response.status}`);
+        text = await response.text();
+      } finally {
+        clearTimeout(timeout);
+      }
       urlHost = (() => {
         try {
           return new URL(input).host || '';
@@ -365,7 +382,11 @@ export async function loadIncidentInput(input, options = {}) {
       source = 'stdin';
       text = String(options.stdinText || '');
     } else if (sourceType === 'file') {
-      text = readFileSync(input, 'utf8');
+      try {
+        text = readFileSync(input, 'utf8');
+      } catch {
+        text = readFileSync(input).toString('utf8');
+      }
     } else {
       source = options.sourceLabel || 'raw-input';
       text = String(input);
