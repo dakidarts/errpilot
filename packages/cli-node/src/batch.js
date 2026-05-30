@@ -36,6 +36,12 @@ function createFallbackStore() {
     set(key, value) {
       data.set(key, value);
     },
+    has(key) {
+      return data.has(key);
+    },
+    delete(key) {
+      return data.delete(key);
+    },
   };
 }
 
@@ -127,12 +133,14 @@ function normalizeBatchEvent(event = {}) {
 
 export function recordBatchEvent(event = {}) {
   const history = readHistory();
-  history.push(normalizeBatchEvent(event));
+  const normalized = normalizeBatchEvent(event);
+  history.push(normalized);
   if (history.length > MAX_HISTORY_ENTRIES) {
     writeHistory(history.slice(history.length - MAX_HISTORY_ENTRIES));
-    return;
+    return normalized;
   }
   writeHistory(history);
+  return normalized;
 }
 
 function matchEvent(event = {}, filters = {}) {

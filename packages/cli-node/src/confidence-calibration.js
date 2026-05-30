@@ -45,8 +45,19 @@ function parseTs(value) {
 }
 
 function normalizeEvent(event = {}) {
+  let ts;
+  if (event.ts) {
+    try {
+      const d = new Date(event.ts);
+      ts = Number.isFinite(d.getTime()) ? d.toISOString() : new Date().toISOString();
+    } catch {
+      ts = new Date().toISOString();
+    }
+  } else {
+    ts = new Date().toISOString();
+  }
   return {
-    ts: event.ts ? new Date(event.ts).toISOString() : new Date().toISOString(),
+    ts,
     language: String(event.language || 'unknown'),
     provider: String(event.provider || 'unknown'),
     model: String(event.model || 'unknown'),

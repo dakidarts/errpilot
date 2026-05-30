@@ -4,7 +4,7 @@
 
 const LOCATION_PATTERNS = [
   // Python: File "app.py", line 42
-  { regex: /File "(.+?)", line (\d+)/, file: 1, line: 2 },
+  { regex: /File "(.+?)", line (\d+)/i, file: 1, line: 2 },
   // JS/TS: at foo (path/file.js:12:34)
   { regex: /\((.+?):(\d+):(\d+)\)/, file: 1, line: 2, col: 3 },
   // JS/TS: path/file.js:12:34
