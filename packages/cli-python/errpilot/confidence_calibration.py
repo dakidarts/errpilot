@@ -38,7 +38,7 @@ def _save_history(data: Dict[str, Any]) -> None:
     history_file = _history_file()
     try:
         history_file.parent.mkdir(parents=True, exist_ok=True)
-        history_file.write_text(json.dumps(data, indent=2))
+        history_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
     except Exception:
         # Best effort only.
         pass
