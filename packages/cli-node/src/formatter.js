@@ -69,6 +69,18 @@ function resolveTheme(name, customThemes, customThemesOnly) {
   return all[name] || all[DEFAULT_THEME];
 }
 
+function isCodeLine(line) {
+  if (line.startsWith('  ') || line.startsWith('\t')) return true;
+  const stripped = line.trim();
+  const starters = [
+    'result =', 'const ', 'let ', 'var ', 'def ', 'class ', 'return ',
+    'if ', 'for ', 'while ', 'import ', 'from ', 'fn ', 'struct ',
+    'impl ', 'public ', 'private ', 'protected ', '#include', 'using ',
+    'package ', 'func ', 'try:', 'except', 'catch', 'throw', 'new ',
+  ];
+  return starters.some(s => stripped.startsWith(s));
+}
+
 const SECTION_KEYS = {
   '❌': 'error_detected',
   '🧠 What it means:': 'what_happened',
@@ -179,17 +191,29 @@ function guessLanguageFromCode(lines) {
 }
 
 function highlightCode(line, language, highlight, theme, customThemes, customThemesOnly) {
-  if (!highlight) return line;
+  if (!highlight || !line) return line;
   const palette = resolveTheme(theme, customThemes, customThemesOnly);
-  let out = line;
   const commentPattern = COMMENT_PATTERNS[language] || COMMENT_PATTERNS.javascript;
-  out = out.replace(commentPattern, match => chalk.hex(palette.muted)(match));
   const stringPattern = STRING_PATTERNS[language] || STRING_PATTERN;
-  out = out.replace(stringPattern, match => chalk.hex(palette.success)(match));
-  out = out.replace(NUMBER_PATTERN, match => chalk.hex(palette.accent)(match));
   const keywordPattern = KEYWORDS[language] || KEYWORDS.javascript;
-  out = out.replace(keywordPattern, match => chalk.hex(palette.primary)(match));
-  return out;
+
+  const combined = new RegExp(
+    `(${commentPattern.source})|(${stringPattern.source})|(${keywordPattern.source})|(${NUMBER_PATTERN.source})`,
+    'gm'
+  );
+
+  const commentTest = new RegExp(`^(?:${commentPattern.source})$`);
+  const stringTest = new RegExp(`^(?:${stringPattern.source})$`);
+  const keywordTest = new RegExp(`^(?:${keywordPattern.source})$`);
+  const numberTest = new RegExp(`^(?:${NUMBER_PATTERN.source})$`);
+
+  return line.replace(combined, (match) => {
+    if (commentTest.test(match)) return chalk.hex(palette.muted)(match);
+    if (stringTest.test(match)) return chalk.hex(palette.success)(match);
+    if (keywordTest.test(match)) return chalk.hex(palette.primary)(match);
+    if (numberTest.test(match)) return chalk.hex(palette.accent)(match);
+    return match;
+  });
 }
 
 /**
@@ -198,6 +222,7 @@ function highlightCode(line, language, highlight, theme, customThemes, customThe
  * @returns {object}
  */
 export function parseStructuredResponse(response) {
+  if (!response) return {};
   const lines = response.split('\n');
   const result = {};
   let currentKey = null;
@@ -233,6 +258,7 @@ export function parseStructuredResponse(response) {
  * @returns {object}
  */
 export function parseFixResponse(response) {
+  if (!response) return {};
   const lines = response.split('\n');
   const result = {};
   let currentKey = null;
@@ -272,6 +298,7 @@ export function parseFixResponse(response) {
  * @returns {string} Formatted, colorized string
  */
 export function formatResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false, stats = null, confidence = null, searchSuggestion = null } = {}) {
+  if (!response) return '';
   const lines = response.split('\n');
   const output = [];
   const palette = resolveTheme(theme, customThemes, customThemesOnly);
@@ -318,9 +345,8 @@ export function formatResponse(response, { compact = false, highlight = true, la
     }
 
     if (!styled) {
-      // Check if it looks like a code snippet (indented or has code markers)
       const isFixSection = currentSection === 'how_to_fix' || currentSection === 'pro_tip';
-      if (line.startsWith('  ') || line.startsWith('\t') || isFixSection) {
+      if (isCodeLine(line) || isFixSection) {
         const indented = line.trim() ? `   ${line.trimStart()}` : line;
         output.push(highlightCode(indented, effectiveLanguage, highlight, theme, customThemes, customThemesOnly));
       } else if (line.trim() === '') {
@@ -366,9 +392,11 @@ function highlightDiff(line, palette) {
   return line;
 }
 
+const _numberFormatter = new Intl.NumberFormat('en-US');
+
 function formatCount(value) {
   if (!Number.isFinite(value)) return null;
-  return new Intl.NumberFormat('en-US').format(value);
+  return _numberFormatter.format(value);
 }
 
 function formatStatsLines(stats, palette) {
@@ -440,6 +468,40 @@ function formatStatsLines(stats, palette) {
 }
 
 /**
+ * Format debug metadata for display.
+ * @param {object} meta
+ * @param {object} [palette]
+ * @returns {string}
+ */
+export function formatDebug(meta, palette) {
+  if (!meta || typeof meta !== 'object') return '';
+  const debug = meta.debug || {};
+  if (!debug || typeof debug !== 'object') return '';
+  const p = palette || resolveTheme(DEFAULT_THEME, {}, false);
+
+  const parts = [];
+  const provider = debug.provider;
+  const model = debug.model;
+  if (provider || model) {
+    const label = [provider, model].filter(Boolean).join(' ');
+    parts.push(chalk.hex(p.muted)(`  🧪 Provider: ${label}`));
+  }
+  if (debug.baseUrl) {
+    parts.push(chalk.hex(p.muted)(`  🌐 Base URL: ${debug.baseUrl}`));
+  }
+  if ('cacheHit' in debug) {
+    parts.push(chalk.hex(p.muted)(`  💾 Cache hit: ${debug.cacheHit ? 'yes' : 'no'}`));
+  }
+  const req = debug.request || {};
+  if (req.attempts != null) parts.push(chalk.hex(p.muted)(`  🔁 Attempts: ${req.attempts}`));
+  if (req.retries != null) parts.push(chalk.hex(p.muted)(`  🔃 Retries: ${req.retries}`));
+  if (req.timeout != null) parts.push(chalk.hex(p.muted)(`  ⏱ Timeout: ${req.timeout}s`));
+  if (req.durationMs != null) parts.push(chalk.hex(p.muted)(`  ⏳ Duration: ${req.durationMs}ms`));
+
+  return parts.length ? parts.join('\n') : '';
+}
+
+/**
  * Format a fix-mode response for terminal output.
  * @param {string} response - Raw LLM response text
  * @param {object} [options]
@@ -449,6 +511,7 @@ function formatStatsLines(stats, palette) {
  * @returns {string} Formatted, colorized string
  */
 export function formatFixResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false, stats = null } = {}) {
+  if (!response) return '';
   const lines = response.split('\n');
   const output = [];
   const palette = resolveTheme(theme, customThemes, customThemesOnly);
@@ -527,6 +590,7 @@ export function formatFixResponse(response, { compact = false, highlight = true,
  * @returns {string}
  */
 export function formatJsonResponse(response, meta = {}) {
+  if (!response) return JSON.stringify({ meta, sections: {}, raw: '' }, null, 2);
   const sections = parseStructuredResponse(response);
   const payload = {
     meta,
@@ -543,6 +607,7 @@ export function formatJsonResponse(response, meta = {}) {
  * @returns {object}
  */
 export function parseSecurityResponse(response) {
+  if (!response) return {};
   const lines = response.split('\n');
   const result = {};
   let currentKey = null;
@@ -578,6 +643,7 @@ export function parseSecurityResponse(response) {
  * @returns {object}
  */
 export function parseSecurityFixResponse(response) {
+  if (!response) return {};
   const lines = response.split('\n');
   const result = {};
   let currentKey = null;
@@ -608,6 +674,51 @@ export function parseSecurityFixResponse(response) {
 }
 
 /**
+ * Format a security assessment badge with severity, CWE, and confidence.
+ * @param {string} response - Raw security response text
+ * @param {string} [theme]
+ * @param {object} [customThemes]
+ * @param {boolean} [customThemesOnly]
+ * @returns {string}
+ */
+export function formatSecurityBadge(response, theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false) {
+  if (!response) return '';
+  const palette = resolveTheme(theme, customThemes, customThemesOnly);
+  const sections = parseSecurityResponse(response);
+  const assessment = sections.security_assessment || '';
+
+  let severity = 'Unknown';
+  let cwe = 'None identified';
+  let confidence = 'Unknown';
+
+  for (const line of assessment.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('Severity:')) {
+      severity = trimmed.slice('Severity:'.length).trim();
+    } else if (trimmed.startsWith('CWE:')) {
+      cwe = trimmed.slice('CWE:'.length).trim();
+    } else if (trimmed.startsWith('Confidence:')) {
+      confidence = trimmed.slice('Confidence:'.length).trim();
+    }
+  }
+
+  const sevColor = severity === 'Critical' || severity === 'High'
+    ? palette.danger
+    : severity === 'Medium'
+      ? palette.accent
+      : palette.success;
+
+  const badgeLines = [
+    chalk.bold.hex(palette.danger)('🛡️ Security Assessment'),
+    chalk.bold.hex(sevColor)(`  Severity: ${severity}`),
+    chalk.hex(palette.primary)(`  CWE: ${cwe}`),
+    chalk.hex(palette.muted)(`  Confidence: ${confidence}`),
+  ];
+
+  return badgeLines.join('\n');
+}
+
+/**
  * Format a security-mode response for terminal output.
  * @param {string} response - Raw LLM response text
  * @param {object} [options]
@@ -617,6 +728,7 @@ export function parseSecurityFixResponse(response) {
  * @returns {string} Formatted, colorized string
  */
 export function formatSecurityResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false, stats = null, confidence = null, searchSuggestion = null } = {}) {
+  if (!response) return '';
   const lines = response.split('\n');
   const output = [];
   const palette = resolveTheme(theme, customThemes, customThemesOnly);
@@ -636,6 +748,12 @@ export function formatSecurityResponse(response, { compact = false, highlight = 
   };
 
   if (!compact) {
+    const badge = formatSecurityBadge(response, theme, customThemes, customThemesOnly);
+    if (badge) {
+      output.push('');
+      output.push(badge);
+      output.push('');
+    }
     output.push('');
     output.push(chalk.hex(palette.muted)(topLine));
     output.push(chalk.bold.hex(palette.danger)(header));
@@ -661,7 +779,7 @@ export function formatSecurityResponse(response, { compact = false, highlight = 
 
     if (!styled) {
       const isFixSection = currentSection === 'defensive_fix' || currentSection === 'validation_steps';
-      if (line.startsWith('  ') || line.startsWith('\t') || isFixSection) {
+      if (isCodeLine(line) || isFixSection) {
         const indented = line.trim() ? `   ${line.trimStart()}` : line;
         output.push(highlightCode(indented, effectiveLanguage, highlight, theme, customThemes, customThemesOnly));
       } else if (line.trim() === '') {
@@ -704,6 +822,7 @@ export function formatSecurityResponse(response, { compact = false, highlight = 
  * @returns {string} Formatted, colorized string
  */
 export function formatSecurityFixResponse(response, { compact = false, highlight = true, language = 'javascript', theme = DEFAULT_THEME, customThemes = {}, customThemesOnly = false, stats = null } = {}) {
+  if (!response) return '';
   const lines = response.split('\n');
   const output = [];
   const palette = resolveTheme(theme, customThemes, customThemesOnly);
@@ -782,6 +901,7 @@ export function formatSecurityFixResponse(response, { compact = false, highlight
  * @returns {string}
  */
 export function formatFixJsonResponse(response, meta = {}) {
+  if (!response) return JSON.stringify({ meta, sections: {}, raw: '' }, null, 2);
   const sections = parseFixResponse(response);
   const payload = {
     meta,
