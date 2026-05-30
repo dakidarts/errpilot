@@ -515,6 +515,8 @@ def _notify_jsonrpc(proc: subprocess.Popen, method: str, params: Dict[str, Any])
 
 
 def _call_mcp_server(server: Dict[str, Any], query: str, timeout_ms: int = DEFAULT_TIMEOUT_MS, cwd: str | None = None) -> Dict[str, Any]:
+    import threading
+
     command = str(server.get("command") or "").strip()
     if not command:
         return {"ok": False, "server": server.get("name") or server.get("id") or "mcp-server", "error": "Missing server command."}
@@ -540,7 +542,57 @@ def _call_mcp_server(server: Dict[str, Any], query: str, timeout_ms: int = DEFAU
         return {"ok": False, "server": server.get("name") or server.get("id") or "mcp-server", "error": str(exc)}
 
     state: Dict[str, Any] = {"next_id": 1, "buffer": b""}
-    stderr_output = ""
+    stderr_chunks: List[str] = []
+    stderr_lock = threading.Lock()
+    settled = False
+
+    def _drain_stderr() -> None:
+        try:
+            while True:
+                chunk = proc.stderr.read(4096)
+                if not chunk:
+                    break
+                decoded = chunk.decode("utf-8", errors="replace")
+                with stderr_lock:
+                    total = sum(len(c) for c in stderr_chunks) + len(decoded)
+                    if total <= 8192:
+                        stderr_chunks.append(decoded)
+        except Exception:
+            pass
+
+    stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
+    stderr_thread.start()
+
+    def _finish() -> None:
+        nonlocal settled
+        if settled:
+            return
+        settled = True
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=1)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+    def _force_kill_later() -> None:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+    force_kill_timer = threading.Timer(1.0, _force_kill_later)
+    force_kill_timer.daemon = True
+
     try:
         _request_jsonrpc(
             proc,
@@ -559,10 +611,15 @@ def _call_mcp_server(server: Dict[str, Any], query: str, timeout_ms: int = DEFAU
         tools = tools_result.get("tools") if isinstance(tools_result.get("tools"), list) else []
         tool_name = _pick_tool_name([item for item in tools if isinstance(item, dict)], str(server.get("tool") or ""))
         if not tool_name:
+            _finish()
+            force_kill_timer.cancel()
+            stderr_thread.join(timeout=2)
+            with stderr_lock:
+                stderr_output = "".join(stderr_chunks).strip()
             return {
                 "ok": False,
                 "server": server.get("name") or server.get("id") or "mcp-server",
-                "error": "No callable MCP tools found.",
+                "error": stderr_output or "No callable MCP tools found.",
             }
 
         call_result = _request_jsonrpc(
@@ -589,6 +646,20 @@ def _call_mcp_server(server: Dict[str, Any], query: str, timeout_ms: int = DEFAU
         if not text_parts and isinstance(structured, dict):
             text_parts.append(json.dumps(structured))
 
+        _finish()
+        force_kill_timer.cancel()
+        stderr_thread.join(timeout=2)
+        with stderr_lock:
+            stderr_output = "".join(stderr_chunks).strip()
+
+        exit_code = proc.poll()
+        if exit_code is not None and exit_code != 0 and stderr_output:
+            return {
+                "ok": False,
+                "server": server.get("name") or server.get("id") or "mcp-server",
+                "error": stderr_output or f"Exited with code {exit_code}",
+            }
+
         return {
             "ok": True,
             "server": server.get("name") or server.get("id") or "mcp-server",
@@ -596,30 +667,24 @@ def _call_mcp_server(server: Dict[str, Any], query: str, timeout_ms: int = DEFAU
             "text": "\n".join(text_parts).strip(),
         }
     except Exception as exc:
-        try:
-            stderr_output = (proc.stderr.read() or b"").decode("utf-8", errors="replace").strip()
-        except Exception:
-            stderr_output = ""
+        _finish()
+        force_kill_timer.cancel()
+        stderr_thread.join(timeout=2)
+        with stderr_lock:
+            stderr_output = "".join(stderr_chunks).strip()
         return {
             "ok": False,
             "server": server.get("name") or server.get("id") or "mcp-server",
             "error": stderr_output or str(exc),
         }
     finally:
-        try:
-            proc.terminate()
-        except Exception:
-            pass
-        try:
-            proc.wait(timeout=1)
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
+        _finish()
+        force_kill_timer.cancel()
 
 
 def _trim_context(text: str, max_chars: int) -> str:
+    if not text:
+        return ""
     if len(text) <= max_chars:
         return text
     return f"{text[: max_chars - 28].rstrip()}\n[mcp-context-truncated]"

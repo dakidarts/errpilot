@@ -335,9 +335,9 @@ def ingest_runtime_events(
             matched = _select_semantic_cluster(
                 clusters,
                 event,
-                merge_threshold=float(semantic_merge_threshold),
-                lexical_threshold=float(semantic_lexical_threshold),
-                embedding_threshold=float(semantic_embedding_threshold),
+                merge_threshold=float(_to_finite_number(event.get("semanticMergeThreshold"), semantic_merge_threshold)),
+                lexical_threshold=float(_to_finite_number(event.get("lexicalMergeThreshold"), semantic_lexical_threshold)),
+                embedding_threshold=float(_to_finite_number(event.get("embeddingMergeThreshold"), semantic_embedding_threshold)),
             )
             if matched:
                 cluster_id = matched
@@ -412,7 +412,7 @@ def get_last_runtime_event(workspace_root: str | Path | None = None) -> dict[str
 
 def get_runtime_cluster_stats(workspace_root: str | Path | None = None, limit: int = 10) -> list[dict[str, Any]]:
     clusters = list((load_runtime_data(workspace_root).get("clusters") or {}).values())
-    clusters.sort(key=lambda item: (-(int(item.get("count") or 0)), str(item.get("lastSeen") or "")), reverse=False)
+    clusters.sort(key=lambda item: (-int(item.get("count") or 0), str(item.get("lastSeen") or "")), reverse=True)
     lim = max(1, int(limit or 10))
     return clusters[:lim]
 
@@ -426,10 +426,32 @@ def stop_pid(pid: int | None) -> bool:
     if not pid:
         return False
     try:
-        os.kill(int(pid), signal.SIGTERM)
+        safe_pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if safe_pid <= 0:
+        return False
+    try:
+        if os.name == "nt":
+            import subprocess
+            subprocess.run(["taskkill", "/PID", str(safe_pid), "/F"], capture_output=True, check=False)
+        else:
+            os.kill(safe_pid, signal.SIGTERM)
         return True
     except Exception:
         return False
+
+
+def read_source_input(source: str | None) -> str:
+    if not source or source == "-":
+        return ""
+    path = Path(source)
+    if not path.exists():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8")
+    except Exception:
+        return ""
 
 
 def clear_runtime_workspace(workspace_root: str | Path | None = None) -> None:
@@ -454,11 +476,10 @@ def _prune_embedding_cache(cache: dict, max_entries: int) -> dict:
     if len(cache) <= max_entries:
         return cache
     entries = sorted(cache.items(), key=lambda kv: kv[1].get("updatedAtTs", 0))
-    next_cache = dict(cache)
-    while len(next_cache) > max_entries and entries:
-        key, _ = entries.pop(0)
-        next_cache.pop(key, None)
-    return next_cache
+    to_remove = len(cache) - max_entries
+    for key, _ in entries[:to_remove]:
+        cache.pop(key, None)
+    return cache
 
 
 def _fetch_provider_embedding(
