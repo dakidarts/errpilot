@@ -467,7 +467,8 @@ export function getCacheObservability({
   source = '',
 } = {}) {
   pruneExpiredIndex();
-  const events = readHistory().filter((event) => matchEvent(event, { op, result, provider, model, command, mode, source }));
+  const allHistory = readHistory();
+  const events = allHistory.filter((event) => matchEvent(event, { op, result, provider, model, command, mode, source }));
   const gets = events.filter((item) => item.op === 'get').length;
   const sets = events.filter((item) => item.op === 'set').length;
   const clears = events.filter((item) => item.op === 'clear').length;
@@ -526,15 +527,9 @@ export function getCacheObservability({
     topCommands: topFromBreakdown(byCommand, top),
     topSources: topFromBreakdown(bySource, top),
     topOperations: topFromBreakdown(byOp, top),
-    recent: listCacheEvents({
-      limit: recent,
-      op,
-      result,
-      provider,
-      model,
-      command,
-      mode,
-      source,
-    }),
+    recent: events
+      .slice()
+      .sort((a, b) => parseTs(b.ts) - parseTs(a.ts))
+      .slice(0, Math.max(1, Number(recent) || 25)),
   };
 }

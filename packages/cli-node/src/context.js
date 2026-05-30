@@ -449,6 +449,23 @@ function inferStrategy(uniquePaths = [], roots = []) {
   return 'mixed';
 }
 
+export async function discoverProjectFiles(baseDir, maxFiles) {
+  const selected = [];
+  for (const name of KEY_FILES) {
+    const candidate = path.join(baseDir, name);
+    if (existsSync(candidate)) {
+      selected.push(candidate);
+      if (selected.length >= maxFiles) return selected;
+    }
+  }
+  const found = await collectFilesFromDir(baseDir, maxFiles);
+  for (const file of found) {
+    if (selected.length >= maxFiles) break;
+    if (!selected.includes(file)) selected.push(file);
+  }
+  return selected;
+}
+
 export async function buildContextFromPaths({ paths = [], baseDir, options = {} }) {
   const startedAt = Date.now();
   const unique = [];
@@ -483,12 +500,20 @@ export async function buildContextFromPaths({ paths = [], baseDir, options = {} 
         const files = await collectFilesFromDir(resolved, Math.max(1, maxFiles - fileContexts.length));
         for (const file of files) {
           if (fileContexts.length >= maxFiles) break;
-          const context = await readFileContext(file, options);
-          fileContexts.push({ file, context, sizeBytes: Number(context.sizeBytes) || 0 });
+          try {
+            const context = await readFileContext(file, options);
+            fileContexts.push({ file, context, sizeBytes: Number(context.sizeBytes) || 0 });
+          } catch {
+            continue;
+          }
         }
       } else {
-        const context = await readFileContext(resolved, options);
-        fileContexts.push({ file: resolved, context, sizeBytes: Number(context.sizeBytes) || 0 });
+        try {
+          const context = await readFileContext(resolved, options);
+          fileContexts.push({ file: resolved, context, sizeBytes: Number(context.sizeBytes) || 0 });
+        } catch {
+          continue;
+        }
       }
 
       if (fileContexts.length >= maxFiles) break;

@@ -251,8 +251,17 @@ export async function buildFixContext({
   const maxBlocks = Number(options.maxBlocks ?? 20);
   const maxLinesPerBlock = Number(options.maxLinesPerBlock ?? 120);
   const blocks = extractErrorBlocks(logText, { maxBlocks, maxLinesPerBlock });
-  const blockIndex = Math.max(0, Number(options.block ?? 0));
-  const errorBlock = blocks[blockIndex] || logText.trim();
+  const requestedBlock = Math.max(0, Number(options.block ?? 0));
+  let blockIndex = 0;
+  let errorBlock;
+  if (blocks.length) {
+    // Treat block selectors as user-facing one-based indices, while remaining
+    // backward compatible with zero selecting the first block.
+    blockIndex = requestedBlock === 0 ? 0 : Math.min(blocks.length - 1, requestedBlock - 1);
+    errorBlock = blocks[blockIndex];
+  } else {
+    errorBlock = logText.trim();
+  }
 
   const refs = extractFileReferences(errorBlock);
   const includes = Array.isArray(options.include) ? options.include : (options.include ? [options.include] : []);
