@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from datetime import datetime, timezone
 from typing import Any, Dict
 
 from .cache import build_cache_key, get_cached_response, set_cached_response
@@ -450,8 +451,15 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
 
     detection = detect_language(redacted)
     hint = options.get("language_hint")
-    if isinstance(hint, dict) and hint.get("language"):
-        detection = hint
+    if isinstance(hint, dict):
+        if hint.get("language"):
+            detection["language"] = hint["language"]
+        if hint.get("framework"):
+            detection["framework"] = hint["framework"]
+        if hint.get("confidence") is not None:
+            detection["confidence"] = hint["confidence"]
+    elif isinstance(hint, str) and hint:
+        detection["language"] = hint
     syntax_diagnostics = collect_syntax_diagnostics(
         redacted,
         cwd=os.getcwd(),
@@ -791,8 +799,15 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
 
     detection = detect_language(redacted)
     hint = options.get("language_hint")
-    if isinstance(hint, dict) and hint.get("language"):
-        detection = hint
+    if isinstance(hint, dict):
+        if hint.get("language"):
+            detection["language"] = hint["language"]
+        if hint.get("framework"):
+            detection["framework"] = hint["framework"]
+        if hint.get("confidence") is not None:
+            detection["confidence"] = hint["confidence"]
+    elif isinstance(hint, str) and hint:
+        detection["language"] = hint
     syntax_diagnostics = collect_syntax_diagnostics(
         redacted,
         cwd=os.getcwd(),
