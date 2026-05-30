@@ -1,9 +1,37 @@
 from __future__ import annotations
 
+import time as _time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 import requests
+
+__all__ = [
+    "ProviderPreset",
+    "MODEL_PRESETS",
+    "PROVIDERS",
+    "list_providers",
+    "get_preset",
+    "query_openai_compat",
+    "query_anthropic",
+    "query_google",
+    "query_ollama",
+    "query_lmstudio",
+    "list_models_openai_compat",
+    "list_models_ollama",
+    "list_models_lmstudio",
+    "probe_openai_compat_detail",
+    "probe_openai_compat",
+    "probe_anthropic_detail",
+    "probe_anthropic",
+    "probe_google_detail",
+    "probe_google",
+    "probe_ollama_detail",
+    "probe_ollama",
+    "probe_lmstudio_detail",
+    "probe_lmstudio",
+]
+
 
 @dataclass
 class ProviderPreset:
@@ -92,15 +120,32 @@ PROVIDERS: Dict[str, ProviderPreset] = {
 }
 
 
-def list_providers() -> List[ProviderPreset]:
-    return list(PROVIDERS.values())
+def list_providers(include_deprecated: bool = False) -> List[ProviderPreset]:
+    providers = list(PROVIDERS.values())
+    if not include_deprecated:
+        providers = [p for p in providers if not p.deprecated]
+    return providers
 
 
 def get_preset(provider: str) -> Optional[ProviderPreset]:
     return PROVIDERS.get(provider)
 
 
-def query_openai_compat(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30, max_tokens: int = 8192, reasoning_effort: Optional[str] = None) -> Dict:
+def query_openai_compat(
+    base_url: str,
+    api_key: str,
+    model: str,
+    system: str,
+    user: str,
+    timeout: int = 30,
+    max_tokens: int = 8192,
+    reasoning_effort: Optional[str] = None,
+    provider_type: str = "openai_compat",
+) -> Dict:
+    if not base_url:
+        raise ValueError("base_url is required for OpenAI-compatible provider")
+    if not model:
+        raise ValueError("model is required for OpenAI-compatible provider")
     url = base_url.rstrip("/") + "/chat/completions"
     payload: Dict[str, Any] = {
         "model": model,
@@ -111,19 +156,23 @@ def query_openai_compat(base_url: str, api_key: str, model: str, system: str, us
         "temperature": 0.3,
         "max_tokens": max_tokens,
     }
-    if reasoning_effort:
+    if reasoning_effort and provider_type == "openai":
         payload["reasoning_effort"] = reasoning_effort
-    response = requests.post(
-        url,
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json=payload,
-        timeout=timeout,
-    )
+    headers: Dict[str, str] = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    response = requests.post(url, headers=headers, json=payload, timeout=timeout)
     response.raise_for_status()
     return response.json()
 
 
 def query_anthropic(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30, max_tokens: int = 8192) -> Dict:
+    if not base_url:
+        raise ValueError("base_url is required for Anthropic provider")
+    if not api_key:
+        raise ValueError("api_key is required for Anthropic provider")
+    if not model:
+        raise ValueError("model is required for Anthropic provider")
     url = base_url.rstrip("/") + "/v1/messages"
     response = requests.post(
         url,
@@ -146,6 +195,12 @@ def query_anthropic(base_url: str, api_key: str, model: str, system: str, user: 
 
 
 def query_google(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30, max_tokens: int = 8192) -> Dict:
+    if not base_url:
+        raise ValueError("base_url is required for Google provider")
+    if not api_key:
+        raise ValueError("api_key is required for Google provider")
+    if not model:
+        raise ValueError("model is required for Google provider")
     url = base_url.rstrip("/") + f"/v1beta/models/{model}:generateContent"
     response = requests.post(
         url,
@@ -162,6 +217,10 @@ def query_google(base_url: str, api_key: str, model: str, system: str, user: str
 
 
 def query_ollama(host: str, model: str, system: str, user: str, timeout: int = 60, max_tokens: int = 8192) -> Dict:
+    if not host:
+        raise ValueError("host is required for Ollama provider")
+    if not model:
+        raise ValueError("model is required for Ollama provider")
     url = host.rstrip("/") + "/api/chat"
     response = requests.post(
         url,

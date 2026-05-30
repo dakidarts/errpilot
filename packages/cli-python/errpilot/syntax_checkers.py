@@ -215,16 +215,22 @@ def _parse_ruff_syntax_issues(stdout: str) -> Optional[List[Dict[str, Any]]]:
     for item in parsed:
         if not isinstance(item, dict):
             continue
-        row = int(item.get("location", {}).get("row") or 0)
-        column = int(item.get("location", {}).get("column") or 0)
+        loc = item.get("location")
+        if not isinstance(loc, dict):
+            continue
+        row = int(loc.get("row") or 0)
+        column = int(loc.get("column") or 0)
         if row <= 0 or column <= 0:
             continue
+        end_loc = item.get("end_location")
+        if not isinstance(end_loc, dict):
+            end_loc = {}
         issues.append(
             {
                 "line": row,
                 "column": column,
-                "end_line": int(item.get("end_location", {}).get("row") or 0),
-                "end_column": int(item.get("end_location", {}).get("column") or 0),
+                "end_line": int(end_loc.get("row") or 0),
+                "end_column": int(end_loc.get("column") or 0),
                 "message": str(item.get("message") or "Python syntax error"),
                 "code": str(item.get("code") or ""),
                 "source": "ruff",
@@ -714,14 +720,23 @@ def build_syntax_diagnostics_context(diagnostics: Dict[str, Any], max_issues: in
     return "\n".join(lines)
 
 
-def collect_syntax_diagnostics(error_text: str, cwd: Optional[str] = None, language_hint: str = "") -> Dict[str, Any]:
+__all__ = [
+    "collect_syntax_diagnostics",
+    "build_syntax_checker_status_line",
+    "build_syntax_diagnostics_context",
+    "probe_syntax_checker_commands",
+]
+
+
+def collect_syntax_diagnostics(error_text: str, cwd: Optional[str] = None, language_hint: str = "", language: str = "") -> Dict[str, Any]:
     run_cwd = str(Path(cwd or os.getcwd()).resolve())
-    target = _resolve_syntax_target(str(error_text or ""), run_cwd, language_hint=language_hint)
+    hint = language_hint or language
+    target = _resolve_syntax_target(str(error_text or ""), run_cwd, language_hint=hint)
     if not target.get("file_path"):
         return {
             "handled": False,
             "reason": "no-file",
-            "language": target.get("language") or _map_hint_language(language_hint) or "unknown",
+            "language": target.get("language") or _map_hint_language(hint) or "unknown",
             "file_path": "",
             "issues": [],
             "runs": [],

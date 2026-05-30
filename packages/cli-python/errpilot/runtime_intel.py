@@ -137,7 +137,7 @@ def summarize_runtime_spikes(events: list[dict[str, Any]] | None = None) -> list
     if not windows:
         return []
     avg = sum(int(item.get("count") or 0) for item in windows) / len(windows)
-    return [item for item in windows if int(item.get("count") or 0) >= max(2, int(avg * 1.8 + 0.9999))][:5]
+    return [item for item in windows if int(item.get("count") or 0) >= max(2, math.ceil(avg * 1.8))][:5]
 
 
 def infer_highest_severity(events: list[dict[str, Any]] | None = None) -> str:
@@ -179,8 +179,9 @@ def compute_runtime_intel_snapshot(
     slo_window_hours: int = 24,
     incident: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    all_events = list(events or [])
-    scoped = list(related_events or []) or all_events
+    all_events = list(events) if isinstance(events, list) else []
+    scoped_raw = list(related_events) if isinstance(related_events, list) and related_events else all_events
+    scoped = scoped_raw
     spikes = summarize_runtime_spikes(scoped)
     blast_radius = build_runtime_blast_radius(scoped)
     impact = compute_incident_impact_score(
@@ -196,10 +197,12 @@ def compute_runtime_intel_snapshot(
     )
     incident_row = incident or {}
     effective_query = str(query or incident_row.get("message") or incident_row.get("rootCause") or "").strip()
+    safe_hits = list(hits) if isinstance(hits, list) else []
+    safe_stats = dict(stats) if isinstance(stats, dict) else {}
     recommendations = build_memory_recommendations(
         query=effective_query,
-        hits=list(hits or []),
-        stats=dict(stats or {}),
+        hits=safe_hits,
+        stats=safe_stats,
     )
     now = datetime.now(timezone.utc).isoformat()
     return {
@@ -214,8 +217,8 @@ def compute_runtime_intel_snapshot(
         "slo": slo,
         "recommendations": recommendations,
         "memory": {
-            "stats": dict(stats or {}),
-            "hits": list(hits or [])[:5],
+            "stats": safe_stats,
+            "hits": safe_hits[:5],
         },
     }
 
@@ -227,8 +230,8 @@ def build_memory_recommendations(
     stats: dict[str, Any] | None = None,
 ) -> list[str]:
     out: list[str] = []
-    stats_data = stats or {}
-    hit_list = list(hits or [])
+    stats_data = dict(stats) if isinstance(stats, dict) else {}
+    hit_list = list(hits) if isinstance(hits, list) else []
     total = int(stats_data.get("total") or 0)
     accepted = int(stats_data.get("accepted") or 0)
     rejected = int(stats_data.get("rejected") or 0)
