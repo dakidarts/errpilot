@@ -88,8 +88,14 @@ function normalizeEndpoint(value) {
 
 function normalizeHistoryEvent(event = {}) {
   const status = String(event.status || 'unknown');
+  let ts;
+  try {
+    ts = event.ts ? new Date(event.ts).toISOString() : new Date().toISOString();
+  } catch {
+    ts = new Date().toISOString();
+  }
   return {
-    ts: event.ts ? new Date(event.ts).toISOString() : new Date().toISOString(),
+    ts,
     event: normalizeEventName(event.event),
     status,
     group: statusGroup(status),
@@ -119,12 +125,14 @@ function writeHistory(events = []) {
 
 function recordTelemetryEvent(event = {}) {
   const history = readHistory();
-  history.push(normalizeHistoryEvent(event));
+  const normalized = normalizeHistoryEvent(event);
+  history.push(normalized);
   if (history.length > MAX_HISTORY_ENTRIES) {
     writeHistory(history.slice(history.length - MAX_HISTORY_ENTRIES));
-    return;
+    return normalized;
   }
   writeHistory(history);
+  return normalized;
 }
 
 function resolveEnabled(overrideEnabled) {

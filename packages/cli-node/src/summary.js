@@ -85,12 +85,18 @@ function normalizeSummaryEvent(event = {}) {
 
 function recordSummaryEvent(event = {}) {
   const history = readHistory();
-  history.push(normalizeSummaryEvent(event));
-  if (history.length > MAX_HISTORY_ENTRIES) {
-    writeHistory(history.slice(history.length - MAX_HISTORY_ENTRIES));
-    return;
+  const normalized = normalizeSummaryEvent(event);
+  history.push(normalized);
+  try {
+    if (history.length > MAX_HISTORY_ENTRIES) {
+      writeHistory(history.slice(history.length - MAX_HISTORY_ENTRIES));
+    } else {
+      writeHistory(history);
+    }
+  } catch {
+    // Best effort only.
   }
-  writeHistory(history);
+  return normalized;
 }
 
 function matchEvent(event = {}, filters = {}) {
@@ -223,21 +229,30 @@ export function summarizeAnalyses(items = [], options = {}) {
   let confidenceScoreSum = 0;
 
   for (const item of items) {
-    if (item.meta?.language) bump(byLanguage, item.meta.language);
-    if (item.meta?.provider) bump(byProvider, item.meta.provider);
-    if (item.meta?.model) bump(byModel, item.meta.model);
+    const meta = item.meta && typeof item.meta === 'object' ? item.meta : {};
+    const sections = item.sections && typeof item.sections === 'object' ? item.sections : {};
+    const location = item.location && typeof item.location === 'object' ? item.location : {};
 
-    const score = toFiniteNumber(item.meta?.analysisConfidence?.score, NaN);
+    const lang = String(meta.language || '').trim();
+    if (lang) bump(byLanguage, lang);
+
+    const prov = String(meta.provider || '').trim();
+    if (prov) bump(byProvider, prov);
+
+    const mod = String(meta.model || '').trim();
+    if (mod) bump(byModel, mod);
+
+    const confidenceObj = meta.analysisConfidence && typeof meta.analysisConfidence === 'object' ? meta.analysisConfidence : null;
+    const score = toFiniteNumber(confidenceObj?.score, NaN);
     if (Number.isFinite(score)) {
       confidenceSamples += 1;
       confidenceScoreSum += score;
     }
 
-    const errorDetected = item.sections?.error_detected || '';
-    const errorType = String(errorDetected).split('\n')[0].trim();
-    if (errorType) bump(byErrorType, errorType);
+    const errorDetected = String(sections.error_detected || '').split('\n')[0].trim();
+    if (errorDetected) bump(byErrorType, errorDetected);
 
-    const file = item.location?.file;
+    const file = String(location.file || '').trim();
     if (file) bump(byFile, file);
   }
 

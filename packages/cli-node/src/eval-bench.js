@@ -200,8 +200,9 @@ export function parseVariantSpec(value = '') {
   const raw = String(value || '').trim();
   if (!raw) return { name: 'default', options: {} };
 
-  const [namePart, specPart] = raw.includes('=') ? raw.split('=') : ['', raw];
-  const spec = String(specPart || '').trim();
+  const eqIdx = raw.indexOf('=');
+  const namePart = eqIdx >= 0 ? raw.slice(0, eqIdx) : '';
+  const spec = String(eqIdx >= 0 ? raw.slice(eqIdx + 1) : raw).trim();
   const sep = spec.indexOf(':');
   const provider = sep >= 0 ? spec.slice(0, sep).trim() : spec;
   const model = sep >= 0 ? spec.slice(sep + 1).trim() : '';
@@ -248,10 +249,16 @@ export async function runEvalBench({
         ...baseOptions,
         ...(variant.options || {}),
       };
-      const result = normalizedMode === 'fix'
-        ? await fixFn(item.input, mergedOptions)
-        : await analyzeFn(item.input, mergedOptions);
-      const scoring = scoreCase(result.raw, item);
+      let result;
+      try {
+        result = normalizedMode === 'fix'
+          ? await fixFn(item.input, mergedOptions)
+          : await analyzeFn(item.input, mergedOptions);
+      } catch (err) {
+        result = { raw: '', error: String(err?.message || err) };
+      }
+      const output = result && typeof result === 'object' ? String(result.raw || '') : '';
+      const scoring = scoreCase(output, item);
       const pass = scoring.score >= item.minScore;
       runs.push({
         id: item.id,
