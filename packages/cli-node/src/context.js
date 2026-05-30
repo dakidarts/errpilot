@@ -34,6 +34,27 @@ const CODE_EXTENSIONS = new Set([
   '.json', '.yml', '.yaml',
 ]);
 
+const KEY_FILES = new Set([
+  'package.json',
+  'tsconfig.json',
+  'Cargo.toml',
+  'go.mod',
+  'go.sum',
+  'pyproject.toml',
+  'requirements.txt',
+  'Pipfile',
+  'Gemfile',
+  'composer.json',
+  'Makefile',
+  'CMakeLists.txt',
+  'build.gradle',
+  'settings.gradle',
+  'gradle.properties',
+  'pom.xml',
+  'Podfile',
+  'pubspec.yaml',
+]);
+
 function resolveHistoryFile() {
   const override = String(process.env.ERRPILOT_CONTEXT_HISTORY_FILE || '').trim();
   return override ? path.resolve(override) : DEFAULT_HISTORY_FILE;
@@ -86,6 +107,12 @@ function normalizeMode(value) {
 
 function normalizeSuccess(value) {
   if (value === true || value === false) return value;
+  if (typeof value === 'number') return Boolean(value);
+  if (typeof value === 'string') {
+    const lowered = value.trim().toLowerCase();
+    if (['1', 'true', 'yes', 'on'].includes(lowered)) return true;
+    if (['0', 'false', 'no', 'off'].includes(lowered)) return false;
+  }
   return true;
 }
 
@@ -297,7 +324,8 @@ async function readFileContext(resolvedPath, options = {}) {
   const includeFull = forceFull || (!forceSnippet && stats.size <= maxBytes);
 
   if (includeFull) {
-    const content = await readFile(resolvedPath, 'utf8');
+    const buffer = await readFile(resolvedPath);
+    const content = buffer.toString('utf8');
     const lines = content.split('\n');
     return {
       mode: 'full',
@@ -327,7 +355,7 @@ async function readFileContext(resolvedPath, options = {}) {
 
 async function readSnippetFromStream(resolvedPath, maxLines, maxBytes) {
   return new Promise((resolve, reject) => {
-    const stream = createReadStream(resolvedPath, { encoding: 'utf8' });
+    const stream = createReadStream(resolvedPath);
     let buffer = '';
     let lines = [];
     let bytes = 0;
@@ -335,8 +363,8 @@ async function readSnippetFromStream(resolvedPath, maxLines, maxBytes) {
     let totalLines = 0;
 
     stream.on('data', (chunk) => {
-      bytes += Buffer.byteLength(chunk, 'utf8');
-      buffer += chunk;
+      bytes += chunk.length;
+      buffer += chunk.toString('utf8');
       const parts = buffer.split('\n');
       buffer = parts.pop() || '';
       for (const line of parts) {
@@ -407,7 +435,11 @@ async function collectFilesFromDir(root, maxFiles) {
 
 function normalizePath(input) {
   if (!input) return '';
-  return input.replace(/\\/g, '/').trim();
+  const cleaned = input.replace(/\\/g, '/').trim();
+  if (cleaned.startsWith('~/') || cleaned === '~') {
+    return path.join(os.homedir(), cleaned.slice(2));
+  }
+  return cleaned;
 }
 
 function inferStrategy(uniquePaths = [], roots = []) {

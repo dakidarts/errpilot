@@ -638,6 +638,16 @@ export function deleteConfig(key) {
 }
 
 /**
+ * Reset all config values to defaults.
+ */
+export function resetConfig() {
+  const store = getConfigStore();
+  for (const [key, schema] of Object.entries(CONFIG_SCHEMA)) {
+    store.set(key, schema.default);
+  }
+}
+
+/**
  * Get the effective model name for a provider.
  * @param {string} [provider] - The provider to get the model for (defaults to active provider)
  * @returns {string}
@@ -651,9 +661,6 @@ export function getEffectiveModel(provider) {
   if (activeProvider === 'ollama') return getConfig('ollamaModel');
   if (activeProvider === 'lmstudio') return getConfig('lmstudioModel');
   if (activeProvider === 'openai') return getConfig('openaiModel');
-  if (activeProvider === 'openai-compatible') {
-    return getConfig('openaiCompatibleModel') || getConfig('compatModel');
-  }
 
   const preset = getProviderPreset(activeProvider);
   if (preset?.modelConfig) {
@@ -664,6 +671,7 @@ export function getEffectiveModel(provider) {
 }
 
 function parseBooleanLike(value, fallback = false) {
+  if (value == null) return fallback;
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return value !== 0;
   if (typeof value === 'string') {
@@ -710,6 +718,7 @@ const AUTO_FALLBACK_ORDER = [
   'meta',
   'nemotron',
   'openai-compatible',
+  'compat',
 ];
 
 function buildAutoFallbackProviders(primaryProvider) {

@@ -66,6 +66,12 @@ function parseTs(value) {
   return Number.isFinite(ts) ? ts : 0;
 }
 
+function safeToISOString(value) {
+  if (!value) return new Date().toISOString();
+  const d = new Date(value);
+  return Number.isFinite(d.getTime()) ? d.toISOString() : new Date().toISOString();
+}
+
 function normalizeBool(value, fallback = false) {
   if (value === true || value === false) return value;
   if (typeof value === 'number') return value !== 0;
@@ -89,7 +95,7 @@ function normalizeRuleHits(value = {}) {
 function normalizeEvent(event = {}) {
   const ruleHits = normalizeRuleHits(event.ruleHits);
   return {
-    ts: event.ts ? new Date(event.ts).toISOString() : new Date().toISOString(),
+    ts: safeToISOString(event.ts),
     command: String(event.command || 'analyze'),
     mode: String(event.mode || 'analyze'),
     source: String(event.source || 'cli-node'),
@@ -257,13 +263,20 @@ function topFromBreakdown(data = {}, top = 5, field = 'total') {
     .slice(0, Math.max(1, Number(top) || 5));
 }
 
+/**
+ * Record a redaction event to observability history.
+ * @param {object} event
+ * @returns {object} The normalized event that was recorded.
+ */
 export function recordRedactEvent(event = {}) {
   const history = readHistory();
-  history.events.push(normalizeEvent(event));
+  const normalized = normalizeEvent(event);
+  history.events.push(normalized);
   if (history.events.length > MAX_HISTORY_ENTRIES) {
     history.events = history.events.slice(history.events.length - MAX_HISTORY_ENTRIES);
   }
   writeHistory(history);
+  return normalized;
 }
 
 export function listRedactEvents({

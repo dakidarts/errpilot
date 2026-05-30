@@ -106,7 +106,7 @@ function parseTs(value) {
 
 function readHistory() {
   const data = getCacheObservabilityStore().get(HISTORY_KEY);
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? [...data] : [];
 }
 
 function writeHistory(events = []) {
@@ -115,7 +115,7 @@ function writeHistory(events = []) {
 
 function readIndex() {
   const data = getCacheObservabilityStore().get(INDEX_KEY);
-  return data && typeof data === 'object' ? data : {};
+  return data && typeof data === 'object' ? { ...data } : {};
 }
 
 function writeIndex(index = {}) {
@@ -140,6 +140,12 @@ function estimatePayloadBytes(value) {
   }
 }
 
+function toIsoDate(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  return Number.isFinite(d.getTime()) ? d.toISOString() : '';
+}
+
 function normalizeEvent(event = {}) {
   const context = normalizeContext(event);
   const allowedOps = new Set(['get', 'set', 'clear']);
@@ -147,7 +153,7 @@ function normalizeEvent(event = {}) {
   const op = allowedOps.has(String(event.op)) ? String(event.op) : 'get';
   const result = allowedResults.has(String(event.result)) ? String(event.result) : '';
   return {
-    ts: event.ts ? new Date(event.ts).toISOString() : new Date().toISOString(),
+    ts: toIsoDate(event.ts) || new Date().toISOString(),
     op,
     result,
     key: String(event.key || ''),
@@ -157,7 +163,7 @@ function normalizeEvent(event = {}) {
     mode: context.mode,
     source: context.source,
     ttlMs: Math.max(0, Math.floor(toFiniteNumber(event.ttlMs, 0))),
-    expiresAt: event.expiresAt ? new Date(event.expiresAt).toISOString() : '',
+    expiresAt: toIsoDate(event.expiresAt),
     payloadBytes: Math.max(0, Math.floor(toFiniteNumber(event.payloadBytes, 0))),
     removedEntries: Math.max(0, Math.floor(toFiniteNumber(event.removedEntries, 0))),
     reason: String(event.reason || ''),
@@ -367,7 +373,7 @@ export function getCachedResponse(key, context = {}) {
     key,
     ...meta,
   });
-  return entry.value || null;
+  return entry.value ?? null;
 }
 
 /**
