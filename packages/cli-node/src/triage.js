@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { validateAndNormalizeProviderResponse } from './provider-contract.js';
@@ -44,6 +44,7 @@ function emptyHistory() {
 
 function readHistory() {
   const file = resolveHistoryFile();
+  if (!existsSync(file)) return emptyHistory();
   try {
     const raw = readFileSync(file, 'utf8');
     const parsed = JSON.parse(raw);
@@ -411,7 +412,7 @@ export async function runMultiAgentTriage({
       mode,
       environment: env.resolved,
       profile: profileMeta.resolved,
-    }));
+    }), queryKwargs);
     const normalized = validateAndNormalizeProviderResponse(consensusResponse);
     consensus = normalized.text || '';
   } catch (error) {

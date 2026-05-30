@@ -9,14 +9,14 @@ function parseHunkStartLine(header = '') {
 }
 
 function parseHunks(diffBody = '') {
-  const lines = String(diffBody || '').split('\n');
+  const lines = String(diffBody || '').split(/\r?\n|\r|\n/);
   const hunks = [];
-  let currentFile = '';
+  let currentFile = 'unknown';
   let current = null;
 
   for (const line of lines) {
     if (line.startsWith('+++ b/')) {
-      currentFile = line.slice(6).trim();
+      currentFile = line.slice(6).trim() || currentFile;
       continue;
     }
     if (line.startsWith('@@')) {
@@ -41,7 +41,7 @@ function parseHunks(diffBody = '') {
 }
 
 function collectSignals(hunk) {
-  const body = hunk.lines.join('\n').toLowerCase();
+  const body = (hunk.lines || []).join('\n').toLowerCase();
   const signals = [];
   const totalChanges = (hunk.added || 0) + (hunk.removed || 0);
   if (totalChanges > 80) signals.push('very-large-change');
@@ -147,9 +147,6 @@ export function buildDiffIntelligence(diffBody = '') {
 
   return {
     generatedAt: new Date().toISOString(),
-    hunks,
-    hotspots,
-    byFile,
     summary: {
       totalHunks: hunks.length,
       highRisk: hunks.filter((h) => h.risk === 'high').length,
@@ -161,6 +158,9 @@ export function buildDiffIntelligence(diffBody = '') {
       totalRemoved,
       totalRiskScore,
     },
+    hunks,
+    hotspots,
+    byFile,
   };
 }
 
@@ -196,11 +196,41 @@ export function formatDiffIntelligenceReport(intel, options = {}) {
 }
 
 export async function streamDiffCommentary(diffBody, { onChunk, delayMs = 35 } = {}) {
-  const intel = buildDiffIntelligence(diffBody);
-  for (const hunk of intel.hunks) {
-    const chunk = `[diff-intel] ${hunk.commentary}`;
-    if (typeof onChunk === 'function') onChunk(chunk, hunk);
+  const parsed = parseHunks(diffBody);
+  const results = [];
+
+  for (const hunk of parsed) {
+    const signals = collectSignals(hunk);
+    const score = scoreRiskFromSignals(hunk, signals);
+    const risk = riskFromScore(score);
+
+    const commentaryParts = [];
+    if (signals.includes('security-surface')) commentaryParts.push('Security-sensitive changes detected');
+    if (signals.includes('destructive-data-op')) commentaryParts.push('Destructive data operation');
+    if (signals.includes('large-change') || signals.includes('very-large-change')) commentaryParts.push('Large change volume');
+    if (signals.includes('error-path-change')) commentaryParts.push('Error handling modified');
+    if (signals.includes('runtime-behavior-change')) commentaryParts.push('Runtime behavior changed');
+    if (signals.includes('test-coverage-change')) commentaryParts.push('Test coverage affected');
+    const commentary = commentaryParts.length ? commentaryParts.join('; ') : 'Standard changes';
+
+    const result = {
+      filePath: hunk.filePath || 'unknown',
+      header: hunk.header || '',
+      startLine: hunk.startLine || 1,
+      added: hunk.added || 0,
+      removed: hunk.removed || 0,
+      risk,
+      score,
+      signals,
+      commentary,
+    };
+    results.push(result);
+
+    if (typeof onChunk === 'function') {
+      onChunk(`[${risk.toUpperCase()}] ${hunk.filePath || 'unknown'}:${hunk.startLine || 1} +${hunk.added || 0}/-${hunk.removed || 0} — ${commentary}`);
+    }
     await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
-  return intel;
+
+  return results;
 }
