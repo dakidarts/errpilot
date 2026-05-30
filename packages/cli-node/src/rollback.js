@@ -255,6 +255,7 @@ export function getRollbackObservability({
     bySource,
     topOperations: topFromBreakdown(byOp, top, 'total'),
     topCommands: topFromBreakdown(byCommand, top, 'total'),
+    topModes: topFromBreakdown(byMode, top, 'total'),
     topSources: topFromBreakdown(bySource, top, 'total'),
     recent: listRollbackEvents({
       limit: recent,
