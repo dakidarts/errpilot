@@ -21,6 +21,7 @@ errpilot/memory.py
 errpilot/metrics.py
 errpilot/pilot.py
 errpilot/plugins.py
+errpilot/policy.py
 errpilot/prompt.py
 errpilot/provider_contract.py
 errpilot/providers.py
@@ -43,6 +44,7 @@ tests/test_batch.py
 tests/test_cache.py
 tests/test_ci_annotation.py
 tests/test_confidence_calibration.py
+tests/test_config.py
 tests/test_context.py
 tests/test_detector.py
 tests/test_diff_intel.py
