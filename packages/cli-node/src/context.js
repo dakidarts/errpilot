@@ -551,6 +551,9 @@ export async function buildContextFromPaths({ paths = [], baseDir, options = {} 
       contextText: contextRows.join('\n'),
       detectionText,
       files: fileContexts.map((item) => item.file),
+      totalBytes: fileContexts
+        .filter((item) => !item.missing)
+        .reduce((acc, item) => acc + (Number(item.sizeBytes) || 0), 0),
     };
 
     if (options.record !== false) {

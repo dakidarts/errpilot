@@ -296,7 +296,18 @@ export async function buildFixContext({
     }
 
     const ref = refs.find(r => r.file === file) || {};
-    const context = await readFileContext(resolved, ref.line, options);
+    let context;
+    try {
+      context = await readFileContext(resolved, ref.line, options);
+    } catch (err) {
+      fileContexts.push({
+        file,
+        resolved,
+        missing: true,
+        error: err.message,
+      });
+      continue;
+    }
     fileContexts.push({
       file,
       resolved,
