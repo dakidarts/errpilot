@@ -4492,6 +4492,39 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
         const res = await fetch(`${cfg.host}/api/tags`);
         const data = await res.json();
         models = Array.isArray(data.models) ? data.models.map((m: any) => m.name).filter(Boolean) : [];
+      } else if (cfg.provider === 'anthropic') {
+        // Anthropic doesn't have a public /models endpoint, use curated list
+        models = [
+          'claude-opus-4-20250514',
+          'claude-sonnet-4-20250514',
+          'claude-3-5-sonnet-20241022',
+          'claude-3-5-haiku-20241022',
+          'claude-3-opus-20240229',
+          'claude-3-sonnet-20240229',
+          'claude-3-haiku-20240307',
+        ];
+      } else if (cfg.provider === 'google') {
+        // Google Gemini uses /v1beta/models endpoint
+        const url = `${(cfg.baseUrl || 'https://generativelanguage.googleapis.com')}/v1beta/models`;
+        const res = await fetch(url, { headers: { 'x-goog-api-key': cfg.apiKey || '' } });
+        if (!res.ok) throw new Error(`Model list failed (${res.status})`);
+        const data = await res.json();
+        const apiModels = data.models || [];
+        models = apiModels
+          .filter((m: any) => m.supportedGenerationMethods?.includes('generateContent'))
+          .map((m: any) => m.name?.replace('models/', '') || m.displayName)
+          .filter(Boolean);
+        if (models.length === 0) {
+          // Fallback to curated list
+          models = [
+            'gemini-2.5-pro',
+            'gemini-2.5-flash',
+            'gemini-2.0-flash',
+            'gemini-2.0-flash-lite',
+            'gemini-1.5-pro',
+            'gemini-1.5-flash',
+          ];
+        }
       } else {
         const url = `${(cfg.baseUrl || '').replace(/\\/+$/g, '')}/models`;
         const res = await fetch(url, { headers: { Authorization: `Bearer ${cfg.apiKey}` } });
@@ -4512,6 +4545,49 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     if (!this.view) return;
     void this.view.webview.postMessage(payload);
   }
+}
+
+/**
+ * Get provider capability flags for a given provider.
+ */
+function getProviderCapabilities(providerId: string): {
+  streaming: boolean;
+  toolUse: boolean;
+  vision: boolean;
+  reasoning: boolean;
+  embeddings: boolean;
+  modelDiscovery: boolean;
+} {
+  const capabilities: Record<string, { streaming: boolean; toolUse: boolean; vision: boolean; reasoning: boolean; embeddings: boolean; modelDiscovery: boolean }> = {
+    ollama: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: true, modelDiscovery: true },
+    lmstudio: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: true, modelDiscovery: true },
+    openai: { streaming: true, toolUse: true, vision: true, reasoning: true, embeddings: true, modelDiscovery: true },
+    anthropic: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: false, modelDiscovery: false },
+    google: { streaming: true, toolUse: true, vision: true, reasoning: true, embeddings: true, modelDiscovery: true },
+    mistral: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: true, modelDiscovery: true },
+    deepseek: { streaming: true, toolUse: true, vision: false, reasoning: true, embeddings: false, modelDiscovery: true },
+    xai: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: false, modelDiscovery: true },
+    groq: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: true, modelDiscovery: true },
+    together: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: true, modelDiscovery: true },
+    fireworks: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: true, modelDiscovery: true },
+    deepinfra: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: true, modelDiscovery: true },
+    openrouter: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: false, modelDiscovery: true },
+    cerebras: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
+    sambanova: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
+    azure: { streaming: true, toolUse: true, vision: true, reasoning: true, embeddings: true, modelDiscovery: true },
+    vertex: { streaming: true, toolUse: true, vision: true, reasoning: true, embeddings: true, modelDiscovery: true },
+    perplexity: { streaming: true, toolUse: false, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
+    ai21: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: true, modelDiscovery: true },
+    alibaba: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: true, modelDiscovery: true },
+    kimi: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: false, modelDiscovery: true },
+    minimax: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
+    zai: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
+    nvidia: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: true, modelDiscovery: true },
+    'meta-llama': { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: false, modelDiscovery: true },
+    meta: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: true, modelDiscovery: true },
+    nemotron: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: true, modelDiscovery: true },
+  };
+  return capabilities[providerId] || { streaming: true, toolUse: false, vision: false, reasoning: false, embeddings: false, modelDiscovery: true };
 }
 
 class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
