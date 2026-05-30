@@ -55,39 +55,47 @@ const RUBY_ERRORS = {
  * @returns {string|null} Enhanced context or null
  */
 export function analyzeRuby(errorText) {
-  const context = [];
-
-  const errorTypeMatch = errorText.match(/\b([A-Za-z]+Error)\b/);
-  if (errorTypeMatch) {
-    const errorType = errorTypeMatch[1];
-    const info = RUBY_ERRORS[errorType];
-    if (info) {
-      context.push(`Error Type: ${errorType}`);
-      context.push(`Description: ${info.description}`);
-      context.push('Common causes:');
-      info.commonCauses.forEach(c => context.push(`  - ${c}`));
-    }
+  if (typeof errorText !== 'string' || !errorText.trim()) {
+    return null;
   }
 
-  const stackLines = errorText.match(/from (.+\.rb):(\d+):in `(.+?)'/g);
-  if (stackLines) {
-    context.push('\nStack trace locations:');
-    stackLines.slice(0, 5).forEach(line => {
-      const match = line.match(/from (.+\.rb):(\d+):in `(.+?)'/);
-      if (match) {
-        context.push(`  - ${match[1]}:${match[2]} in ${match[3]}`);
+  try {
+    const context = [];
+
+    const errorTypeMatch = errorText.match(/\b([A-Za-z]+Error)\b/);
+    if (errorTypeMatch) {
+      const errorType = errorTypeMatch[1];
+      const info = RUBY_ERRORS[errorType];
+      if (info) {
+        context.push(`Error Type: ${errorType}`);
+        context.push(`Description: ${info.description}`);
+        context.push('Common causes:');
+        info.commonCauses.forEach(c => context.push(`  - ${c}`));
       }
-    });
-  }
+    }
 
-  if (/rails/i.test(errorText) || /activerecord/i.test(errorText)) {
-    context.push('\nFramework: Rails');
-    context.push('Tips:');
-    context.push('  - Check migrations and schema versions');
-    context.push('  - Verify model validations and associations');
-  }
+    const stackLines = errorText.match(/from (.+\.rb):(\d+):in [`'](.+?)[']/g);
+    if (stackLines) {
+      context.push('\nStack trace locations:');
+      stackLines.slice(0, 5).forEach(line => {
+        const match = line.match(/from (.+\.rb):(\d+):in [`'](.+?)[']/);
+        if (match) {
+          context.push(`  - ${match[1]}:${match[2]} in ${match[3]}`);
+        }
+      });
+    }
 
-  return context.length > 0 ? context.join('\n') : null;
+    if (/rails/i.test(errorText) || /activerecord/i.test(errorText)) {
+      context.push('\nFramework: Rails');
+      context.push('Tips:');
+      context.push('  - Check migrations and schema versions');
+      context.push('  - Verify model validations and associations');
+    }
+
+    return context.length > 0 ? context.join('\n') : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 export const meta = {
