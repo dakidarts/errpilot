@@ -36,9 +36,11 @@ export async function queryGoogle({ baseUrl, apiKey, model, system, user, timeou
         'x-goog-api-key': apiKey,
       },
       body: JSON.stringify({
-        system_instruction: {
-          parts: [{ text: system }],
-        },
+        ...(system ? {
+          system_instruction: {
+            parts: [{ text: system }],
+          }
+        } : {}),
         contents: [
           {
             role: 'user',

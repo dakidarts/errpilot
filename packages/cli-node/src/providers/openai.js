@@ -32,7 +32,7 @@ export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000
   const payload = {
     model,
     messages: [
-      { role: 'system', content: system },
+      ...(system ? [{ role: 'system', content: system }] : []),
       { role: 'user', content: user },
     ],
     temperature: 0.3,

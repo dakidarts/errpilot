@@ -55,16 +55,20 @@ export function analyzePhp(errorText) {
   const errorTypeMatch = errorText.match(/PHP (Fatal error|Parse error|Warning|Notice|Deprecated):/i);
   if (errorTypeMatch) {
     const errorType = errorTypeMatch[1];
-    const info = PHP_ERRORS[errorType];
+    const infoKey = Object.keys(PHP_ERRORS).find(k => k.toLowerCase() === errorType.toLowerCase());
+    const info = infoKey ? PHP_ERRORS[infoKey] : null;
     if (info) {
-      context.push(`Error Type: ${errorType}`);
+      context.push(`Error Type: ${infoKey}`);
       context.push(`Description: ${info.description}`);
       context.push('Common causes:');
       info.commonCauses.forEach(c => context.push(`  - ${c}`));
+    } else {
+      context.push(`Error Type: ${errorType}`);
+      context.push(`Description: An unexpected PHP error occurred.`);
     }
   }
 
-  const locationMatch = errorText.match(/\s(in|on line)\s+(.+?\.php)(?:\s+on\s+line\s+(\d+))?/i);
+  const locationMatch = errorText.match(/\s(in|on line)\s+(.+?\.php)(?:(?:\s+on\s+line\s+|:)(\d+))?/i);
   if (locationMatch) {
     const file = locationMatch[2];
     const line = locationMatch[3];

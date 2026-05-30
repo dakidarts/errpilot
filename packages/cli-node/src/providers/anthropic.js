@@ -34,7 +34,7 @@ export async function queryAnthropic({ baseUrl, apiKey, model, system, user, tim
         model,
         max_tokens: maxTokens,
         temperature: 0.3,
-        system,
+        ...(system ? { system } : {}),
         messages: [
           { role: 'user', content: user },
         ],

@@ -34,7 +34,7 @@ function classifyFallbackEligibility(error) {
   const fallbackPatterns = [
     ['missing-api-key', /api key is required|missing api key|no api key/],
     ['missing-model', /model is required|model .*not found|unknown model/],
-    ['connectivity', /cannot connect|not reachable|connection refused|econnrefused|enotfound|network|fetch failed|socket hang up|timed out|timeout/],
+    ['connectivity', /cannot connect|not reachable|connection refused|econnrefused|enotfound|network|fetch failed|socket hang up|timed out|timeout|aborted/],
     ['rate-limit', /rate limit|too many requests/],
     ['provider-unavailable', /service unavailable|temporarily unavailable|gateway timeout/],
   ];

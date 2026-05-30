@@ -8,7 +8,7 @@ function joinUrl(base, path) {
   return `${baseTrim}/${pathTrim}`;
 }
 
-export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, user, headers = {}, timeout = 30000, maxTokens = 8192 }) {
+export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, user, headers = {}, timeout = 30000, maxTokens = 8192, reasoningEffort }) {
   if (!baseUrl) {
     throw new Error('Base URL is required for this provider.');
   }
@@ -24,6 +24,20 @@ export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, us
   const timeoutId = setTimeout(() => controller.abort(), timeout);
 
   try {
+    const payload = {
+      model,
+      messages: [
+        ...(system ? [{ role: 'system', content: system }] : []),
+        { role: 'user', content: user },
+      ],
+      temperature: 0.3,
+      max_tokens: maxTokens,
+    };
+
+    if (reasoningEffort) {
+      payload.reasoning_effort = reasoningEffort;
+    }
+
     const response = await fetch(url, {
       method: 'POST',
       signal: controller.signal,
@@ -32,15 +46,7 @@ export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, us
         'Content-Type': 'application/json',
         ...headers,
       },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-        temperature: 0.3,
-        max_tokens: maxTokens,
-      }),
+      body: JSON.stringify(payload),
     });
 
     if (!response.ok) {
@@ -84,4 +90,29 @@ export async function probeOpenAICompatibleDetail(baseUrl, apiKey, model, timeou
 export async function probeOpenAICompatible(baseUrl, apiKey, model, timeout = 10000) {
   const result = await probeOpenAICompatibleDetail(baseUrl, apiKey, model, timeout);
   return result.ok;
+}
+
+export async function listModelsOpenAICompatible(baseUrl, apiKey, timeout = 10000) {
+  const url = joinUrl(baseUrl, '/models');
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`API error (${response.status}): ${errorBody}`);
+    }
+
+    const data = await response.json();
+    return (data.data || []).map((m) => m.id).filter(Boolean);
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }

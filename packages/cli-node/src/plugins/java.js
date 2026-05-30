@@ -42,7 +42,7 @@ const JAVA_ERRORS = {
 export function analyzeJava(errorText) {
   const context = [];
 
-  const errorTypeMatch = errorText.match(/\b([A-Za-z]+Exception|Error)\b/);
+  const errorTypeMatch = errorText.match(/\b([A-Za-z]*(?:Exception|Error))\b/);
   if (errorTypeMatch) {
     const errorType = errorTypeMatch[1];
     const info = JAVA_ERRORS[errorType];
@@ -51,6 +51,9 @@ export function analyzeJava(errorText) {
       context.push(`Description: ${info.description}`);
       context.push('Common causes:');
       info.commonCauses.forEach(c => context.push(`  - ${c}`));
+    } else {
+      context.push(`Exception: ${errorType}`);
+      context.push(`Description: An unexpected Java error occurred.`);
     }
   }
 

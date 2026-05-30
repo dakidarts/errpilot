@@ -10,7 +10,8 @@
  */
 export async function isOllamaAvailable(host) {
   try {
-    const response = await fetch(`${host}/api/tags`, {
+    const cleanHost = host.replace(/\/+$/, '');
+    const response = await fetch(`${cleanHost}/api/tags`, {
       method: 'GET',
       signal: AbortSignal.timeout(3000),
     });
@@ -36,7 +37,8 @@ export async function queryOllama({ host, model, system, user, timeout = 60000, 
   const timeoutId = setTimeout(() => controller.abort(), timeout);
 
   try {
-    const response = await fetch(`${host}/api/chat`, {
+    const cleanHost = host.replace(/\/+$/, '');
+    const response = await fetch(`${cleanHost}/api/chat`, {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
@@ -109,3 +111,24 @@ export async function probeOllama(host, model, timeout = 10000) {
   const result = await probeOllamaDetail(host, model, timeout);
   return result.ok;
 }
+
+/**
+ * List available models from Ollama.
+ * @param {string} host
+ * @returns {Promise<string[]>}
+ */
+export async function listOllamaModels(host) {
+  const cleanHost = host.replace(/\/+$/, '');
+  const response = await fetch(`${cleanHost}/api/tags`, {
+    method: 'GET',
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Ollama API error (${response.status}): ${errorBody}`);
+  }
+  const data = await response.json();
+  const list = Array.isArray(data.models) ? data.models.map(m => m.name).filter(Boolean) : [];
+  return list;
+}
+

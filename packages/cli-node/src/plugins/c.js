@@ -6,8 +6,8 @@
 const C_ERROR_CATEGORIES = {
   compile: {
     patterns: [
-      /error:.*\.c:\d+/,
-      /warning:.*\.c:\d+/,
+      /error:.*\.(?:c|h):\d+/,
+      /warning:.*\.(?:c|h):\d+/,
       /implicit declaration of function/,
       /conflicting types for/,
       /expected .* before/,
@@ -69,7 +69,7 @@ export function analyzeC(errorText) {
     }
   }
 
-  const fileMatches = errorText.match(/(\S+\.c):(\d+)(?::(\d+))?/g);
+  const fileMatches = errorText.match(/(\S+\.(?:c|h)):(\d+)(?::(\d+))?/g);
   if (fileMatches) {
     const uniqueFiles = [...new Set(fileMatches)];
     context.push('\nLocations:');

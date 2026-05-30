@@ -6,8 +6,8 @@
 const CPP_ERROR_CATEGORIES = {
   compile: {
     patterns: [
-      /error:.*\.(?:cpp|cc|cxx):\d+/,
-      /warning:.*\.(?:cpp|cc|cxx):\d+/,
+      /error:.*\.(?:cpp|cc|cxx|h|hpp):\d+/,
+      /warning:.*\.(?:cpp|cc|cxx|h|hpp):\d+/,
       /no matching function for call to/,
       /template argument .* is invalid/,
       /expected .* before/,
@@ -69,7 +69,7 @@ export function analyzeCpp(errorText) {
     }
   }
 
-  const fileMatches = errorText.match(/(\S+\.(?:cpp|cc|cxx)):(\d+)(?::(\d+))?/g);
+  const fileMatches = errorText.match(/(\S+\.(?:cpp|cc|cxx|h|hpp)):(\d+)(?::(\d+))?/g);
   if (fileMatches) {
     const uniqueFiles = [...new Set(fileMatches)];
     context.push('\nLocations:');

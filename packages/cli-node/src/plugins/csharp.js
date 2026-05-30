@@ -58,6 +58,9 @@ export function analyzeCSharp(errorText) {
       context.push(`Description: ${info.description}`);
       context.push('Common causes:');
       info.commonCauses.forEach(c => context.push(`  - ${c}`));
+    } else {
+      context.push(`Exception: ${errorType}`);
+      context.push(`Description: An unexpected .NET exception occurred.`);
     }
   }
 

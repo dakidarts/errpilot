@@ -9,8 +9,9 @@
  * @returns {Promise<boolean>}
  */
 export async function isLmStudioAvailable(host) {
+  const cleanHost = host.replace(/\/+$/, '');
   try {
-    const response = await fetch(`${host}/api/v1/models`, {
+    const response = await fetch(`${cleanHost}/api/v1/models`, {
       method: 'GET',
       signal: AbortSignal.timeout(3000),
     });
@@ -26,7 +27,8 @@ export async function isLmStudioAvailable(host) {
  * @returns {Promise<string[]>}
  */
 export async function listLmStudioModels(host) {
-  const response = await fetch(`${host}/api/v1/models`, {
+  const cleanHost = host.replace(/\/+$/, '');
+  const response = await fetch(`${cleanHost}/api/v1/models`, {
     method: 'GET',
     signal: AbortSignal.timeout(5000),
   });
@@ -55,7 +57,8 @@ export async function queryLmStudio({ host, model, system, user, timeout = 60000
   const timeoutId = setTimeout(() => controller.abort(), timeout);
 
   try {
-    const response = await fetch(`${host}/api/v1/chat`, {
+    const cleanHost = host.replace(/\/+$/, '');
+    const response = await fetch(`${cleanHost}/api/v1/chat`, {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
