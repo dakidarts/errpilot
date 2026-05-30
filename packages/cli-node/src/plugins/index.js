@@ -330,7 +330,7 @@ export function getPluginObservability({
  */
 export function getPlugin(language) {
   const resolved = resolveLanguage(language);
-  return plugins.find((p) => p.meta.language === resolved) || null;
+  return plugins.find((p) => String(p.meta.language || '').toLowerCase() === resolved) || null;
 }
 
 /**
