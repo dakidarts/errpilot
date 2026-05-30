@@ -128,7 +128,7 @@ function normalizeLine(line) {
 }
 
 function stripFrontmatter(markdown) {
-  const text = String(markdown || '');
+  const text = String(markdown || '').replace(/\r\n/g, '\n');
   if (!text.startsWith('---\n')) return text;
   const closing = text.indexOf('\n---\n', 4);
   if (closing === -1) return text;
@@ -329,13 +329,14 @@ function scoreExternalSkill(record, runtime) {
     if (runtime.tokens.has(token)) score += 1;
   }
 
-  if (/prod|incident|sre|oncall|rollback|deploy/.test(fields.toLowerCase()) && runtime.environment === 'prod') {
+  const lowerFields = fields.toLowerCase();
+  if (/prod|incident|sre|oncall|rollback|deploy/.test(lowerFields) && runtime.environment === 'prod') {
     score += 3;
   }
-  if (/dev|lint|test|syntax|build|compile|type/.test(fields.toLowerCase()) && runtime.environment === 'dev') {
+  if (/dev|lint|test|syntax|build|compile|type/.test(lowerFields) && runtime.environment === 'dev') {
     score += 3;
   }
-  if (runtime.mode === 'fix' && /fix|patch|rollback|deploy|safe/.test(fields.toLowerCase())) {
+  if (runtime.mode === 'fix' && /fix|patch|rollback|deploy|safe/.test(lowerFields)) {
     score += 2;
   }
 
@@ -392,7 +393,7 @@ function selectSkills({ mode, environment, errorText, sources, maxSelected }) {
 
   const minBuiltins = runtime.environment === 'prod' ? 2 : 1;
   for (const entry of scoredBuiltins) {
-    if (selected.length >= limit || selected.filter((item) => item.sourceType === 'builtin').length >= minBuiltins) break;
+    if (selected.length >= limit || selected.length >= minBuiltins) break;
     selected.push(entry);
   }
 

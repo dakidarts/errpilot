@@ -140,15 +140,6 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     // Step 1: Detect language/framework
     if (spinner) spinner.text = 'Detecting language...';
     const detection = detectLanguage(redacted);
-    if (options.languageHint) {
-      if (typeof options.languageHint === 'string') {
-        detection.language = options.languageHint;
-      } else if (typeof options.languageHint === 'object') {
-        if (options.languageHint.language) detection.language = options.languageHint.language;
-        if (options.languageHint.framework) detection.framework = options.languageHint.framework;
-        if (Number.isFinite(options.languageHint.confidence)) detection.confidence = options.languageHint.confidence;
-      }
-    }
     const syntaxDiagnostics = await collectSyntaxDiagnostics(redacted, {
       cwd: process.cwd(),
       languageHint: detection.language,
@@ -158,6 +149,16 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       detection.confidence = Math.max(Number(detection.confidence || 0), 0.72);
     }
     const syntaxContext = buildSyntaxDiagnosticsContext(syntaxDiagnostics);
+
+    if (options.languageHint) {
+      if (typeof options.languageHint === 'string') {
+        detection.language = options.languageHint;
+      } else if (typeof options.languageHint === 'object') {
+        if (options.languageHint.language) detection.language = options.languageHint.language;
+        if (options.languageHint.framework) detection.framework = options.languageHint.framework;
+        if (Number.isFinite(options.languageHint.confidence)) detection.confidence = options.languageHint.confidence;
+      }
+    }
 
     if (detection.language !== 'unknown') {
       if (spinner) {
@@ -346,7 +347,8 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     stats.syntaxIssueCount = Array.isArray(syntaxDiagnostics.issues) ? syntaxDiagnostics.issues.length : 0;
     if (syntaxDiagnostics.filePath) stats.syntaxTargetFile = syntaxDiagnostics.filePath;
     const confidence = estimateConfidence(normalized.text);
-    const calibratedConfidence = (options.calibrateConfidence ?? getConfig('confidenceCalibrate')) === false
+    const calibrateEnabled = options.calibrateConfidence ?? getConfig('confidenceCalibrate');
+    const calibratedConfidence = calibrateEnabled === false || calibrateEnabled === 0
       ? confidence
       : calibrateConfidence(confidence, {
         language: detection.language,
@@ -452,6 +454,15 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
         reason: memoryContext.reason || null,
         stats: memoryContext.stats || { total: 0, accepted: 0, rejected: 0, acceptanceRate: 0 },
         sources: memoryContext.sources || [],
+      },
+      debug: {
+        provider: runtimeProvider,
+        model: runtimeModel,
+        requestedProvider: providerConfig.provider,
+        requestedModel: providerConfig.model,
+        baseUrl: providerConfig.baseUrl || null,
+        cacheHit: cached,
+        request: normalized.stats?.request || {},
       },
     };
 
@@ -593,7 +604,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
         customPaths: options.ragCustomPaths,
         autoBuild: typeof options.ragAutoBuild === 'boolean' ? options.ragAutoBuild : undefined,
       })
-      : { text: '', citations: [] };
+      : { text: '', citations: [], sources: [], reason: 'disabled' };
     const memoryEnabled = options.memory ?? options.memoryEnabled ?? options.teamMemoryEnabled ?? getConfig('memoryEnabled') ?? (getConfig('teamMemoryEnabled') !== false);
     const memoryContext = buildMemoryContext(redacted, {
       rootDir: process.cwd(),
@@ -732,7 +743,8 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     stats.syntaxIssueCount = Array.isArray(syntaxDiagnostics.issues) ? syntaxDiagnostics.issues.length : 0;
     if (syntaxDiagnostics.filePath) stats.syntaxTargetFile = syntaxDiagnostics.filePath;
     const confidence = estimateConfidence(normalized.text);
-    const calibratedConfidence = (options.calibrateConfidence ?? getConfig('confidenceCalibrate')) === false
+    const calibrateEnabled = options.calibrateConfidence ?? getConfig('confidenceCalibrate');
+    const calibratedConfidence = calibrateEnabled === false || calibrateEnabled === 0
       ? confidence
       : calibrateConfidence(confidence, {
         language: detection.language,
@@ -835,6 +847,15 @@ export async function analyzeFixDetailed(errorText, options = {}) {
         reason: memoryContext.reason || null,
         stats: memoryContext.stats || { total: 0, accepted: 0, rejected: 0, acceptanceRate: 0 },
         sources: memoryContext.sources || [],
+      },
+      debug: {
+        provider: runtimeProvider,
+        model: runtimeModel,
+        requestedProvider: providerConfig.provider,
+        requestedModel: providerConfig.model,
+        baseUrl: providerConfig.baseUrl || null,
+        cacheHit: cached,
+        request: normalized.stats?.request || {},
       },
     };
 

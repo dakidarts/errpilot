@@ -232,6 +232,7 @@ const BUILTIN_PROMPT_TEMPLATES = [
 ];
 
 let promptCache = null;
+let promptMetaCache = null;
 let builtinPromptCache = null;
 
 export function buildPrompt(errorText, detection = {}, pluginContext = null, extraContext = null) {
@@ -872,6 +873,8 @@ export function clearPromptCacheFile() {
   const dir = getPromptsDir();
   const cachePath = getPromptCachePath(dir);
   promptCache = null;
+  promptMetaCache = null;
+  builtinPromptCache = null;
   if (fs.existsSync(cachePath)) {
     try {
       fs.unlinkSync(cachePath);
@@ -924,46 +927,34 @@ function loadPromptIndex() {
   const dir = getPromptsDir();
   if (!fs.existsSync(dir)) return [];
 
-  const files = fs.readdirSync(dir)
-    .filter((file) => file.endsWith('.md'))
-    .map((file) => {
-      const full = path.join(dir, file);
-      const stat = fs.statSync(full);
-      return {
-        file,
-        name: path.basename(file, '.md').toLowerCase(),
-        full,
-        mtimeMs: stat.mtimeMs,
-        size: stat.size,
-      };
-    })
-    .filter((file) => file.name);
-
-  const cached = readPromptCache(dir, files.map((file) => ({ name: file.name, mtimeMs: file.mtimeMs, size: file.size })));
-  if (cached) {
-    promptCache = cached;
-    return cached;
-  }
-
-  const index = [];
-  for (const file of files) {
+  const files = [];
+  const entries = [];
+  const mdFiles = fs.readdirSync(dir).filter((file) => file.endsWith('.md'));
+  for (const file of mdFiles) {
+    const full = path.join(dir, file);
+    const name = path.basename(file, '.md').toLowerCase();
+    if (!name) continue;
     try {
-      const content = fs.readFileSync(file.full, 'utf8');
+      const stat = fs.statSync(full);
+      const content = fs.readFileSync(full, 'utf8');
       const parsed = parseFrontmatter(content);
-      index.push({ name: file.name, content, meta: parsed.meta, summary: summarizeBody(parsed.body) });
+      files.push({ name, mtimeMs: stat.mtimeMs, size: stat.size });
+      entries.push({ name, content, meta: parsed.meta, summary: summarizeBody(parsed.body) });
     } catch {
       // ignore unreadable templates
     }
   }
 
-  promptCache = index;
-  writePromptCache(
-    dir,
-    files.map((file) => ({ name: file.name, mtimeMs: file.mtimeMs, size: file.size })),
-    index,
-  );
+  const cached = readPromptCache(dir, files);
+  if (cached) {
+    promptCache = cached;
+    return cached;
+  }
 
-  return index;
+  promptCache = entries;
+  writePromptCache(dir, files, entries);
+
+  return entries;
 }
 
 export function rebuildPromptCache() {
@@ -980,7 +971,8 @@ export function listPromptTemplates() {
 }
 
 export function listPromptTemplateMeta() {
-  return loadPromptIndex().map((entry) => {
+  if (promptMetaCache) return promptMetaCache;
+  const items = loadPromptIndex().map((entry) => {
     const tags = Array.isArray(entry.meta?.tags) ? entry.meta.tags : [];
     return {
       name: entry.name,
@@ -991,6 +983,8 @@ export function listPromptTemplateMeta() {
       modes: inferTemplateModes(entry.meta || {}, tags),
     };
   });
+  promptMetaCache = items;
+  return items;
 }
 
 export function getPromptTemplate(name) {

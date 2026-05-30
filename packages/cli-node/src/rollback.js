@@ -55,9 +55,17 @@ function normalizeBool(value, fallback = false) {
   return fallback;
 }
 
+function safeToISOString(date) {
+  try {
+    return date.toISOString();
+  } catch {
+    return new Date().toISOString();
+  }
+}
+
 function normalizeEvent(event = {}) {
   return {
-    ts: event.ts ? new Date(event.ts).toISOString() : new Date().toISOString(),
+    ts: event.ts ? safeToISOString(new Date(event.ts)) : new Date().toISOString(),
     op: String(event.op || 'capture'),
     command: String(event.command || 'fix'),
     mode: String(event.mode || 'fix'),
@@ -77,11 +85,13 @@ function normalizeEvent(event = {}) {
 
 export function recordRollbackEvent(event = {}) {
   const history = readHistory();
-  history.events.push(normalizeEvent(event));
+  const normalized = normalizeEvent(event);
+  history.events.push(normalized);
   if (history.events.length > MAX_HISTORY_ENTRIES) {
     history.events = history.events.slice(history.events.length - MAX_HISTORY_ENTRIES);
   }
   writeHistory(history);
+  return normalized;
 }
 
 export function clearRollbackHistory() {
@@ -330,10 +340,12 @@ export function captureRollbackSnapshot(diffBodyOrPaths, baseDir = process.cwd()
     record = true,
   } = config || {};
   const startedAt = Date.now();
+  let touched = 0;
+  let existed = 0;
+  let bytesCaptured = 0;
   try {
     const paths = normalizeCaptureInput(diffBodyOrPaths, { command, mode, source });
-    let existed = 0;
-    let bytesCaptured = 0;
+    touched = paths.length;
     const snapshot = paths.map((relPath) => {
       const absPath = path.resolve(resolvedBaseDir || process.cwd(), relPath);
       if (!existsSync(absPath)) {
@@ -351,7 +363,7 @@ export function captureRollbackSnapshot(diffBodyOrPaths, baseDir = process.cwd()
         mode,
         source,
         success: true,
-        touched: paths.length,
+        touched,
         existed,
         bytesCaptured,
         durationMs: Date.now() - startedAt,
@@ -366,7 +378,9 @@ export function captureRollbackSnapshot(diffBodyOrPaths, baseDir = process.cwd()
         mode,
         source,
         success: false,
-        touched: 0,
+        touched,
+        existed,
+        bytesCaptured,
         durationMs: Date.now() - startedAt,
         error: error?.message || String(error),
       });
