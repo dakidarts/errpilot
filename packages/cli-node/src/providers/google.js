@@ -8,6 +8,14 @@ function joinUrl(base, path) {
   return `${baseTrim}/${pathTrim}`;
 }
 
+function parseJsonSafe(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 export async function queryGoogle({ baseUrl, apiKey, model, system, user, timeout = 30000, maxTokens = 8192 }) {
   if (!baseUrl) {
     throw new Error('Google base URL is required.');
@@ -57,23 +65,43 @@ export async function queryGoogle({ baseUrl, apiKey, model, system, user, timeou
 
     if (!response.ok) {
       const errorBody = await response.text();
-      throw new Error(`Google API error (${response.status}): ${errorBody}`);
+      const parsed = parseJsonSafe(errorBody);
+      const detail = parsed?.error?.message || parsed?.error?.status || errorBody;
+      throw new Error(`Google API error (${response.status}): ${detail}`);
     }
 
     const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
+    if (data.promptFeedback?.blockReason) {
+      const reason = data.promptFeedback.blockReason;
+      throw new Error(`Google blocked prompt: ${reason}${data.promptFeedback.blockReasonMessage ? ` - ${data.promptFeedback.blockReasonMessage}` : ''}`);
+    }
+
+    const candidate = data.candidates?.[0];
+    if (!candidate?.content?.parts?.[0]?.text) {
+      const finishReason = candidate?.finishReason || 'UNKNOWN';
+      if (finishReason === 'SAFETY') {
+        throw new Error('Google blocked response due to safety filters. Rephrase your prompt.');
+      }
+      if (finishReason === 'RECITATION') {
+        throw new Error('Google blocked response due to recitation filter. Rephrase your prompt.');
+      }
+      throw new Error(`Google returned no text (finishReason: ${finishReason})`);
+    }
+
+    const text = candidate.content.parts[0].text;
 
     const usage = data.usageMetadata || {};
-    const promptTokens = Number(usage.promptTokenCount ?? 0) || null;
-    const completionTokens = Number(usage.candidatesTokenCount ?? 0) || null;
-    const totalTokens = Number(usage.totalTokenCount ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+    const promptTokens = Number(usage.promptTokenCount) || 0;
+    const completionTokens = Number(usage.candidatesTokenCount) || 0;
+    const totalTokens = Number(usage.totalTokenCount) || (promptTokens + completionTokens);
 
     const stats = {};
-    if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
+    if (promptTokens || completionTokens || totalTokens) {
       stats.usage = {
-        promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
-        completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
-        totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+        promptTokens,
+        completionTokens,
+        totalTokens,
       };
     }
 

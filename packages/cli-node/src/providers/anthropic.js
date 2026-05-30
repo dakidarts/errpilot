@@ -47,23 +47,29 @@ export async function queryAnthropic({ baseUrl, apiKey, model, system, user, tim
     }
 
     const data = await response.json();
-    const text = data.content?.[0]?.text || '';
+    const contentBlocks = Array.isArray(data.content) ? data.content : [];
+    const text = contentBlocks.length > 0 ? (contentBlocks[0].text ?? '') : '';
 
     const usage = data.usage || {};
-    const promptTokens = Number(usage.input_tokens ?? 0) || null;
-    const completionTokens = Number(usage.output_tokens ?? 0) || null;
-    const totalTokens = Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null;
+    const rawPrompt = usage.input_tokens;
+    const rawCompletion = usage.output_tokens;
+    const promptTokens = Number.isFinite(rawPrompt) ? rawPrompt : null;
+    const completionTokens = Number.isFinite(rawCompletion) ? rawCompletion : null;
+    const totalTokens = promptTokens != null && completionTokens != null ? promptTokens + completionTokens : null;
 
     const stats = {};
-    if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens)) {
+    if (promptTokens != null || completionTokens != null || totalTokens != null) {
       stats.usage = {
-        promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
-        completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
-        totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+        promptTokens: promptTokens ?? undefined,
+        completionTokens: completionTokens ?? undefined,
+        totalTokens: totalTokens ?? undefined,
       };
     }
 
-    return { text, stats };
+    const result = { text, stats };
+    if (data.id) result.id = data.id;
+    if (data.stop_reason) result.stopReason = data.stop_reason;
+    return result;
   } finally {
     clearTimeout(timeoutId);
   }

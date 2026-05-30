@@ -24,13 +24,14 @@ export async function isLmStudioAvailable(host) {
 /**
  * List available models from LM Studio.
  * @param {string} host
+ * @param {number} [timeout=10000] - Request timeout in ms
  * @returns {Promise<string[]>}
  */
-export async function listLmStudioModels(host) {
+export async function listLmStudioModels(host, timeout = 10000) {
   const cleanHost = host.replace(/\/+$/, '');
   const response = await fetch(`${cleanHost}/api/v1/models`, {
     method: 'GET',
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) {
     const errorBody = await response.text();
@@ -84,11 +85,14 @@ export async function queryLmStudio({ host, model, system, user, timeout = 60000
     const text = data.choices?.[0]?.message?.content || '';
 
     const usage = data.usage || {};
-    const promptTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? 0) || null;
-    const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? 0) || null;
-    const totalTokens = Number(usage.total_tokens ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+    const promptTokens = (usage.prompt_tokens ?? usage.input_tokens) != null ? Number(usage.prompt_tokens ?? usage.input_tokens) : null;
+    const completionTokens = (usage.completion_tokens ?? usage.output_tokens) != null ? Number(usage.completion_tokens ?? usage.output_tokens) : null;
+    let totalTokens = usage.total_tokens != null ? Number(usage.total_tokens) : null;
+    if (totalTokens == null && Number.isFinite(promptTokens) && Number.isFinite(completionTokens)) {
+      totalTokens = promptTokens + completionTokens;
+    }
     const durationSec = durationMs > 0 ? durationMs / 1000 : 0;
-    const tokensPerSecond = Number.isFinite(totalTokens) && durationSec > 0 ? totalTokens / durationSec : null;
+    const tokensPerSecond = Number.isFinite(completionTokens) && durationSec > 0 ? completionTokens / durationSec : null;
 
     const stats = {};
     if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {

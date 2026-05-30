@@ -26,6 +26,12 @@ export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000
       '  • Config: errpilot config set openaiKey sk-...'
     );
   }
+  if (!model) {
+    throw new Error('OpenAI model is required. Set openaiModel in config or --model.');
+  }
+  if (!user) {
+    throw new Error('User message is required.');
+  }
 
   const client = new OpenAI({ apiKey, timeout });
 
@@ -47,9 +53,12 @@ export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000
 
   const text = completion.choices[0]?.message?.content || '';
   const usage = completion.usage || {};
-  const promptTokens = Number(usage.prompt_tokens ?? 0) || null;
-  const completionTokens = Number(usage.completion_tokens ?? 0) || null;
-  const totalTokens = Number(usage.total_tokens ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+
+  const promptTokens = Number.isFinite(Number(usage.prompt_tokens)) ? Number(usage.prompt_tokens) : null;
+  const completionTokens = Number.isFinite(Number(usage.completion_tokens)) ? Number(usage.completion_tokens) : null;
+  const totalTokens = Number.isFinite(Number(usage.total_tokens))
+    ? Number(usage.total_tokens)
+    : (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
 
   const stats = {};
   if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
@@ -66,7 +75,7 @@ export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000
 export async function probeOpenAIDetail(apiKey, model, timeout = 10000) {
   const start = Date.now();
   try {
-    await queryOpenAI({ apiKey, model, system: 'You are a health check.', user: 'Reply with OK.', timeout });
+    await queryOpenAI({ apiKey, model, system: 'You are a health check.', user: 'Reply with OK.', timeout, maxTokens: 16 });
     return { ok: true, latencyMs: Date.now() - start };
   } catch (err) {
     return { ok: false, latencyMs: Date.now() - start, error: String(err.message || err) };
@@ -76,4 +85,14 @@ export async function probeOpenAIDetail(apiKey, model, timeout = 10000) {
 export async function probeOpenAI(apiKey, model, timeout = 10000) {
   const result = await probeOpenAIDetail(apiKey, model, timeout);
   return result.ok;
+}
+
+export async function listModelsOpenAI(apiKey, timeout = 10000) {
+  if (!apiKey) {
+    throw new Error('OpenAI API key is required to list models.');
+  }
+
+  const client = new OpenAI({ apiKey, timeout });
+  const response = await client.models.list();
+  return (response.data || []).map((m) => m.id).filter(Boolean);
 }
