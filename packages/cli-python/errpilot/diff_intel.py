@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 import re
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional
+
+__all__ = [
+    "build_diff_intelligence",
+    "format_diff_intelligence_report",
+    "stream_diff_commentary",
+]
 
 
 def _to_int(value: Any, fallback: int = 0) -> int:
@@ -245,17 +252,26 @@ def format_diff_intelligence_report(payload: Dict[str, Any], top: int = 8, risk:
     return "\n".join(lines)
 
 
-def stream_diff_commentary(diff_body: str, on_chunk=None) -> List[Dict[str, Any]]:
-    """Stream hunk commentary and risk hotspots for live diff intelligence."""
+def stream_diff_commentary(
+    diff_body: str,
+    on_chunk: Optional[Callable[[str], None]] = None,
+    delay_ms: int = 35,
+) -> List[Dict[str, Any]]:
+    """Stream hunk commentary and risk hotspots for live diff intelligence.
+
+    Matches the Node.js streamDiffCommentary behaviour: iterates hunks,
+    emits commentary via *on_chunk* and optionally sleeps *delay_ms*
+    between chunks to simulate streaming output.
+    """
     hunks = _parse_hunks(diff_body)
-    results = []
+    results: List[Dict[str, Any]] = []
 
     for hunk in hunks:
         signals = _collect_signals(hunk)
         score = _score_risk(hunk, signals)
         risk = _risk_from_score(score)
 
-        commentary_parts = []
+        commentary_parts: List[str] = []
         if "security-surface" in signals:
             commentary_parts.append("Security-sensitive changes detected")
         if "destructive-data-op" in signals:
@@ -284,8 +300,12 @@ def stream_diff_commentary(diff_body: str, on_chunk=None) -> List[Dict[str, Any]
         }
         results.append(result)
 
-        if on_chunk:
-            on_chunk(f"[{risk.upper()}] {hunk.get('filePath', 'unknown')}:{hunk.get('startLine', 1)} "
-                     f"+{hunk.get('added', 0)}/-{hunk.get('removed', 0)} — {commentary}")
+        if callable(on_chunk):
+            on_chunk(
+                f"[{risk.upper()}] {hunk.get('filePath', 'unknown')}:{hunk.get('startLine', 1)} "
+                f"+{hunk.get('added', 0)}/-{hunk.get('removed', 0)} — {commentary}"
+            )
+            if delay_ms > 0:
+                time.sleep(delay_ms / 1000)
 
     return results
