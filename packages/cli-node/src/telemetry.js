@@ -3,6 +3,8 @@
  */
 
 import Conf from 'conf';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { getConfig } from './config.js';
 
 const MAX_HISTORY_ENTRIES = 1000;
@@ -26,6 +28,30 @@ function createFallbackStore() {
 
 function getTelemetryStore() {
   if (telemetryStore) return telemetryStore;
+  const historyFileOverride = String(process.env.ERRPILOT_TELEMETRY_HISTORY_FILE || '').trim();
+  if (historyFileOverride) {
+    let data = {};
+    try {
+      data = JSON.parse(readFileSync(historyFileOverride, 'utf8'));
+    } catch {
+      data = {};
+    }
+    telemetryStore = {
+      get(key) {
+        return data[key];
+      },
+      set(key, value) {
+        data[key] = value;
+        try {
+          mkdirSync(dirname(historyFileOverride), { recursive: true });
+          writeFileSync(historyFileOverride, JSON.stringify(data, null, 2), 'utf8');
+        } catch {
+          // Best effort only.
+        }
+      },
+    };
+    return telemetryStore;
+  }
   try {
     telemetryStore = new Conf({
       projectName: 'errpilot-telemetry',

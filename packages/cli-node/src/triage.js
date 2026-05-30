@@ -43,8 +43,9 @@ function emptyHistory() {
 }
 
 function readHistory() {
+  const file = resolveHistoryFile();
   try {
-    const raw = readFileSync(resolveHistoryFile(), 'utf8');
+    const raw = readFileSync(file, 'utf8');
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.events)) return emptyHistory();
     return parsed;
@@ -64,7 +65,7 @@ function writeHistory(history) {
 }
 
 function parseTs(value) {
-  const ts = Date.parse(String(value || ''));
+  const ts = Date.parse(String(value || '').trim());
   return Number.isFinite(ts) ? ts : 0;
 }
 
@@ -361,6 +362,7 @@ export async function runMultiAgentTriage({
   providerConfig,
   triageEnvironment = 'auto',
   triageProfile = 'auto',
+  queryKwargs = {},
 }) {
   const startedAt = Date.now();
   const env = inferTriageEnvironment({ requestedEnvironment: triageEnvironment, errorText });
@@ -386,7 +388,7 @@ export async function runMultiAgentTriage({
         mode,
         environment: env.resolved,
         profile: profileMeta.resolved,
-      }));
+      }), queryKwargs);
       const normalized = validateAndNormalizeProviderResponse(response);
       return { lane, ok: true, text: normalized.text || '' };
     } catch (error) {
