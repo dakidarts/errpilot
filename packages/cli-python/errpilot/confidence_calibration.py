@@ -26,7 +26,7 @@ def _load_history() -> Dict[str, Any]:
     if not history_file.exists():
         return _empty_history()
     try:
-        data = json.loads(history_file.read_text())
+        data = json.loads(history_file.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or not isinstance(data.get("events"), list):
             return _empty_history()
         return data
@@ -65,14 +65,34 @@ def _normalize_event(event: Dict[str, Any] | bool | None) -> Dict[str, Any]:
         payload: Dict[str, Any] = {"success": bool(event)}
     else:
         payload = dict(event or {})
+
+    raw_ts = str(payload.get("ts") or "").strip()
+    if raw_ts:
+        try:
+            ts_text = raw_ts
+            if ts_text.endswith("Z"):
+                ts_text = ts_text[:-1] + "+00:00"
+            ts = datetime.fromisoformat(ts_text).isoformat()
+        except Exception:
+            ts = datetime.now(timezone.utc).isoformat()
+    else:
+        ts = datetime.now(timezone.utc).isoformat()
+
+    raw_score = payload.get("score")
+    score: float | None = None
+    if isinstance(raw_score, (int, float)):
+        f = float(raw_score)
+        if f == f and f != float("inf") and f != float("-inf"):
+            score = f
+
     return {
-        "ts": str(payload.get("ts") or datetime.now(timezone.utc).isoformat()),
+        "ts": ts,
         "language": str(payload.get("language") or "unknown"),
         "provider": str(payload.get("provider") or "unknown"),
         "model": str(payload.get("model") or "unknown"),
         "command": str(payload.get("command") or "fix"),
         "success": bool(payload.get("success")),
-        "score": float(payload.get("score")) if isinstance(payload.get("score"), (int, float)) else None,
+        "score": score,
         "level": str(payload.get("level") or ""),
         "source": str(payload.get("source") or ""),
     }

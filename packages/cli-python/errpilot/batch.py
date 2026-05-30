@@ -71,8 +71,8 @@ def _load_history() -> Dict[str, Any]:
         data = json.loads(file_path.read_text())
         if isinstance(data, dict) and isinstance(data.get("events"), list):
             return data
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.debug("Failed to load batch history: %s", exc)
     return _empty_history()
 
 
@@ -81,8 +81,8 @@ def _save_history(data: Dict[str, Any]) -> None:
     try:
         file_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.write_text(json.dumps(data, indent=2))
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.debug("Failed to save batch history: %s", exc)
 
 
 def _bump(map_data: Dict[str, int], key: str) -> None:
