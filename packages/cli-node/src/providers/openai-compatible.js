@@ -58,9 +58,11 @@ export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, us
     const text = data.choices?.[0]?.message?.content || '';
 
     const usage = data.usage || {};
-    const promptTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokens ?? 0) || null;
-    const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? usage.completionTokens ?? 0) || null;
-    const totalTokens = Number(usage.total_tokens ?? usage.totalTokens ?? 0) || (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+    const promptTokens = Number.isFinite(Number(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokens)) ? Number(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokens) : null;
+    const completionTokens = Number.isFinite(Number(usage.completion_tokens ?? usage.output_tokens ?? usage.completionTokens)) ? Number(usage.completion_tokens ?? usage.output_tokens ?? usage.completionTokens) : null;
+    const totalTokens = Number.isFinite(Number(usage.total_tokens ?? usage.totalTokens))
+      ? Number(usage.total_tokens ?? usage.totalTokens)
+      : (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
 
     const stats = {};
     if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
