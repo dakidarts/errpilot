@@ -122,11 +122,13 @@ function normalizeEvent(event = {}) {
 
 export function recordPluginEvent(event = {}) {
   const history = readHistory();
-  history.events.push(normalizeEvent(event));
+  const normalized = normalizeEvent(event);
+  history.events.push(normalized);
   if (history.events.length > MAX_HISTORY_ENTRIES) {
     history.events = history.events.slice(history.events.length - MAX_HISTORY_ENTRIES);
   }
   writeHistory(history);
+  return normalized;
 }
 
 export function clearPluginHistory() {
@@ -168,7 +170,6 @@ export function listPluginEvents({
 } = {}) {
   return (readHistory().events || [])
     .filter((event) => matchEvent(event, { command, mode, source, language, pluginId, matched, returned, success }))
-    .slice()
     .sort((a, b) => parseTs(b.ts) - parseTs(a.ts))
     .slice(0, Math.max(1, Number(limit) || 50));
 }
@@ -190,9 +191,10 @@ function summarizeEvents(events = []) {
   const avgOutputChars = total
     ? Number((events.reduce((acc, item) => acc + toFiniteNumber(item.outputChars, 0), 0) / total).toFixed(2))
     : 0;
-  const latest = events
-    .slice()
-    .sort((a, b) => parseTs(b.ts) - parseTs(a.ts))[0];
+  const latest = events.reduce((best, item) => {
+    if (!best) return item;
+    return parseTs(item.ts) > parseTs(best.ts) ? item : best;
+  }, null);
   return {
     total,
     matched,

@@ -120,14 +120,21 @@ async function fetchProviderEmbedding(text, { providerConfig = {}, embeddingMode
   try {
     if (type === 'ollama') {
       const host = String(providerConfig.host || 'http://localhost:11434').replace(/\/+$/g, '');
-      const res = await fetch(`${host}/api/embeddings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, prompt: normalized }),
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      return Array.isArray(data?.embedding) ? data.embedding : null;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const res = await fetch(`${host}/api/embeddings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model, prompt: normalized }),
+          signal: controller.signal,
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        return Array.isArray(data?.embedding) ? data.embedding : null;
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
     const base = type === 'lmstudio'
@@ -139,16 +146,23 @@ async function fetchProviderEmbedding(text, { providerConfig = {}, embeddingMode
     if (providerConfig.apiKey) {
       headers.Authorization = `Bearer ${providerConfig.apiKey}`;
     }
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ model, input: normalized }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (Array.isArray(data?.data) && Array.isArray(data.data[0]?.embedding)) return data.data[0].embedding;
-    if (Array.isArray(data?.embedding)) return data.embedding;
-    return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ model, input: normalized }),
+        signal: controller.signal,
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (Array.isArray(data?.data) && Array.isArray(data.data[0]?.embedding)) return data.data[0].embedding;
+      if (Array.isArray(data?.embedding)) return data.embedding;
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   } catch {
     return null;
   }
@@ -322,7 +336,7 @@ export function inferRuntimeInsight(text = '') {
 
   return {
     rootCause: 'Failure pattern is not yet classified by heuristic signatures.',
-    suggestion: 'Capture a fuller trace and run `errpilot explain last-error` with provider-backed analysis for deeper triage.',
+    suggestion: 'Capture a fuller trace and run `errpilot explain last-error --ai` for deeper triage.',
   };
 }
 
@@ -533,11 +547,13 @@ export function readSourceInput(source) {
 
 export function stopPid(pid) {
   if (!pid) return false;
+  const safePid = Number(pid);
+  if (!Number.isFinite(safePid) || safePid <= 0) return false;
   try {
     if (process.platform === 'win32') {
-      execSync(`taskkill /PID ${pid} /F`, { stdio: 'ignore' });
+      execSync(`taskkill /PID ${safePid} /F`, { stdio: 'ignore' });
     } else {
-      process.kill(Number(pid), 'SIGTERM');
+      process.kill(safePid, 'SIGTERM');
     }
     return true;
   } catch {

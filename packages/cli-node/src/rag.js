@@ -118,9 +118,11 @@ function walkFiles(rootPath, { includePaths = [], maxFiles = DEFAULT_MAX_FILES }
     if (existsSync(root)) queue.push(root);
   }
 
+  const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build']);
   const files = [];
-  while (queue.length > 0 && files.length < maxFiles) {
-    const current = queue.shift();
+  let head = 0;
+  while (head < queue.length && files.length < maxFiles) {
+    const current = queue[head++];
     let stats;
     try {
       stats = statSync(current);
@@ -130,7 +132,7 @@ function walkFiles(rootPath, { includePaths = [], maxFiles = DEFAULT_MAX_FILES }
 
     if (stats.isDirectory()) {
       const base = path.basename(current);
-      if (base === 'node_modules' || base === '.git' || base === 'dist' || base === 'build' || base.startsWith('.venv')) {
+      if (SKIP_DIRS.has(base) || base.startsWith('.venv')) {
         continue;
       }
       let entries = [];
@@ -313,7 +315,8 @@ function buildSourceDefinitions({ rootDir = process.cwd(), customPaths = [] } = 
 
 function resolveIndexOrDirSource(source, rootDir) {
   if (source.kind !== 'indexOrDir') return source;
-  const target = source.path;
+  const raw = source.path;
+  const target = path.isAbsolute(raw) ? raw : path.join(rootDir, raw);
   try {
     const stats = statSync(target);
     if (stats.isDirectory()) {
@@ -324,12 +327,12 @@ function resolveIndexOrDirSource(source, rootDir) {
       };
     }
   } catch {
-    // keep original path
+    // keep resolved path
   }
   return {
     ...source,
     kind: 'index',
-    path: path.isAbsolute(target) ? target : path.join(rootDir, target),
+    path: target,
   };
 }
 
@@ -397,8 +400,13 @@ export function inferRagEnvironment({ requestedEnvironment = 'auto', query = '' 
   return { requested: 'auto', resolved: inferred.environment, reason: inferred.reason };
 }
 
-export function buildRagIndex({ rootDir = process.cwd(), includePaths = DEFAULT_INCLUDE_PATHS, maxFiles = DEFAULT_MAX_FILES } = {}) {
-  const { index } = buildIndexFromFiles({ rootDir, includePaths, maxFiles });
+export function buildRagIndex({ rootDir = process.cwd(), includePaths, maxFiles = DEFAULT_MAX_FILES } = {}) {
+  const paths = includePaths && includePaths.length > 0
+    ? includePaths
+    : (Array.isArray(getConfig('ragPaths')) && getConfig('ragPaths').length > 0
+      ? getConfig('ragPaths')
+      : DEFAULT_INCLUDE_PATHS);
+  const { index } = buildIndexFromFiles({ rootDir, includePaths: paths, maxFiles });
   const outDir = path.join(rootDir, INDEX_DIR);
   mkdirSync(outDir, { recursive: true });
   const outPath = resolveIndexPath(rootDir);

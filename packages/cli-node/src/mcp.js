@@ -502,7 +502,9 @@ async function callServer(server, { query, timeoutMs = DEFAULT_TIMEOUT_MS, cwd }
 
     let stderr = '';
     child.stderr.on('data', (chunk) => {
-      stderr += chunk.toString('utf8');
+      if (stderr.length < 8192) {
+        stderr += chunk.toString('utf8');
+      }
     });
 
     child.on('error', (error) => {
@@ -601,7 +603,6 @@ export async function buildMcpContext(query, options = {}) {
   const customPaths = Array.isArray(options.mcpCustomPaths)
     ? options.mcpCustomPaths
     : (Array.isArray(options.customPaths) ? options.customPaths : []);
-  const optionServers = Array.isArray(options.mcpServers) ? options.mcpServers : null;
 
   if (!enabled) {
     return {
@@ -632,9 +633,9 @@ export async function buildMcpContext(query, options = {}) {
   const requestedEnvironment = options.environment || options.mcpEnv || getConfig('mcpEnvironment');
   const env = inferMcpEnvironment({ requestedEnvironment, query: text });
   const timeoutMsRaw = Number(options.timeoutMs ?? options.mcpTimeoutMs ?? getConfig('mcpTimeoutMs') ?? DEFAULT_TIMEOUT_MS);
-  const timeoutMs = Number.isFinite(timeoutMsRaw) && timeoutMsRaw > 0 ? timeoutMsRaw : DEFAULT_TIMEOUT_MS;
+  const timeoutMs = Number.isFinite(timeoutMsRaw) && timeoutMsRaw > 0 ? Math.max(100, timeoutMsRaw) : DEFAULT_TIMEOUT_MS;
   const maxCharsRaw = Number(options.maxChars ?? options.mcpMaxContextChars ?? getConfig('mcpMaxContextChars') ?? DEFAULT_MAX_CONTEXT_CHARS);
-  const maxChars = Number.isFinite(maxCharsRaw) && maxCharsRaw > 0 ? maxCharsRaw : DEFAULT_MAX_CONTEXT_CHARS;
+  const maxChars = Number.isFinite(maxCharsRaw) && maxCharsRaw > 0 ? Math.max(200, maxCharsRaw) : DEFAULT_MAX_CONTEXT_CHARS;
   const maxCallsRaw = Number(options.maxCalls ?? options.mcpMaxCalls ?? getConfig('mcpMaxCalls') ?? DEFAULT_MAX_CALLS);
   const maxCalls = Number.isFinite(maxCallsRaw) && maxCallsRaw > 0 ? Math.min(12, Math.floor(maxCallsRaw)) : DEFAULT_MAX_CALLS;
 
