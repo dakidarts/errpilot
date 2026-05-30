@@ -554,6 +554,7 @@ export function detectRagSources({ rootDir = process.cwd(), customPaths = [] } =
 
 export function buildRagContext(query, {
   rootDir = process.cwd(),
+  enabled,
   topK = DEFAULT_TOP_K,
   maxChars,
   mode = 'analyze',
@@ -562,6 +563,23 @@ export function buildRagContext(query, {
   maxFiles = DEFAULT_MAX_FILES,
   autoBuild,
 } = {}) {
+  const isEnabled = typeof enabled === 'boolean' ? enabled : Boolean(getConfig('ragEnabled'));
+  const requestedEnvironmentRaw = environment || getConfig('ragEnvironment');
+  const requestedEnvironment = normalizeEnvironment(requestedEnvironmentRaw);
+
+  if (!isEnabled) {
+    return {
+      text: '',
+      citations: [],
+      reason: 'disabled',
+      environment: null,
+      requestedEnvironment,
+      environmentReason: 'disabled',
+      mode: mode === 'fix' ? 'fix' : 'analyze',
+      sources: [],
+    };
+  }
+
   const contextMaxCharsRaw = Number(maxChars ?? getConfig('ragMaxChars') ?? DEFAULT_MAX_CHARS);
   const contextMaxChars = Number.isFinite(contextMaxCharsRaw) && contextMaxCharsRaw > 300
     ? contextMaxCharsRaw
@@ -570,7 +588,7 @@ export function buildRagContext(query, {
   const ragTopK = Number.isFinite(ragTopKRaw) && ragTopKRaw > 0 ? Math.min(12, ragTopKRaw) : DEFAULT_TOP_K;
 
   const inferred = inferRagEnvironment({
-    requestedEnvironment: environment || getConfig('ragEnvironment'),
+    requestedEnvironment: requestedEnvironmentRaw,
     query,
   });
   const resolvedMode = mode === 'fix' ? 'fix' : 'analyze';

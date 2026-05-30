@@ -309,17 +309,10 @@ export function getPluginObservability({
     topLanguages: topFromBreakdown(byLanguage, top, 'total'),
     topPlugins: topFromBreakdown(byPlugin, top, 'total'),
     topSources: topFromBreakdown(bySource, top, 'total'),
-    recent: listPluginEvents({
-      limit: recent,
-      command,
-      mode,
-      source,
-      language,
-      pluginId,
-      matched,
-      returned,
-      success,
-    }),
+    recent: events
+      .slice()
+      .sort((a, b) => parseTs(b.ts) - parseTs(a.ts))
+      .slice(0, Math.max(1, Number(recent) || 25)),
   };
 }
 
