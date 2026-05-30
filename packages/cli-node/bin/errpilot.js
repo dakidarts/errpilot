@@ -1873,7 +1873,7 @@ const fixCmd = program
   .option('--log <file>', 'Error log file (defaults to positional logFile)')
   .option('--incident-id <id>', 'Use runtime incident/event id from pilot store as fix input')
   .option('--stdin', 'Read error log from stdin')
-  .option('--block <index>', 'Which error block to use (0-based)', parseInt)
+  .option('--block <index>', 'Which error block to use (1-based, 0 for first)', parseInt)
   .option('--max-blocks <n>', 'Max error blocks to detect', parseInt)
   .option('--max-lines-per-block <n>', 'Max lines per error block', parseInt)
   .option('--context-lines <n>', 'Context lines around the error line', parseInt)

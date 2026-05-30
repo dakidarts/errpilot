@@ -403,7 +403,13 @@ export async function buildPwdContext({
     }
     const stats = await stat(filePath);
     totalBytes += stats.size || 0;
-    const context = await readFileContext(filePath, undefined, options);
+    let context;
+    try {
+      context = await readFileContext(filePath, undefined, options);
+    } catch (err) {
+      fileContexts.push({ file: rel, resolved: filePath, missing: true, error: err.message });
+      continue;
+    }
     fileContexts.push({
       file: rel,
       resolved: filePath,
