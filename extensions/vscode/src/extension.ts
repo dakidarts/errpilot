@@ -4446,14 +4446,15 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
       .map((p) => {
         const envKey = p.apiKeyEnv ? Boolean(process.env[p.apiKeyEnv]) : false;
         const cfgKey = p.apiKeyConfig ? Boolean(getConfig(p.apiKeyConfig)) : false;
-        return { id: p.id, ok: envKey || cfgKey, host: p.baseUrl || 'configured', keySource: envKey ? 'env' : cfgKey ? 'config' : 'none' };
+        const caps = getProviderCapabilities(p.id);
+        return { id: p.id, ok: envKey || cfgKey, host: p.baseUrl || 'configured', keySource: envKey ? 'env' : cfgKey ? 'config' : 'none', capabilities: caps };
       });
     logDebug(`auto-detect results: ollama=${ollama} lmstudio=${lmstudio} vllm=${vllm} localai=${localai}`);
     const items = [
-      { id: 'ollama', ok: ollama, host: ollamaHost },
-      { id: 'lmstudio', ok: lmstudio, host: lmstudioHost },
-      { id: 'vllm', ok: vllm, host: 'http://localhost:8000' },
-      { id: 'localai', ok: localai, host: 'http://localhost:8080' },
+      { id: 'ollama', ok: ollama, host: ollamaHost, capabilities: getProviderCapabilities('ollama') },
+      { id: 'lmstudio', ok: lmstudio, host: lmstudioHost, capabilities: getProviderCapabilities('lmstudio') },
+      { id: 'vllm', ok: vllm, host: 'http://localhost:8000', capabilities: { streaming: true, toolUse: false, vision: false, reasoning: false, embeddings: false, modelDiscovery: true } },
+      { id: 'localai', ok: localai, host: 'http://localhost:8080', capabilities: { streaming: true, toolUse: false, vision: false, reasoning: false, embeddings: false, modelDiscovery: true } },
       ...cloudItems,
     ];
     this.lastAutoDetect = { ts: Date.now(), items };

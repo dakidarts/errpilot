@@ -1027,6 +1027,15 @@ const updateSetting = (key: string, value: any) => {
                   <div className="provider-main">
                     <strong>{p.label}</strong> <span className="muted">({p.id})</span>
                     {p.deprecated && <span className="provider-badge fail">deprecated</span>}
+                    {p.capabilities && (
+                      <span className="provider-capabilities">
+                        {p.capabilities.streaming && <span className="provider-badge ok" title="Streaming">⚡</span>}
+                        {p.capabilities.toolUse && <span className="provider-badge ok" title="Tool Use">🔧</span>}
+                        {p.capabilities.vision && <span className="provider-badge ok" title="Vision">👁</span>}
+                        {p.capabilities.reasoning && <span className="provider-badge ok" title="Reasoning">🧠</span>}
+                        {p.capabilities.embeddings && <span className="provider-badge ok" title="Embeddings">📐</span>}
+                      </span>
+                    )}
                   </div>
                   <div className="provider-meta">
                     {p.apiKeyEnv ? `Env: ${p.apiKeyEnv}` : 'No API key required'} · {p.apiKeySet ? 'Key set' : 'Key missing'}
@@ -1094,6 +1103,7 @@ const updateSetting = (key: string, value: any) => {
                 <div className="provider-output-title">
                   Models · {state.providerModels.provider} ({state.providerModels.count})
                   {state.providerModels.cached && <span className="provider-output-pill">cached</span>}
+                  {!state.providerModels.cached && state.providerModels.count > 0 && <span className="provider-output-pill ok">auto-discovered</span>}
                 </div>
                 {state.providerModels.list.length > 0 && (
                   <div className="provider-output-filter">
