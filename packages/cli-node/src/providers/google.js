@@ -125,3 +125,73 @@ export async function probeGoogle(baseUrl, apiKey, model, timeout = 10000) {
   const result = await probeGoogleDetail(baseUrl, apiKey, model, timeout);
   return result.ok;
 }
+
+/**
+ * List available Google Gemini models.
+ * Uses the /v1beta/models endpoint to discover available models.
+ */
+export async function listGoogleModels(baseUrl, apiKey, timeout = 10000) {
+  const url = joinUrl(baseUrl, '/v1beta/models');
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'x-goog-api-key': apiKey,
+      },
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`Google API error (${response.status}): ${errorBody}`);
+    }
+
+    const data = await response.json();
+    const models = data.models || [];
+    return models
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+      .map((m) => m.name?.replace('models/', '') || m.displayName)
+      .filter(Boolean);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * List available Google Gemini models with probe-based validation.
+ * Falls back to curated list if API call fails.
+ */
+export async function listGoogleModelsValidated(baseUrl, apiKey, timeout = 10000) {
+  try {
+    const apiModels = await listGoogleModels(baseUrl, apiKey, timeout);
+    if (apiModels.length > 0) {
+      return apiModels;
+    }
+  } catch {
+    // Fall through to curated list
+  }
+
+  const knownModels = [
+    'gemini-2.5-pro',
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+    'gemini-2.0-flash-lite',
+    'gemini-1.5-pro',
+    'gemini-1.5-flash',
+  ];
+
+  const results = [];
+  for (const model of knownModels) {
+    const start = Date.now();
+    try {
+      await queryGoogle({ baseUrl, apiKey, model, system: 'You are a health check.', user: 'Reply with OK.', timeout: Math.min(timeout, 5000), maxTokens: 16 });
+      results.push({ id: model, ok: true, latencyMs: Date.now() - start });
+    } catch {
+      results.push({ id: model, ok: false, latencyMs: Date.now() - start });
+    }
+  }
+  return results.filter((r) => r.ok).map((r) => r.id);
+}

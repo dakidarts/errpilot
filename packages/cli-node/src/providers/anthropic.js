@@ -89,3 +89,32 @@ export async function probeAnthropic(baseUrl, apiKey, model, timeout = 10000) {
   const result = await probeAnthropicDetail(baseUrl, apiKey, model, timeout);
   return result.ok;
 }
+
+/**
+ * List available Anthropic models.
+ * Anthropic doesn't have a public /models endpoint, so we return a curated list
+ * of known models with probe-based validation.
+ */
+export async function listAnthropicModels(baseUrl, apiKey, timeout = 10000) {
+  const knownModels = [
+    'claude-opus-4-20250514',
+    'claude-sonnet-4-20250514',
+    'claude-3-5-sonnet-20241022',
+    'claude-3-5-haiku-20241022',
+    'claude-3-opus-20240229',
+    'claude-3-sonnet-20240229',
+    'claude-3-haiku-20240307',
+  ];
+
+  const results = [];
+  for (const model of knownModels) {
+    const start = Date.now();
+    try {
+      await queryAnthropic({ baseUrl, apiKey, model, system: 'You are a health check.', user: 'Reply with OK.', timeout: Math.min(timeout, 5000), maxTokens: 16 });
+      results.push({ id: model, ok: true, latencyMs: Date.now() - start });
+    } catch {
+      results.push({ id: model, ok: false, latencyMs: Date.now() - start });
+    }
+  }
+  return results.filter((r) => r.ok).map((r) => r.id);
+}
