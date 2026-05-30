@@ -119,8 +119,8 @@ def _normalize_event(event: Dict[str, Any] | None = None) -> Dict[str, Any]:
     }
 
 
-def _record_event(event: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    state = _load_state()
+def _record_event(event: Dict[str, Any] | None = None, _state: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    state = _state if _state is not None else _load_state()
     events = list(state.get("events") or [])
     normalized = _normalize_event(event)
     events.append(normalized)
@@ -306,19 +306,17 @@ def get_cached_response(key: str, context: Optional[Dict[str, Any]] = None) -> O
             pass
         state = _load_state()
         _remove_from_index(state, key)
-        _save_state(state)
         _record_event({
             "op": "get",
             "result": "expired",
             "key": key,
             "expiresAt": datetime.fromtimestamp(float(expires_at), tz=timezone.utc).isoformat(),
             **meta,
-        })
+        }, _state=state)
         return None
     state = _load_state()
     _update_index_on_hit(state, key)
-    _save_state(state)
-    _record_event({"op": "get", "result": "hit", "key": key, **meta})
+    _record_event({"op": "get", "result": "hit", "key": key, **meta}, _state=state)
     return payload.get("value")
 
 
@@ -338,7 +336,6 @@ def set_cached_response(key: str, value: Any, ttl_seconds: int | None, context: 
         (float(expires_at) * 1000.0) if expires_at else 0.0,
         payload_bytes,
     )
-    _save_state(state)
     _record_event({
         "op": "set",
         "result": "write",
@@ -347,28 +344,27 @@ def set_cached_response(key: str, value: Any, ttl_seconds: int | None, context: 
         "expiresAt": datetime.fromtimestamp(float(expires_at), tz=timezone.utc).isoformat() if expires_at else "",
         "payloadBytes": payload_bytes,
         **meta,
-    })
+    }, _state=state)
 
 
 def clear_cache(context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     meta = _normalize_context(context)
-    removed_entries = 0
+    state = _load_state()
+    _prune_expired_index(state)
+    removed_entries = len(state.get("index") or {})
     if CACHE_DIR.exists():
         for path in CACHE_DIR.glob("*.json"):
             try:
                 path.unlink()
-                removed_entries += 1
             except Exception:
                 pass
-    state = _load_state()
     state["index"] = {}
-    _save_state(state)
     _record_event({
         "op": "clear",
         "result": "clear",
         "removedEntries": removed_entries,
         **meta,
-    })
+    }, _state=state)
     return {"removedEntries": removed_entries}
 
 

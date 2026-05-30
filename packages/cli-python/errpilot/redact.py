@@ -69,6 +69,21 @@ def _parse_ts(value: Any) -> float:
         return 0.0
 
 
+def _safe_to_iso_string(value: Any) -> str:
+    if not value:
+        return datetime.now(timezone.utc).isoformat()
+    text = str(value).strip()
+    if not text:
+        return datetime.now(timezone.utc).isoformat()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+        return parsed.isoformat()
+    except Exception:
+        return datetime.now(timezone.utc).isoformat()
+
+
 def _normalize_bool(value: Any, fallback: bool = False) -> bool:
     if isinstance(value, bool):
         return value
@@ -122,7 +137,7 @@ def _save_history(data: Dict[str, Any]) -> None:
 def _normalize_event(event: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = dict(event or {})
     return {
-        "ts": str(payload.get("ts") or datetime.now(timezone.utc).isoformat()),
+        "ts": _safe_to_iso_string(payload.get("ts")),
         "command": str(payload.get("command") or "analyze"),
         "mode": str(payload.get("mode") or "analyze"),
         "source": str(payload.get("source") or "cli-python"),
@@ -162,9 +177,11 @@ def _matches(event: Dict[str, Any], filters: Dict[str, Any]) -> bool:
             return False
     for key in ("redactEnabled", "redactEmails", "changed", "success"):
         expected = str(filters.get(key) or "").strip().lower()
-        if expected == "true" and bool(event.get(key)) is not True:
+        if not expected:
+            continue
+        if expected == "true" and event.get(key) is not True:
             return False
-        if expected == "false" and bool(event.get(key)) is not False:
+        if expected == "false" and event.get(key) is not False:
             return False
     rule = str(filters.get("rule") or "").strip()
     if rule and int(_to_number((event.get("ruleHits") or {}).get(rule), 0)) <= 0:
@@ -201,7 +218,11 @@ def list_redact_events(
         )
     ]
     events.sort(key=lambda row: _parse_ts(row.get("ts")), reverse=True)
-    return events[: max(1, int(limit or 50))]
+    try:
+        limit_val = max(1, int(limit))
+    except (TypeError, ValueError):
+        limit_val = 50
+    return events[:limit_val]
 
 
 def _summarize_events(events: List[Dict[str, Any]]) -> Dict[str, Any]:

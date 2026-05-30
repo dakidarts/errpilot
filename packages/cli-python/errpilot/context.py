@@ -4,6 +4,7 @@ import json
 import math
 import os
 import time
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
@@ -374,9 +375,9 @@ def get_context_observability(
 
 def collect_files(root: Path, max_files: int) -> List[Path]:
     files: List[Path] = []
-    queue = [root]
+    queue: deque[Path] = deque([root])
     while queue and len(files) < max_files:
-        current = queue.pop(0)
+        current = queue.popleft()
         try:
             entries = list(current.iterdir())
         except Exception:
@@ -414,7 +415,11 @@ def discover_project_files(base_dir: Path, max_files: int) -> List[Path]:
 
 
 def _normalize_path(input_path: str) -> str:
-    return str(input_path or "").replace("\\", "/").strip()
+    cleaned = str(input_path or "").replace("\\", "/").strip()
+    if cleaned.startswith("~/") or cleaned == "~":
+        home = Path.home()
+        return str(home / cleaned[2:])
+    return cleaned
 
 
 def _infer_strategy(unique_paths: List[str], roots: List[Path]) -> str:
@@ -427,14 +432,21 @@ def _infer_strategy(unique_paths: List[str], roots: List[Path]) -> str:
     return "mixed"
 
 
-def _build_file_context(file_path: Path, context_lines: int, max_bytes: int) -> Dict[str, Any]:
+def _build_file_context(
+    file_path: Path,
+    context_lines: int,
+    max_bytes: int,
+    *,
+    force_full: bool = False,
+    force_snippet: bool = False,
+) -> Dict[str, Any]:
     size = 0
     try:
         size = int(file_path.stat().st_size)
     except Exception:
         size = 0
 
-    include_full = size <= max_bytes
+    include_full = force_full or (not force_snippet and size <= max_bytes)
     if include_full:
         content = file_path.read_text(encoding="utf-8", errors="ignore").split("\n")
         return {
@@ -444,6 +456,7 @@ def _build_file_context(file_path: Path, context_lines: int, max_bytes: int) -> 
             "end_line": len(content),
             "total_lines": len(content),
             "truncated": False,
+            "size_bytes": size,
         }
 
     snippet = read_snippet_from_stream(file_path, None, max(5, context_lines), max_bytes)
@@ -454,6 +467,7 @@ def _build_file_context(file_path: Path, context_lines: int, max_bytes: int) -> 
         "end_line": int(snippet.get("end_line") or 1),
         "total_lines": int(snippet.get("total_lines") or 0),
         "truncated": bool(snippet.get("truncated")),
+        "size_bytes": size,
     }
 
 
@@ -504,22 +518,12 @@ def build_context(
                         ctx = _build_file_context(file, safe_context_lines, safe_max_bytes)
                     except Exception:
                         continue
-                    size = 0
-                    try:
-                        size = int(file.stat().st_size)
-                    except Exception:
-                        size = 0
-                    entries.append({"file": str(file), "context": ctx, "bytes": size, "missing": False})
+                    entries.append({"file": str(file), "context": ctx, "size_bytes": int(ctx.get("size_bytes") or 0), "missing": False})
                     if len(entries) >= safe_max_files:
                         break
             else:
                 ctx = _build_file_context(resolved, safe_context_lines, safe_max_bytes)
-                size = 0
-                try:
-                    size = int(resolved.stat().st_size)
-                except Exception:
-                    size = 0
-                entries.append({"file": str(resolved), "context": ctx, "bytes": size, "missing": False})
+                entries.append({"file": str(resolved), "context": ctx, "size_bytes": int(ctx.get("size_bytes") or 0), "missing": False})
 
             if len(entries) >= safe_max_files:
                 break
@@ -560,13 +564,13 @@ def build_context(
         output = {
             "context_text": "\n".join(context_lines_out),
             "files": entries,
-            "total_bytes": sum(int(entry.get("bytes") or 0) for entry in entries if not entry.get("missing")),
+            "total_bytes": sum(int(entry.get("size_bytes") or 0) for entry in entries if not entry.get("missing")),
             "detection_text": detection_text,
         }
 
         if record:
             non_missing = [entry for entry in entries if not entry.get("missing")]
-            total_bytes = sum(int(entry.get("bytes") or 0) for entry in non_missing)
+            total_bytes = sum(int(entry.get("size_bytes") or 0) for entry in non_missing)
             full_files = len([entry for entry in non_missing if str((entry.get("context") or {}).get("mode") or "") == "full"])
             snippet_files = len([entry for entry in non_missing if str((entry.get("context") or {}).get("mode") or "") == "snippet"])
             truncated_files = len([entry for entry in non_missing if bool((entry.get("context") or {}).get("truncated"))])
