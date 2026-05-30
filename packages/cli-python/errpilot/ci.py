@@ -108,7 +108,7 @@ def _bool_env(value: Any) -> bool:
     return raw in {"1", "true", "yes", "on"}
 
 
-def _detect_provider_by_env(env: Dict[str, Any]) -> dict[str, str]:
+def _detect_provider_by_env(env: Dict[str, Any]) -> Dict[str, str]:
     if str(env.get("GITHUB_ACTIONS") or "").lower() == "true":
         return {"provider": "github", "reason": "github-actions"}
     if str(env.get("GITLAB_CI") or "").lower() == "true":
@@ -253,16 +253,17 @@ def build_annotation(
     resolved_provider = _normalize_provider(provider)
     if resolved_provider in {"auto", "none"}:
         resolved_provider = "github"
+    safe_message = str(message or "")
 
     if resolved_provider == "github":
-        return _build_github_annotation(normalized_level, message, file=file, line=line, col=col)
+        return _build_github_annotation(normalized_level, safe_message, file=file, line=line, col=col)
     if resolved_provider == "azure":
-        return _build_azure_annotation(normalized_level, message, file=file, line=line, col=col)
+        return _build_azure_annotation(normalized_level, safe_message, file=file, line=line, col=col)
     if resolved_provider == "gitlab":
-        return _build_gitlab_annotation(normalized_level, message, file=file, line=line, col=col)
+        return _build_gitlab_annotation(normalized_level, safe_message, file=file, line=line, col=col)
     if resolved_provider == "teamcity":
-        return _build_teamcity_annotation(normalized_level, message, file=file, line=line, col=col)
-    return _build_plain_annotation(normalized_level, message, resolved_provider, file=file, line=line, col=col)
+        return _build_teamcity_annotation(normalized_level, safe_message, file=file, line=line, col=col)
+    return _build_plain_annotation(normalized_level, safe_message, resolved_provider, file=file, line=line, col=col)
 
 
 def build_ci_runtime_status_line(runtime: dict[str, Any] | None = None) -> str:

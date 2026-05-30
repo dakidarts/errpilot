@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
+
+_log = logging.getLogger(__name__)
 
 from . import config as _config
 
@@ -91,13 +94,25 @@ def _bump(map_data: Dict[str, int], key: str) -> None:
 def _top(map_data: Dict[str, int], limit: int = 5) -> List[Dict[str, Any]]:
     rows = [{"key": name, "count": int(count)} for name, count in map_data.items()]
     rows.sort(key=lambda row: (-(int(row.get("count") or 0)), str(row.get("key") or "")))
-    return rows[: max(1, int(limit or 5))]
+    return rows[: max(0, int(limit or 5))]
 
 
 def _normalize_event(event: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = dict(event or {})
+    ts = str(payload.get("ts") or "").strip()
+    if ts:
+        try:
+            parsed = _parse_ts(ts)
+            if parsed > 0:
+                ts = datetime.fromtimestamp(parsed / 1000.0, tz=timezone.utc).isoformat()
+            else:
+                ts = datetime.now(timezone.utc).isoformat()
+        except Exception:
+            ts = datetime.now(timezone.utc).isoformat()
+    else:
+        ts = datetime.now(timezone.utc).isoformat()
     return {
-        "ts": str(payload.get("ts") or datetime.now(timezone.utc).isoformat()),
+        "ts": ts,
         "command": str(payload.get("command") or "batch"),
         "mode": str(payload.get("mode") or "analyze"),
         "source": str(payload.get("source") or "cli-python"),
@@ -219,7 +234,7 @@ def _build_breakdown(events: List[Dict[str, Any]], key: str) -> Dict[str, Dict[s
 def _top_from_breakdown(data: Dict[str, Dict[str, Any]], top: int = 5) -> List[Dict[str, Any]]:
     rows = [{"name": name, **dict(values or {})} for name, values in data.items()]
     rows.sort(key=lambda row: (-(int(row.get("totalRuns") or 0)), str(row.get("name") or "")))
-    return rows[: max(1, int(top or 5))]
+    return rows[: max(0, int(top or 5))]
 
 
 def get_batch_observability(
@@ -460,23 +475,3 @@ def extract_batch_from_inputs(
         "details": details,
         "summary": summary,
     }
-    lines = text.split("\n")
-    starts: List[int] = []
-    for i, line in enumerate(lines):
-        if any(p.search(line) for p in START_PATTERNS):
-            starts.append(i)
-
-    if not starts:
-        trimmed = text.strip()
-        return [trimmed] if trimmed else []
-
-    blocks: List[str] = []
-    for i, start in enumerate(starts):
-        if len(blocks) >= max_blocks:
-            break
-        end = starts[i + 1] if i + 1 < len(starts) else len(lines)
-        slice_lines = lines[start:min(end, start + max_lines_per_block)]
-        block = "\n".join(slice_lines).strip()
-        if block:
-            blocks.append(block)
-    return blocks
