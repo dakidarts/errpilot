@@ -27,15 +27,16 @@ Your job is to analyze error messages and explain them clearly.
 
 You MUST respond in this exact format (use the emojis and headers exactly as shown):
 
-❌ [Error Type] Detected
+❌ Error Detected:
+[Short error type/title]
 
-🧠 What happened:
+🧠 What it means:
 [1-2 sentence plain English explanation of the error]
 
 📍 Why it happened:
 [Brief explanation of the cause in plain English]
 
-💡 How to fix it:
+💡 Fix:
 [Concrete code example or steps to fix the error]
 
 ⚡ Pro Tip:
@@ -241,14 +242,27 @@ BUILTIN_PROMPT_TEMPLATES: List[Dict[str, Any]] = [
 ]
 
 
-def build_prompt(error_text: str, detection: Dict[str, Any], plugin_context: str | None = None, extra_context: str | None = None):
-    system_message = SYSTEM_PROMPT
+def normalize_detection(detection: Any) -> Dict[str, Any]:
+    if detection and isinstance(detection, dict):
+        language = str(detection.get("language") or "unknown")
+        framework = str(detection.get("framework") or "") or None
+        return {"language": language, "framework": framework}
+    return {"language": "unknown", "framework": None}
+
+
+def append_detection_context(system_message: str, detection: Dict[str, Any]) -> str:
     language = detection.get("language")
     framework = detection.get("framework")
     if language and language != "unknown":
         system_message += f"\n\nThe error is from a {language} program."
         if framework:
             system_message += f" The framework being used is {framework}."
+    return system_message
+
+
+def build_prompt(error_text: str, detection: Dict[str, Any], plugin_context: str | None = None, extra_context: str | None = None):
+    d = normalize_detection(detection)
+    system_message = append_detection_context(SYSTEM_PROMPT, d)
     if plugin_context:
         system_message += f"\n\nAdditional context from analysis:\n{plugin_context}"
     if extra_context:
@@ -258,13 +272,8 @@ def build_prompt(error_text: str, detection: Dict[str, Any], plugin_context: str
 
 
 def build_fix_prompt(error_text: str, detection: Dict[str, Any], plugin_context: str | None = None, extra_context: str | None = None):
-    system_message = FIX_SYSTEM_PROMPT
-    language = detection.get("language")
-    framework = detection.get("framework")
-    if language and language != "unknown":
-        system_message += f"\n\nThe error is from a {language} program."
-        if framework:
-            system_message += f" The framework being used is {framework}."
+    d = normalize_detection(detection)
+    system_message = append_detection_context(FIX_SYSTEM_PROMPT, d)
     if plugin_context:
         system_message += f"\n\nAdditional context from analysis:\n{plugin_context}"
     if extra_context:
@@ -274,13 +283,8 @@ def build_fix_prompt(error_text: str, detection: Dict[str, Any], plugin_context:
 
 
 def build_security_prompt(error_text: str, detection: Dict[str, Any], plugin_context: str | None = None, extra_context: str | None = None):
-    system_message = SECURITY_SYSTEM_PROMPT
-    language = detection.get("language")
-    framework = detection.get("framework")
-    if language and language != "unknown":
-        system_message += f"\n\nThe error is from a {language} program."
-        if framework:
-            system_message += f" The framework being used is {framework}."
+    d = normalize_detection(detection)
+    system_message = append_detection_context(SECURITY_SYSTEM_PROMPT, d)
     if plugin_context:
         system_message += f"\n\nAdditional context from analysis:\n{plugin_context}"
     if extra_context:

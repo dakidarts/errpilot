@@ -118,12 +118,13 @@ def _normalize_line(value: Any) -> str:
 
 
 def _strip_frontmatter(markdown: str) -> str:
-    if not markdown.startswith("---\n"):
-        return markdown
-    end = markdown.find("\n---\n", 4)
+    text = str(markdown or "").replace("\r\n", "\n")
+    if not text.startswith("---\n"):
+        return text
+    end = text.find("\n---\n", 4)
     if end == -1:
-        return markdown
-    return markdown[end + 5 :]
+        return text
+    return text[end + 5 :]
 
 
 def _summarize_markdown(markdown: str, max_chars: int = 900) -> str:
@@ -238,8 +239,9 @@ def _list_records_from_json(file_path: str) -> List[Dict[str, str]]:
 
         fallback_name = ""
         if isinstance(item.get("path"), str):
-            stem = Path(str(item.get("path"))).name
-            fallback_name = Path(stem).stem
+            raw_path = str(item.get("path")).strip().rstrip("/").rstrip("\\")
+            if raw_path:
+                fallback_name = Path(raw_path).stem
 
         name = next(
             (

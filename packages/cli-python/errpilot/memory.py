@@ -25,7 +25,7 @@ BUILTIN_MEMORY_PATTERNS: List[Dict[str, Any]] = [
         "model": "builtin-memory",
         "outcome": "accepted",
         "summary": "Add null/undefined guard before property access and return early when input is invalid.",
-        "diffPreview": "if (value == null) return\\nreturn value.property",
+        "diffPreview": "if (value == null) return\nreturn value.property",
         "tags": ["builtin", "dev", "null-guard"],
         "environment": "dev",
         "modes": ["analyze", "fix"],
@@ -39,7 +39,7 @@ BUILTIN_MEMORY_PATTERNS: List[Dict[str, Any]] = [
         "model": "builtin-memory",
         "outcome": "accepted",
         "summary": "Pin dependency version, reinstall lockfile state, then rerun syntax/lint/test gates.",
-        "diffPreview": "pip install -r requirements.txt\\npython -m pytest",
+        "diffPreview": "pip install -r requirements.txt\npython -m pytest",
         "tags": ["builtin", "dev", "dependencies"],
         "environment": "dev",
         "modes": ["analyze", "fix"],
@@ -53,7 +53,7 @@ BUILTIN_MEMORY_PATTERNS: List[Dict[str, Any]] = [
         "model": "builtin-memory",
         "outcome": "accepted",
         "summary": "Use staged rollback + feature flag containment before broad refactor during incident.",
-        "diffPreview": "disable feature flag\\nrollback deployment\\nverify error budget burn rate",
+        "diffPreview": "disable feature flag\nrollback deployment\nverify error budget burn rate",
         "tags": ["builtin", "prod", "rollback"],
         "environment": "prod",
         "modes": ["fix"],
@@ -134,7 +134,7 @@ def _normalize_entry(entry: Dict[str, Any], fallback_id: str = "", fallback_ts: 
         "summary": str((entry or {}).get("summary") or ""),
         "diffPreview": _trim_text((entry or {}).get("diffPreview") or "", 3000),
         "tags": [str(item) for item in ((entry or {}).get("tags") or [])] if isinstance((entry or {}).get("tags"), list) else [],
-        "environment": _normalize_environment((entry or {}).get("environment") or "auto"),
+        "environment": _normalize_environment((entry or {}).get("environment")),
         "modes": mode_list,
     }
 
@@ -566,8 +566,8 @@ def record_team_memory_entry(entry: Dict[str, Any], root_dir: str | Path | None 
     configured_max = get_config("memory_max_entries")
     if not isinstance(configured_max, (int, float)):
         configured_max = get_config("team_memory_max_entries")
-    cap = int(configured_max if isinstance(configured_max, (int, float)) else DEFAULT_MAX_ENTRIES)
-    cap = max(1, min(5000, cap))
+    cap = int(configured_max) if isinstance(configured_max, (int, float)) and configured_max > 0 else DEFAULT_MAX_ENTRIES
+    cap = min(5000, cap)
 
     entries = list(data.get("entries") or [])
     entries.append(next_entry)
