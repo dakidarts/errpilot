@@ -4591,6 +4591,107 @@ function getProviderCapabilities(providerId: string): {
   return capabilities[providerId] || { streaming: true, toolUse: false, vision: false, reasoning: false, embeddings: false, modelDiscovery: true };
 }
 
+/**
+ * Get provider pricing comparison data.
+ */
+function getProviderPricing(): Array<{
+  provider: string;
+  model: string;
+  inputPrice: number;
+  outputPrice: number;
+  contextWindow: number;
+  speed: string;
+  useCase: string;
+}> {
+  return [
+    { provider: 'groq', model: 'llama-3.3-70b-versatile', inputPrice: 0.59, outputPrice: 0.79, contextWindow: 128000, speed: 'fastest', useCase: 'Fast inference' },
+    { provider: 'groq', model: 'llama-3.1-8b-instant', inputPrice: 0.05, outputPrice: 0.08, contextWindow: 128000, speed: 'ultra-fast', useCase: 'Ultra low latency' },
+    { provider: 'deepseek', model: 'deepseek-chat', inputPrice: 0.14, outputPrice: 0.28, contextWindow: 64000, speed: 'medium', useCase: 'Budget coding' },
+    { provider: 'deepseek', model: 'deepseek-reasoner', inputPrice: 0.55, outputPrice: 2.19, contextWindow: 64000, speed: 'medium', useCase: 'Reasoning' },
+    { provider: 'openai', model: 'gpt-5.4-mini', inputPrice: 0.15, outputPrice: 0.60, contextWindow: 400000, speed: 'fast', useCase: 'General' },
+    { provider: 'openai', model: 'gpt-4.1-nano', inputPrice: 0.10, outputPrice: 0.40, contextWindow: 1000000, speed: 'fast', useCase: 'Ultra cheap' },
+    { provider: 'google', model: 'gemini-2.5-flash', inputPrice: 0.15, outputPrice: 0.60, contextWindow: 1000000, speed: 'fast', useCase: 'General' },
+    { provider: 'anthropic', model: 'claude-3-5-haiku-20241022', inputPrice: 0.80, outputPrice: 4, contextWindow: 200000, speed: 'fast', useCase: 'Fast Claude' },
+    { provider: 'mistral', model: 'codestral-latest', inputPrice: 0.30, outputPrice: 0.90, contextWindow: 256000, speed: 'fast', useCase: 'Code generation' },
+    { provider: 'openai', model: 'o3-mini', inputPrice: 1.10, outputPrice: 4.40, contextWindow: 200000, speed: 'medium', useCase: 'Reasoning' },
+    { provider: 'anthropic', model: 'claude-sonnet-4-20250514', inputPrice: 3, outputPrice: 15, contextWindow: 200000, speed: 'medium', useCase: 'Balanced' },
+    { provider: 'openai', model: 'gpt-4.1', inputPrice: 2, outputPrice: 8, contextWindow: 1000000, speed: 'medium', useCase: 'Flagship' },
+    { provider: 'google', model: 'gemini-2.5-pro', inputPrice: 1.25, outputPrice: 10, contextWindow: 1000000, speed: 'medium', useCase: 'Advanced' },
+    { provider: 'xai', model: 'grok-3', inputPrice: 3, outputPrice: 15, contextWindow: 131072, speed: 'medium', useCase: 'Real-time data' },
+    { provider: 'meta-llama', model: 'llama-4-maverick', inputPrice: 0.30, outputPrice: 0.90, contextWindow: 1000000, speed: 'medium', useCase: 'Open source' },
+    { provider: 'anthropic', model: 'claude-opus-4-20250514', inputPrice: 15, outputPrice: 75, contextWindow: 200000, speed: 'slow', useCase: 'Complex tasks' },
+    { provider: 'openai', model: 'gpt-5.5', inputPrice: 5, outputPrice: 30, contextWindow: 1000000, speed: 'medium', useCase: 'Flagship' },
+    { provider: 'openai', model: 'o3', inputPrice: 10, outputPrice: 40, contextWindow: 200000, speed: 'slow', useCase: 'Advanced reasoning' },
+  ];
+}
+
+/**
+ * Get provider recommendations based on use case.
+ */
+function getProviderRecommendations(): Array<{
+  useCase: string;
+  providers: Array<{ provider: string; model: string; reason: string }>;
+}> {
+  return [
+    {
+      useCase: 'Fastest Inference',
+      providers: [
+        { provider: 'groq', model: 'llama-3.3-70b-versatile', reason: '840 tok/s on LPU hardware' },
+        { provider: 'cerebras', model: 'llama-3.3-70b', reason: '~120ms TTFT on wafer-scale' },
+        { provider: 'sambanova', model: 'llama-3.3-70b', reason: 'Fast RDU inference' },
+      ],
+    },
+    {
+      useCase: 'Budget Coding',
+      providers: [
+        { provider: 'deepseek', model: 'deepseek-chat', reason: '$0.14/MTok input, strong coding' },
+        { provider: 'openai', model: 'gpt-4.1-nano', reason: '$0.10/MTok input, 1M context' },
+        { provider: 'groq', model: 'llama-3.1-8b-instant', reason: '$0.05/MTok input, fastest' },
+      ],
+    },
+    {
+      useCase: 'Code Generation',
+      providers: [
+        { provider: 'mistral', model: 'codestral-latest', reason: 'Purpose-built for code' },
+        { provider: 'openai', model: 'gpt-4.1', reason: 'Strong coding capabilities' },
+        { provider: 'anthropic', model: 'claude-sonnet-4-20250514', reason: 'Excellent code quality' },
+      ],
+    },
+    {
+      useCase: 'Complex Reasoning',
+      providers: [
+        { provider: 'openai', model: 'o3', reason: 'Extended thinking, highest accuracy' },
+        { provider: 'anthropic', model: 'claude-opus-4-20250514', reason: 'Most capable Claude model' },
+        { provider: 'deepseek', model: 'deepseek-reasoner', reason: 'R1 reasoning model' },
+      ],
+    },
+    {
+      useCase: 'Long Context',
+      providers: [
+        { provider: 'google', model: 'gemini-2.5-pro', reason: '1M context window' },
+        { provider: 'openai', model: 'gpt-4.1', reason: '1M context window' },
+        { provider: 'meta-llama', model: 'llama-4-scout', reason: '10M context window' },
+      ],
+    },
+    {
+      useCase: 'Enterprise (HIPAA/SOC2)',
+      providers: [
+        { provider: 'azure', model: 'gpt-4o', reason: 'Azure OpenAI with enterprise compliance' },
+        { provider: 'vertex', model: 'gemini-2.5-pro', reason: 'Google Cloud with enterprise features' },
+        { provider: 'openai', model: 'gpt-4.1', reason: 'OpenAI with enterprise tier' },
+      ],
+    },
+    {
+      useCase: 'Open Source Models',
+      providers: [
+        { provider: 'ollama', model: 'llama-3.3-70b', reason: 'Local inference, no API costs' },
+        { provider: 'together', model: 'meta-llama/llama-3.3-70b', reason: '200+ open models' },
+        { provider: 'fireworks', model: 'accounts/fireworks/models/llama-v3p3-70b', reason: 'Fast open model inference' },
+      ],
+    },
+  ];
+}
+
 class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private lastReport = '';
