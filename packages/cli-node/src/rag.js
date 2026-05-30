@@ -76,7 +76,7 @@ function normalizeEnvironment(environment) {
 }
 
 function tokenize(text = '') {
-  return String(text || '')
+  return String(text)
     .toLowerCase()
     .replace(/[^a-z0-9_\-\s]+/g, ' ')
     .split(/\s+/)

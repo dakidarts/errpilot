@@ -92,7 +92,7 @@ function stableHash(input = '') {
 }
 
 function buildEmbeddingCacheKey(providerConfig = {}, text = '', embeddingModel = '') {
-  const provider = providerConfig.provider || 'unknown';
+  const provider = providerConfig.provider || providerConfig.type || 'unknown';
   const model = embeddingModel || providerConfig.model || 'default';
   return `${provider}:${model}:${stableHash(semanticNormalize(text))}`;
 }

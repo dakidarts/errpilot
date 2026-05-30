@@ -123,7 +123,8 @@ export function buildRuntimeBlastRadius(events = []) {
   const fileSet = new Set();
   for (const event of Array.isArray(events) ? events : []) {
     sourceSet.add(String(event?.source || 'unknown'));
-    if (event?.location?.file) fileSet.add(String(event.location.file));
+    const filePath = String(event?.location?.file || '').trim();
+    if (filePath) fileSet.add(filePath);
   }
   const highestSeverity = inferHighestSeverity(events);
   return {
@@ -177,7 +178,7 @@ export function computeRuntimeIntelSnapshot({
     slo,
     recommendations,
     memory: {
-      stats,
+      stats: { ...stats },
       hits: Array.isArray(hits) ? hits.slice(0, 5) : [],
     },
   };

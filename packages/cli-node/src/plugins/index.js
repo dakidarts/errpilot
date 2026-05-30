@@ -39,7 +39,9 @@ const plugins = [
 ];
 
 function resolveLanguage(language = '') {
-  return language === 'typescript' ? 'javascript' : language;
+  const text = String(language || '').trim().toLowerCase();
+  if (text === 'typescript') return 'javascript';
+  return text || 'unknown';
 }
 
 function resolveHistoryFile() {
@@ -92,8 +94,15 @@ function normalizeBool(value, fallback = false) {
 }
 
 function normalizeEvent(event = {}) {
+  let ts = new Date().toISOString();
+  if (event.ts) {
+    try {
+      const d = new Date(event.ts);
+      if (Number.isFinite(d.getTime())) ts = d.toISOString();
+    } catch {}
+  }
   return {
-    ts: event.ts ? new Date(event.ts).toISOString() : new Date().toISOString(),
+    ts,
     command: String(event.command || 'analyze'),
     mode: String(event.mode || 'analyze'),
     source: String(event.source || 'cli-node'),

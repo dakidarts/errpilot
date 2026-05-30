@@ -104,10 +104,10 @@ export function mcpConfigPath(rootDir = process.cwd()) {
 }
 
 function parseServersPayload(payload) {
-  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload)) return payload.filter((item) => item && typeof item === 'object' && !Array.isArray(item));
   if (payload && typeof payload === 'object') {
-    if (Array.isArray(payload.servers)) return payload.servers;
-    if (Array.isArray(payload.mcpServers)) return payload.mcpServers;
+    if (Array.isArray(payload.servers)) return payload.servers.filter((item) => item && typeof item === 'object' && !Array.isArray(item));
+    if (Array.isArray(payload.mcpServers)) return payload.mcpServers.filter((item) => item && typeof item === 'object' && !Array.isArray(item));
   }
   return [];
 }
@@ -125,7 +125,7 @@ function loadServersFromJson(filePath) {
 
 function readConfigArray(key) {
   const value = getConfig(key);
-  return Array.isArray(value) ? value : [];
+  return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : [];
 }
 
 function buildSourceDefinitions({ rootDir = process.cwd(), customPaths = [] } = {}) {
@@ -456,6 +456,14 @@ async function callServer(server, { query, timeoutMs = DEFAULT_TIMEOUT_MS, cwd }
       } catch {
         // ignore
       }
+      const forceKill = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+      }, 1000);
+      forceKill.unref();
       resolve(payload);
     };
 
@@ -467,11 +475,20 @@ async function callServer(server, { query, timeoutMs = DEFAULT_TIMEOUT_MS, cwd }
       const id = reqId;
       reqId += 1;
       pending.set(id, { resolve: resolveRequest, reject: rejectRequest });
-      child.stdin.write(encodeMessage({ jsonrpc: '2.0', id, method, params }));
+      try {
+        child.stdin.write(encodeMessage({ jsonrpc: '2.0', id, method, params }));
+      } catch (error) {
+        pending.delete(id);
+        rejectRequest(error);
+      }
     });
 
     const notify = (method, params = {}) => {
-      child.stdin.write(encodeMessage({ jsonrpc: '2.0', method, params }));
+      try {
+        child.stdin.write(encodeMessage({ jsonrpc: '2.0', method, params }));
+      } catch {
+        // ignore notify write failures
+      }
     };
 
     readMessages(child.stdout, (msg) => {
@@ -584,6 +601,7 @@ export async function buildMcpContext(query, options = {}) {
   const customPaths = Array.isArray(options.mcpCustomPaths)
     ? options.mcpCustomPaths
     : (Array.isArray(options.customPaths) ? options.customPaths : []);
+  const optionServers = Array.isArray(options.mcpServers) ? options.mcpServers : null;
 
   if (!enabled) {
     return {
