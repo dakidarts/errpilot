@@ -233,10 +233,19 @@ def _select_semantic_cluster(
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float | None:
     if not vec_a or not vec_b or len(vec_a) != len(vec_b):
         return None
-    dot = sum(a * b for a, b in zip(vec_a, vec_b))
-    norm_a = sum(a * a for a in vec_a) ** 0.5
-    norm_b = sum(b * b for b in vec_b) ** 0.5
-    denom = norm_a * norm_b
+    dot = 0.0
+    norm_a = 0.0
+    norm_b = 0.0
+    for a, b in zip(vec_a, vec_b):
+        a_val = float(a) if isinstance(a, (int, float)) else 0.0
+        b_val = float(b) if isinstance(b, (int, float)) else 0.0
+        if a_val != a_val or b_val != b_val:
+            a_val = 0.0
+            b_val = 0.0
+        dot += a_val * b_val
+        norm_a += a_val * a_val
+        norm_b += b_val * b_val
+    denom = (norm_a ** 0.5) * (norm_b ** 0.5)
     if not denom:
         return None
     return round(dot / denom, 4)

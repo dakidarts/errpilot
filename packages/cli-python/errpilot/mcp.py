@@ -507,8 +507,11 @@ def _request_jsonrpc(
 
 
 def _notify_jsonrpc(proc: subprocess.Popen, method: str, params: Dict[str, Any]) -> None:
-    proc.stdin.write(_encode_message({"jsonrpc": "2.0", "method": method, "params": params}))
-    proc.stdin.flush()
+    try:
+        proc.stdin.write(_encode_message({"jsonrpc": "2.0", "method": method, "params": params}))
+        proc.stdin.flush()
+    except Exception:
+        pass
 
 
 def _call_mcp_server(server: Dict[str, Any], query: str, timeout_ms: int = DEFAULT_TIMEOUT_MS, cwd: str | None = None) -> Dict[str, Any]:
