@@ -260,7 +260,9 @@ def _top_from_breakdown(data: Dict[str, Dict[str, Any]], top: int = 5) -> List[D
 
 def _build_inventory(filters: Dict[str, Any]) -> Dict[str, Any]:
     state = _load_state()
-    _prune_expired_index(state)
+    removed = _prune_expired_index(state)
+    if removed:
+        _save_state(state)
     index_rows = [
         {"key": key, **dict(value or {})}
         for key, value in dict(state.get("index") or {}).items()
@@ -417,8 +419,9 @@ def get_cache_observability(
     source: str = "",
 ) -> Dict[str, Any]:
     state = _load_state()
-    _prune_expired_index(state)
-    _save_state(state)
+    removed = _prune_expired_index(state)
+    if removed:
+        _save_state(state)
     events = [
         row
         for row in (state.get("events") or [])

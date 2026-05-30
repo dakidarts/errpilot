@@ -128,7 +128,7 @@ def _save_history(data: Dict[str, Any]) -> None:
     file_path = _history_file()
     try:
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        file_path.write_text(json.dumps(data, indent=2))
+        file_path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
     except Exception:
         # Best effort only.
         pass
