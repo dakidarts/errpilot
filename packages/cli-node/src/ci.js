@@ -314,7 +314,8 @@ function buildPlainAnnotation({ level, message, file, line, col, provider }) {
  */
 export function buildAnnotation({ level, message, file, line, col, provider = 'github' }) {
   const normalizedLevel = normalizeLevel(level);
-  const resolvedProvider = normalizeCiProvider(provider) || 'github';
+  let resolvedProvider = normalizeCiProvider(provider);
+  if (resolvedProvider === 'auto' || resolvedProvider === 'none') resolvedProvider = 'github';
   const payload = { level: normalizedLevel, message: String(message || ''), file, line, col, provider: resolvedProvider };
 
   if (resolvedProvider === 'github') return buildGithubAnnotation(payload);
