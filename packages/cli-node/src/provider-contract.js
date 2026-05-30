@@ -1,5 +1,9 @@
 function coerceFiniteNumber(value) {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const parsed = Number(value);
+    if (!isNaN(parsed) && Number.isFinite(parsed)) return parsed;
+  }
   return undefined;
 }
 
@@ -27,14 +31,17 @@ function normalizePerformance(performance) {
 
 export function validateAndNormalizeProviderResponse(response) {
   if (typeof response === 'string') {
+    if (!response.trim()) {
+      throw new Error('Provider contract violation: response text is empty.');
+    }
     return { text: response, stats: {} };
   }
   if (!response || typeof response !== 'object') {
     throw new Error('Provider contract violation: response must be a string or object.');
   }
 
-  const textCandidate = response.text ?? response.content ?? response.message?.content;
-  const text = typeof textCandidate === 'string' ? textCandidate : '';
+  const textCandidate = response.text || response.content || response.message?.content || '';
+  const text = typeof textCandidate === 'string' ? textCandidate : String(textCandidate);
   if (!text.trim()) {
     throw new Error('Provider contract violation: response text is empty.');
   }

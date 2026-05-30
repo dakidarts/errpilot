@@ -28,4 +28,37 @@ test('provider contract rejects empty response payloads', () => {
     () => validateAndNormalizeProviderResponse({ text: '   ' }),
     /Provider contract violation/
   );
+  assert.throws(
+    () => validateAndNormalizeProviderResponse('   '),
+    /Provider contract violation/
+  );
+});
+
+test('provider contract falls back correctly when first option is empty', () => {
+  const out = validateAndNormalizeProviderResponse({
+    text: '',
+    content: 'fallback content'
+  });
+  assert.equal(out.text, 'fallback content');
+});
+
+test('provider contract coerces numeric stats from strings', () => {
+  const out = validateAndNormalizeProviderResponse({
+    text: 'ok',
+    stats: {
+      usage: { promptTokens: '42', completionTokens: 10 },
+      performance: { tokensPerSecond: '12.5' }
+    }
+  });
+  assert.deepEqual(out.stats, {
+    usage: { promptTokens: 42, completionTokens: 10 },
+    performance: { tokensPerSecond: 12.5 }
+  });
+});
+
+test('provider contract coerces non-string text candidates to string', () => {
+  const out = validateAndNormalizeProviderResponse({
+    text: 12345
+  });
+  assert.equal(out.text, '12345');
 });
