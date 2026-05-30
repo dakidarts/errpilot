@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -12,7 +13,8 @@ def _to_float(value: Any, fallback: float) -> float:
 
 
 def _round(value: Any, digits: int = 4) -> float:
-    return round(float(value or 0), digits)
+    base = 10 ** digits
+    return math.floor((float(value or 0) * base) + 0.5) / base
 
 
 def _severity_weight(severity: str) -> float:
