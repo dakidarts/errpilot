@@ -3761,6 +3761,7 @@ class ErrPilotPanel {
       {
         enableScripts: true,
         retainContextWhenHidden: true,
+        localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
       }
     );
     panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'img', 'vsc-colored-logo.png');
@@ -3931,7 +3932,10 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
     this.view = webviewView;
-    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+    };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'sidebar');
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'prompts:request') {
@@ -4086,7 +4090,10 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
     this.view = webviewView;
-    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+    };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'settings');
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'ready') {
@@ -4339,7 +4346,10 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
     this.view = webviewView;
-    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+    };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'providers');
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'ready') {
@@ -4714,7 +4724,10 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
     this.view = webviewView;
-    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+    };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'diagnostics');
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'ready') {
@@ -4844,7 +4857,10 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
     this.view = webviewView;
-    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+    };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'runtime');
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'runtime:request' || message?.type === 'runtime:refresh' || message?.type === 'ready') {
@@ -4926,7 +4942,10 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
     this.view = webviewView;
-    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+    };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'prompts');
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'ready') {
