@@ -396,7 +396,7 @@ type ProviderUiState = {
   consecutiveFailures: number;
 };
 let providerUiState: ProviderUiState = {
-  state: 'checking',
+  state: 'warning',
   text: 'Connect Provider',
   provider: '',
   detail: 'Provider health not checked yet.',
@@ -515,8 +515,8 @@ function recordRun(panel: ErrPilotPanel, label: string, status: string) {
   const ts = new Date().toLocaleTimeString();
   recentRuns.unshift(`${ts} • ${label} — ${status}`);
   if (recentRuns.length > 5) recentRuns.pop();
-  panel.postMessage({ type: 'recent', text: recentRuns.join('\\n') });
-  sidebarProvider?.postMessage({ type: 'recent', text: recentRuns.join('\\n') });
+  panel.postMessage({ type: 'recent', text: recentRuns.join('\n') });
+  sidebarProvider?.postMessage({ type: 'recent', text: recentRuns.join('\n') });
 }
 
 function recordSignature(signature: string, label: string, options: { language?: string; filePath?: string; sample?: string; line?: number } = {}) {
@@ -3899,7 +3899,7 @@ class ErrPilotPanel {
         postProviderStateToWebview(this.panel.webview);
         ensureProviderUiStateFresh(20000);
         postPromptTemplates(this.panel.webview);
-        postPilotSnapshot();
+        try { postPilotSnapshot(); } catch { /* non-critical */ }
       }
     })
     );
@@ -4047,14 +4047,14 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
         void vscode.commands.executeCommand('errpilot.pilotCiCheck');
       }
       if (message?.type === 'ready') {
-        webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\\n') || 'No runs yet.' });
+        webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\n') || 'No runs yet.' });
         webviewView.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
         webviewView.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
         webviewView.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
         postProviderStateToWebview(webviewView.webview);
         ensureProviderUiStateFresh(20000);
         postPromptTemplates(webviewView.webview);
-        postPilotSnapshot();
+        try { postPilotSnapshot(); } catch { /* non-critical */ }
       }
     });
   }
@@ -4833,7 +4833,7 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'runtime');
     webviewView.webview.onDidReceiveMessage((message) => {
       if (message?.type === 'runtime:request' || message?.type === 'runtime:refresh' || message?.type === 'ready') {
-        postPilotSnapshot();
+        try { postPilotSnapshot(); } catch { /* non-critical */ }
         if (message?.type === 'ready') {
           postProviderStateToWebview(webviewView.webview);
           ensureProviderUiStateFresh(20000);
@@ -5770,7 +5770,7 @@ function extractSignature(text: string): { signature: string; location?: { file?
 
 function formatSteps(steps: Array<{ label: string; ms: number }>): string {
   if (!steps.length) return 'Idle';
-  return steps.map((step) => `${step.label.padEnd(22)} ${step.ms}ms`).join('\\n');
+  return steps.map((step) => `${step.label.padEnd(22)} ${step.ms}ms`).join('\n');
 }
 
 function buildEngineOptions() {
