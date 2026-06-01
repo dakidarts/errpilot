@@ -18,7 +18,7 @@ const WORKFLOW_COMMANDS: WorkflowCommand[] = [
   { label: 'Fix Project', description: 'Fix entire project', detail: 'Analyze and propose fixes for the entire project', icon: 'folder-active', command: 'errpilot.fixProject', category: 'fix' },
   { label: 'Fix PWD', description: 'Fix current directory', detail: 'Analyze and propose fixes for files in current directory', icon: 'folder-opened', command: 'errpilot.fixPwd', category: 'fix' },
   { label: 'Self Heal', description: 'Self-healing workflow', detail: 'Run analyze-fix-validate loop automatically', icon: 'heart', command: 'errpilot.selfHeal', category: 'fix' },
-  { label: 'Apply + Validate', description: 'Apply and validate', detail: 'Apply generated fix and run validation command', icon: 'check', command: 'errpilot.applyValidate', category: 'fix' },
+  { label: 'Self Heal', description: 'Self-heal (analyze + fix + validate)', detail: 'Same as Self Heal above (apply + validate are part of the loop)', icon: 'check', command: 'errpilot.selfHeal', category: 'fix' },
   { label: 'Pilot Start', description: 'Start runtime pilot', detail: 'Start runtime error monitoring and ingestion', icon: 'play', command: 'errpilot.pilotStart', category: 'runtime' },
   { label: 'Pilot Tail Live', description: 'Live feed', detail: 'Stream runtime events in real-time', icon: 'broadcast', command: 'errpilot.pilotTailLive', category: 'runtime' },
   { label: 'Pilot Explain', description: 'Explain last error', detail: 'Get AI explanation for the last runtime error', icon: 'lightbulb', command: 'errpilot.pilotExplainLastError', category: 'runtime' },

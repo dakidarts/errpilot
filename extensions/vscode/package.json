@@ -54,6 +54,7 @@
     "onCommand:errpilot.summarySnapshot",
     "onCommand:errpilot.summaryClear",
     "onCommand:errpilot.batchSnapshot",
+    "onCommand:errpilot.batchSummary",
     "onCommand:errpilot.batchClear",
     "onCommand:errpilot.incidentSnapshot",
     "onCommand:errpilot.incidentClear",

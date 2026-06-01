@@ -60,7 +60,7 @@ import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
 import { validatePatch, orderPatchesByDependency } from './patch-validation';
 import { showInlineFixPreviewForDiff, clearInlineFixPreview } from './inline-fix-preview';
-import { ErrPilotPanel as ErrPilotPanelClass, ErrPilotSidebarProvider as ErrPilotSidebarProviderClass, ErrPilotSettingsProvider as ErrPilotSettingsProviderClass, WebviewProviderDeps } from './modules/webview-providers';
+import { WebviewProviderDeps } from './modules/webview-providers';
 import { createStatusBarItems, setStatusAll as setStatusAllFn, resetStatus, updateTrustStatus as updateTrustStatusFn, updateIncidentBadge, disposeStatusBar, updateSkillsStatus } from './modules/status-bar';
 import { showWorkflowQuickPick } from './modules/command-quickpick';
 import { exportIncidentReports, IncidentReport } from './modules/export-reports';
@@ -81,7 +81,7 @@ import { showTelemetryDashboard, resetAllMetrics, recordEvent, incrementMetric, 
 import { createComparisonFromSelection, createComparisonFromClipboard, showComparisonLibrary, compareWithFile } from './modules/code-comparison';
 import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getPatternCount } from './modules/error-patterns';
 import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecording, getRecordingStatus } from './modules/session-recording';
-import { shareIncident, importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
+import { importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
 import { performRootCauseAnalysis, showAnalysisHistory, analyzeSelection as analyzeSelectionRCA } from './modules/root-cause-analysis';
 import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills, showSkillHistory, clearSkillHistory, recordSkillUsage, startSkillFileWatcher, editSkill, validateSkill, exportSkills, importSkills, showSkillEffectiveness, clearSkillEffectiveness, recordSkillEffectiveness } from './modules/skills-manager';
 
@@ -383,6 +383,8 @@ const syntaxSourceLikeExtensions = new Set([
 ]);
 const syntaxDetectorHintPattern = /\b(syntax|parse|parsing|unexpected|unterminated|invalid syntax|invalid token|expected|missing|indentation|eof|end of file|token)\b/i;
 let liveTerminalText = '';
+let liveTerminalPostTimer: NodeJS.Timeout | null = null;
+let liveTerminalPostPending = false;
 const signatureDiffCache = new Map<string, { diff: string; baseDir?: string; createdAt: number; lastAccessed: number }>();
 let signaturePersistTimer: NodeJS.Timeout | null = null;
 const SIGNATURE_STATE_KEY = 'errpilot.signatureState';
@@ -1909,7 +1911,18 @@ function appendTerminalData(terminal: vscode.Terminal, data: string) {
   const next = (current + data).slice(-maxChars);
   terminalBuffers.set(key, next);
   liveTerminalText = (liveTerminalText + data).slice(-4000);
-  postToOpenViews({ type: 'terminalLive', text: liveTerminalText });
+  if (liveTerminalPostTimer) {
+    liveTerminalPostPending = true;
+  } else {
+    postToOpenViews({ type: 'terminalLive', text: liveTerminalText });
+    liveTerminalPostTimer = setTimeout(() => {
+      liveTerminalPostTimer = null;
+      if (liveTerminalPostPending) {
+        liveTerminalPostPending = false;
+        postToOpenViews({ type: 'terminalLive', text: liveTerminalText });
+      }
+    }, 100);
+  }
 
   const autoEnabled = cfg.get<boolean>('terminalAutoSummary', true);
   if (autoEnabled && terminalErrorPattern.test(data)) {
@@ -2526,12 +2539,20 @@ async function startPilotTailLive(logPath: string) {
   };
 
   await processChunk();
-  livePilotWatcher = fs.watch(logPath, () => {
-    if (livePilotDebounce) clearTimeout(livePilotDebounce);
-    livePilotDebounce = setTimeout(() => {
-      void processChunk();
-    }, 250);
-  });
+  try {
+    livePilotWatcher = fs.watch(logPath, () => {
+      if (livePilotDebounce) clearTimeout(livePilotDebounce);
+      livePilotDebounce = setTimeout(() => {
+        void processChunk();
+      }, 250);
+    });
+    livePilotWatcher.on('error', (err) => {
+      void vscode.window.showErrorMessage(`Pilot tail watcher error: ${err.message}`);
+    });
+  } catch (err: any) {
+    void vscode.window.showErrorMessage(`Cannot watch ${logPath}: ${err?.message || 'unknown error'}`);
+    return;
+  }
   setStatus(`Pilot tail live: watching ${path.basename(logPath)}`);
 }
 
@@ -2682,6 +2703,7 @@ async function buildIncidentTimelinePayload(
 }
 
 async function runRuntimeTimelineFromWorkspace() {
+  try {
   const incidentId = await vscode.window.showInputBox({
     prompt: 'Incident ID for timeline',
     placeHolder: '1761234567890-ab12cd',
@@ -2710,6 +2732,11 @@ async function runRuntimeTimelineFromWorkspace() {
   ];
   postToOpenViews({ type: 'result', text: lines.join('\n'), diff: 'No diff found.', diffFiles: [], ...buildInsightsPayload({}) });
   setStatus('Timeline ready');
+  void vscode.window.showInformationMessage(`Incident timeline ready for ${incidentId}.`);
+  } catch (err: any) {
+    setStatus('Timeline failed');
+    void vscode.window.showErrorMessage(err?.message || 'Timeline generation failed.');
+  }
 }
 
 async function runRuntimeIntelFromWorkspace() {
@@ -2847,7 +2874,7 @@ async function runPatchPreviewVerification({
       };
     }
     const validateRun = await runExecCommand(command, [], {
-      shell: true,
+      shell: false,
       cwd: workspaceRoot,
       timeoutMs,
       maxOutputBytes: 1024 * 1024,
@@ -3328,7 +3355,7 @@ async function runPilotAttachProcessFromWorkspace(options: { autoPatch?: boolean
           const { applied, snapshots } = applyDiffWithSnapshots(diff, workspaceRoot);
           if (!applied) continue;
           const validation = await runExecCommand(validateCommand, [], {
-            shell: true,
+            shell: false,
             cwd: workspaceRoot,
             stdio: 'inherit',
           });
@@ -3678,6 +3705,10 @@ function restoreSnapshots(snapshots: Map<string, string>) {
 }
 
 async function runSelfHealFromEditor() {
+  if (!vscode.workspace.isTrusted) {
+    void vscode.window.showWarningMessage('Workspace is not trusted; self-heal is disabled. Trust the workspace to continue.');
+    return;
+  }
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
     void vscode.window.showWarningMessage('Open a file with an error context first.');
@@ -3725,7 +3756,7 @@ async function runSelfHealFromEditor() {
       continue;
     }
     const validation = await runExecCommand(validateCommand, [], {
-      shell: true,
+      shell: false,
       cwd,
       stdio: 'inherit',
     });
@@ -3741,6 +3772,78 @@ async function runSelfHealFromEditor() {
 
   setStatus('Self-heal failed');
   void vscode.window.showWarningMessage('Self-heal exhausted attempts without passing validation.');
+}
+
+function handleSharedWebviewMessage(webview: vscode.Webview, message: any) {
+  if (!message || typeof message !== 'object') return;
+  switch (message.type) {
+    case 'prompts:request':
+      postPromptTemplates(webview);
+      break;
+    case 'prompts:preview':
+      webview.postMessage({ type: 'prompts:preview', name: message.name, preview: loadPromptPreview(message.name || '') });
+      break;
+    case 'prompts:apply':
+      void applyPromptTemplate(message.name || '');
+      break;
+    case 'workspace:request':
+      void webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted, pendingApply: Boolean(pendingApplyDiff) });
+      break;
+    case 'workspace:trust':
+      void vscode.commands.executeCommand('workbench.trust.manage');
+      break;
+    case 'applyDiff':
+      void applyPatchToWorkspace(message.diff || lastDiff?.text || '', message.files, message.hunkPatch);
+      break;
+    case 'copyDiff':
+      void vscode.env.clipboard.writeText(message.diff || lastDiff?.text || '');
+      void vscode.window.showInformationMessage('ErrPilot diff copied to clipboard.');
+      break;
+    case 'previewDiff':
+      if (message.filePath && message.patch) {
+        void showDiffPreview(message.patch, lastDiff?.baseDir, message.filePath, message.hunkPatch);
+      }
+      break;
+    case 'summarizeTerminal':
+      void summarizeTerminal(false);
+      break;
+    case 'signature:analyze': void rerunSignature(message.signature, 'analyze'); break;
+    case 'signature:fix': void rerunSignature(message.signature, 'fix'); break;
+    case 'signature:preview': void previewSignature(message.signature); break;
+    case 'signature:applyPreview': void previewAndApplySignature(message.signature); break;
+    case 'signature:apply': void applySignatureFix(message.signature); break;
+    case 'signature:clearCache': clearSignatureCache(message.signature); break;
+    case 'signature:openFile': void openSignatureFile(message.filePath, message.line); break;
+    case 'action:fixProject': void runFixProject(); break;
+    case 'action:fixPwd': void runFixPwd(); break;
+    case 'action:selfHeal': void runSelfHealFromEditor(); break;
+    case 'action:applyValidate': void runSelfHealFromEditor(); break;
+    case 'action:batchSummary': void runBatchSummary(); break;
+    case 'action:incident': void runFromIncidentUrl(); break;
+    case 'action:timeline': void runRuntimeTimelineFromWorkspace(); break;
+    case 'action:runtimeIntel': void runRuntimeIntelFromWorkspace(); break;
+    case 'action:patchPreview': void runPatchPreviewFromIncident(); break;
+    case 'action:diffIntel': void runDiffIntelSnapshotFromEditor(); break;
+    case 'action:memorySuggest': void runMemorySuggestFromWorkspace(); break;
+    case 'action:shareIncident': void runShareIncidentReportFromWorkspace(); break;
+    case 'action:attachProcess': void vscode.commands.executeCommand('errpilot.attachProcess'); break;
+    case 'action:attachProcessAutopatch': void vscode.commands.executeCommand('errpilot.attachProcessAutopatch'); break;
+    case 'action:evalBench': void runEvalBenchFromWorkspace(); break;
+    case 'action:evalReport': void runEvalReportFromWorkspace(); break;
+    case 'action:liveFix': void vscode.commands.executeCommand('errpilot.liveFix'); break;
+    case 'action:pilotStart': void vscode.commands.executeCommand('errpilot.pilotStart'); break;
+    case 'action:pilotTail': void vscode.commands.executeCommand('errpilot.pilotTail'); break;
+    case 'action:pilotTailLive': void vscode.commands.executeCommand('errpilot.pilotTailLive'); break;
+    case 'action:pilotExplain': void vscode.commands.executeCommand('errpilot.pilotExplainLastError'); break;
+    case 'action:pilotCiCheck': void vscode.commands.executeCommand('errpilot.pilotCiCheck'); break;
+    case 'action:analyzeFile': void vscode.commands.executeCommand('errpilot.analyzeFile'); break;
+    case 'action:fixFile': void vscode.commands.executeCommand('errpilot.fixWithErrpilot'); break;
+    case 'action:checkProvider': void vscode.commands.executeCommand('errpilot.providersDoctor'); break;
+    case 'clipboard:fallback':
+      void vscode.env.clipboard.writeText(message.text || '');
+      void vscode.window.showInformationMessage('ErrPilot copied text to clipboard (fallback).');
+      break;
+  }
 }
 
 class ErrPilotPanel {
@@ -3788,136 +3891,18 @@ class ErrPilotPanel {
     );
     this.disposables.push(
       this.panel.webview.onDidReceiveMessage((message) => {
-      if (message?.type === 'prompts:request') {
-        postPromptTemplates(this.panel.webview);
-      }
-      if (message?.type === 'prompts:preview') {
-        const preview = loadPromptPreview(message.name || '');
-        void this.panel.webview.postMessage({ type: 'prompts:preview', name: message.name, preview });
-      }
-      if (message?.type === 'prompts:apply') {
-        void applyPromptTemplate(message.name || '');
-      }
-      if (message?.type === 'workspace:request') {
-        void this.panel.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted, pendingApply: Boolean(pendingApplyDiff) });
-      }
-      if (message?.type === 'workspace:trust') {
-        void vscode.commands.executeCommand('workbench.trust.manage');
-      }
-      if (message?.type === 'applyDiff') {
-        const target = message.diff || lastDiff?.text || '';
-        void applyPatchToWorkspace(target, message.files, message.hunkPatch);
-      }
-      if (message?.type === 'copyDiff') {
-        void vscode.env.clipboard.writeText(message.diff || lastDiff?.text || '');
-        void vscode.window.showInformationMessage('ErrPilot diff copied to clipboard.');
-      }
-      if (message?.type === 'previewDiff') {
-        if (message.filePath && message.patch) {
-          void showDiffPreview(message.patch, lastDiff?.baseDir, message.filePath, message.hunkPatch);
+        handleSharedWebviewMessage(this.panel.webview, message);
+        if (message?.type === 'ready') {
+          this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\n') || 'No runs yet.' });
+          this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
+          this.panel.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
+          this.panel.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
+          postProviderStateToWebview(this.panel.webview);
+          ensureProviderUiStateFresh(20000);
+          postPromptTemplates(this.panel.webview);
+          try { postPilotSnapshot(); } catch { /* non-critical */ }
         }
-      }
-      if (message?.type === 'summarizeTerminal') {
-        void summarizeTerminal(false);
-      }
-      if (message?.type === 'signature:analyze') {
-        void rerunSignature(message.signature, 'analyze');
-      }
-      if (message?.type === 'signature:fix') {
-        void rerunSignature(message.signature, 'fix');
-      }
-      if (message?.type === 'signature:preview') {
-        void previewSignature(message.signature);
-      }
-      if (message?.type === 'signature:applyPreview') {
-        void previewAndApplySignature(message.signature);
-      }
-      if (message?.type === 'signature:apply') {
-        void applySignatureFix(message.signature);
-      }
-      if (message?.type === 'signature:clearCache') {
-        clearSignatureCache(message.signature);
-      }
-      if (message?.type === 'signature:openFile') {
-        void openSignatureFile(message.filePath, message.line);
-      }
-      if (message?.type === 'action:fixProject') {
-        void runFixProject();
-      }
-      if (message?.type === 'action:fixPwd') {
-        void runFixPwd();
-      }
-      if (message?.type === 'action:selfHeal') {
-        void runSelfHealFromEditor();
-      }
-      if (message?.type === 'action:applyValidate') {
-        void runSelfHealFromEditor();
-      }
-      if (message?.type === 'action:batchSummary') {
-        void runBatchSummary();
-      }
-      if (message?.type === 'action:incident') {
-        void runFromIncidentUrl();
-      }
-      if (message?.type === 'action:timeline') {
-        void runRuntimeTimelineFromWorkspace();
-      }
-      if (message?.type === 'action:runtimeIntel') {
-        void runRuntimeIntelFromWorkspace();
-      }
-      if (message?.type === 'action:patchPreview') {
-        void runPatchPreviewFromIncident();
-      }
-      if (message?.type === 'action:diffIntel') {
-        void runDiffIntelSnapshotFromEditor();
-      }
-      if (message?.type === 'action:memorySuggest') {
-        void runMemorySuggestFromWorkspace();
-      }
-      if (message?.type === 'action:shareIncident') {
-        void runShareIncidentReportFromWorkspace();
-      }
-      if (message?.type === 'action:attachProcess') {
-        void vscode.commands.executeCommand('errpilot.attachProcess');
-      }
-      if (message?.type === 'action:attachProcessAutopatch') {
-        void vscode.commands.executeCommand('errpilot.attachProcessAutopatch');
-      }
-      if (message?.type === 'action:evalBench') {
-        void runEvalBenchFromWorkspace();
-      }
-      if (message?.type === 'action:evalReport') {
-        void runEvalReportFromWorkspace();
-      }
-      if (message?.type === 'action:liveFix') {
-        void vscode.commands.executeCommand('errpilot.liveFix');
-      }
-      if (message?.type === 'action:pilotStart') {
-        void vscode.commands.executeCommand('errpilot.pilotStart');
-      }
-      if (message?.type === 'action:pilotTail') {
-        void vscode.commands.executeCommand('errpilot.pilotTail');
-      }
-      if (message?.type === 'action:pilotTailLive') {
-        void vscode.commands.executeCommand('errpilot.pilotTailLive');
-      }
-      if (message?.type === 'action:pilotExplain') {
-        void vscode.commands.executeCommand('errpilot.pilotExplainLastError');
-      }
-      if (message?.type === 'action:pilotCiCheck') {
-        void vscode.commands.executeCommand('errpilot.pilotCiCheck');
-      }
-      if (message?.type === 'ready') {
-        this.panel.webview.postMessage({ type: 'recent', text: recentRuns.join('\n') || 'No runs yet.' });
-        this.panel.webview.postMessage({ type: 'terminal', text: lastTerminalSummary });
-        this.panel.webview.postMessage({ type: 'terminalLive', text: liveTerminalText });
-        this.panel.webview.postMessage({ type: 'signatures', items: enrichSignatureCache(recentRunDetails) });
-        postProviderStateToWebview(this.panel.webview);
-        ensureProviderUiStateFresh(20000);
-        postPromptTemplates(this.panel.webview);
-        try { postPilotSnapshot(); } catch { /* non-critical */ }
-      }
-    })
+      })
     );
   }
 
@@ -3938,6 +3923,7 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'sidebar');
     webviewView.webview.onDidReceiveMessage((message) => {
+      handleSharedWebviewMessage(webviewView.webview, message);
       if (message?.type === 'prompts:request') {
         postPromptTemplates(webviewView.webview);
       }
@@ -4096,12 +4082,16 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'settings');
     webviewView.webview.onDidReceiveMessage((message) => {
+      handleSharedWebviewMessage(webviewView.webview, message);
       if (message?.type === 'ready') {
         postProviderStateToWebview(webviewView.webview);
         ensureProviderUiStateFresh(20000);
       }
       if (message?.type === 'settings:update') {
         const cfg = vscode.workspace.getConfiguration('errpilot');
+        if (typeof message.key !== 'string' || !SETTINGS_KEYS.includes(message.key) || WEBVIEW_BLOCKED_KEYS.has(message.key)) {
+          return;
+        }
         let value = message.value;
         if (message.key === 'mcpServerConfigs') {
           const raw = typeof message.value === 'string' ? message.value.trim() : '';
@@ -4352,6 +4342,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'providers');
     webviewView.webview.onDidReceiveMessage((message) => {
+      handleSharedWebviewMessage(webviewView.webview, message);
       if (message?.type === 'ready') {
         postProviderStateToWebview(webviewView.webview);
         ensureProviderUiStateFresh(20000);
@@ -4730,6 +4721,7 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'diagnostics');
     webviewView.webview.onDidReceiveMessage((message) => {
+      handleSharedWebviewMessage(webviewView.webview, message);
       if (message?.type === 'ready') {
         postProviderStateToWebview(webviewView.webview);
         ensureProviderUiStateFresh(20000);
@@ -4863,6 +4855,7 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'runtime');
     webviewView.webview.onDidReceiveMessage((message) => {
+      handleSharedWebviewMessage(webviewView.webview, message);
       if (message?.type === 'runtime:request' || message?.type === 'runtime:refresh' || message?.type === 'ready') {
         try { postPilotSnapshot(); } catch { /* non-critical */ }
         if (message?.type === 'ready') {
@@ -4948,6 +4941,7 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'prompts');
     webviewView.webview.onDidReceiveMessage((message) => {
+      handleSharedWebviewMessage(webviewView.webview, message);
       if (message?.type === 'ready') {
         postProviderStateToWebview(webviewView.webview);
         ensureProviderUiStateFresh(20000);
@@ -5034,7 +5028,6 @@ async function switchProvider(providerId: string) {
 const SETTINGS_KEYS = [
   'provider',
   'model',
-  'apiKey',
   'prompt',
   'promptTopK',
   'promptMaxChars',
@@ -5087,6 +5080,10 @@ const SETTINGS_KEYS = [
   'updateDotPulseEnabled',
   'updateDotColors',
 ];
+
+const WEBVIEW_BLOCKED_KEYS = new Set<string>([
+  'selfHealValidateCommand',
+]);
 
 async function exportSettings() {
   const cfg = vscode.workspace.getConfiguration('errpilot');
@@ -5524,6 +5521,10 @@ async function runErrpilotFix(input: string, cwd?: string, token?: vscode.Cancel
 
 async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: number) {
   if (!logPath) return;
+  if (liveFixAutoApply && !vscode.workspace.isTrusted) {
+    void vscode.window.showWarningMessage('Workspace is not trusted; Live Fix auto-apply is disabled. Trust the workspace to enable.');
+    liveFixAutoApply = false;
+  }
   stopLiveFix();
   liveFixPath = logPath;
   liveFixAutoApply = autoApplySafe;
@@ -5573,10 +5574,20 @@ async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: n
           const sizeOk = changed <= liveFixMaxLines;
 
           if (confidenceOk && safetyOk && policyOk && sizeOk) {
-            await applyPatchToWorkspace(diff);
-            void vscode.window.showInformationMessage(
-              `Live Fix auto-applied (${changed} lines, confidence: ${Math.round(confidenceScore * 100)}%, safety: ${Math.round((safetyScore ?? 0) * 100)}%)`
+            const trusted = vscode.workspace.isTrusted;
+            const preview = diff.split('\n').slice(0, 12).join('\n');
+            const choice = await vscode.window.showInformationMessage(
+              `Live Fix proposes ${changed} line(s) change (confidence: ${Math.round(confidenceScore * 100)}%, safety: ${Math.round((safetyScore ?? 0) * 100)}%). Preview:\n${preview}${changed > 12 ? '\n...' : ''}`,
+              { modal: true, detail: trusted ? 'Workspace is trusted.' : 'WARNING: workspace is NOT trusted.' },
+              'Apply',
+              'Skip'
             );
+            if (choice === 'Apply') {
+              await applyPatchToWorkspace(diff);
+              void vscode.window.showInformationMessage(`Live Fix applied (${changed} lines).`);
+            } else {
+              void vscode.window.showInformationMessage('Live Fix skipped.');
+            }
           } else {
             const reasons: string[] = [];
             if (!confidenceOk) reasons.push(`confidence ${Math.round(confidenceScore * 100)}% < ${Math.round(minConfidence * 100)}%`);
@@ -5605,10 +5616,17 @@ async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: n
   };
 
   await runOnce();
-  liveFixWatcher = fs.watch(logPath, () => {
-    if (liveFixDebounce) clearTimeout(liveFixDebounce);
-    liveFixDebounce = setTimeout(runOnce, 300);
-  });
+  try {
+    liveFixWatcher = fs.watch(logPath, () => {
+      if (liveFixDebounce) clearTimeout(liveFixDebounce);
+      liveFixDebounce = setTimeout(runOnce, 300);
+    });
+    liveFixWatcher.on('error', (err) => {
+      void vscode.window.showErrorMessage(`Live Fix watcher error: ${err.message}`);
+    });
+  } catch (err: any) {
+    void vscode.window.showErrorMessage(`Cannot watch ${logPath}: ${err?.message || 'unknown error'}`);
+  }
 }
 
 function stopLiveFix() {
@@ -7482,7 +7500,9 @@ async function copyDiagnosticsJsonl() {
 async function runQuickstartSample(cwd?: string): Promise<string> {
   const sample = `Traceback (most recent call last):\n  File \"app.py\", line 2, in <module>\n    print(\"age: \" + 42)\nTypeError: can only concatenate str (not \"int\") to str`;
   const prevCwd = process.cwd();
-  if (cwd) process.chdir(cwd);
+  if (cwd) {
+    try { process.chdir(cwd); } catch { /* non-existent or no permission; fall through */ }
+  }
   try {
     const result = await analyzeErrorDetailed(sample, { ...buildEngineOptions(), noSpinner: true, highlight: false });
     return result.formatted || result.raw || '';
@@ -7526,7 +7546,14 @@ async function applyPatchAtomically(
       failed++;
       continue;
     }
-    const original = fs.readFileSync(filePath, 'utf8');
+    let original: string;
+    try {
+      original = fs.readFileSync(filePath, 'utf8');
+    } catch (err: any) {
+      failed++;
+      outputChannel?.appendLine(`[ErrPilot] Cannot read ${filePath}: ${err?.message || 'unknown error'}`);
+      continue;
+    }
     snapshots.set(filePath, original);
   }
 
@@ -7541,8 +7568,18 @@ async function applyPatchAtomically(
     if (patched === false) {
       failed++;
     } else {
-      fs.writeFileSync(filePath, patched, 'utf8');
-      applied++;
+      try {
+        fs.writeFileSync(filePath, patched, 'utf8');
+        applied++;
+      } catch (err: any) {
+        failed++;
+        outputChannel?.appendLine(`[ErrPilot] Cannot write ${filePath}: ${err?.message || 'unknown error'}; rolling back.`);
+        for (const [rollbackPath, originalContent] of snapshots.entries()) {
+          try { fs.writeFileSync(rollbackPath, originalContent, 'utf8'); } catch { /* best effort */ }
+        }
+        void vscode.window.showErrorMessage(`Patch apply failed at ${filePath}; rolled back ${snapshots.size} file(s).`);
+        return { applied, failed, snapshots };
+      }
     }
   }
 
@@ -7914,7 +7951,12 @@ async function showDiffPreview(diff: string, baseDir?: string, preferFile?: stri
   if (!root) return;
   const originalPath = path.isAbsolute(first.filePath) ? first.filePath : path.join(root, first.filePath);
   if (!fs.existsSync(originalPath)) return;
-  const original = fs.readFileSync(originalPath, 'utf8');
+  let original: string;
+  try {
+    original = fs.readFileSync(originalPath, 'utf8');
+  } catch {
+    return;
+  }
   const patched = applyUnifiedPatch(original, patchToApply);
   if (patched === false) return;
   const originalDoc = await vscode.workspace.openTextDocument(originalPath);
@@ -8370,12 +8412,6 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('errpilot.shareIncident', async () => {
-      await shareIncident();
-    })
-  );
-
-  context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.importIncident', async () => {
       await importSharedIncident();
     })
@@ -8583,6 +8619,8 @@ export function activate(context: vscode.ExtensionContext) {
       if (fixCancellationTokenSource) {
         fixCancellationTokenSource.cancel();
         void vscode.window.showInformationMessage('Cancelling fix generation...');
+      } else {
+        void vscode.window.showInformationMessage('No fix in progress.');
       }
     })
   );
@@ -8617,6 +8655,8 @@ export function activate(context: vscode.ExtensionContext) {
       const editor = vscode.window.activeTextEditor;
       if (editor) {
         clearInlineFixPreview(editor);
+      } else {
+        void vscode.window.showInformationMessage('No active editor; nothing to clear.');
       }
     })
   );
@@ -8759,14 +8799,16 @@ export function activate(context: vscode.ExtensionContext) {
   });
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('errpilot.openProviders', () => {
-      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+    vscode.commands.registerCommand('errpilot.openProviders', async () => {
+      await vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      try { await vscode.commands.executeCommand('errpilot.providers.focus'); } catch { /* fallback */ }
       providersProvider?.postProviders();
     })
   );
   context.subscriptions.push(
-    vscode.commands.registerCommand('errpilot.openDiagnostics', () => {
-      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+    vscode.commands.registerCommand('errpilot.openDiagnostics', async () => {
+      await vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      try { await vscode.commands.executeCommand('errpilot.diagnostics.focus'); } catch { /* fallback */ }
       diagnosticsProvider?.postDiagnostics();
     })
   );
@@ -8915,14 +8957,16 @@ export function activate(context: vscode.ExtensionContext) {
     })
   );
   context.subscriptions.push(
-    vscode.commands.registerCommand('errpilot.openRuntime', () => {
-      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+    vscode.commands.registerCommand('errpilot.openRuntime', async () => {
+      await vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      try { await vscode.commands.executeCommand('errpilot.runtime.focus'); } catch { /* fallback */ }
       postPilotSnapshot();
     })
   );
   context.subscriptions.push(
-    vscode.commands.registerCommand('errpilot.openPrompts', () => {
-      void vscode.commands.executeCommand('workbench.view.extension.errpilot');
+    vscode.commands.registerCommand('errpilot.openPrompts', async () => {
+      await vscode.commands.executeCommand('workbench.view.extension.errpilot');
+      try { await vscode.commands.executeCommand('errpilot.prompts.focus'); } catch { /* fallback */ }
       promptsProvider?.postPrompts();
     })
   );
@@ -9175,6 +9219,8 @@ export function activate(context: vscode.ExtensionContext) {
         activeOperationToken = null;
         outputChannel?.appendLine('[ErrPilot] Operation cancelled by user.');
         vscode.window.setStatusBarMessage('Operation cancelled', 3000);
+      } else {
+        vscode.window.setStatusBarMessage('No operation in progress', 3000);
       }
     })
   );
@@ -9208,7 +9254,6 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('errpilot.exportIncidents', async () => {
       const workspaceRoot = getRunCwd() || getWorkspaceRoot() || process.cwd();
       const events = getRuntimeEvents({ workspaceRoot });
-      const clusters = state.pilotClusters || [];
       const reports: IncidentReport[] = events.map((event: any, idx: number) => ({
         id: `INC-${String(idx + 1).padStart(4, '0')}`,
         timestamp: event.ts || new Date().toISOString(),
@@ -9301,6 +9346,7 @@ export function activate(context: vscode.ExtensionContext) {
         }
         recordRun(panel, 'Analyze Selection', isCancel ? 'Cancelled' : 'Failed');
       } finally {
+        activeOperationToken?.dispose();
         activeOperationToken = null;
       }
     })
@@ -9394,7 +9440,13 @@ export function activate(context: vscode.ExtensionContext) {
         return;
       }
       const uri = picked[0];
-      const text = fs.readFileSync(uri.fsPath, 'utf8');
+      let text: string;
+      try {
+        text = fs.readFileSync(uri.fsPath, 'utf8');
+      } catch (err: any) {
+        void vscode.window.showErrorMessage(`Cannot read ${uri.fsPath}: ${err?.message || 'unknown error'}`);
+        return;
+      }
       setStatusAll(panel, `Analyzing ${path.basename(uri.fsPath)}...`);
       const start = Date.now();
       const steps: Array<{ label: string; ms: number }> = [];
@@ -9531,6 +9583,7 @@ export function activate(context: vscode.ExtensionContext) {
         }
       } finally {
         cancelStatus.dispose();
+        fixCancellationTokenSource?.dispose();
         fixCancellationTokenSource = null;
       }
     })
@@ -9540,16 +9593,18 @@ export function activate(context: vscode.ExtensionContext) {
 
   const isOnboardingComplete = context.globalState.get<boolean>('errpilot.onboardingComplete', false);
   if (!isOnboardingComplete) {
-    setTimeout(() => {
+    const onboardingTimer = setTimeout(() => {
       void startOnboarding(context);
     }, 2000);
+    context.subscriptions.push({ dispose: () => clearTimeout(onboardingTimer) });
   }
 
   const config = vscode.workspace.getConfiguration('errpilot');
   if (config.get<boolean>('autoCheckUpdates', true)) {
-    setTimeout(() => {
+    const updateTimer = setTimeout(() => {
       void checkForUpdates(context);
     }, 5000);
+    context.subscriptions.push({ dispose: () => clearTimeout(updateTimer) });
   }
 }
 
