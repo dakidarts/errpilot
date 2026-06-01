@@ -8048,6 +8048,7 @@ function buildWebviewDeps(): WebviewProviderDeps {
 }
 
 export function activate(context: vscode.ExtensionContext) {
+  try {
   extensionContext = context;
   outputChannel = vscode.window.createOutputChannel('ErrPilot');
   context.subscriptions.push(outputChannel);
@@ -9605,6 +9606,15 @@ export function activate(context: vscode.ExtensionContext) {
       void checkForUpdates(context);
     }, 5000);
     context.subscriptions.push({ dispose: () => clearTimeout(updateTimer) });
+  }
+  } catch (err: any) {
+    const msg = err?.stack || err?.message || String(err);
+    const oc = outputChannel || vscode.window.createOutputChannel('ErrPilot');
+    oc.appendLine('[ErrPilot] Activation failed:');
+    oc.appendLine(msg);
+    oc.show(true);
+    void vscode.window.showErrorMessage(`ErrPilot failed to activate: ${err?.message || err}. See Output channel for details.`);
+    throw err;
   }
 }
 
