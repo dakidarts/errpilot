@@ -1,46 +1,13 @@
-# Dependencies
-node_modules/
-
-# Source files
-src/
-webview/
-
-# Test files
-*.test.js
-*.test.ts
-__tests__/
-
-# Configuration
-*.config.js
-*.config.ts
-tsconfig.json
-jest.config.js
-.eslintrc*
-
-# Documentation
-docs/
-*.md
-!readme.md
-!changelog.md
-
-# Git
-.git/
+.vscode/**
+.vscode-test/**
+src/**
+webview/src/**
+**/*.ts
+**/*.tsx
+**/*.map
+node_modules/**
 .gitignore
-
-# IDE
-.vscode/
-.idea/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Python
-*.pyc
-__pycache__/
-
-# Other
-*.log
-*.tmp
-*.temp
-coverage/
+jest.config.js
+tsconfig.json
+esbuild.mjs
+**/__tests__/**
