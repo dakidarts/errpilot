@@ -145,7 +145,6 @@
     "onCommand:errpilot.stopRecording",
     "onCommand:errpilot.sessionRecordings",
     "onCommand:errpilot.sharedIncidents",
-    "onCommand:errpilot.shareIncident",
     "onCommand:errpilot.importIncident",
     "onCommand:errpilot.createIncident",
     "onCommand:errpilot.rootCauseAnalysis",
@@ -1311,10 +1310,6 @@
       {
         "command": "errpilot.sharedIncidents",
         "title": "ErrPilot: Shared Incidents"
-      },
-      {
-        "command": "errpilot.shareIncident",
-        "title": "ErrPilot: Share Incident"
       },
       {
         "command": "errpilot.importIncident",

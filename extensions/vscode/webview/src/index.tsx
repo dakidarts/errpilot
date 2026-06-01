@@ -11,7 +11,7 @@ const VALID_MESSAGE_TYPES = new Set([
   'providers:doctor', 'providers:models', 'prompts:data', 'prompts:preview',
   'prompts:active', 'diagnostics:data', 'diagnostics:checkerStatus',
   'diagnostics:exported', 'liveFix', 'workspace:trust', 'provider:state',
-  'pilot:data',
+  'pilot:data', 'clipboard:fallback', 'toast', 'progress',
 ]);
 
 function isValidMessage(message: unknown): message is Record<string, unknown> {
@@ -615,7 +615,7 @@ const updateSetting = (key: string, value: any) => {
             ))}
           </div>
           <div className={`status status-${statusView.tone}`} title={statusView.detail || statusView.text}>
-            <span className={`status-dot dot-${statusView.tone} pulse`} />
+            <span className={`status-dot dot-${statusView.tone} pulse`} aria-hidden="true" />
             <span>{statusView.text}</span>
           </div>
         </div>
@@ -641,26 +641,29 @@ const updateSetting = (key: string, value: any) => {
         ))}
       </div>
       <div className="workspace-shell">
-        <aside className="side-nav" aria-label="ErrPilot navigation" role="navigation">
-          {navItems.map((item) => (
-            <button
-              key={item.key}
-              className={`nav-item ${activeSection === item.key ? 'active' : ''}`}
-              onClick={() => {
-                setActiveSection(item.key);
-                setRenderedSections((prev) => new Set(prev).add(item.key));
-              }}
-              role="tab"
-              aria-selected={activeSection === item.key}
-              aria-controls="workspace-main"
-              title={`${item.label} (${navItems.indexOf(item) + 1})`}
-            >
-              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-              <span className="nav-label">{item.label}</span>
-            </button>
-          ))}
+        <aside className="side-nav" aria-label="ErrPilot navigation">
+          <div role="tablist">
+            {navItems.map((item) => (
+              <button
+                key={item.key}
+                id={`tab-${item.key}`}
+                className={`nav-item ${activeSection === item.key ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveSection(item.key);
+                  setRenderedSections((prev) => new Set(prev).add(item.key));
+                }}
+                role="tab"
+                aria-selected={activeSection === item.key}
+                aria-controls="workspace-main"
+                title={`${item.label} (${navItems.indexOf(item) + 1})`}
+              >
+                <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+                <span className="nav-label">{item.label}</span>
+              </button>
+            ))}
+          </div>
         </aside>
-        <main className="workspace-main" id="workspace-main" role="tabpanel">
+        <main className="workspace-main" id="workspace-main" role="tabpanel" aria-labelledby={`tab-${activeSection}`}>
       {(viewMode === 'panel' || viewMode === 'sidebar') && activeSection === 'actions' && (
         <div className="header-actions">
           <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixProject' })}>Fix Project</button>

@@ -778,6 +778,17 @@ function postPilotSnapshot(workspaceRoot?: string) {
   });
 }
 
+function setPilotState(state: Record<string, unknown>, ctx: { workspaceRoot?: string } = {}) {
+  postToOpenViews({ type: 'pilot:state', ...state, workspaceRoot: ctx.workspaceRoot || '' });
+}
+
+function classifySeverity(block: string): string {
+  const lower = block.toLowerCase();
+  if (lower.includes('fatal') || lower.includes('panic') || lower.includes('critical')) return 'critical';
+  if (lower.includes('error') || lower.includes('exception') || lower.includes('failed')) return 'error';
+  return 'warning';
+}
+
 function postLiveFixStatus(active: boolean, filePath?: string | null) {
   postToOpenViews({ type: 'liveFix', active, path: filePath || '' });
 }
@@ -2000,16 +2011,20 @@ async function summarizeTerminal(auto = false) {
     const prevCwd = process.cwd();
     const runCwd = getRunCwd();
     if (runCwd) process.chdir(runCwd);
-    const options = buildEngineOptions();
-    logProviderMeta('terminal summary', options);
-    const result = await analyzeErrorDetailed(buffer, { ...options, noSpinner: true, highlight: false, extraContext: 'Summarize the terminal output, highlight key errors, and suggest fixes.' });
-    if (runCwd) process.chdir(prevCwd);
-    lastTerminalSummary = result.raw || result.formatted || '';
-    postToOpenViews({ type: 'terminal', text: lastTerminalSummary });
-    setStatus('Done');
-    ErrPilotPanel.getCurrent() && recordRun(ErrPilotPanel.getCurrent()!, 'Terminal Summary', 'Done');
-    if (auto && notify) {
-      void vscode.window.showInformationMessage('ErrPilot auto-summary ready from terminal output.');
+    try {
+      const options = buildEngineOptions();
+      logProviderMeta('terminal summary', options);
+      const result = await analyzeErrorDetailed(buffer, { ...options, noSpinner: true, highlight: false, extraContext: 'Summarize the terminal output, highlight key errors, and suggest fixes.' });
+      lastTerminalSummary = result.raw || result.formatted || '';
+      postToOpenViews({ type: 'terminal', text: lastTerminalSummary });
+      setStatus('Done');
+      const panel = ErrPilotPanel.getCurrent();
+      if (panel) recordRun(panel, 'Terminal Summary', 'Done');
+      if (auto && notify) {
+        void vscode.window.showInformationMessage('ErrPilot auto-summary ready from terminal output.');
+      }
+    } finally {
+      if (runCwd) process.chdir(prevCwd);
     }
   } catch (err: any) {
     setStatus('Failed');
@@ -5288,7 +5303,7 @@ function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContex
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ErrPilot</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: data:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';" />
   <link rel="stylesheet" href="${styleUri}">
 </head>
 <body>
@@ -7449,9 +7464,12 @@ async function runQuickstartSample(cwd?: string): Promise<string> {
   const sample = `Traceback (most recent call last):\n  File \"app.py\", line 2, in <module>\n    print(\"age: \" + 42)\nTypeError: can only concatenate str (not \"int\") to str`;
   const prevCwd = process.cwd();
   if (cwd) process.chdir(cwd);
-  const result = await analyzeErrorDetailed(sample, { ...buildEngineOptions(), noSpinner: true, highlight: false });
-  if (cwd) process.chdir(prevCwd);
-  return result.formatted || result.raw || '';
+  try {
+    const result = await analyzeErrorDetailed(sample, { ...buildEngineOptions(), noSpinner: true, highlight: false });
+    return result.formatted || result.raw || '';
+  } finally {
+    if (cwd) process.chdir(prevCwd);
+  }
 }
 
 let lastAppliedSkills: Array<{ id: string; name: string }> | null = null;
