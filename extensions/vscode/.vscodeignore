@@ -9,11 +9,15 @@ extension/**
 errpilot-vscode-*/**
 .vscode/**
 .vscode-test/**
+.playwright-mcp/**
+AGENT_VSCODE.md
 src/**
 webview/src/**
 **/*.ts
 **/*.tsx
 **/*.map
+media/webview-dev.js
+media/webview-dev.js.map
 node_modules/**
 .gitignore
 package-lock.json

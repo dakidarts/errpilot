@@ -2051,9 +2051,6 @@ const updateSetting = (key: string, value: any) => {
   );
 }
 
-const root = createRoot(document.getElementById('root')!);
-root.render(<ErrorBoundary><App /></ErrorBoundary>);
-
 function renderHint(help: string, label = '?') {
   return <Hint help={help} label={label} />;
 }
@@ -2566,4 +2563,27 @@ function useConfirm() {
     (window as any).__confirmCancel?.();
   };
   return { confirm, dialog: pending ? <ConfirmDialog message={pending.message} onConfirm={pending.onConfirm} onCancel={handleCancel} /> : null };
+}
+
+function renderBootError(error: unknown) {
+  const rootElement = document.getElementById('root');
+  if (!rootElement) return;
+  const message = error instanceof Error ? error.message : String(error || 'Unknown webview boot error.');
+  rootElement.innerHTML = `
+    <div class="empty-state" role="alert">
+      <div class="empty-state-title">ErrPilot failed to start</div>
+      <div class="empty-state-desc">${message.replace(/[<>&"]/g, (char) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[char] || char))}</div>
+    </div>
+  `;
+}
+
+try {
+  const rootElement = document.getElementById('root');
+  if (!rootElement) {
+    throw new Error('ErrPilot webview root element was not found.');
+  }
+  const root = createRoot(rootElement);
+  root.render(<ErrorBoundary><App /></ErrorBoundary>);
+} catch (error) {
+  renderBootError(error);
 }
