@@ -8165,8 +8165,17 @@ export function activate(context: vscode.ExtensionContext) {
       context.subscriptions.push(
         workspaceAny.onDidChangeWorkspaceTrust((trusted: boolean) => {
           handleTrustChange(Boolean(trusted));
-    })
-  );
+        })
+      );
+    } else if (typeof workspaceAny.onDidGrantWorkspaceTrust === 'function') {
+      context.subscriptions.push(
+        workspaceAny.onDidGrantWorkspaceTrust(() => {
+          handleTrustChange(true);
+        })
+      );
+    } else {
+      logInfo('[ErrPilot] Workspace trust change events are unavailable in this VS Code version.');
+    }
 
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.showMetrics', async () => {
@@ -8734,14 +8743,6 @@ export function activate(context: vscode.ExtensionContext) {
     })
   );
 
-  context.subscriptions.push(
-        workspaceAny.onDidGrantWorkspaceTrust(() => {
-          handleTrustChange(true);
-        })
-      );
-    } else {
-      logInfo('[ErrPilot] Workspace trust change events are unavailable in this VS Code version.');
-    }
     context.subscriptions.push(
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (!event.affectsConfiguration('errpilot')) return;
