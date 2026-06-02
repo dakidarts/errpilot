@@ -1,3 +1,12 @@
+.DS_Store
+**/.DS_Store
+../**
+../../**
+*.vsix
+extension.vsixmanifest
+[Content_Types].xml
+extension/**
+errpilot-vscode-*/**
 .vscode/**
 .vscode-test/**
 src/**
@@ -7,6 +16,8 @@ webview/src/**
 **/*.map
 node_modules/**
 .gitignore
+package-lock.json
+pnpm-lock.yaml
 jest.config.js
 tsconfig.json
 esbuild.mjs

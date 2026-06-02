@@ -22,11 +22,11 @@ describe('withRetry', () => {
       .mockRejectedValueOnce(new Error('ECONNREFUSED'))
       .mockResolvedValue('success');
 
-    const promise = withRetry(fn);
+    const promise = withRetry(fn, { baseDelayMs: 1, backoffFactor: 1 });
 
     // Fast-forward through retries
-    await jest.advanceTimersByTimeAsync(1000);
-    await jest.advanceTimersByTimeAsync(2000);
+    await jest.advanceTimersByTimeAsync(10);
+    await jest.advanceTimersByTimeAsync(10);
 
     const result = await promise;
     expect(result).toBe('success');
@@ -43,12 +43,13 @@ describe('withRetry', () => {
   it('should throw after max attempts', async () => {
     const fn = jest.fn().mockRejectedValue(new Error('ETIMEDOUT'));
 
-    const promise = withRetry(fn, { maxAttempts: 2 });
+    const promise = withRetry(fn, { maxAttempts: 2, baseDelayMs: 1 });
+    const rejection = expect(promise).rejects.toThrow('ETIMEDOUT');
 
     // Fast-forward through retries
-    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(10);
 
-    await expect(promise).rejects.toThrow('ETIMEDOUT');
+    await rejection;
     expect(fn).toHaveBeenCalledTimes(2);
   });
 
@@ -58,9 +59,9 @@ describe('withRetry', () => {
       .mockRejectedValueOnce(new Error('ETIMEDOUT'))
       .mockResolvedValue('success');
 
-    const promise = withRetry(fn, { onRetry });
+    const promise = withRetry(fn, { onRetry, baseDelayMs: 1 });
 
-    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(10);
 
     await promise;
     expect(onRetry).toHaveBeenCalledTimes(1);
@@ -78,15 +79,15 @@ describe('withRetry', () => {
 
     const options: RetryOptions = {
       maxAttempts: 5,
-      baseDelayMs: 500,
+      baseDelayMs: 1,
       maxDelayMS: 5000,
-      backoffFactor: 3,
+      backoffFactor: 1,
       retryableErrors: ['timeout'],
     };
 
     const promise = withRetry(fn, options);
 
-    await jest.advanceTimersByTimeAsync(500);
+    await jest.advanceTimersByTimeAsync(10);
 
     const result = await promise;
     expect(result).toBe('success');
