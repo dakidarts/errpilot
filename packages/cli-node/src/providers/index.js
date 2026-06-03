@@ -90,7 +90,9 @@ async function queryProviderSingle(config, prompt) {
   const type = preset?.type || config.type;
   const timeout = prompt.timeout ?? DEFAULT_QUERY_TIMEOUT;
   const maxTokens = prompt.maxTokens ?? getConfig('maxOutputTokens') ?? DEFAULT_MAX_TOKENS;
-  const reasoningEffort = type === 'openai' ? (prompt.reasoningEffort ?? getConfig('reasoningEffort')) : undefined;
+  const reasoningEffort = (type === 'openai' || type === 'openai_compat')
+    ? (prompt.reasoningEffort ?? getConfig('reasoningEffort'))
+    : undefined;
 
   if (type === 'ollama') {
     const host = config.host || 'http://localhost:11434';
@@ -203,6 +205,7 @@ async function queryProviderSingle(config, prompt) {
     user: prompt.user,
     timeout,
     maxTokens,
+    reasoningEffort,
   });
 }
 

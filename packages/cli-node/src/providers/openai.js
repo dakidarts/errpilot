@@ -17,6 +17,12 @@ import OpenAI from 'openai';
  * @param {string} [options.reasoningEffort] - Reasoning effort (none/low/medium/high/xhigh)
  * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
+const REASONING_MODEL_PATTERN = /^(o\d|gpt-5|reasoning)/i;
+
+function isReasoningModel(model) {
+  return typeof model === 'string' && REASONING_MODEL_PATTERN.test(model);
+}
+
 export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000, maxTokens = 8192, reasoningEffort }) {
   if (!apiKey) {
     throw new Error(
@@ -34,6 +40,7 @@ export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000
   }
 
   const client = new OpenAI({ apiKey, timeout });
+  const reasoning = isReasoningModel(model);
 
   const payload = {
     model,
@@ -41,17 +48,25 @@ export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000
       ...(system ? [{ role: 'system', content: system }] : []),
       { role: 'user', content: user },
     ],
-    temperature: 0.3,
-    max_tokens: maxTokens,
   };
 
-  if (reasoningEffort) {
-    payload.reasoning_effort = reasoningEffort;
+  if (reasoning) {
+    payload.max_completion_tokens = maxTokens;
+    if (reasoningEffort) {
+      payload.reasoning_effort = reasoningEffort;
+    }
+  } else {
+    payload.temperature = 0.3;
+    payload.max_tokens = maxTokens;
+    if (reasoningEffort) {
+      payload.reasoning_effort = reasoningEffort;
+    }
   }
 
   const completion = await client.chat.completions.create(payload);
 
-  const text = completion.choices[0]?.message?.content || '';
+  const message = completion.choices[0]?.message;
+  const text = message?.content || message?.reasoning_content || '';
   const usage = completion.usage || {};
 
   const promptTokens = Number.isFinite(Number(usage.prompt_tokens)) ? Number(usage.prompt_tokens) : null;
@@ -67,6 +82,13 @@ export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000
       completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
       totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
     };
+  }
+
+  if (completion._request_id) stats.requestId = completion._request_id;
+  const responseHeaders = completion.headers || completion.response?.headers;
+  if (responseHeaders) {
+    const retryAfter = responseHeaders['retry-after'] || responseHeaders['x-ratelimit-reset-tokens'];
+    if (retryAfter) stats.retryAfter = String(retryAfter);
   }
 
   return { text, stats };

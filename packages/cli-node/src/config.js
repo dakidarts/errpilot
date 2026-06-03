@@ -4,32 +4,15 @@
  */
 
 import Conf from 'conf';
-import { getProviderPreset } from './providers/presets.js';
+import { getProviderPreset, PROVIDER_PRESETS } from './providers/presets.js';
+
+const PROVIDER_IDS = Object.keys(PROVIDER_PRESETS).filter((id) => !PROVIDER_PRESETS[id]?.deprecated);
 
 const CONFIG_SCHEMA = {
     provider: {
       type: 'string',
       default: 'ollama',
-      enum: [
-        'ollama',
-        'lmstudio',
-        'openai',
-        'anthropic',
-        'google',
-        'mistral',
-        'alibaba',
-        'kimi',
-        'minimax',
-        'deepseek',
-        'xai',
-        'zai',
-        'nvidia',
-        'meta-llama',
-        'meta',
-        'nemotron',
-        'openai-compatible',
-        'compat',
-      ],
+      enum: PROVIDER_IDS,
     },
     providerFallbacks: {
       type: 'array',
@@ -57,7 +40,7 @@ const CONFIG_SCHEMA = {
     },
     openaiModel: {
       type: 'string',
-      default: 'gpt-5.5',
+      default: 'gpt-4.1-mini',
     },
     reasoningEffort: {
       type: 'string',
@@ -105,14 +88,6 @@ const CONFIG_SCHEMA = {
       default: '',
     },
     kimiModel: {
-      type: 'string',
-      default: '',
-    },
-    minimaxKey: {
-      type: 'string',
-      default: '',
-    },
-    minimaxModel: {
       type: 'string',
       default: '',
     },
@@ -700,26 +675,13 @@ function parseProviderFallbackInput(input) {
   return [];
 }
 
-const AUTO_FALLBACK_ORDER = [
-  'ollama',
-  'lmstudio',
-  'openai',
-  'anthropic',
-  'google',
-  'mistral',
-  'deepseek',
-  'xai',
-  'zai',
-  'alibaba',
-  'kimi',
-  'minimax',
-  'nvidia',
-  'meta-llama',
-  'meta',
-  'nemotron',
-  'openai-compatible',
-  'compat',
-];
+const AUTO_FALLBACK_ORDER = PROVIDER_IDS.filter((id) => {
+  const preset = getProviderPreset(id);
+  if (!preset) return false;
+  if (preset.deprecated) return false;
+  if (!preset.type) return false;
+  return true;
+});
 
 function buildAutoFallbackProviders(primaryProvider) {
   return AUTO_FALLBACK_ORDER.filter((provider) => provider !== primaryProvider);

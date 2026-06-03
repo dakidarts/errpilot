@@ -43,12 +43,19 @@ export async function queryAnthropic({ baseUrl, apiKey, model, system, user, tim
 
     if (!response.ok) {
       const errorBody = await response.text();
-      throw new Error(`Anthropic API error (${response.status}): ${errorBody}`);
+      const retryAfter = response.headers.get('retry-after');
+      const message = retryAfter
+        ? `Anthropic API error (${response.status}): ${errorBody} (retry after ${retryAfter}s)`
+        : `Anthropic API error (${response.status}): ${errorBody}`;
+      throw new Error(message);
     }
 
     const data = await response.json();
     const contentBlocks = Array.isArray(data.content) ? data.content : [];
-    const text = contentBlocks.length > 0 ? (contentBlocks[0].text ?? '') : '';
+    const text = contentBlocks
+      .filter((block) => block && block.type === 'text' && typeof block.text === 'string')
+      .map((block) => block.text)
+      .join('');
 
     const usage = data.usage || {};
     const rawPrompt = usage.input_tokens;

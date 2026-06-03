@@ -194,7 +194,7 @@
           "type": "string",
           "default": "",
           "order": 1,
-          "markdownDescription": "Provider override for ErrPilot (e.g. `ollama`, `lmstudio`, `openai`, `anthropic`, `google`, `mistral`, `alibaba`, `kimi`, `minimax`, `deepseek`, `zai`, `nvidia`, `meta-llama`, `meta`, `nemotron`, `xai`, `openai-compatible`)."
+          "markdownDescription": "Provider override for ErrPilot. See `errpilot.listProviders` for the full list. Common values: `ollama`, `lmstudio`, `openai`, `anthropic`, `google`, `mistral`, `deepseek`, `xai`, `groq`, `together`, `openrouter`, `azure`, `bedrock`."
         },
         "errpilot.model": {
           "type": "string",

@@ -3569,7 +3569,7 @@ async function runEvalBenchFromWorkspace() {
   if (!environmentPick) return;
   const variantRaw = await vscode.window.showInputBox({
     prompt: 'Optional variants (comma/newline separated): name=provider:model',
-    placeHolder: 'fast=openai:gpt-5.5, quality=anthropic:claude-3.7-sonnet',
+    placeHolder: 'fast=openai:gpt-4o-mini, quality=anthropic:claude-sonnet-4-20250514',
   });
   const variants = String(variantRaw || '')
     .split(/[\n,]/)
@@ -4208,10 +4208,12 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
 
 function getSettingsSnapshot() {
   const cfg = vscode.workspace.getConfiguration('errpilot');
+  const rawApiKey = cfg.get('apiKey', '');
   return {
     provider: cfg.get('provider', ''),
     model: cfg.get('model', ''),
-    apiKey: cfg.get('apiKey', ''),
+    apiKey: '',
+    apiKeySet: Boolean(rawApiKey),
     prompt: cfg.get('prompt', ''),
     promptTopK: cfg.get('promptTopK', 4),
     promptMaxChars: cfg.get('promptMaxChars', 2800),
@@ -4592,17 +4594,19 @@ function getProviderCapabilities(providerId: string): {
     cerebras: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
     sambanova: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
     azure: { streaming: true, toolUse: true, vision: true, reasoning: true, embeddings: true, modelDiscovery: true },
-    vertex: { streaming: true, toolUse: true, vision: true, reasoning: true, embeddings: true, modelDiscovery: true },
     perplexity: { streaming: true, toolUse: false, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
     ai21: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: true, modelDiscovery: true },
     alibaba: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: true, modelDiscovery: true },
     kimi: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: false, modelDiscovery: true },
-    minimax: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
     zai: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
     nvidia: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: true, modelDiscovery: true },
     'meta-llama': { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: false, modelDiscovery: true },
     meta: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: true, modelDiscovery: true },
     nemotron: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: true, modelDiscovery: true },
+    cohere: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: true, modelDiscovery: true },
+    huggingface: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: true, modelDiscovery: true },
+    bedrock: { streaming: true, toolUse: true, vision: true, reasoning: false, embeddings: false, modelDiscovery: true },
+    chutes: { streaming: true, toolUse: true, vision: false, reasoning: false, embeddings: false, modelDiscovery: true },
   };
   return capabilities[providerId] || { streaming: true, toolUse: false, vision: false, reasoning: false, embeddings: false, modelDiscovery: true };
 }
@@ -4624,7 +4628,7 @@ function getProviderPricing(): Array<{
     { provider: 'groq', model: 'llama-3.1-8b-instant', inputPrice: 0.05, outputPrice: 0.08, contextWindow: 128000, speed: 'ultra-fast', useCase: 'Ultra low latency' },
     { provider: 'deepseek', model: 'deepseek-chat', inputPrice: 0.14, outputPrice: 0.28, contextWindow: 64000, speed: 'medium', useCase: 'Budget coding' },
     { provider: 'deepseek', model: 'deepseek-reasoner', inputPrice: 0.55, outputPrice: 2.19, contextWindow: 64000, speed: 'medium', useCase: 'Reasoning' },
-    { provider: 'openai', model: 'gpt-5.4-mini', inputPrice: 0.15, outputPrice: 0.60, contextWindow: 400000, speed: 'fast', useCase: 'General' },
+    { provider: 'openai', model: 'gpt-4o-mini', inputPrice: 0.15, outputPrice: 0.60, contextWindow: 128000, speed: 'fast', useCase: 'General' },
     { provider: 'openai', model: 'gpt-4.1-nano', inputPrice: 0.10, outputPrice: 0.40, contextWindow: 1000000, speed: 'fast', useCase: 'Ultra cheap' },
     { provider: 'google', model: 'gemini-2.5-flash', inputPrice: 0.15, outputPrice: 0.60, contextWindow: 1000000, speed: 'fast', useCase: 'General' },
     { provider: 'anthropic', model: 'claude-3-5-haiku-20241022', inputPrice: 0.80, outputPrice: 4, contextWindow: 200000, speed: 'fast', useCase: 'Fast Claude' },
@@ -4636,7 +4640,8 @@ function getProviderPricing(): Array<{
     { provider: 'xai', model: 'grok-3', inputPrice: 3, outputPrice: 15, contextWindow: 131072, speed: 'medium', useCase: 'Real-time data' },
     { provider: 'meta-llama', model: 'llama-4-maverick', inputPrice: 0.30, outputPrice: 0.90, contextWindow: 1000000, speed: 'medium', useCase: 'Open source' },
     { provider: 'anthropic', model: 'claude-opus-4-20250514', inputPrice: 15, outputPrice: 75, contextWindow: 200000, speed: 'slow', useCase: 'Complex tasks' },
-    { provider: 'openai', model: 'gpt-5.5', inputPrice: 5, outputPrice: 30, contextWindow: 1000000, speed: 'medium', useCase: 'Flagship' },
+    { provider: 'openai', model: 'gpt-4.1', inputPrice: 2, outputPrice: 8, contextWindow: 1000000, speed: 'medium', useCase: 'Flagship' },
+    { provider: 'openai', model: 'gpt-5', inputPrice: 1.25, outputPrice: 10, contextWindow: 400000, speed: 'medium', useCase: 'Reasoning' },
     { provider: 'openai', model: 'o3', inputPrice: 10, outputPrice: 40, contextWindow: 200000, speed: 'slow', useCase: 'Advanced reasoning' },
   ];
 }
@@ -4693,7 +4698,7 @@ function getProviderRecommendations(): Array<{
       useCase: 'Enterprise (HIPAA/SOC2)',
       providers: [
         { provider: 'azure', model: 'gpt-4o', reason: 'Azure OpenAI with enterprise compliance' },
-        { provider: 'vertex', model: 'gemini-2.5-pro', reason: 'Google Cloud with enterprise features' },
+        { provider: 'bedrock', model: 'anthropic.claude-sonnet-4-20250514-v1:0', reason: 'AWS Bedrock with enterprise compliance' },
         { provider: 'openai', model: 'gpt-4.1', reason: 'OpenAI with enterprise tier' },
       ],
     },

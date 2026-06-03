@@ -45,7 +45,7 @@ export async function queryOllama({ host, model, system, user, timeout = 60000, 
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: system },
+          ...(system ? [{ role: 'system', content: system }] : []),
           { role: 'user', content: user },
         ],
         stream: false,

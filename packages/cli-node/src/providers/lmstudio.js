@@ -59,14 +59,14 @@ export async function queryLmStudio({ host, model, system, user, timeout = 60000
 
   try {
     const cleanHost = host.replace(/\/+$/, '');
-    const response = await fetch(`${cleanHost}/api/v1/chat`, {
+    const response = await fetch(`${cleanHost}/api/v1/chat/completions`, {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: system },
+          ...(system ? [{ role: 'system', content: system }] : []),
           { role: 'user', content: user },
         ],
         temperature: 0.3,

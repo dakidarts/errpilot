@@ -51,7 +51,11 @@ export async function queryOpenAICompatible({ baseUrl, apiKey, model, system, us
 
     if (!response.ok) {
       const errorBody = await response.text();
-      throw new Error(`API error (${response.status}): ${errorBody}`);
+      const retryAfter = response.headers.get('retry-after');
+      const message = retryAfter
+        ? `API error (${response.status}): ${errorBody} (retry after ${retryAfter}s)`
+        : `API error (${response.status}): ${errorBody}`;
+      throw new Error(message);
     }
 
     const data = await response.json();
@@ -109,7 +113,11 @@ export async function listModelsOpenAICompatible(baseUrl, apiKey, timeout = 1000
 
     if (!response.ok) {
       const errorBody = await response.text();
-      throw new Error(`API error (${response.status}): ${errorBody}`);
+      const retryAfter = response.headers.get('retry-after');
+      const message = retryAfter
+        ? `API error (${response.status}): ${errorBody} (retry after ${retryAfter}s)`
+        : `API error (${response.status}): ${errorBody}`;
+      throw new Error(message);
     }
 
     const data = await response.json();

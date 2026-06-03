@@ -67,7 +67,11 @@ export async function queryGoogle({ baseUrl, apiKey, model, system, user, timeou
       const errorBody = await response.text();
       const parsed = parseJsonSafe(errorBody);
       const detail = parsed?.error?.message || parsed?.error?.status || errorBody;
-      throw new Error(`Google API error (${response.status}): ${detail}`);
+      const retryAfter = response.headers.get('retry-after');
+      const message = retryAfter
+        ? `Google API error (${response.status}): ${detail} (retry after ${retryAfter}s)`
+        : `Google API error (${response.status}): ${detail}`;
+      throw new Error(message);
     }
 
     const data = await response.json();

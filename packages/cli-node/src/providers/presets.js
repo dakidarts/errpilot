@@ -12,7 +12,7 @@ export const PROVIDER_PRESETS = {
     label: 'LM Studio (local)',
   },
   openai: {
-    type: 'openai_compat',
+    type: 'openai',
     label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     apiKeyEnv: 'OPENAI_API_KEY',
@@ -75,14 +75,6 @@ export const PROVIDER_PRESETS = {
     apiKeyConfig: 'kimiKey',
     modelConfig: 'kimiModel',
   },
-  minimax: {
-    type: 'openai_compat',
-    label: 'MiniMax',
-    baseUrl: 'https://api.minimax.chat/v1',
-    apiKeyEnv: 'MINIMAX_API_KEY',
-    apiKeyConfig: 'minimaxKey',
-    modelConfig: 'minimaxModel',
-  },
   zai: {
     type: 'openai_compat',
     label: 'Z.ai (GLM)',
@@ -130,15 +122,6 @@ export const PROVIDER_PRESETS = {
     apiKeyEnv: 'ERRPILOT_API_KEY',
     apiKeyConfig: 'openaiCompatibleKey',
     modelConfig: 'openaiCompatibleModel',
-  },
-  compat: {
-    type: 'openai_compat',
-    label: 'Compat (deprecated)',
-    baseUrl: '',
-    apiKeyEnv: 'ERRPILOT_API_KEY',
-    apiKeyConfig: 'compatKey',
-    modelConfig: 'compatModel',
-    deprecated: true,
   },
   groq: {
     type: 'openai_compat',
@@ -204,14 +187,6 @@ export const PROVIDER_PRESETS = {
     apiKeyConfig: 'azureKey',
     modelConfig: 'azureModel',
   },
-  vertex: {
-    type: 'google',
-    label: 'Google Vertex AI',
-    baseUrl: 'https://us-central1-aiplatform.googleapis.com',
-    apiKeyEnv: 'GOOGLE_APPLICATION_CREDENTIALS',
-    apiKeyConfig: 'vertexKey',
-    modelConfig: 'vertexModel',
-  },
   perplexity: {
     type: 'openai_compat',
     label: 'Perplexity (Sonar)',
@@ -228,6 +203,38 @@ export const PROVIDER_PRESETS = {
     apiKeyConfig: 'ai21Key',
     modelConfig: 'ai21Model',
   },
+  cohere: {
+    type: 'openai_compat',
+    label: 'Cohere',
+    baseUrl: 'https://api.cohere.com/v1',
+    apiKeyEnv: 'COHERE_API_KEY',
+    apiKeyConfig: 'cohereKey',
+    modelConfig: 'cohereModel',
+  },
+  huggingface: {
+    type: 'openai_compat',
+    label: 'Hugging Face Inference',
+    baseUrl: 'https://router.huggingface.co/v1',
+    apiKeyEnv: 'HF_TOKEN',
+    apiKeyConfig: 'huggingfaceKey',
+    modelConfig: 'huggingfaceModel',
+  },
+  bedrock: {
+    type: 'openai_compat',
+    label: 'AWS Bedrock (OpenAI-compatible)',
+    baseUrl: '',
+    apiKeyEnv: 'AWS_BEARER_TOKEN_BEDROCK',
+    apiKeyConfig: 'bedrockKey',
+    modelConfig: 'bedrockModel',
+  },
+  chutes: {
+    type: 'openai_compat',
+    label: 'Chutes.ai',
+    baseUrl: 'https://llm.chutes.ai/v1',
+    apiKeyEnv: 'CHUTES_API_KEY',
+    apiKeyConfig: 'chutesKey',
+    modelConfig: 'chutesModel',
+  },
 };
 
 export function getProviderPreset(provider) {
@@ -240,37 +247,21 @@ export function getProviderPreset(provider) {
  */
 export const MODEL_PRESETS = {
   // OpenAI Models
-  'gpt-5.5': {
-    contextWindow: 1_000_000,
-    maxOutputTokens: 128_000,
-    inputPricePerMTok: 5,
-    outputPricePerMTok: 30,
-    supportsReasoningEffort: true,
-    description: 'OpenAI flagship model for coding and professional work',
-  },
-  'gpt-5.5-pro': {
-    contextWindow: 1_000_000,
-    maxOutputTokens: 128_000,
-    inputPricePerMTok: 30,
-    outputPricePerMTok: 180,
-    supportsReasoningEffort: true,
-    description: 'Higher accuracy variant of GPT-5.5',
-  },
-  'gpt-5.4': {
-    contextWindow: 1_000_000,
-    maxOutputTokens: 128_000,
-    inputPricePerMTok: 2.50,
-    outputPricePerMTok: 10,
-    supportsReasoningEffort: true,
-    description: 'Affordable model for coding and professional work',
-  },
-  'gpt-5.4-mini': {
+  'gpt-5': {
     contextWindow: 400_000,
     maxOutputTokens: 128_000,
-    inputPricePerMTok: 0.15,
-    outputPricePerMTok: 0.60,
+    inputPricePerMTok: 1.25,
+    outputPricePerMTok: 10,
     supportsReasoningEffort: true,
-    description: 'Fast, cost-efficient mini model',
+    description: 'OpenAI flagship model (reasoning)',
+  },
+  'gpt-5-mini': {
+    contextWindow: 400_000,
+    maxOutputTokens: 128_000,
+    inputPricePerMTok: 0.25,
+    outputPricePerMTok: 2,
+    supportsReasoningEffort: true,
+    description: 'Fast, cost-efficient GPT-5 variant (reasoning)',
   },
   'gpt-4.1': {
     contextWindow: 1_000_000,
@@ -295,6 +286,22 @@ export const MODEL_PRESETS = {
     outputPricePerMTok: 0.40,
     supportsReasoningEffort: false,
     description: 'Smallest, fastest GPT-4.1 model',
+  },
+  'gpt-4o': {
+    contextWindow: 128_000,
+    maxOutputTokens: 16_384,
+    inputPricePerMTok: 2.50,
+    outputPricePerMTok: 10,
+    supportsReasoningEffort: false,
+    description: 'GPT-4o multimodal flagship',
+  },
+  'gpt-4o-mini': {
+    contextWindow: 128_000,
+    maxOutputTokens: 16_384,
+    inputPricePerMTok: 0.15,
+    outputPricePerMTok: 0.60,
+    supportsReasoningEffort: false,
+    description: 'Fast, affordable GPT-4o variant',
   },
   'o3': {
     contextWindow: 200_000,
