@@ -22,13 +22,18 @@
   --ep-border-strong: color-mix(in srgb, var(--ep-border) 180%, var(--vscode-foreground, #1f2328));
 
   --ep-muted: var(--vscode-descriptionForeground, #656d76);
+  --ep-text-secondary: var(--ep-muted);
   --ep-focus: var(--ep-accent);
   --ep-danger: var(--vscode-errorForeground, #ef4444);
-  --ep-danger-glow: color-mix(in srgb, var(--ep-danger) 18%, transparent);
+  --ep-error: var(--ep-danger);
+  --ep-error-glow: color-mix(in srgb, var(--ep-error) 18%, transparent);
+  --ep-danger-glow: var(--ep-error-glow);
   --ep-warning: var(--vscode-editorWarning-foreground, #f59e0b);
   --ep-warning-glow: color-mix(in srgb, var(--ep-warning) 18%, transparent);
   --ep-success: var(--vscode-testing-iconPassed, #22c55e);
   --ep-success-glow: color-mix(in srgb, var(--ep-success) 18%, transparent);
+  --ep-info: var(--vscode-textLink-foreground, #2563eb);
+  --ep-info-glow: color-mix(in srgb, var(--ep-info) 18%, transparent);
 
   /* Elevation */
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.06);
@@ -2103,38 +2108,340 @@ button:focus-visible {
 
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
-  .card {
-    animation: none;
-    transition: none;
+  .card,
+  .card.pulse,
+  .app,
+  .shimmer,
+  .new-dot,
+  .status-dot,
+  .status-dot.pulse,
+  .offline-banner,
+  .recent-pending .recent-dot {
+    animation: none !important;
   }
-  .card.pulse {
-    animation: none;
-  }
-  button {
-    transition: none;
-  }
-  .link-chip {
-    transition: none;
-  }
-  .new-dot {
-    animation: none;
-  }
-  .app {
-    animation: none;
+  .card,
+  button,
+  .link-chip,
+  .hint-card,
+  .nav-item,
+  .theme-btn,
+  .profile-pill,
+  .version-badge {
+    transition: none !important;
   }
   .shimmer {
-    animation: none;
     background: var(--ep-surface-muted);
   }
-  .recent-item:hover {
-    transform: none;
-  }
+  .recent-item:hover,
   .runtime-cluster:hover,
   .provider-item:hover,
   .prompt-item:hover,
-  .review-item:hover {
-    transform: none;
+  .review-item:hover,
+  .card.interactive:hover,
+  button:hover {
+    transform: none !important;
   }
+  button:active,
+  .card.interactive:active {
+    transform: none !important;
+  }
+  * {
+    box-shadow: none !important;
+  }
+}
+
+/* Screen-reader-only content (visually hidden, accessible) */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* Disabled state — applies to all interactive controls */
+button:disabled,
+button[aria-disabled='true'],
+input:disabled,
+select:disabled,
+textarea:disabled,
+.setting.disabled,
+.setting.disabled .setting-label,
+.setting.disabled .setting-help {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Toast container — fixed bottom-right stack */
+.toast-container {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 9999;
+  pointer-events: none;
+  max-width: min(420px, calc(100vw - 32px));
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--vscode-notifications-background, var(--ep-surface-2));
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground));
+  border: 1px solid var(--vscode-notifications-border, var(--ep-border));
+  border-left: 3px solid var(--ep-info);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: toast-in 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.toast::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  margin-top: 2px;
+  background: var(--ep-info);
+  -webkit-mask: var(--icon-info, none) center / contain no-repeat;
+  mask: var(--icon-info, none) center / contain no-repeat;
+}
+
+.toast.toast-success {
+  border-left-color: var(--ep-success);
+}
+.toast.toast-success::before { background: var(--ep-success); }
+
+.toast.toast-warning {
+  border-left-color: var(--ep-warning);
+}
+.toast.toast-warning::before { background: var(--ep-warning); }
+
+.toast.toast-error {
+  border-left-color: var(--ep-error);
+}
+.toast.toast-error::before { background: var(--ep-error); }
+
+.toast-message {
+  flex: 1 1 auto;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.toast-close {
+  flex: 0 0 auto;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0.6;
+  border-radius: var(--radius-sm);
+  min-width: 22px;
+  min-height: 22px;
+}
+.toast-close:hover { opacity: 1; }
+.toast-close:focus-visible {
+  outline: 2px solid var(--ep-focus);
+  outline-offset: 1px;
+}
+
+@keyframes toast-in {
+  from { transform: translateX(20px); opacity: 0; }
+  to   { transform: translateX(0); opacity: 1; }
+}
+
+/* Save indicator pill */
+.save-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: var(--radius-full);
+  background: var(--ep-surface-2);
+  color: var(--ep-muted);
+  border: 1px solid var(--ep-border);
+  white-space: nowrap;
+}
+.save-pill::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ep-muted);
+}
+.save-pill.is-saving {
+  color: var(--ep-warning);
+  border-color: var(--ep-warning-glow);
+}
+.save-pill.is-saving::before {
+  background: var(--ep-warning);
+  animation: dotPulse 1.4s ease-in-out infinite;
+}
+.save-pill.is-saved {
+  color: var(--ep-success);
+  border-color: var(--ep-success-glow);
+}
+.save-pill.is-saved::before { background: var(--ep-success); }
+.save-pill.is-error {
+  color: var(--ep-error);
+  border-color: var(--ep-error-glow);
+}
+.save-pill.is-error::before { background: var(--ep-error); }
+
+/* Critical risk variant */
+.risk-critical {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: var(--radius-sm);
+  background: var(--ep-error);
+  color: var(--ep-accent-contrast);
+  box-shadow: 0 0 0 1px var(--ep-error-glow), 0 0 12px var(--ep-error-glow);
+  border: 1px solid var(--ep-error);
+}
+
+.risk-critical-low {
+  background: color-mix(in srgb, var(--ep-error) 60%, transparent);
+}
+
+/* Skip link */
+.skip-link {
+  position: absolute;
+  top: -100px;
+  left: 8px;
+  z-index: 10000;
+  padding: 8px 14px;
+  background: var(--vscode-button-background, var(--ep-accent));
+  color: var(--vscode-button-foreground, var(--ep-accent-contrast));
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow-md);
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 8px;
+  outline: 2px solid var(--ep-focus);
+  outline-offset: 2px;
+}
+
+/* Settings view — search input */
+.settings-search {
+  display: block;
+  width: 100%;
+  margin: 0 0 12px 0;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-family: var(--vscode-font-family);
+  color: var(--vscode-input-foreground, var(--vscode-foreground));
+  background: var(--vscode-input-background, var(--ep-surface-2));
+  border: 1px solid var(--vscode-input-border, var(--ep-border));
+  border-radius: var(--radius-md);
+  box-sizing: border-box;
+  transition: border-color var(--transition-fast);
+}
+.settings-search:focus-visible {
+  outline: 2px solid var(--ep-focus);
+  outline-offset: 1px;
+  border-color: var(--ep-accent);
+}
+
+.setting.is-hidden { display: none; }
+
+/* Provider filter chips */
+.provider-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px 0;
+}
+.provider-filter-chip {
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: var(--radius-full);
+  background: var(--ep-surface-2);
+  color: var(--ep-muted);
+  border: 1px solid var(--ep-border);
+  cursor: pointer;
+  user-select: none;
+}
+.provider-filter-chip:hover {
+  background: var(--ep-surface-3);
+  color: var(--vscode-foreground);
+}
+.provider-filter-chip.is-active {
+  background: var(--ep-accent);
+  color: var(--ep-accent-contrast);
+  border-color: var(--ep-accent);
+}
+.provider-filter-chip:focus-visible {
+  outline: 2px solid var(--ep-focus);
+  outline-offset: 2px;
+}
+
+/* Action group card */
+.action-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--ep-surface-1);
+  border: 1px solid var(--ep-border);
+  border-radius: var(--radius-md);
+  margin-bottom: 8px;
+}
+.action-group-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ep-muted);
+  margin-bottom: 4px;
+}
+.action-group-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.action-group-buttons button {
+  font-size: 11px;
+  padding: 5px 10px;
+}
+
+/* Perf hint: avoid layer thrash on hover */
+.card.interactive,
+button,
+.link-chip {
+  will-change: transform;
+}
+
+/* Reduce expensive backdrop-filter on hot elements */
+.hint-card {
+  backdrop-filter: none;
+  background: var(--ep-surface-3);
+  border: 1px solid var(--ep-border-strong);
 }
 
 /* Responsive */

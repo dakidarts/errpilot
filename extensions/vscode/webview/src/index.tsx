@@ -105,6 +105,11 @@ type State = {
   providerDoctor: { provider: string; baseUrl?: string; message: string; ok?: boolean } | null;
   providerModels: { provider: string; count: number; text: string; list: string[]; cached: boolean } | null;
   providerModelsFilter: string;
+  providerFilter: 'all' | 'local' | 'cloud';
+  providerSort: 'name' | 'success' | 'latency';
+  settingsSearch: string;
+  savePill: { state: 'idle' | 'saving' | 'saved' | 'error'; detail?: string };
+  pendingUpdates: Record<string, number>;
   diagnostics: string;
   diagnosticsCheckerStatus: string;
   diagnosticsExportNote: string;
@@ -182,6 +187,11 @@ const initialState: State = {
   providerDoctor: null,
   providerModels: null,
   providerModelsFilter: '',
+  providerFilter: 'all',
+  providerSort: 'name',
+  settingsSearch: '',
+  savePill: { state: 'idle' },
+  pendingUpdates: {},
   diagnostics: 'Diagnostics will appear here.',
   diagnosticsCheckerStatus: 'Syntax checkers: none yet. | CI runtime: local (not detected)',
   diagnosticsExportNote: '',
@@ -649,16 +659,17 @@ const updateSetting = (key: string, value: any) => {
                 aria-label={`${t} theme`}
                 title={`${t.charAt(0).toUpperCase() + t.slice(1)} theme`}
               >
-                {t === 'auto' ? '◐' : t === 'dark' ? '◑' : '◐'}
+                {t === 'auto' ? '◐' : t === 'dark' ? '☾' : '☀'}
               </button>
             ))}
           </div>
           <div className={`status status-${statusView.tone}`} title={statusView.detail || statusView.text}>
-            <span className={`status-dot dot-${statusView.tone} pulse`} aria-hidden="true" />
+            <span className={`status-dot dot-${statusView.tone}${busyStatus ? ' pulse' : ''}`} aria-hidden="true" />
             <span>{statusView.text}</span>
           </div>
         </div>
       </header>
+      <a href="#workspace-main" className="skip-link">Skip to main content</a>
       <div aria-live="polite" aria-atomic="true" className="sr-only" role="status">
         {state.status}
         {busyStatus && 'Analysis in progress. Please wait.'}
@@ -666,7 +677,15 @@ const updateSetting = (key: string, value: any) => {
         {state.toasts.length > 0 && state.toasts[state.toasts.length - 1].message}
       </div>
       {state.progress.visible && (
-        <div className="progress-bar" role="progressbar" aria-valuenow={state.progress.percent} aria-label={state.progress.label}>
+        <div
+          className="progress-bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={state.progress.percent ?? undefined}
+          aria-busy={state.progress.percent == null}
+          aria-label={state.progress.label}
+        >
           <div className="progress-bar-fill" style={{ width: state.progress.percent ? `${state.progress.percent}%` : '100%' }} />
           <span className="progress-bar-label">{state.progress.label}</span>
         </div>
@@ -681,8 +700,8 @@ const updateSetting = (key: string, value: any) => {
       </div>
       <div className="workspace-shell">
         <aside className="side-nav" aria-label="ErrPilot navigation">
-          <div role="tablist">
-            {navItems.map((item) => (
+          <div role="tablist" aria-orientation="vertical">
+            {navItems.map((item, itemIndex) => (
               <button
                 key={item.key}
                 id={`tab-${item.key}`}
@@ -694,7 +713,35 @@ const updateSetting = (key: string, value: any) => {
                 role="tab"
                 aria-selected={activeSection === item.key}
                 aria-controls="workspace-main"
-                title={`${item.label} (${navItems.indexOf(item) + 1})`}
+                tabIndex={activeSection === item.key ? 0 : -1}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    const next = navItems[(itemIndex + 1) % navItems.length];
+                    setActiveSection(next.key);
+                    setRenderedSections((prev) => new Set(prev).add(next.key));
+                    document.getElementById(`tab-${next.key}`)?.focus();
+                  } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    const prev = navItems[(itemIndex - 1 + navItems.length) % navItems.length];
+                    setActiveSection(prev.key);
+                    setRenderedSections((prev2) => new Set(prev2).add(prev.key));
+                    document.getElementById(`tab-${prev.key}`)?.focus();
+                  } else if (e.key === 'Home') {
+                    e.preventDefault();
+                    const first = navItems[0];
+                    setActiveSection(first.key);
+                    setRenderedSections((prev2) => new Set(prev2).add(first.key));
+                    document.getElementById(`tab-${first.key}`)?.focus();
+                  } else if (e.key === 'End') {
+                    e.preventDefault();
+                    const last = navItems[navItems.length - 1];
+                    setActiveSection(last.key);
+                    setRenderedSections((prev2) => new Set(prev2).add(last.key));
+                    document.getElementById(`tab-${last.key}`)?.focus();
+                  }
+                }}
+                title={`${item.label} (${itemIndex + 1})`}
               >
                 <span className="nav-icon" aria-hidden="true">{item.icon}</span>
                 <span className="nav-label">{item.label}</span>
@@ -704,31 +751,54 @@ const updateSetting = (key: string, value: any) => {
         </aside>
         <main className="workspace-main" id="workspace-main" role="tabpanel" aria-labelledby={`tab-${activeSection}`}>
       {(viewMode === 'panel' || viewMode === 'sidebar') && activeSection === 'actions' && (
-        <div className="header-actions">
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixProject' })}>Fix Project</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixPwd' })}>Fix PWD</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:selfHeal' })}>Self Heal</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:incident' })}>Incident URL</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })}>Eval Bench</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalReport' })}>Eval Report</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotStart' })}>Pilot Start</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTail' })}>Pilot Tail</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTailLive' })}>Live Feed</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:attachProcess' })}>Attach Process</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:attachProcessAutopatch' })}>Attach + Autopatch</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotExplain' })}>Pilot Explain</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotCiCheck' })}>Pilot CI</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:liveFix' })}>Live Fix</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:applyValidate' })}>Apply + Validate</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:timeline' })}>Timeline</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:runtimeIntel' })}>Runtime Intel</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:patchPreview' })}>Patch Preview</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:diffIntel' })}>Diff Intel</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:memorySuggest' })}>Memory Suggest</button>
-          <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:shareIncident' })}>Share Incident</button>
-          <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })}>Batch Summary</button>
+        <div className="header-actions" role="toolbar" aria-label="ErrPilot quick actions">
+          <div className="action-group">
+            <div className="action-group-title">Quick Fix</div>
+            <div className="action-group-buttons">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixProject' })} title="Apply ErrPilot fix across the whole workspace">Fix Project</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:fixPwd' })} title="Apply ErrPilot fix to the current working directory">Fix PWD</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:selfHeal' })} title="Run self-healing on the active error">Self Heal</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:applyValidate' })} title="Apply pending patch and run its validate command">Apply + Validate</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:patchPreview' })} title="Preview pending patch before applying">Patch Preview</button>
+            </div>
+          </div>
+          <div className="action-group">
+            <div className="action-group-title">Pilot & Runtime</div>
+            <div className="action-group-buttons">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotStart' })} title="Start the autonomous pilot">Pilot Start</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTail' })} title="Show pilot log">Pilot Tail</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTailLive' })} title="Live stream pilot events">Live Feed</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:attachProcess' })} title="Attach ErrPilot to a running process">Attach Process</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:attachProcessAutopatch' })} title="Attach and auto-patch on signal">Attach + Autopatch</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:runtimeIntel' })} title="Open runtime intelligence snapshot">Runtime Intel</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:timeline' })} title="Show incident timeline">Timeline</button>
+            </div>
+          </div>
+          <div className="action-group">
+            <div className="action-group-title">Analysis & Intel</div>
+            <div className="action-group-buttons">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotExplain' })} title="Explain the latest pilot decision">Pilot Explain</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotCiCheck' })} title="Run CI policy check">Pilot CI</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })} title="Run evaluation benchmark">Eval Bench</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalReport' })} title="Show evaluation report">Eval Report</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:diffIntel' })} title="Open diff intelligence">Diff Intel</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:memorySuggest' })} title="Suggest similar past incidents">Memory Suggest</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:incident' })} title="Open incident from URL">Incident URL</button>
+            </div>
+          </div>
+          <div className="action-group">
+            <div className="action-group-title">Sharing & Export</div>
+            <div className="action-group-buttons">
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:shareIncident' })} title="Export incident as markdown report">Share Incident</button>
+              <button onClick={() => vscode.postMessage({ type: 'action:batchSummary' })} title="Show batch run summary">Batch Summary</button>
+              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:liveFix' })} title={state.liveFixActive ? 'Live Fix is on — click the ON pill to stop' : 'Start Live Fix (file watcher)'} disabled={state.liveFixActive}>Live Fix {state.liveFixActive ? 'started' : 'start'}</button>
+            </div>
+          </div>
           {state.liveFixActive && (
-            <span className="status-pill" title={state.liveFixPath ? `Watching ${state.liveFixPath}` : 'Live Fix active'}>Live Fix ON</span>
+            <div className="status-pill" role="status" aria-live="polite" title={state.liveFixPath ? `Watching ${state.liveFixPath}` : 'Live Fix active'}>
+              <span aria-hidden="true">●</span> Live Fix ON
+              {state.liveFixPath ? <span className="muted" style={{ marginLeft: 6 }}>· {state.liveFixPath.split(/[\\/]/).pop()}</span> : null}
+            </div>
           )}
         </div>
       )}
@@ -763,6 +833,14 @@ const updateSetting = (key: string, value: any) => {
 
       {viewMode === 'settings' && (
         <section className="settings" data-active-section={activeSection}>
+          <input
+            type="search"
+            className="settings-search"
+            placeholder="Search settings… (matches label and description)"
+            aria-label="Filter settings"
+            value={state.settingsSearch ?? ''}
+            onChange={(e) => setState((s) => ({ ...s, settingsSearch: e.target.value }))}
+          />
           <div className="card" data-section="provider">
             <div className="card-title">Provider</div>
             <div className="card-desc">Choose your LLM provider and defaults used by the extension.</div>
