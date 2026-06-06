@@ -281,6 +281,7 @@ function App() {
   const [runtimeSelectedCluster, setRuntimeSelectedCluster] = useState<string>('');
   const [theme, setTheme] = useState<'auto' | 'dark' | 'light'>('auto');
   const [showChangelog, setShowChangelog] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<{ message: string; onConfirm: () => void; onCancel: () => void } | null>(null);
   const navItems = useMemo(() => getMenuItems(viewMode), [viewMode]);
   const version = '0.1.0';
 
@@ -331,6 +332,48 @@ function App() {
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [activeSection, navItems]);
+
+  useEffect(() => {
+    if (!showChangelog) return;
+    const previousActive = document.activeElement as HTMLElement;
+    const modal = document.querySelector('.modal-overlay');
+    const closeBtn = modal?.querySelector('.modal-close') as HTMLButtonElement;
+    if (closeBtn) closeBtn.focus();
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowChangelog(false);
+        if (previousActive && typeof previousActive.focus === 'function') {
+          previousActive.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', handler);
+    return () => {
+      document.removeEventListener('keydown', handler);
+    };
+  }, [showChangelog]);
+
+  useEffect(() => {
+    if (!confirmDialog?.message) return;
+    const previousActive = document.activeElement as HTMLElement;
+    const dialog = document.querySelector('.confirm-dialog');
+    const confirmBtn = dialog?.querySelector('.danger') as HTMLButtonElement;
+    if (confirmBtn) confirmBtn.focus();
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        confirmDialog.onCancel?.();
+        if (previousActive && typeof previousActive.focus === 'function') {
+          previousActive.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', handler);
+    return () => {
+      document.removeEventListener('keydown', handler);
+    };
+  }, [confirmDialog?.message]);
 
 const updateSetting = (key: string, value: any) => {
   setState((prev) => ({
@@ -633,6 +676,44 @@ const updateSetting = (key: string, value: any) => {
     if (!fingerprint) return state.pilotEvents;
     return state.pilotEvents.filter((event) => ((event.id || '').includes(fingerprint) || (event.message || '').toLowerCase().includes((runtimeSelected.message || '').toLowerCase())));
   }, [state.pilotEvents, runtimeSelected]);
+
+  const filteredProviders = useMemo(() => {
+    let list = state.providers;
+    if (state.providerFilter === 'local') {
+      list = list.filter((p) => p.type === 'ollama' || p.type === 'lmstudio');
+    } else if (state.providerFilter === 'cloud') {
+      list = list.filter((p) => p.type !== 'ollama' && p.type !== 'lmstudio');
+    }
+    if (state.providerSort === 'success') {
+      list = [...list].sort((a, b) => (b.perf?.successRate || 0) - (a.perf?.successRate || 0));
+    } else if (state.providerSort === 'latency') {
+      list = [...list].sort((a, b) => (a.perf?.avgLatencyMs || 999999) - (b.perf?.avgLatencyMs || 999999));
+    }
+    return list;
+  }, [state.providers, state.providerFilter, state.providerSort]);
+
+  const filteredTerminal = useMemo(() => {
+    if (!state.terminalErrorsOnly) return state.terminalLive;
+    const pattern = /(Exception|Error|Traceback|TypeError|ReferenceError|panic:|Segmentation fault|NullPointerException|UnhandledPromiseRejection|FATAL|ERROR:|WARN|Warning)/i;
+    return state.terminalLive.split('\n').filter((line) => pattern.test(line)).join('\n');
+  }, [state.terminalLive, state.terminalErrorsOnly]);
+
+  const filteredDiagnostics = useMemo(() => {
+    if (!state.diagnosticsSearch) return state.diagnostics;
+    const q = state.diagnosticsSearch.toLowerCase();
+    return state.diagnostics.split('\n').filter((line) => line.toLowerCase().includes(q)).join('\n');
+  }, [state.diagnostics, state.diagnosticsSearch]);
+
+  const filteredPromptsMemo = useMemo(() => filterPrompts(state.promptTemplates, state.promptSearch, state.promptTag), [state.promptTemplates, state.promptSearch, state.promptTag]);
+
+  const selectedDiffFiles = useMemo(() => state.diffFiles.filter((f) => f.selected), [state.diffFiles]);
+
+  const filteredProviderModels = useMemo(() => {
+    if (!state.providerModels) return { list: [], count: 0, filteredCount: 0 };
+    const q = state.providerModelsFilter.toLowerCase();
+    const list = state.providerModels.list.filter((m) => m.toLowerCase().includes(q));
+    return { list, count: state.providerModels.list.length, filteredCount: list.length };
+  }, [state.providerModels, state.providerModelsFilter]);
 
   return (
     <div className={`app ${viewMode}`}>
@@ -1140,9 +1221,43 @@ const updateSetting = (key: string, value: any) => {
           <div className="card" data-section="catalog">
             <div className="card-title">Providers</div>
             <div className="card-desc">Full list, missing keys, models, and health checks.</div>
+            <div className="provider-filter" role="group" aria-label="Filter providers">
+              <button
+                className={`provider-filter-chip ${state.providerFilter === 'all' ? 'is-active' : ''}`}
+                onClick={() => setState((s) => ({ ...s, providerFilter: 'all' }))}
+                aria-pressed={state.providerFilter === 'all'}
+              >
+                All
+              </button>
+              <button
+                className={`provider-filter-chip ${state.providerFilter === 'local' ? 'is-active' : ''}`}
+                onClick={() => setState((s) => ({ ...s, providerFilter: 'local' }))}
+                aria-pressed={state.providerFilter === 'local'}
+              >
+                Local
+              </button>
+              <button
+                className={`provider-filter-chip ${state.providerFilter === 'cloud' ? 'is-active' : ''}`}
+                onClick={() => setState((s) => ({ ...s, providerFilter: 'cloud' }))}
+                aria-pressed={state.providerFilter === 'cloud'}
+              >
+                Cloud
+              </button>
+              <select
+                className="input"
+                style={{ marginLeft: 'auto', width: 'auto', minWidth: 180 }}
+                value={state.providerSort}
+                onChange={(e) => setState((s) => ({ ...s, providerSort: e.target.value }))}
+                aria-label="Sort providers"
+              >
+                <option value="name">Sort by Name</option>
+                <option value="success">Sort by Success Rate</option>
+                <option value="latency">Sort by Latency</option>
+              </select>
+            </div>
             <div className="provider-list">
-              {state.providers.length === 0 && <EmptyState icon="$(plug)" title="No providers" desc="Add and configure LLM providers to get started." />}
-              {state.providers.map((p) => (
+              {filteredProviders.length === 0 && <EmptyState icon="$(plug)" title="No providers" desc="Add and configure LLM providers to get started." />}
+              {filteredProviders.map((p) => (
                 <div key={p.id} className={`provider-item interactive ${p.active ? 'active' : ''}`}>
                   <div className="provider-main">
                     <strong>{p.label}</strong> <span className="muted">({p.id})</span>
@@ -1235,22 +1350,21 @@ const updateSetting = (key: string, value: any) => {
                     />
                   </div>
                 )}
-                {state.providerModels.list.length > 0 && (
+                {state.providerModels && state.providerModels.list.length > 0 && (
                   <div className="provider-output-meta">
-                    Showing {state.providerModels.list.filter((m) => m.toLowerCase().includes(state.providerModelsFilter.toLowerCase())).length} of {state.providerModels.list.length}
+                    Showing {filteredProviderModels.filteredCount} of {filteredProviderModels.count}
                   </div>
                 )}
-                {state.providerModels.list.length > 0 &&
-                  state.providerModels.list.filter((m) => m.toLowerCase().includes(state.providerModelsFilter.toLowerCase())).length === 0 && (
-                    <div className="provider-output-meta">No matches. Try clearing the filter.</div>
-                  )}
-                {state.providerModels.count === 0 && (
+                {state.providerModels && filteredProviderModels.filteredCount === 0 && filteredProviderModels.list.length > 0 && (
+                  <div className="provider-output-meta">No matches. Try clearing the filter.</div>
+                )}
+                {state.providerModels && state.providerModels.count === 0 && (
                   <EmptyState icon="$(plug)" title="No models returned" desc="Check your API key or base URL configuration." />
                 )}
                 <pre className="mono">
-                  {(state.providerModels.list.length
-                    ? state.providerModels.list.filter((m) => m.toLowerCase().includes(state.providerModelsFilter.toLowerCase())).join('\n')
-                    : state.providerModels.text) || state.providerModels.text}
+                  {filteredProviderModels.list.length
+                    ? filteredProviderModels.list.join('\n')
+                    : (state.providerModels?.text || 'No models available')}
                 </pre>
               </div>
             )}
@@ -1276,7 +1390,7 @@ const updateSetting = (key: string, value: any) => {
             </div>
             <pre className="mono">
               {state.diagnosticsSearch
-                ? state.diagnostics.split('\n').filter((line) => line.toLowerCase().includes(state.diagnosticsSearch.toLowerCase())).join('\n')
+                ? filteredDiagnostics
                 : state.diagnostics}
             </pre>
             {state.diagnosticsExportNote && (
@@ -1354,13 +1468,12 @@ const updateSetting = (key: string, value: any) => {
               </select>
             </div>
             {(() => {
-              const filteredPrompts = filterPrompts(state.promptTemplates, state.promptSearch, state.promptTag);
               return (
                 <div className="prompt-list">
-                  {filteredPrompts.length === 0 && (
+                  {filteredPromptsMemo.length === 0 && (
                     <EmptyState icon="$(note)" title="No prompts found" desc="Create a template or adjust your search filters." />
                   )}
-                  {filteredPrompts.map((tpl) => (
+                  {filteredPromptsMemo.map((tpl) => (
                 <div key={tpl.name} className={`prompt-item ${state.promptActive === tpl.name ? 'active' : ''}`}>
                   <div className="prompt-title">{tpl.title || tpl.name}</div>
                   {tpl.summary && <div className="prompt-summary">{tpl.summary}</div>}
@@ -1891,7 +2004,7 @@ const updateSetting = (key: string, value: any) => {
               Errors only
             </label>
           </div>
-          <pre className="mono terminal-live">{filterTerminal(state.terminalLive, state.terminalErrorsOnly)}</pre>
+          <pre className="mono terminal-live">{filteredTerminal}</pre>
         </div>
         <div className="card interactive" data-section="fix" data-pulse="diff">
           <div className="card-title">Diff {renderNewDot(state.recentUpdates, 'diff', state.updateDotFadeMs, state.updateDotPulseEnabled, 'info', state.updateDotColors)}</div>
@@ -1992,8 +2105,8 @@ const updateSetting = (key: string, value: any) => {
           {hasFiles ? (
             <div className="review-list">
               <div className="review-summary">
-                <span>{state.diffFiles.filter(f => f.selected).length} of {state.diffFiles.length} files selected</span>
-                <span>· +{state.diffFiles.filter(f => f.selected).reduce((s, f) => s + f.added, 0)} / -{state.diffFiles.filter(f => f.selected).reduce((s, f) => s + f.removed, 0)} lines</span>
+                <span>{selectedDiffFiles.length} of {state.diffFiles.length} files selected</span>
+                <span>· +{selectedDiffFiles.reduce((s, f) => s + f.added, 0)} / -{selectedDiffFiles.reduce((s, f) => s + f.removed, 0)} lines</span>
                 <span>· {state.diffFiles.filter(f => f.selected && f.risk === 'high').length} high-risk</span>
                 <button className="secondary small" onClick={() => {
                   const allSelected = state.diffFiles.every(f => f.selected);
@@ -2071,7 +2184,7 @@ const updateSetting = (key: string, value: any) => {
                 </div>
               ))}
               <div className="actions">
-                <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff, files: state.diffFiles.filter(f => f.selected).map(f => f.filePath) })}>Apply Selected ({state.diffFiles.filter(f => f.selected).length})</button>
+                <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff, files: selectedDiffFiles.map(f => f.filePath) })}>Apply Selected ({selectedDiffFiles.length})</button>
                 <button className="secondary danger" onClick={() => {
                   setState((prev) => ({ ...prev, diffFiles: prev.diffFiles.map(f => ({ ...f, selected: false })) }));
                 }}>Reject All</button>
@@ -2097,10 +2210,16 @@ const updateSetting = (key: string, value: any) => {
       </div>
 
       {showChangelog && (
-        <div className="modal-overlay" onClick={() => setShowChangelog(false)} role="dialog" aria-modal="true" aria-label="Changelog">
+        <div
+          className="modal-overlay"
+          onClick={() => setShowChangelog(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="changelog-heading"
+        >
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3>Changelog</h3>
+              <h3 id="changelog-heading">Changelog</h3>
               <button className="modal-close" onClick={() => setShowChangelog(false)} aria-label="Close changelog">×</button>
             </div>
             <div className="modal-body">
@@ -2124,6 +2243,13 @@ const updateSetting = (key: string, value: any) => {
             </div>
           </div>
         </div>
+      )}
+      {confirmDialog && (
+        <ConfirmDialog
+          message={confirmDialog.message}
+          onConfirm={confirmDialog.onConfirm}
+          onCancel={confirmDialog.onCancel}
+        />
       )}
     </div>
   );
@@ -2222,6 +2348,7 @@ function Hint({ help, label = '?' }: { help: string; label?: string }) {
 
 function renderInput(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void, type = 'text', help?: string) {
   const value = settings ? getSettingValue(settings, key) ?? '' : '';
+  const isPassword = type === 'password' || key.toLowerCase().includes('key') || key.toLowerCase().includes('secret') || key.toLowerCase().includes('token');
   return (
     <label className="setting">
       <span className="setting-label">
@@ -2234,6 +2361,9 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
         type={type}
         value={value}
         onChange={(event) => update(key, type === 'number' ? Number(event.target.value) : event.target.value)}
+        autoComplete={isPassword ? 'new-password' : 'off'}
+        autoCorrect="off"
+        spellCheck={false}
       />
     </label>
   );
@@ -2630,17 +2760,16 @@ function ConfirmDialog({ message, onConfirm, onCancel }: { message: string; onCo
 }
 
 function useConfirm() {
-  const [pending, setPending] = useState<{ message: string; onConfirm: () => void } | null>(null);
   const confirm = (message: string): Promise<boolean> => {
     return new Promise((resolve) => {
-      setPending({ message, onConfirm: () => { setPending(null); resolve(true); } });
-      (window as any).__confirmCancel = () => { setPending(null); resolve(false); };
+      setConfirmDialog({
+        message,
+        onConfirm: () => { setConfirmDialog(null); resolve(true); },
+        onCancel: () => { setConfirmDialog(null); resolve(false); },
+      });
     });
   };
-  const handleCancel = () => {
-    (window as any).__confirmCancel?.();
-  };
-  return { confirm, dialog: pending ? <ConfirmDialog message={pending.message} onConfirm={pending.onConfirm} onCancel={handleCancel} /> : null };
+  return { confirm, dialog: confirmDialog };
 }
 
 function renderBootError(error: unknown) {

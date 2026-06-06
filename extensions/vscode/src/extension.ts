@@ -3056,6 +3056,11 @@ async function runShareIncidentReportFromWorkspace() {
     sloWindowHours: Number(cfg.get('runtimeSloWindowHours', 24)),
   });
   const event = timeline.target || {};
+  const provider = cfg.get('provider', 'unknown');
+  const model = cfg.get('model') || cfg.get(`${provider}Model`) || 'default';
+  const version = context?.extension?.packageJSON?.version || 'unknown';
+  const vscodeVersion = vscode.version;
+
   let report = [
     '# ErrPilot Incident Report',
     '',
@@ -3064,6 +3069,9 @@ async function runShareIncidentReportFromWorkspace() {
     `- First Seen: ${timeline.firstSeen || 'n/a'}`,
     `- Last Seen: ${timeline.lastSeen || 'n/a'}`,
     `- Occurrences: ${timeline.occurrences}`,
+    `- Provider: ${provider} (${model})`,
+    `- ErrPilot: v${version}`,
+    `- VS Code: v${vscodeVersion}`,
     '',
     '## Root Cause',
     '',
@@ -3774,6 +3782,11 @@ async function runSelfHealFromEditor() {
   void vscode.window.showWarningMessage('Self-heal exhausted attempts without passing validation.');
 }
 
+function postErrorToast(webview: vscode.Webview, err: unknown, prefix = 'Action failed') {
+  const msg = err instanceof Error ? err.message : String(err);
+  void webview.postMessage({ type: 'toast', message: `${prefix}: ${msg}`, toastType: 'error' });
+}
+
 function handleSharedWebviewMessage(webview: vscode.Webview, message: any) {
   if (!message || typeof message !== 'object') return;
   switch (message.type) {
@@ -3814,31 +3827,81 @@ function handleSharedWebviewMessage(webview: vscode.Webview, message: any) {
     case 'signature:apply': void applySignatureFix(message.signature); break;
     case 'signature:clearCache': clearSignatureCache(message.signature); break;
     case 'signature:openFile': void openSignatureFile(message.filePath, message.line); break;
-    case 'action:fixProject': void runFixProject(); break;
-    case 'action:fixPwd': void runFixPwd(); break;
-    case 'action:selfHeal': void runSelfHealFromEditor(); break;
-    case 'action:applyValidate': void runSelfHealFromEditor(); break;
-    case 'action:batchSummary': void runBatchSummary(); break;
-    case 'action:incident': void runFromIncidentUrl(); break;
-    case 'action:timeline': void runRuntimeTimelineFromWorkspace(); break;
-    case 'action:runtimeIntel': void runRuntimeIntelFromWorkspace(); break;
-    case 'action:patchPreview': void runPatchPreviewFromIncident(); break;
-    case 'action:diffIntel': void runDiffIntelSnapshotFromEditor(); break;
-    case 'action:memorySuggest': void runMemorySuggestFromWorkspace(); break;
-    case 'action:shareIncident': void runShareIncidentReportFromWorkspace(); break;
-    case 'action:attachProcess': void vscode.commands.executeCommand('errpilot.attachProcess'); break;
-    case 'action:attachProcessAutopatch': void vscode.commands.executeCommand('errpilot.attachProcessAutopatch'); break;
-    case 'action:evalBench': void runEvalBenchFromWorkspace(); break;
-    case 'action:evalReport': void runEvalReportFromWorkspace(); break;
-    case 'action:liveFix': void vscode.commands.executeCommand('errpilot.liveFix'); break;
-    case 'action:pilotStart': void vscode.commands.executeCommand('errpilot.pilotStart'); break;
-    case 'action:pilotTail': void vscode.commands.executeCommand('errpilot.pilotTail'); break;
-    case 'action:pilotTailLive': void vscode.commands.executeCommand('errpilot.pilotTailLive'); break;
-    case 'action:pilotExplain': void vscode.commands.executeCommand('errpilot.pilotExplainLastError'); break;
-    case 'action:pilotCiCheck': void vscode.commands.executeCommand('errpilot.pilotCiCheck'); break;
-    case 'action:analyzeFile': void vscode.commands.executeCommand('errpilot.analyzeFile'); break;
-    case 'action:fixFile': void vscode.commands.executeCommand('errpilot.fixWithErrpilot'); break;
-    case 'action:checkProvider': void vscode.commands.executeCommand('errpilot.providersDoctor'); break;
+    case 'action:fixProject':
+      try { void runFixProject(); } catch (e) { postErrorToast(webview, e, 'Fix Project'); }
+      break;
+    case 'action:fixPwd':
+      try { void runFixPwd(); } catch (e) { postErrorToast(webview, e, 'Fix PWD'); }
+      break;
+    case 'action:selfHeal':
+      try { void runSelfHealFromEditor(); } catch (e) { postErrorToast(webview, e, 'Self Heal'); }
+      break;
+    case 'action:applyValidate':
+      try { void runSelfHealFromEditor(); } catch (e) { postErrorToast(webview, e, 'Apply + Validate'); }
+      break;
+    case 'action:batchSummary':
+      try { void runBatchSummary(); } catch (e) { postErrorToast(webview, e, 'Batch Summary'); }
+      break;
+    case 'action:incident':
+      try { void runFromIncidentUrl(); } catch (e) { postErrorToast(webview, e, 'Incident URL'); }
+      break;
+    case 'action:timeline':
+      try { void runRuntimeTimelineFromWorkspace(); } catch (e) { postErrorToast(webview, e, 'Timeline'); }
+      break;
+    case 'action:runtimeIntel':
+      try { void runRuntimeIntelFromWorkspace(); } catch (e) { postErrorToast(webview, e, 'Runtime Intel'); }
+      break;
+    case 'action:patchPreview':
+      try { void runPatchPreviewFromIncident(); } catch (e) { postErrorToast(webview, e, 'Patch Preview'); }
+      break;
+    case 'action:diffIntel':
+      try { void runDiffIntelSnapshotFromEditor(); } catch (e) { postErrorToast(webview, e, 'Diff Intel'); }
+      break;
+    case 'action:memorySuggest':
+      try { void runMemorySuggestFromWorkspace(); } catch (e) { postErrorToast(webview, e, 'Memory Suggest'); }
+      break;
+    case 'action:shareIncident':
+      try { void runShareIncidentReportFromWorkspace(); } catch (e) { postErrorToast(webview, e, 'Share Incident'); }
+      break;
+    case 'action:attachProcess':
+      try { void vscode.commands.executeCommand('errpilot.attachProcess'); } catch (e) { postErrorToast(webview, e, 'Attach Process'); }
+      break;
+    case 'action:attachProcessAutopatch':
+      try { void vscode.commands.executeCommand('errpilot.attachProcessAutopatch'); } catch (e) { postErrorToast(webview, e, 'Attach + Autopatch'); }
+      break;
+    case 'action:evalBench':
+      try { void runEvalBenchFromWorkspace(); } catch (e) { postErrorToast(webview, e, 'Eval Bench'); }
+      break;
+    case 'action:evalReport':
+      try { void runEvalReportFromWorkspace(); } catch (e) { postErrorToast(webview, e, 'Eval Report'); }
+      break;
+    case 'action:liveFix':
+      try { void vscode.commands.executeCommand('errpilot.liveFix'); } catch (e) { postErrorToast(webview, e, 'Live Fix'); }
+      break;
+    case 'action:pilotStart':
+      try { void vscode.commands.executeCommand('errpilot.pilotStart'); } catch (e) { postErrorToast(webview, e, 'Pilot Start'); }
+      break;
+    case 'action:pilotTail':
+      try { void vscode.commands.executeCommand('errpilot.pilotTail'); } catch (e) { postErrorToast(webview, e, 'Pilot Tail'); }
+      break;
+    case 'action:pilotTailLive':
+      try { void vscode.commands.executeCommand('errpilot.pilotTailLive'); } catch (e) { postErrorToast(webview, e, 'Pilot Tail Live'); }
+      break;
+    case 'action:pilotExplain':
+      try { void vscode.commands.executeCommand('errpilot.pilotExplainLastError'); } catch (e) { postErrorToast(webview, e, 'Pilot Explain'); }
+      break;
+    case 'action:pilotCiCheck':
+      try { void vscode.commands.executeCommand('errpilot.pilotCiCheck'); } catch (e) { postErrorToast(webview, e, 'Pilot CI'); }
+      break;
+    case 'action:analyzeFile':
+      try { void vscode.commands.executeCommand('errpilot.analyzeFile'); } catch (e) { postErrorToast(webview, e, 'Analyze File'); }
+      break;
+    case 'action:fixFile':
+      try { void vscode.commands.executeCommand('errpilot.fixWithErrpilot'); } catch (e) { postErrorToast(webview, e, 'Fix File'); }
+      break;
+    case 'action:checkProvider':
+      try { void vscode.commands.executeCommand('errpilot.providersDoctor'); } catch (e) { postErrorToast(webview, e, 'Check Provider'); }
+      break;
     case 'clipboard:fallback':
       void vscode.env.clipboard.writeText(message.text || '');
       void vscode.window.showInformationMessage('ErrPilot copied text to clipboard (fallback).');
@@ -3920,6 +3983,7 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'sidebar');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -4079,6 +4143,7 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'settings');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -4089,7 +4154,7 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'settings:update') {
         const cfg = vscode.workspace.getConfiguration('errpilot');
-        if (typeof message.key !== 'string' || !SETTINGS_KEYS.includes(message.key) || WEBVIEW_BLOCKED_KEYS.has(message.key)) {
+        if (typeof message.key !== 'string' || WEBVIEW_BLOCKED_KEYS.has(message.key)) {
           return;
         }
         let value = message.value;
@@ -4223,7 +4288,7 @@ function getSettingsSnapshot() {
     providerAutoFallback: cfg.get('providerAutoFallback', true),
     baseUrl: cfg.get('baseUrl', ''),
     mcpEnabled: cfg.get('mcpEnabled', false),
-    mcpServerConfigs: JSON.stringify(cfg.get('mcpServerConfigs', [])),
+    mcpServerConfigs: (() => { const arr = cfg.get('mcpServerConfigs', []); return arr && arr.length ? JSON.stringify(arr) : ''; })(),
     mcpTimeoutMs: cfg.get('mcpTimeoutMs', 3500),
     mcpMaxContextChars: cfg.get('mcpMaxContextChars', 5000),
     mcpEnvironment: cfg.get('mcpEnvironment', 'auto'),
@@ -4341,6 +4406,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'providers');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -4723,6 +4789,7 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'diagnostics');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -4857,6 +4924,7 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'runtime');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -4943,6 +5011,7 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'prompts');
     webviewView.webview.onDidReceiveMessage((message) => {
