@@ -6,6 +6,7 @@ import path from 'node:path';
 import { existsSync, createReadStream } from 'node:fs';
 import { readFile, stat, readdir } from 'node:fs/promises';
 import { extractErrorBlocks } from './batch.js';
+import { redactText } from './redact.js';
 
 const FILE_REF_PATTERNS = [
   // Python: File "app.py", line 42
@@ -78,6 +79,23 @@ function resolvePath(file, baseDir) {
   if (!file) return null;
   if (path.isAbsolute(file)) return file;
   return path.join(baseDir, file);
+}
+
+/**
+ * Resolve a file reference extracted from untrusted log text, confined to the
+ * project subtree. Absolute paths (e.g. `/etc/passwd` in a Python traceback)
+ * are rejected unless they already live inside baseDir, preventing arbitrary
+ * file exfiltration through crafted error logs.
+ */
+function resolveRefPath(file, baseDir) {
+  if (!file) return null;
+  const absolute = path.isAbsolute(file) ? file : path.join(baseDir, file);
+  const normalized = path.normalize(absolute);
+  const relative = path.relative(baseDir, normalized);
+  if (relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`))) {
+    return normalized;
+  }
+  return null;
 }
 
 function dedupeFileRefs(refs) {
@@ -284,9 +302,21 @@ export async function buildFixContext({
   const selected = files.slice(0, maxFiles);
   const fileContexts = [];
 
+  const refByFile = new Map(refs.map(r => [r.file, r]));
   for (const file of selected) {
-    const resolved = resolvePath(file, baseDir);
-    if (!resolved || !existsSync(resolved)) {
+    const ref = refByFile.get(file) || {};
+    const isUserInclude = includes.includes(file);
+    const resolved = isUserInclude ? resolvePath(file, baseDir) : resolveRefPath(file, baseDir);
+    if (!resolved) {
+      fileContexts.push({
+        file,
+        resolved: null,
+        missing: true,
+        error: 'path escapes project root',
+      });
+      continue;
+    }
+    if (!existsSync(resolved)) {
       fileContexts.push({
         file,
         resolved,
@@ -295,10 +325,10 @@ export async function buildFixContext({
       continue;
     }
 
-    const ref = refs.find(r => r.file === file) || {};
     let context;
     try {
       context = await readFileContext(resolved, ref.line, options);
+      context.content = redactText(context.content);
     } catch (err) {
       fileContexts.push({
         file,

@@ -38,12 +38,9 @@
     "./formatter": "./src/formatter.js",
     "./rollback": "./src/rollback.js",
     "./pilot": "./src/pilot.js",
-    "./skills": "./src/skills/index.js",
-    "./prompts": "./src/prompts/index.js",
-    "./live-fix": "./src/live-fix.js",
-    "./attach-process": "./src/attach-process.js",
-    "./timeline": "./src/timeline.js",
-    "./patch-preview": "./src/patch-preview.js"
+    "./rag": "./src/rag.js",
+    "./skills": "./src/skills.js",
+    "./prompts": "./src/prompts.js"
   },
   "scripts": {
     "test": "node --test test/*.test.js",

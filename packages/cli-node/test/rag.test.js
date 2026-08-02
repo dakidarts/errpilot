@@ -36,6 +36,7 @@ test('buildRagContext infers production environment from incident query', () => 
     topK: 3,
     mode: 'fix',
     environment: 'auto',
+    enabled: true,
   });
   assert.equal(ctx.environment, 'prod');
   assert.ok(Array.isArray(ctx.citations));

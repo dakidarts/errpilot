@@ -15,6 +15,60 @@ import { getConfig } from '../config.js';
 const DEFAULT_QUERY_TIMEOUT = 30000;
 const DEFAULT_MAX_TOKENS = 8192;
 
+function retryableError(error) {
+  const message = summarizeError(error).toLowerCase();
+  const statusMatch = message.match(/\b(?:api error|http)\s*\(?(\d{3})\)?/i);
+  const statusCode = statusMatch ? Number(statusMatch[1]) : null;
+  if (Number.isFinite(statusCode)) {
+    if (statusCode >= 500 || statusCode === 429) return true;
+  }
+  return /timed out|timeout|aborted|econnrefused|enotfound|econnreset|network|fetch failed|socket hang up|rate limit|too many requests|service unavailable|gateway timeout|temporarily unavailable/.test(message);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function retryDelayMs(backoffSeconds, attempt) {
+  const base = Math.max(0.05, Number(backoffSeconds) || 0.4) * (2 ** attempt) * 1000;
+  const jitter = base * 0.25 * (Math.random() - 0.5);
+  return Math.min(15000, Math.max(50, base + jitter));
+}
+
+function parseRetryAfterMs(error) {
+  const message = String(error?.message || '');
+  const match = message.match(/retry after (\d+(?:\.\d+)?)s/i);
+  if (!match) return null;
+  const seconds = Number(match[1]);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  return Math.min(15000, seconds * 1000);
+}
+
+async function queryProviderWithRetries(config, prompt) {
+  const timeoutSeconds = Number(getConfig('requestTimeout') ?? 30);
+  const maxRetries = Math.max(0, Number(getConfig('requestRetries') ?? 1));
+  const backoffSeconds = Number(getConfig('retryBackoff') ?? 0.4);
+
+  const effectiveTimeout = Number.isFinite(prompt.timeout)
+    ? prompt.timeout
+    : (Number.isFinite(timeoutSeconds) && timeoutSeconds > 0 ? timeoutSeconds * 1000 : DEFAULT_QUERY_TIMEOUT);
+  const effectivePrompt = { ...prompt, timeout: effectiveTimeout };
+
+  let lastError = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      return await queryProviderSingle(config, effectivePrompt);
+    } catch (error) {
+      lastError = error;
+      const retryAfterMs = parseRetryAfterMs(error);
+      if (attempt >= maxRetries || !retryableError(error)) throw error;
+      const delay = retryAfterMs ?? retryDelayMs(backoffSeconds, attempt);
+      await sleep(delay);
+    }
+  }
+  throw lastError;
+}
+
 function summarizeError(error) {
   return String(error?.message || error || 'Unknown provider error')
     .replace(/\s+/g, ' ')
@@ -223,7 +277,7 @@ export async function queryProvider(config, prompt) {
     const candidate = chain[index];
     const startedAt = Date.now();
     try {
-      const response = await queryProviderSingle(candidate, prompt);
+      const response = await queryProviderWithRetries(candidate, prompt);
       const latencyMs = Date.now() - startedAt;
       attempts.push({
         provider: candidate.provider,

@@ -610,6 +610,8 @@ async function runDiagnostics({ json = false, ...providerOverrides } = {}) {
 
 /**
  * Read all data from stdin (non-blocking check).
+ * Pipes that never close (editors, docker -i, CI wrappers) resolve after a
+ * short idle window instead of hanging the CLI forever.
  * @returns {Promise<string>}
  */
 function readStdin() {
@@ -620,12 +622,66 @@ function readStdin() {
       return;
     }
 
+    const IDLE_TIMEOUT_MS = 1500;
     let data = '';
+    let settled = false;
+    let idleTimer = null;
+
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (idleTimer) clearTimeout(idleTimer);
+      resolve(value);
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      if (idleTimer) clearTimeout(idleTimer);
+      reject(err);
+    };
+
+    const armIdle = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => finish(data), IDLE_TIMEOUT_MS);
+    };
+
     process.stdin.setEncoding('utf8');
-    process.stdin.on('data', chunk => { data += chunk; });
-    process.stdin.on('end', () => resolve(data));
-    process.stdin.on('error', reject);
+    process.stdin.on('data', chunk => {
+      data += chunk;
+      armIdle();
+    });
+    process.stdin.on('end', () => finish(data));
+    process.stdin.on('close', () => finish(data));
+    process.stdin.on('error', fail);
+    armIdle();
   });
+}
+
+/**
+ * Run a shell command with a hard timeout and generous buffer so a hanging
+ * test suite or verbose output cannot wedge the CLI (or truncate, ENOBUFS).
+ * @param {string|string[]} cmd - Command string (shell) or argv array
+ * @param {object} [opts]
+ * @returns {import('node:child_process').SpawnSyncReturns<string>}
+ */
+function runCommand(cmd, { timeoutMs = 600000, maxBuffer = 16 * 1024 * 1024, stdio = 'inherit', cwd, env } = {}) {
+  return spawnSync(cmd, {
+    encoding: 'utf8',
+    shell: typeof cmd === 'string',
+    stdio,
+    cwd,
+    env,
+    timeout: timeoutMs,
+    maxBuffer,
+  });
+}
+
+function runCommandTimeoutMs(options) {
+  const override = Number(options?.commandTimeout);
+  if (Number.isFinite(override) && override > 0) return override * 1000;
+  const configured = Number(getConfig('commandTimeout'));
+  return Number.isFinite(configured) && configured > 0 ? configured * 1000 : 600000;
 }
 
 function extractSection(raw, startHeader, nextHeaders) {
@@ -641,7 +697,17 @@ function extractSection(raw, startHeader, nextHeaders) {
 }
 
 function extractDiff(raw) {
-  return extractSection(raw, '🧾 Diff:', ['🧪 Tests:', '⚠️ Notes:']);
+  const section = extractSection(raw, '🧾 Diff:', ['🧪 Tests:', '⚠️ Notes:']);
+  if (!section) return '';
+  // Models frequently wrap diffs in markdown fences, which break `git apply`.
+  if (section.includes('```diff')) {
+    return section.split('```diff')[1].split('```')[0].trim();
+  }
+  if (section.trimStart().startsWith('```') && section.trimEnd().endsWith('```')) {
+    const stripped = section.trim().slice(3, -3).trim();
+    return stripped.startsWith('diff') || /^---\s/.test(stripped) ? stripped : section;
+  }
+  return section;
 }
 
 function extractPatchedFiles(raw) {
@@ -750,11 +816,9 @@ function tryGuardedAutoPatch(diffSection = '', {
     }
 
     if (validateCommand) {
-      const validateRun = spawnSync(validateCommand, {
-        shell: true,
+      const validateRun = runCommand(validateCommand, {
         cwd: workspaceRoot,
-        encoding: 'utf8',
-        stdio: 'inherit',
+        timeoutMs: runCommandTimeoutMs({}),
       });
       if (validateRun.status !== 0) {
         if (rollbackState) {
@@ -2173,11 +2237,7 @@ const fixCmd = program
           } else {
             const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
             console.log(chalk.bold(`  🧪 Running tests: ${testCmd}`));
-            const testResult = spawnSync(testCmd, {
-              encoding: 'utf8',
-              shell: true,
-              stdio: 'inherit',
-            });
+            const testResult = runCommand(testCmd, { timeoutMs: runCommandTimeoutMs(options) });
             const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
             const success = exitCode === 0;
             recordFixOutcome({
@@ -2260,11 +2320,7 @@ const fixCmd = program
             rollbackMode: 'fix',
             rollbackSource: 'cli-node',
           });
-          const testResult = spawnSync(validateCommand, {
-            encoding: 'utf8',
-            shell: true,
-            stdio: 'inherit',
-          });
+          const testResult = runCommand(validateCommand, { timeoutMs: runCommandTimeoutMs(options) });
           const success = Number(testResult.status) === 0;
           recordFixOutcome({
             command: 'self-heal',
@@ -2623,11 +2679,7 @@ fixCmd
         } else {
           const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
           console.log(chalk.bold(`  🧪 Running tests: ${testCmd}`));
-          const testResult = spawnSync(testCmd, {
-            encoding: 'utf8',
-            shell: true,
-            stdio: 'inherit',
-          });
+          const testResult = runCommand(testCmd, { timeoutMs: runCommandTimeoutMs(options) });
           const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
           const success = exitCode === 0;
           recordFixOutcome({
@@ -2867,11 +2919,7 @@ fixCmd
         } else {
           const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
           console.log(chalk.bold(`  🧪 Running tests: ${testCmd}`));
-          const testResult = spawnSync(testCmd, {
-            encoding: 'utf8',
-            shell: true,
-            stdio: 'inherit',
-          });
+          const testResult = runCommand(testCmd, { timeoutMs: runCommandTimeoutMs(options) });
           const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
           const success = exitCode === 0;
           recordFixOutcome({
@@ -4186,10 +4234,9 @@ program
     console.log('');
 
     try {
-      const result = spawnSync(cmd, {
-        encoding: 'utf8',
-        shell: true,
+      const result = runCommand(cmd, {
         stdio: ['inherit', 'pipe', 'pipe'],
+        timeoutMs: runCommandTimeoutMs(options),
       });
 
       const stdout = result.stdout || '';
@@ -4317,11 +4364,12 @@ configCmd
 configCmd
   .command('get <key>')
   .description('Get a config value')
-  .action((key) => {
+  .option('--reveal', 'Show secrets in plaintext')
+  .action((key, opts) => {
     const value = getConfig(key);
     if (value !== undefined) {
-      const display = key.toLowerCase().includes('key') && value
-        ? value.slice(0, 8) + '****'
+      const display = key.toLowerCase().includes('key') && value && !opts.reveal
+        ? '****'
         : value;
       console.log(`  ${key} = ${display}`);
     } else {
@@ -4339,7 +4387,7 @@ configCmd
     console.log(chalk.dim('  ─'.repeat(25)));
     for (const [key, value] of Object.entries(all)) {
       const display = key.toLowerCase().includes('key') && value
-        ? value.slice(0, 8) + '****'
+        ? '****'
         : value;
       console.log(`  ${chalk.cyan(key)}: ${display || chalk.dim('(not set)')}`);
     }
@@ -7863,7 +7911,7 @@ program
         console.log(JSON.stringify({ summary, failing }, null, 2));
       } else if (ciAdapter.enabled) {
         failing.forEach((item) => {
-          const message = `${item.severity.toUpperCase()}: ${item.block.split('\\n')[0].slice(0, 200)}`;
+          const message = `${item.severity.toUpperCase()}: ${item.block.split('\n')[0].trim().slice(0, 200)}`;
           console.log(buildAnnotation({ level: 'error', message, provider: ciAdapter.provider, ...item.location }));
         });
         const notice = `ErrPilot check: ${summary.failing}/${summary.total} at or above ${threshold}.`;

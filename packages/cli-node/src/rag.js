@@ -567,15 +567,21 @@ export function buildRagContext(query, {
   const requestedEnvironmentRaw = environment || getConfig('ragEnvironment');
   const requestedEnvironment = normalizeEnvironment(requestedEnvironmentRaw);
 
+  const inferred = inferRagEnvironment({
+    requestedEnvironment: requestedEnvironmentRaw,
+    query,
+  });
+  const resolvedMode = mode === 'fix' ? 'fix' : 'analyze';
+
   if (!isEnabled) {
     return {
       text: '',
       citations: [],
       reason: 'disabled',
-      environment: null,
-      requestedEnvironment,
-      environmentReason: 'disabled',
-      mode: mode === 'fix' ? 'fix' : 'analyze',
+      environment: inferred.resolved,
+      requestedEnvironment: inferred.requested,
+      environmentReason: inferred.reason,
+      mode: resolvedMode,
       sources: [],
     };
   }
@@ -587,11 +593,6 @@ export function buildRagContext(query, {
   const ragTopKRaw = Number(topK ?? getConfig('ragTopK') ?? DEFAULT_TOP_K);
   const ragTopK = Number.isFinite(ragTopKRaw) && ragTopKRaw > 0 ? Math.min(12, ragTopKRaw) : DEFAULT_TOP_K;
 
-  const inferred = inferRagEnvironment({
-    requestedEnvironment: requestedEnvironmentRaw,
-    query,
-  });
-  const resolvedMode = mode === 'fix' ? 'fix' : 'analyze';
   const useAutoBuild = typeof autoBuild === 'boolean' ? autoBuild : (getConfig('ragAutoBuild') !== false);
 
   const sources = detectRagSources({ rootDir, customPaths });

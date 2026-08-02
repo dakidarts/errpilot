@@ -403,6 +403,10 @@ const CONFIG_SCHEMA = {
       type: 'number',
       default: 300,
     },
+    commandTimeout: {
+      type: 'number',
+      default: 600,
+    },
     requestTimeout: {
       type: 'number',
       default: 30,
