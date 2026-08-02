@@ -317,6 +317,24 @@ def get_preset(provider: str) -> Optional[ProviderPreset]:
     return PROVIDERS.get(provider)
 
 
+def _safe_json(response: Any) -> Dict:
+    """Parse a provider response body as JSON, preserving HTTP status on failure.
+
+    Gateways frequently answer 5xx with an HTML/plain error page. `.json()`
+    then raises JSONDecodeError that carries no status, which the fallback
+    classifier can't recognize as retryable — turning transient gateway errors
+    into hard failures. This surfaces them as HTTPError with a status.
+    """
+    try:
+        return _safe_json(response)
+    except ValueError as exc:
+        raise requests.HTTPError(
+            f"{response.status_code} Server Error: non-JSON response body from provider"
+            f" ({type(exc).__name__}: {exc})",
+            response=response,
+        ) from exc
+
+
 def query_openai_compat(
     base_url: str,
     api_key: str,
@@ -349,7 +367,7 @@ def query_openai_compat(
         headers["Authorization"] = f"Bearer {api_key}"
     response = requests.post(url, headers=headers, json=payload, timeout=timeout)
     response.raise_for_status()
-    return response.json()
+    return _safe_json(response)
 
 
 def query_anthropic(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30, max_tokens: int = 8192) -> Dict:
@@ -377,7 +395,7 @@ def query_anthropic(base_url: str, api_key: str, model: str, system: str, user: 
         timeout=timeout,
     )
     response.raise_for_status()
-    return response.json()
+    return _safe_json(response)
 
 
 def query_google(base_url: str, api_key: str, model: str, system: str, user: str, timeout: int = 30, max_tokens: int = 8192) -> Dict:
@@ -399,7 +417,7 @@ def query_google(base_url: str, api_key: str, model: str, system: str, user: str
         timeout=timeout,
     )
     response.raise_for_status()
-    return response.json()
+    return _safe_json(response)
 
 
 def query_ollama(host: str, model: str, system: str, user: str, timeout: int = 60, max_tokens: int = 8192) -> Dict:
@@ -422,7 +440,7 @@ def query_ollama(host: str, model: str, system: str, user: str, timeout: int = 6
         timeout=timeout,
     )
     response.raise_for_status()
-    return response.json()
+    return _safe_json(response)
 
 
 def query_lmstudio(host: str, model: str, system: str, user: str, timeout: int = 60, max_tokens: int = 8192) -> Dict:
@@ -446,7 +464,7 @@ def query_lmstudio(host: str, model: str, system: str, user: str, timeout: int =
         timeout=timeout,
     )
     response.raise_for_status()
-    return response.json()
+    return _safe_json(response)
 
 
 def list_models_openai_compat(base_url: str, api_key: str, timeout: int = 10) -> list[str]:
@@ -458,7 +476,7 @@ def list_models_openai_compat(base_url: str, api_key: str, timeout: int = 10) ->
         headers["Authorization"] = f"Bearer {api_key}"
     response = requests.get(url, headers=headers, timeout=timeout)
     response.raise_for_status()
-    data = response.json()
+    data = _safe_json(response)
     items = data.get("data", [])
     return [str(m["id"]) for m in items if m.get("id")]
 
@@ -469,7 +487,7 @@ def list_models_ollama(host: str, timeout: int = 10) -> list[str]:
     url = host.rstrip("/") + "/api/tags"
     response = requests.get(url, timeout=timeout)
     response.raise_for_status()
-    data = response.json()
+    data = _safe_json(response)
     return [str(m["name"]) for m in data.get("models", []) if m.get("name")]
 
 
@@ -479,7 +497,7 @@ def list_models_lmstudio(host: str, timeout: int = 10) -> list[str]:
     url = host.rstrip("/") + "/api/v1/models"
     response = requests.get(url, timeout=timeout)
     response.raise_for_status()
-    data = response.json()
+    data = _safe_json(response)
     return [str(m["id"]) for m in data.get("data", []) if m.get("id")]
 
 

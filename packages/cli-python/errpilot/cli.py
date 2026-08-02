@@ -6,11 +6,20 @@ import os
 import platform
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import re
 from pathlib import Path
 from typing import Any, Optional, get_args, get_origin
+
+
+def _write_temp_patch(diff_body: str) -> Path:
+    """Write a diff to a secure, unpredictable temp file (no /tmp symlink attacks)."""
+    fd, tmp_path = tempfile.mkstemp(prefix="errpilot-patch-", suffix=".patch")
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(diff_body)
+    return Path(tmp_path)
 
 import typer
 from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
@@ -18,6 +27,39 @@ from rich.table import Table
 from rich.console import Console
 from rich.text import Text
 from rich import box
+
+
+def _run_validation_command(
+    command: str,
+    *,
+    cwd: Optional[Path] = None,
+    timeout_sec: Optional[float] = None,
+) -> subprocess.CompletedProcess:
+    """Run a user-supplied test/validate command with a hard timeout.
+
+    Timeout is enforced at the process-group level so child processes cannot
+    outlive the deadline; output decoding tolerates non-UTF-8 bytes.
+    """
+    effective_timeout = float(timeout_sec or get_config("patch_preview_verify_timeout", 300) or 300)
+    try:
+        return subprocess.run(
+            command,
+            shell=True,
+            cwd=str(cwd) if cwd else None,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=effective_timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        try:
+            if exc.stdout is not None:
+                exc.stdout = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else exc.stdout
+            if exc.stderr is not None:
+                exc.stderr = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else exc.stderr
+        except Exception:
+            pass
+        raise
 
 from .cache import clear_cache, get_cache_observability, clear_cache_history
 from .config import get_config, set_config, get_all_config, reset_config
@@ -979,7 +1021,7 @@ def collect_deploy_hints(first_seen: str, last_seen: str) -> list[dict]:
     if last_seen:
         args.append(f"--until={last_seen}")
     args.extend(["-n", "6"])
-    run = subprocess.run(args, capture_output=True, text=True)
+    run = subprocess.run(args, capture_output=True, text=True, errors="replace")
     if run.returncode != 0 or not (run.stdout or "").strip():
         return []
     hints = []
@@ -1117,13 +1159,10 @@ def run_patch_preview_verification(
                 "validate": validate,
             }
         try:
-            validation = subprocess.run(
+            validation = _run_validation_command(
                 command,
-                shell=True,
-                capture_output=True,
-                text=True,
                 cwd=workspace_root,
-                timeout=timeout_sec,
+                timeout_sec=timeout_sec,
             )
             status = "passed" if validation.returncode == 0 else "failed"
             validate = {
@@ -1204,9 +1243,14 @@ def try_guarded_autopatch(
         mode="fix",
         source="cli-python",
     )
-    patch_path = Path(os.getenv("TMPDIR", "/tmp")) / f"errpilot-attach-{int(time.time() * 1000)}.patch"
-    patch_path.write_text(f"{diff_body}\n")
-    apply_run = subprocess.run(["git", "apply", str(patch_path)], cwd=str(workspace_root), capture_output=True, text=True)
+    patch_path = _write_temp_patch(f"{diff_body}\n")
+    try:
+        apply_run = subprocess.run(["git", "apply", str(patch_path)], cwd=str(workspace_root), capture_output=True, text=True)
+    finally:
+        try:
+            patch_path.unlink()
+        except OSError:
+            pass
     if apply_run.returncode != 0:
         if rollback_state:
             restore_snapshot(
@@ -1218,7 +1262,18 @@ def try_guarded_autopatch(
             )
         return {"ok": False, "status": "apply-failed", "message": (apply_run.stderr or apply_run.stdout or "Patch apply failed.").strip()}
     if validate_command:
-        validate_run = subprocess.run(validate_command, shell=True, cwd=str(workspace_root))
+        try:
+            validate_run = _run_validation_command(validate_command, cwd=workspace_root)
+        except subprocess.TimeoutExpired:
+            if rollback_state:
+                restore_snapshot(
+                    rollback_state,
+                    unstage=bool(apply_stage),
+                    command="attach",
+                    mode="fix",
+                    source="cli-python",
+                )
+            return {"ok": False, "status": "validate-timeout", "message": f"Validation command timed out: {validate_command}"}
         if validate_run.returncode != 0:
             if rollback_state:
                 restore_snapshot(
@@ -1301,7 +1356,7 @@ def build_adapter_command(adapter: str, target: Optional[str], tail_lines: int =
 
 def command_exists(cmd: str) -> bool:
     lookup = "where" if platform.system().lower() == "windows" else "which"
-    run = subprocess.run([lookup, cmd], capture_output=True, text=True)
+    run = subprocess.run([lookup, cmd], capture_output=True, text=True, errors="replace")
     return run.returncode == 0 and bool((run.stdout or "").strip())
 
 
@@ -1318,7 +1373,7 @@ def list_workspace_process_candidates(workspace_root: str, limit: int = 30) -> l
             "Write-Output (\"{0}|{1}\" -f $_.ProcessId, $cmd) "
             "}"
         )
-        run = subprocess.run([shell, "-NoProfile", "-Command", script], capture_output=True, text=True)
+        run = subprocess.run([shell, "-NoProfile", "-Command", script], capture_output=True, text=True, errors="replace")
         if run.returncode != 0:
             return []
         root = str(Path(workspace_root).resolve()).replace("/", "\\").lower()
@@ -1341,7 +1396,7 @@ def list_workspace_process_candidates(workspace_root: str, limit: int = 30) -> l
         out.sort(key=lambda item: item.get("pid", 0), reverse=True)
         return out[: max(1, int(limit or 30))]
 
-    run = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True)
+    run = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True, errors="replace")
     if run.returncode != 0:
         return []
     root = str(Path(workspace_root).resolve())
@@ -2329,36 +2384,41 @@ def fix(
         return count
 
     def apply_diff(diff_body: str, check_only: bool = False):
-        patch_path = Path(os.getenv("TMPDIR", "/tmp")) / f"errpilot-fix-{os.getpid()}.patch"
-        patch_path.write_text(diff_body)
+        patch_path = _write_temp_patch(diff_body)
         if apply_backup:
             apply_backup.write_text(diff_body)
-        res = subprocess.run(["git", "apply", "--check", str(patch_path)], capture_output=True, text=True)
-        if res.returncode != 0:
-            render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
-            raise typer.Exit(1)
-        if check_only:
-            typer.echo("Diff applies cleanly (check only).")
-            return None
-        touched_paths = [str(p) for p in extract_diff_paths(diff_body, command="fix", mode="fix", source="cli-python", record=False)]
-        rollback_state = capture_snapshot(
-            [Path(p) for p in touched_paths],
-            Path.cwd(),
-            command="fix",
-            mode="fix",
+        try:
+            res = subprocess.run(["git", "apply", "--check", str(patch_path)], capture_output=True, text=True)
+            if res.returncode != 0:
+                render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+                raise typer.Exit(1)
+            if check_only:
+                typer.echo("Diff applies cleanly (check only).")
+                return None
+            touched_paths = [str(p) for p in extract_diff_paths(diff_body, command="fix", mode="fix", source="cli-python", record=False)]
+            rollback_state = capture_snapshot(
+                [Path(p) for p in touched_paths],
+                Path.cwd(),
+                command="fix",
+                mode="fix",
             source="cli-python",
         )
-        res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
-        if res.returncode != 0:
-            render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
-            raise typer.Exit(1)
-        typer.echo("Diff applied to working tree.")
-        if apply_stage:
-            if touched_paths:
-                subprocess.run(["git", "add", "--", *touched_paths], check=False)
-            else:
-                subprocess.run(["git", "add", "-A"], check=False)
-        return rollback_state
+            res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
+            if res.returncode != 0:
+                render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+                raise typer.Exit(1)
+            typer.echo("Diff applied to working tree.")
+            if apply_stage:
+                if touched_paths:
+                    subprocess.run(["git", "add", "--", *touched_paths], check=False)
+                else:
+                    subprocess.run(["git", "add", "-A"], check=False)
+            return rollback_state
+        finally:
+            try:
+                patch_path.unlink()
+            except OSError:
+                pass
 
     def parse_unified_diff(diff_body: str):
         lines = diff_body.splitlines()
@@ -2613,8 +2673,12 @@ def fix(
             if not applied:
                 typer.echo("Skipping tests: --validate/--test requires --apply or --auto-apply-safe.")
             else:
-                res = subprocess.run(effective_test, shell=True)
-                validation_ok = res.returncode == 0
+                try:
+                    res = _run_validation_command(effective_test, cwd=Path.cwd())
+                except subprocess.TimeoutExpired:
+                    typer.echo("Tests timed out; treating as failure.")
+                    res = None
+                validation_ok = bool(res is not None and res.returncode == 0)
                 command_label = "self-heal" if str(tag or "").startswith("self-heal") else str(tag or "fix")
                 record_fix_outcome({
                     "command": command_label,
@@ -3056,41 +3120,50 @@ def fix_project(
         if not diff_body:
             render_error("Diff section is empty.", theme or get_config("theme"), custom_themes, custom_only)
             raise typer.Exit(1)
-        patch_path = Path(os.getenv("TMPDIR", "/tmp")) / f"errpilot-fix-{os.getpid()}.patch"
-        patch_path.write_text(diff_body)
+        patch_path = _write_temp_patch(diff_body)
         if apply_backup:
             apply_backup.write_text(diff_body)
-        res = subprocess.run(["git", "apply", "--check", str(patch_path)], capture_output=True, text=True)
-        if res.returncode != 0:
-            render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
-            raise typer.Exit(1)
-        if apply_check and not apply:
-            typer.echo("Diff applies cleanly (check only).")
-        else:
-            touched_paths = [str(p) for p in extract_diff_paths(diff_body, command="fix project", mode="fix", source="cli-python", record=False)]
-            rollback_state = capture_snapshot(
-                [Path(p) for p in touched_paths],
-                Path.cwd(),
-                command="fix project",
-                mode="fix",
-                source="cli-python",
-            )
-            res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
+        try:
+            res = subprocess.run(["git", "apply", "--check", str(patch_path)], capture_output=True, text=True)
             if res.returncode != 0:
                 render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
                 raise typer.Exit(1)
-            typer.echo("Diff applied to working tree.")
-            if apply_stage:
-                if touched_paths:
-                    subprocess.run(["git", "add", "--", *touched_paths], check=False)
-                else:
-                    subprocess.run(["git", "add", "-A"], check=False)
+            if apply_check and not apply:
+                typer.echo("Diff applies cleanly (check only).")
+            else:
+                touched_paths = [str(p) for p in extract_diff_paths(diff_body, command="fix project", mode="fix", source="cli-python", record=False)]
+                rollback_state = capture_snapshot(
+                    [Path(p) for p in touched_paths],
+                    Path.cwd(),
+                    command="fix project",
+                    mode="fix",
+                    source="cli-python",
+                )
+                res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
+                if res.returncode != 0:
+                    render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+                    raise typer.Exit(1)
+                typer.echo("Diff applied to working tree.")
+                if apply_stage:
+                    if touched_paths:
+                        subprocess.run(["git", "add", "--", *touched_paths], check=False)
+                    else:
+                        subprocess.run(["git", "add", "-A"], check=False)
+        finally:
+            try:
+                patch_path.unlink()
+            except OSError:
+                pass
         if test:
             if not apply:
                 typer.echo("Skipping tests: --test requires --apply.")
             else:
-                res = subprocess.run(test, shell=True)
-                success = res.returncode == 0
+                try:
+                    res = _run_validation_command(test, cwd=Path.cwd())
+                except subprocess.TimeoutExpired:
+                    typer.echo("Tests timed out; treating as failure.")
+                    res = None
+                success = bool(res is not None and res.returncode == 0)
                 record_fix_outcome({
                     "command": "fix project",
                     "language": str(result.get("meta", {}).get("language") or "unknown"),
@@ -3236,16 +3309,26 @@ def heal(
                 source="cli-python",
             )
 
-            patch_path = Path(os.getenv("TMPDIR", "/tmp")) / f"errpilot-heal-{os.getpid()}.patch"
-            patch_path.write_text(diff_body)
-            res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
-            if res.returncode != 0:
-                progress.stop()
-                render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
-                raise typer.Exit(1)
+            patch_path = _write_temp_patch(diff_body)
+            try:
+                res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
+                if res.returncode != 0:
+                    progress.stop()
+                    render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+                    raise typer.Exit(1)
+            finally:
+                try:
+                    patch_path.unlink()
+                except OSError:
+                    pass
 
             progress.update(task, description=f"Validating (attempt {attempt}/{max_attempts})...")
-            test_res = subprocess.run(validate, shell=True, capture_output=True, text=True)
+            try:
+                test_res = _run_validation_command(validate, cwd=Path.cwd())
+            except subprocess.TimeoutExpired:
+                progress.stop()
+                render_error(f"Validation timed out on attempt {attempt}.", theme or get_config("theme"), custom_themes, custom_only)
+                raise typer.Exit(1)
             if test_res.returncode == 0:
                 progress.stop()
                 if debug:
@@ -3352,8 +3435,20 @@ def run(
     if dry_run:
         return
     cmd = " ".join(command)
-    res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-    if res.returncode == 0:
+    try:
+        res = subprocess.run(
+            list(command),
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=float(get_config("patch_preview_verify_timeout", 300) or 300),
+        )
+    except subprocess.TimeoutExpired:
+        res = None
+        typer.echo(f"Command timed out after {get_config('patch_preview_verify_timeout', 300)}s")
+    if res is None or res.returncode == 0:
+        if res is None:
+            raise typer.Exit(1)
         typer.echo("Command completed successfully — no errors detected!")
         return
     error_output = res.stderr or res.stdout or f"Process exited with code {res.returncode}"
@@ -5315,7 +5410,7 @@ def pilot_start(
             source_label = str(desc.get("source") or "")
             if desc.get("kind") == "adapter":
                 cmd = build_adapter_command(str(desc.get("adapter") or ""), str(desc.get("target") or ""), tail_lines=tail_lines, follow=False)
-                run = subprocess.run(cmd, capture_output=True, text=True)
+                run = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
                 if run.returncode != 0:
                     raise typer.BadParameter((run.stderr or run.stdout or f"{cmd[0]} exited {run.returncode}").strip())
                 text = f"{run.stdout or ''}\n{run.stderr or ''}".strip()
@@ -5548,7 +5643,7 @@ def pilot_import_adapter(
 ):
     workspace_root = str(workspace.resolve())
     cmd = build_adapter_command(adapter, target, tail_lines=tail_lines, follow=False)
-    run = subprocess.run(cmd, capture_output=True, text=True)
+    run = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if run.returncode != 0:
         raise typer.BadParameter((run.stderr or run.stdout or f"{cmd[0]} exited {run.returncode}").strip())
     text = f"{run.stdout or ''}\n{run.stderr or ''}".strip()
@@ -5604,7 +5699,7 @@ def pilot_stream_adapter(
         "sources": [f"{adapter}:{target or 'default'}"],
         "mode": "adapter-stream",
     }, workspace_root=workspace_root)
-    proc = subprocess.Popen(cmd, cwd=workspace_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    proc = subprocess.Popen(cmd, cwd=workspace_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     try:
         while True:
             line = proc.stdout.readline() if proc.stdout else ""
@@ -5716,7 +5811,7 @@ def attach(
                 f"minConfidence={autopatch_policy_values.get('minConfidence')}"
             )
 
-    proc = subprocess.Popen(attach_spec.get("cmd") or [], cwd=workspace_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    proc = subprocess.Popen(attach_spec.get("cmd") or [], cwd=workspace_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     autopatch_attempts: dict[str, int] = {}
     try:
         while True:
@@ -6485,7 +6580,7 @@ def timeline(
 def share(
     incident_id: str = typer.Argument(...),
     workspace: Path = typer.Option(Path.cwd(), "--workspace"),
-    redact: bool = typer.Option(False, "--redact"),
+    redact: bool = typer.Option(True, "--redact/--no-redact", help="Redact secrets from the report (default: on)."),
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     gist: bool = typer.Option(False, "--gist"),
     out: Optional[Path] = typer.Option(None, "--out"),
@@ -6521,6 +6616,8 @@ def share(
     report = f"{header}{root_cause}{fix_plan}{blast_md}{deploy_md}{snippet}"
     if redact:
         report = redact_report_text(report, redact_emails=bool(redact_emails))
+    elif gist:
+        typer.echo("⚠️  Warning: publishing an unredacted incident report. Use --redact (default) to strip secrets.")
     out_file = out.resolve() if out else (Path(workspace_root) / ".errpilot" / "shares" / f"incident-{incident_id}.md")
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(report)

@@ -31,6 +31,13 @@ dependencies = [
   "tomli-w>=1.0.0",
 ]
 
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-cov>=5.0.0",
+  "ruff>=0.4.0",
+]
+
 [project.scripts]
 errpilot = "errpilot.cli:app"
 
@@ -38,7 +45,8 @@ errpilot = "errpilot.cli:app"
 packages = ["errpilot"]
 
 [tool.setuptools.package-data]
-errpilot = ["py.typed"]
+errpilot = ["py.typed", "data/plugins/*.json", "data/prompts/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+

@@ -422,6 +422,36 @@ def get_known_fingerprint_set(workspace_root: str | Path | None = None) -> set[s
     return set(clusters.keys())
 
 
+def _pid_runs_errpilot(pid: int) -> bool:
+    """Verify a PID actually belongs to an errpilot process before signaling it.
+
+    PID recycling means a stale stored PID may now belong to an unrelated
+    process; never signal without checking the command line first.
+    """
+    try:
+        if os.name == "nt":
+            import subprocess
+
+            run = subprocess.run(
+                ["wmic", "process", "where", f"ProcessId={pid}", "get", "CommandLine"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            return "errpilot" in (run.stdout or "").lower()
+        import subprocess
+
+        run = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "command="],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return "errpilot" in (run.stdout or "").lower()
+    except Exception:
+        return False
+
+
 def stop_pid(pid: int | None) -> bool:
     if not pid:
         return False
@@ -430,6 +460,8 @@ def stop_pid(pid: int | None) -> bool:
     except (TypeError, ValueError):
         return False
     if safe_pid <= 0:
+        return False
+    if not _pid_runs_errpilot(safe_pid):
         return False
     try:
         if os.name == "nt":

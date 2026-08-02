@@ -56,6 +56,9 @@ def _plugins_dir() -> Path:
     env_raw = os.getenv("ERRPILOT_PLUGINS_DIR") or ""
     if env_raw:
         return Path(env_raw)
+    bundled = Path(__file__).resolve().parent / "data" / "plugins"
+    if bundled.is_dir():
+        return bundled
     return Path(__file__).resolve().parents[3] / "plugins"
 
 

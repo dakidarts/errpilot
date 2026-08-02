@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import ast
+import os
 import re
+import tempfile
 from typing import Any, Dict, Optional
 
 from platformdirs import user_config_path
@@ -302,12 +304,45 @@ def _invalidate_cache() -> None:
     _cache = None
 
 
+def _atomic_write_config(text: str) -> None:
+    """Atomically persist config with owner-only permissions.
+
+    API keys live in this file; a non-atomic truncate-then-write leaves the
+    config corruptable on crash and world-readable under a loose umask.
+    """
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix="config-", suffix=".toml", dir=str(CONFIG_DIR))
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, CONFIG_FILE)
+        try:
+            os.chmod(CONFIG_FILE, 0o600)
+        except OSError:
+            pass
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
 def _save(data: Dict[str, Any]) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     try:
         import tomli_w
 
-        CONFIG_FILE.write_text(tomli_w.dumps(data))
+        _atomic_write_config(tomli_w.dumps(data))
         _invalidate_cache()
         return
     except Exception:
@@ -315,7 +350,7 @@ def _save(data: Dict[str, Any]) -> None:
     lines = []
     for key, value in data.items():
         lines.append(f"{key} = {_toml_serialize_value(value)}")
-    CONFIG_FILE.write_text("\n".join(lines) + "\n")
+    _atomic_write_config("\n".join(lines) + "\n")
     _invalidate_cache()
 
 

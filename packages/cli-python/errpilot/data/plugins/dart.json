@@ -1,0 +1,9 @@
+{
+  "id": "dart",
+  "label": "Dart / Flutter",
+  "language": ["dart", "flutter"],
+  "description": "Flutter widget and state errors.",
+  "rules": [
+    {"pattern": "Flutter", "flags": "i", "message": "Flutter error: check widget build methods and state updates."}
+  ]
+}

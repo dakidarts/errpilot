@@ -1,0 +1,11 @@
+{
+  "id": "python",
+  "label": "Python",
+  "language": ["python"],
+  "description": "Traceback parsing and common runtime errors.",
+  "rules": [
+    {"pattern": "Traceback \\(most recent call last\\)", "message": "Python traceback detected."},
+    {"pattern": "TypeError", "message": "TypeError: often caused by mismatched types or calling non-callables."},
+    {"pattern": "ModuleNotFoundError", "message": "ModuleNotFoundError: verify package name and virtual environment."}
+  ]
+}

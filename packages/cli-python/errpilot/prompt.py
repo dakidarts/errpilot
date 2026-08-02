@@ -1033,8 +1033,12 @@ def rebuild_prompt_cache() -> List[Dict[str, Any]]:
 
 def get_prompts_dir() -> str:
     base = os.getenv("ERRPILOT_PROMPTS_DIR")
-    root = Path(base) if base else (Path(__file__).resolve().parents[3] / "prompts")
-    return str(root)
+    if base:
+        return str(Path(base))
+    bundled = Path(__file__).resolve().parent / "data" / "prompts"
+    if bundled.is_dir():
+        return str(bundled)
+    return str(Path(__file__).resolve().parents[3] / "prompts")
 
 
 def list_prompt_template_meta() -> List[Dict[str, Any]]:

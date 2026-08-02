@@ -1,0 +1,9 @@
+{
+  "id": "php",
+  "label": "PHP",
+  "language": ["php"],
+  "description": "Undefined variable/index warnings.",
+  "rules": [
+    {"pattern": "Undefined", "message": "Undefined variable or index: check array keys and scope."}
+  ]
+}

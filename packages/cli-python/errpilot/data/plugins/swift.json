@@ -1,0 +1,9 @@
+{
+  "id": "swift",
+  "label": "Swift",
+  "language": ["swift"],
+  "description": "Swift fatal errors and optionals.",
+  "rules": [
+    {"pattern": "fatal error", "flags": "i", "message": "Swift fatal error: check force unwraps and optionals."}
+  ]
+}

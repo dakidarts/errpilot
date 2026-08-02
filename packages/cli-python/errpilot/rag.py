@@ -169,7 +169,7 @@ def _build_index_from_chunks(root_dir: str, chunks: List[Dict[str, Any]], versio
 
     return {
         "version": version,
-        "generatedAt": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
+        "generatedAt": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "rootDir": root_dir,
         "filesIndexed": len(set(chunk.get("filePath") for chunk in normalized_chunks)),
         "chunksIndexed": len(normalized_chunks),

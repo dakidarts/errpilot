@@ -209,8 +209,17 @@ class ProviderError(Exception):
 
 def _classify_fallback_error(exc: Exception) -> tuple[bool, str]:
     message = str(exc or "").strip().lower()
-    match = re.search(r"\b(?:api error|http)\s*\(?(\d{3})\)?", message)
-    status = int(match.group(1)) if match else None
+    status: Optional[int] = None
+    response = getattr(exc, "response", None)
+    if response is not None:
+        try:
+            status = int(getattr(response, "status_code", 0) or 0)
+        except (TypeError, ValueError):
+            status = None
+    if status is None:
+        match = re.search(r"\b(?:api error|http)\s*\(?(\d{3})\)?", message)
+        if match:
+            status = int(match.group(1))
     if status is not None:
         if status >= 500:
             return True, f"http-{status}"
@@ -459,15 +468,6 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             detection["confidence"] = hint["confidence"]
     elif isinstance(hint, str) and hint:
         detection["language"] = hint
-    syntax_diagnostics = collect_syntax_diagnostics(
-        redacted,
-        cwd=os.getcwd(),
-        language_hint=str(detection.get("language") or ""),
-    )
-    if detection.get("language") == "unknown" and str(syntax_diagnostics.get("language") or "") not in {"", "unknown"}:
-        detection["language"] = str(syntax_diagnostics.get("language") or "unknown")
-        detection["confidence"] = max(float(detection.get("confidence") or 0.0), 0.72)
-    syntax_context = build_syntax_diagnostics_context(syntax_diagnostics)
     plugin_context = run_plugin(
         detection["language"],
         redacted,
@@ -476,65 +476,8 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         source=str(options.get("plugin_source") or "cli-python"),
         record=True,
     )
-    prompt_context = build_prompt_runtime_context(
-        redacted,
-        workspace_root=os.getcwd(),
-        extra_text=options.get("extra_context") or "",
-        mode="analyze",
-        prompt_name=options.get("prompt_name") or options.get("prompt"),
-        top_k=options.get("prompt_top_k"),
-        max_chars=options.get("prompt_max_chars"),
-        environment=options.get("prompt_env"),
-        custom_paths=options.get("prompt_custom_paths"),
-    )
-    skills_context = build_skills_context(
-        workspace_root=os.getcwd(),
-        enabled=options.get("skills"),
-        custom_paths=options.get("skills_custom_paths"),
-        mode="analyze",
-        environment=options.get("skills_env"),
-        error_text=redacted,
-    )
-    rag_enabled = options.get("rag", options.get("rag_enabled", get_config("rag_enabled")))
-    rag_context = build_rag_context(
-        redacted,
-        workspace_root=os.getcwd(),
-        enabled=bool(rag_enabled),
-        top_k=options.get("rag_top_k"),
-        max_chars=options.get("rag_max_chars"),
-        mode="analyze",
-        environment=options.get("rag_env"),
-        custom_paths=options.get("rag_custom_paths"),
-        auto_build=options.get("rag_auto_build"),
-    ) if bool(rag_enabled) else {"text": "", "citations": [], "sources": [], "reason": "disabled"}
-    memory_enabled = options.get("memory", options.get("memory_enabled", options.get("team_memory_enabled", get_config("memory_enabled"))))
-    memory_context = build_memory_context(
-        redacted,
-        workspace_root=os.getcwd(),
-        enabled=bool(memory_enabled) if isinstance(memory_enabled, bool) else None,
-        top_k=options.get("memory_top_k"),
-        max_chars=options.get("memory_max_chars"),
-        mode="analyze",
-        environment=options.get("memory_env"),
-        custom_paths=options.get("memory_custom_paths"),
-    )
-    mcp_enabled = options.get("mcp", options.get("mcp_enabled", get_config("mcp_enabled")))
-    mcp_context = build_mcp_context(
-        redacted,
-        workspace_root=os.getcwd(),
-        enabled=bool(mcp_enabled) if isinstance(mcp_enabled, bool) else None,
-        mode="analyze",
-        environment=options.get("mcp_env"),
-        custom_paths=options.get("mcp_custom_paths"),
-        timeout_ms=options.get("mcp_timeout_ms"),
-        max_context_chars=options.get("mcp_max_context_chars"),
-        max_calls=options.get("mcp_max_calls"),
-        servers=options.get("mcp_servers"),
-    )
-    combined_context = "\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
-    security_mode = options.get("security") or get_config("security")
-    prompt = build_security_prompt(redacted, detection, plugin_context, combined_context) if security_mode else build_prompt(redacted, detection, plugin_context, combined_context)
 
+    security_mode = options.get("security") or get_config("security")
     cfg = resolve_provider_config(
         options.get("provider"),
         options.get("model"),
@@ -552,11 +495,16 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     backoff_raw = options.get("retry_backoff")
     backoff = float(backoff_raw if backoff_raw is not None else (get_config("retry_backoff") or 0.2))
     ttl_seconds = int(ttl_hours * 3600) if ttl_hours else None
-
-    cache_key = build_cache_key(cfg["provider"], cfg["model"], prompt["system"], prompt["user"], PROMPT_VERSION) if cache_enabled else None
     triage_enabled = options.get("multi_agent", options.get("triage", get_config("triage_enabled")))
     triage_environment = options.get("triage_env", options.get("triage_environment", get_config("triage_environment")))
     triage_profile = options.get("triage_profile", get_config("triage_profile"))
+
+    # Cache lookup runs before the expensive context collection (syntax
+    # checkers spawn ruff/tsc and can take seconds); a hit must never pay
+    # that cost. The cache key is derived from the core prompt so it is
+    # stable regardless of workspace context.
+    core_prompt = (build_security_prompt if security_mode else build_prompt)(redacted, detection, plugin_context, "")
+    cache_key = build_cache_key(cfg["provider"], cfg["model"], core_prompt["system"], core_prompt["user"], PROMPT_VERSION) if cache_enabled else None
     cached = False
     response = None
     if cache_key and not triage_enabled:
@@ -569,6 +517,86 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         })
         if response:
             cached = True
+
+    if not response:
+        syntax_diagnostics = collect_syntax_diagnostics(
+            redacted,
+            cwd=os.getcwd(),
+            language_hint=str(detection.get("language") or ""),
+        )
+        if detection.get("language") == "unknown" and str(syntax_diagnostics.get("language") or "") not in {"", "unknown"}:
+            detection["language"] = str(syntax_diagnostics.get("language") or "unknown")
+            detection["confidence"] = max(float(detection.get("confidence") or 0.0), 0.72)
+        syntax_context = build_syntax_diagnostics_context(syntax_diagnostics)
+        prompt_context = build_prompt_runtime_context(
+            redacted,
+            workspace_root=os.getcwd(),
+            extra_text=options.get("extra_context") or "",
+            mode="analyze",
+            prompt_name=options.get("prompt_name") or options.get("prompt"),
+            top_k=options.get("prompt_top_k"),
+            max_chars=options.get("prompt_max_chars"),
+            environment=options.get("prompt_env"),
+            custom_paths=options.get("prompt_custom_paths"),
+        )
+        skills_context = build_skills_context(
+            workspace_root=os.getcwd(),
+            enabled=options.get("skills"),
+            custom_paths=options.get("skills_custom_paths"),
+            mode="analyze",
+            environment=options.get("skills_env"),
+            error_text=redacted,
+        )
+        rag_enabled = options.get("rag", options.get("rag_enabled", get_config("rag_enabled")))
+        rag_context = build_rag_context(
+            redacted,
+            workspace_root=os.getcwd(),
+            enabled=bool(rag_enabled),
+            top_k=options.get("rag_top_k"),
+            max_chars=options.get("rag_max_chars"),
+            mode="analyze",
+            environment=options.get("rag_env"),
+            custom_paths=options.get("rag_custom_paths"),
+            auto_build=options.get("rag_auto_build"),
+        ) if bool(rag_enabled) else {"text": "", "citations": [], "sources": [], "reason": "disabled"}
+        memory_enabled = options.get("memory", options.get("memory_enabled", options.get("team_memory_enabled", get_config("memory_enabled"))))
+        memory_context = build_memory_context(
+            redacted,
+            workspace_root=os.getcwd(),
+            enabled=bool(memory_enabled) if isinstance(memory_enabled, bool) else None,
+            top_k=options.get("memory_top_k"),
+            max_chars=options.get("memory_max_chars"),
+            mode="analyze",
+            environment=options.get("memory_env"),
+            custom_paths=options.get("memory_custom_paths"),
+        )
+        mcp_enabled = options.get("mcp", options.get("mcp_enabled", get_config("mcp_enabled")))
+        mcp_context = build_mcp_context(
+            redacted,
+            workspace_root=os.getcwd(),
+            enabled=bool(mcp_enabled) if isinstance(mcp_enabled, bool) else None,
+            mode="analyze",
+            environment=options.get("mcp_env"),
+            custom_paths=options.get("mcp_custom_paths"),
+            timeout_ms=options.get("mcp_timeout_ms"),
+            max_context_chars=options.get("mcp_max_context_chars"),
+            max_calls=options.get("mcp_max_calls"),
+            servers=options.get("mcp_servers"),
+        )
+        combined_context = "\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
+        prompt = build_security_prompt(redacted, detection, plugin_context, combined_context) if security_mode else build_prompt(redacted, detection, plugin_context, combined_context)
+    else:
+        syntax_diagnostics = {"handled": False, "reason": "cache-hit", "issues": [], "runs": []}
+        syntax_context = ""
+        prompt_context = {"text": "", "enabled": False, "mode": "analyze", "environment": None, "matches": [], "sources": []}
+        skills_context = {"text": "", "enabled": None, "mode": "analyze", "environment": None, "selected_skills": [], "sources": []}
+        rag_enabled = False
+        rag_context = {"text": "", "citations": [], "sources": [], "reason": "cache-hit"}
+        memory_context = {"text": "", "enabled": None, "mode": "analyze", "environment": None, "matches": [], "sources": []}
+        mcp_enabled = False
+        mcp_context = {"text": "", "enabled": None, "mode": "analyze", "environment": None, "selected_servers": [], "calls": [], "errors": [], "sources": []}
+        combined_context = options.get("extra_context") or ""
+        prompt = core_prompt
 
     if not response:
         if triage_enabled:

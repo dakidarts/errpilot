@@ -1,0 +1,9 @@
+{
+  "id": "java",
+  "label": "Java",
+  "language": ["java"],
+  "description": "Stack trace parsing and null pointer hints.",
+  "rules": [
+    {"pattern": "Exception", "message": "Java exception detected: check stack trace and null references."}
+  ]
+}

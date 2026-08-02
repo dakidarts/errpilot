@@ -1,0 +1,9 @@
+{
+  "id": "csharp",
+  "label": "C#",
+  "language": ["csharp", "c#"],
+  "description": ".NET exceptions and stack traces.",
+  "rules": [
+    {"pattern": "System\\.", "message": ".NET exception detected: check stack trace and null values."}
+  ]
+}

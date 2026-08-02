@@ -1,0 +1,9 @@
+{
+  "id": "ruby",
+  "label": "Ruby",
+  "language": ["ruby"],
+  "description": "Ruby exceptions and NoMethodError hints.",
+  "rules": [
+    {"pattern": "NoMethodError", "message": "NoMethodError: check nil objects and method names."}
+  ]
+}

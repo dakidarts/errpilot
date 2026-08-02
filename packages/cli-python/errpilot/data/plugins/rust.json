@@ -1,0 +1,9 @@
+{
+  "id": "rust",
+  "label": "Rust",
+  "language": ["rust"],
+  "description": "Borrow checker, lifetime errors, error code links.",
+  "rules": [
+    {"pattern": "E(\\d{4})", "template": "Rust error code: E{1} (https://doc.rust-lang.org/error_codes/E{1}.html)"}
+  ]
+}
