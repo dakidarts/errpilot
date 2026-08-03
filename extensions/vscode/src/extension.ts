@@ -3807,9 +3807,13 @@ function handleSharedWebviewMessage(webview: vscode.Webview, message: any) {
     case 'workspace:trust':
       void vscode.commands.executeCommand('workbench.trust.manage');
       break;
-    case 'applyDiff':
-      void applyPatchToWorkspace(message.diff || lastDiff?.text || '', message.files, message.hunkPatch);
+    case 'applyDiff': {
+      const diff = typeof message.diff === 'string' ? message.diff : (lastDiff?.text || '');
+      void applyPatchToWorkspace(diff,
+        Array.isArray(message.files) ? message.files.map((f: any) => String(f)) : undefined,
+        typeof message.hunkPatch === 'string' ? message.hunkPatch : undefined);
       break;
+    }
     case 'copyDiff':
       void vscode.env.clipboard.writeText(message.diff || lastDiff?.text || '');
       void vscode.window.showInformationMessage('ErrPilot diff copied to clipboard.');
@@ -4018,8 +4022,10 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
         void vscode.commands.executeCommand('workbench.trust.manage');
       }
       if (message?.type === 'applyDiff') {
-        const target = message.diff || lastDiff?.text || '';
-        void applyPatchToWorkspace(target, message.files, message.hunkPatch);
+        const target = typeof message.diff === 'string' ? message.diff : (lastDiff?.text || '');
+        void applyPatchToWorkspace(target,
+          Array.isArray(message.files) ? message.files.map((f: any) => String(f)) : undefined,
+          typeof message.hunkPatch === 'string' ? message.hunkPatch : undefined);
       }
       if (message?.type === 'previewDiff') {
         if (message.filePath && message.patch) {
