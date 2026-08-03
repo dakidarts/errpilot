@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from . import config as _config
 
 MAX_HISTORY_ENTRIES = 1000
+MAX_INCIDENT_BYTES = 10 * 1024 * 1024
 
 
 def _history_file() -> Path:
@@ -447,7 +448,11 @@ def load_incident_input(
         if source_type == "url":
             req = Request(str(input_value), headers={"User-Agent": "errpilot-python-cli"})
             with urlopen(req, timeout=max(1.0, float(timeout_sec or 20.0))) as response:
-                raw = response.read().decode("utf-8", errors="replace")
+                # Cap remote payloads: a multi-GB "incident" URL must not OOM the CLI.
+                raw_bytes = response.read(MAX_INCIDENT_BYTES + 1)
+                if len(raw_bytes) > MAX_INCIDENT_BYTES:
+                    raise ValueError(f"Incident payload exceeds {MAX_INCIDENT_BYTES} bytes; refusing to ingest.")
+                raw = raw_bytes.decode("utf-8", errors="replace")
             url_host = str(urlparse(str(input_value)).netloc or "")
         elif source_type == "stdin":
             incident_source = "stdin"

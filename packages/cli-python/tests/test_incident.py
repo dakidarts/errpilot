@@ -83,3 +83,32 @@ def test_incident_observability_records_fix_and_clears(tmp_path: Path):
     clear_incident_history()
     empty = get_incident_observability()
     assert empty["summary"]["total"] == 0
+
+
+def test_load_incident_input_rejects_oversized_url(tmp_path: Path, monkeypatch):
+    import errpilot.incident as incident
+
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, size: int = -1) -> bytes:
+            return b"x" * (incident.MAX_INCIDENT_BYTES + 1)
+
+    def _fake_urlopen(req, timeout=None):
+        return _Response()
+
+    monkeypatch.setattr(incident, "urlopen", _fake_urlopen)
+    import pytest
+
+    with pytest.raises(ValueError, match="exceeds"):
+        incident.load_incident_input(
+            "https://example.com/incident.json",
+            command="incident",
+            mode="fix",
+            source="cli-python",
+            record=False,
+        )

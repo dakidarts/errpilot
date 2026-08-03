@@ -6,6 +6,7 @@ import random
 import re
 import select
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -428,6 +429,29 @@ def _encode_message(payload: Dict[str, Any]) -> bytes:
 
 def _read_with_timeout(stream: Any, timeout_sec: float) -> bytes:
     fd = stream.fileno()
+    if os.name == "nt":
+        # Windows: select.select() only accepts sockets, so pipes would crash.
+        # Poll the pipe from a short-lived reader thread instead.
+        box: Dict[str, Any] = {}
+
+        def _reader() -> None:
+            try:
+                box["chunk"] = os.read(fd, 8192)
+            except BaseException as exc:  # noqa: BLE001 - surfaced to caller
+                box["error"] = exc
+
+        thread = threading.Thread(target=_reader, daemon=True)
+        thread.start()
+        thread.join(max(0.0, timeout_sec))
+        if thread.is_alive():
+            raise TimeoutError("Timed out while waiting for MCP output")
+        if "error" in box:
+            raise box["error"]
+        chunk = box.get("chunk", b"")
+        if not chunk:
+            raise RuntimeError("MCP server closed stdout")
+        return chunk
+
     ready, _, _ = select.select([fd], [], [], max(0.0, timeout_sec))
     if not ready:
         raise TimeoutError("Timed out while waiting for MCP output")

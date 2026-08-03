@@ -40,26 +40,7 @@ from .memory import build_memory_context
 from .mcp import build_mcp_context
 from .triage import run_multi_agent_triage
 from .syntax_checkers import collect_syntax_diagnostics, build_syntax_diagnostics_context
-
-AUTO_FALLBACK_ORDER = [
-    "ollama",
-    "lmstudio",
-    "openai",
-    "anthropic",
-    "google",
-    "mistral",
-    "deepseek",
-    "xai",
-    "zai",
-    "alibaba",
-    "kimi",
-    "minimax",
-    "nvidia",
-    "meta-llama",
-    "meta",
-    "nemotron",
-    "openai-compatible",
-]
+from .config import AUTO_FALLBACK_ORDER
 
 
 def _parse_bool_like(value: Any, fallback: bool = False) -> bool:
@@ -504,7 +485,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
     # that cost. The cache key is derived from the core prompt so it is
     # stable regardless of workspace context.
     core_prompt = (build_security_prompt if security_mode else build_prompt)(redacted, detection, plugin_context, "")
-    cache_key = build_cache_key(cfg["provider"], cfg["model"], core_prompt["system"], core_prompt["user"], PROMPT_VERSION) if cache_enabled else None
+    cache_key = build_cache_key(cfg["provider"], cfg["model"], core_prompt["system"], core_prompt["user"], PROMPT_VERSION, str(cfg.get("base_url") or "")) if cache_enabled else None
     cached = False
     response = None
     if cache_key and not triage_enabled:
@@ -929,7 +910,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
     timeout = float(timeout_raw if timeout_raw is not None else (get_config("request_timeout") or 30))
     retries = int(retries_raw if retries_raw is not None else (get_config("request_retries") or 0))
     backoff = float(backoff_raw if backoff_raw is not None else (get_config("retry_backoff") or 0.2))
-    cache_key = build_cache_key(cfg["provider"], cfg["model"], prompt["system"], prompt["user"], FIX_PROMPT_VERSION) if cache_enabled else None
+    cache_key = build_cache_key(cfg["provider"], cfg["model"], prompt["system"], prompt["user"], FIX_PROMPT_VERSION, str(cfg.get("base_url") or "")) if cache_enabled else None
     triage_enabled = options.get("multi_agent", options.get("triage", get_config("triage_enabled")))
     triage_environment = options.get("triage_env", options.get("triage_environment", get_config("triage_environment")))
     triage_profile = options.get("triage_profile", get_config("triage_profile"))

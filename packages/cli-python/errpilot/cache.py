@@ -281,9 +281,9 @@ def _build_inventory(filters: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def build_cache_key(provider: str, model: str, system: str, user: str, prompt_version: str) -> str:
+def build_cache_key(provider: str, model: str, system: str, user: str, prompt_version: str, base_url: str = "") -> str:
     h = hashlib.sha256()
-    for part in (provider, model, prompt_version, system, user):
+    for part in (provider, model, prompt_version, base_url, system, user):
         h.update(str(part).encode())
         h.update(b"\n")
     return h.hexdigest()

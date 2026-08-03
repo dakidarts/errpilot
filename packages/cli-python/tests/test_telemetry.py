@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 from errpilot.telemetry import (
@@ -59,7 +60,13 @@ def test_telemetry_records_success_event_metadata(tmp_path: Path, monkeypatch):
     )
     assert ok is True
 
-    payload = get_telemetry_observability(top=2, recent=2)
+    # The HTTP POST runs off the hot path in a daemon thread; wait for it.
+    payload = {}
+    for _ in range(50):
+        payload = get_telemetry_observability(top=2, recent=2)
+        if payload["summary"]["total"] == 1:
+            break
+        time.sleep(0.05)
     assert payload["summary"]["total"] == 1
     assert payload["summary"]["sent"] == 1
     assert payload["summary"]["failed"] == 0

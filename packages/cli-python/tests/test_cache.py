@@ -78,3 +78,12 @@ def test_cache_observability_tracks_expired_and_clear(tmp_path: Path):
     cache.clear_cache_history()
     empty = cache.get_cache_observability()
     assert empty["summary"]["totalEvents"] == 0
+
+
+def test_cache_key_includes_base_url(tmp_path: Path):
+    _setup_paths(tmp_path)
+    k_staging = cache.build_cache_key("openai-compatible", "mistral", "s", "u", "v1", "http://staging/v1")
+    k_prod = cache.build_cache_key("openai-compatible", "mistral", "s", "u", "v1", "http://prod/v1")
+    k_same = cache.build_cache_key("openai-compatible", "mistral", "s", "u", "v1", "http://prod/v1")
+    assert k_staging != k_prod
+    assert k_prod == k_same

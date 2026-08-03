@@ -126,9 +126,19 @@ def _walk_files(root_path: Path, include_paths: List[str], max_files: int) -> Li
 
     queue: deque[Path] = deque(root for root in roots if root.exists())
     files: List[Path] = []
+    # Symlinked directories can form cycles (docs/link -> ..); track visited
+    # real paths so the walk terminates on hostile or accidental layouts.
+    visited: set[Path] = set()
 
     while queue and len(files) < max_files:
         current = queue.popleft()
+        try:
+            real = current.resolve(strict=False)
+        except Exception:
+            continue
+        if real in visited:
+            continue
+        visited.add(real)
         try:
             if current.is_dir():
                 base = current.name

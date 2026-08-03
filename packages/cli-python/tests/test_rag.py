@@ -39,3 +39,19 @@ def test_build_rag_context_infers_production() -> None:
     assert ctx.get("environment") == "prod"
     assert isinstance(ctx.get("citations"), list)
     assert "environment=prod" in str(ctx.get("text") or "")
+
+
+def test_rag_walk_terminates_on_symlink_cycle(tmp_path: Path) -> None:
+    import errpilot.rag as rag
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("alpha beta gamma")
+    # Symlink cycle: docs/loop -> docs (resolves to itself)
+    try:
+        (docs / "loop").symlink_to(docs, target_is_directory=True)
+    except OSError:
+        return  # filesystem without symlink support
+    files = rag._walk_files(tmp_path, ["docs"], max_files=100)
+    assert any("a.md" in str(f) for f in files)
+    assert len(files) < 50

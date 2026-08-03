@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
@@ -13,7 +14,7 @@ from .config import get_config
 from . import config as _config
 
 MAX_HISTORY_ENTRIES = 1000
-DEFAULT_TIMEOUT_MS = 2.0
+DEFAULT_TIMEOUT_MS = 2000
 DEFAULT_SAMPLE_RATE = 1.0
 DEFAULT_MAX_PAYLOAD_BYTES = 24000
 
@@ -444,7 +445,25 @@ def send_telemetry(
         })
         return False
 
-    timeout_s = max(0.25, _to_number(settings.get("timeout_ms"), DEFAULT_TIMEOUT_MS * 1000.0) / 1000.0)
+    timeout_s = max(0.25, _to_number(settings.get("timeout_ms"), DEFAULT_TIMEOUT_MS) / 1000.0)
+    # The HTTP POST is off the hot path: analyze/fix must never block up to the
+    # telemetry timeout waiting for a network call.
+    threading.Thread(
+        target=_post_and_record,
+        args=(settings, body, common, timeout_s, payload_bytes),
+        daemon=True,
+    ).start()
+    return True
+
+
+def _post_and_record(
+    settings: Dict[str, Any],
+    body: Dict[str, Any],
+    common: Dict[str, Any],
+    timeout_s: float,
+    payload_bytes: int,
+) -> None:
+    endpoint = str(settings.get("endpoint") or "").strip()
     started = datetime.now(timezone.utc).timestamp() * 1000.0
     try:
         res = requests.post(endpoint, json=body, timeout=timeout_s)
@@ -458,7 +477,6 @@ def send_telemetry(
             "httpStatus": int(res.status_code),
             "error": "" if ok else f"HTTP {int(res.status_code)}",
         })
-        return ok
     except Exception as exc:
         duration_ms = int((datetime.now(timezone.utc).timestamp() * 1000.0) - started)
         _record_event({
@@ -468,4 +486,3 @@ def send_telemetry(
             "payloadBytes": payload_bytes,
             "error": str(exc),
         })
-        return False

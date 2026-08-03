@@ -4,14 +4,25 @@ import json
 import hashlib
 import os
 import platform
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Optional, get_args, get_origin
+
+if os.name != "nt":
+    # Standard Unix CLI hygiene: die silently (exit 141) when the downstream
+    # pipe closes early (e.g. `errpilot ... | head -5`) instead of printing a
+    # BrokenPipeError traceback.
+    try:
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    except (ValueError, OSError):
+        pass
 
 
 def _write_temp_patch(diff_body: str) -> Path:
@@ -5114,6 +5125,7 @@ def batch(
     security: bool = typer.Option(False, "--security"),
     debug: bool = typer.Option(False, "--debug"),
     json_out: bool = typer.Option(False, "--json"),
+    workers: int = typer.Option(4, "--workers", min=1, max=16, help="Concurrent analyses (batch mode)"),
 ):
     if dry_run:
         return
@@ -5165,15 +5177,16 @@ def batch(
     results = []
     errors = read_errors
     security_note = "Security mode: Focus on defensive security hardening and safe fixes." if security else ""
-    for block in blocks:
+
+    def _analyze_one(block: str) -> Dict[str, Any]:
         try:
             result = analyze_error_detailed(block, {
                 "provider": provider,
                 "model": model,
                 "api_key": api_key,
                 "base_url": base_url,
-            "provider_fallbacks": provider_fallbacks,
-            "provider_auto_fallback": provider_auto_fallback,
+                "provider_fallbacks": provider_fallbacks,
+                "provider_auto_fallback": provider_auto_fallback,
                 "cache": cache,
                 "cache_ttl_hours": cache_ttl,
                 "redact": redact,
@@ -5190,17 +5203,25 @@ def batch(
             })
             sections = parse_structured_response(result.get("raw") or "")
             location = extract_location(block)
-            results.append({
+            return {
+                "ok": True,
                 "block": block,
                 "result": result,
                 "meta": result.get("meta") or {},
                 "raw": result.get("raw") or "",
                 "sections": sections,
                 "location": location,
-            })
+            }
         except Exception as exc:
-            errors += 1
-            render_error(str(exc), theme or get_config("theme"), custom_themes, custom_only)
+            return {"ok": False, "block": block, "error": str(exc)}
+
+    with ThreadPoolExecutor(max_workers=max(1, int(workers or 4))) as pool:
+        for item in pool.map(_analyze_one, blocks):
+            if item.get("ok"):
+                results.append(item)
+            else:
+                errors += 1
+                render_error(str(item.get("error") or ""), theme or get_config("theme"), custom_themes, custom_only)
     ci_adapter = resolve_ci_mode(ci, ci_provider)
     ci_mode = bool(ci_adapter.get("enabled"))
     summary = summarize_analyses(
