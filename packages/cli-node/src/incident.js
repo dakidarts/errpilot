@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const DEFAULT_HISTORY_FILE = path.join(os.homedir(), '.errpilot', 'incident-history.json');
 const MAX_HISTORY_ENTRIES = 1000;
+const MAX_INCIDENT_BYTES = 10 * 1024 * 1024;
 
 function resolveHistoryFile() {
   const override = String(process.env.ERRPILOT_INCIDENT_HISTORY_FILE || '').trim();
@@ -367,7 +368,16 @@ export async function loadIncidentInput(input, options = {}) {
           signal: controller.signal,
         });
         if (!response.ok) throw new Error(`Failed to fetch incident URL: HTTP ${response.status}`);
-        text = await response.text();
+        // Cap remote payloads: a multi-GB "incident" URL must not OOM the CLI.
+        const contentLength = Number(response.headers.get('content-length') || 0);
+        if (Number.isFinite(contentLength) && contentLength > MAX_INCIDENT_BYTES) {
+          throw new Error(`Incident payload exceeds ${MAX_INCIDENT_BYTES} bytes; refusing to ingest.`);
+        }
+        const raw = await response.text();
+        if (Buffer.byteLength(raw, 'utf8') > MAX_INCIDENT_BYTES) {
+          throw new Error(`Incident payload exceeds ${MAX_INCIDENT_BYTES} bytes; refusing to ingest.`);
+        }
+        text = raw;
       } finally {
         clearTimeout(timeout);
       }

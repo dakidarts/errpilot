@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getConfig } from './config.js';
@@ -108,7 +108,7 @@ function fileToChunks(filePath, content, maxChunkChars = 1200, meta = {}) {
   return chunks;
 }
 
-function walkFiles(rootPath, { includePaths = [], maxFiles = DEFAULT_MAX_FILES } = {}) {
+export function walkFiles(rootPath, { includePaths = [], maxFiles = DEFAULT_MAX_FILES } = {}) {
   const queue = [];
   const roots = includePaths.length > 0
     ? includePaths.map((item) => (path.isAbsolute(item) ? item : path.join(rootPath, item)))
@@ -120,6 +120,9 @@ function walkFiles(rootPath, { includePaths = [], maxFiles = DEFAULT_MAX_FILES }
 
   const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build']);
   const files = [];
+  // Symlinked directories can form cycles (docs/link -> ..); track visited
+  // real paths so the walk terminates on hostile or accidental layouts.
+  const visited = new Set();
   let head = 0;
   while (head < queue.length && files.length < maxFiles) {
     const current = queue[head++];
@@ -131,6 +134,17 @@ function walkFiles(rootPath, { includePaths = [], maxFiles = DEFAULT_MAX_FILES }
     }
 
     if (stats.isDirectory()) {
+      const real = (() => {
+        try {
+          return realpathSync(current);
+        } catch {
+          return current;
+        }
+      })();
+      if (visited.has(real)) {
+        continue;
+      }
+      visited.add(real);
       const base = path.basename(current);
       if (SKIP_DIRS.has(base) || base.startsWith('.venv')) {
         continue;

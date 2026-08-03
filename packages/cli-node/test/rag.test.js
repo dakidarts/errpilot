@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildRagIndex, queryRagIndex, getRagStats, detectRagSources, buildRagContext } from '../src/rag.js';
+import { buildRagIndex, queryRagIndex, getRagStats, detectRagSources, buildRagContext, walkFiles as walkFilesForTest } from '../src/rag.js';
 
 test('rag build/query returns hits for indexed content', () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'errpilot-rag-'));
@@ -41,4 +41,19 @@ test('buildRagContext infers production environment from incident query', () => 
   assert.equal(ctx.environment, 'prod');
   assert.ok(Array.isArray(ctx.citations));
   assert.ok(ctx.text.includes('environment=prod'));
+});
+
+test('rag walk terminates on symlink cycles', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'errpilot-rag-cycle-'));
+  const docs = path.join(root, 'docs');
+  mkdirSync(docs, { recursive: true });
+  writeFileSync(path.join(docs, 'a.md'), 'alpha beta gamma delta epsilon');
+  try {
+    symlinkSync(docs, path.join(docs, 'loop'), 'dir');
+  } catch {
+    return; // filesystem without symlink support
+  }
+  const files = walkFilesForTest(root, { includePaths: ['docs'], maxFiles: 100 });
+  assert.ok(files.some((f) => f.endsWith('a.md')));
+  assert.ok(files.length < 50);
 });
