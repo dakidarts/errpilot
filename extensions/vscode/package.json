@@ -33,7 +33,6 @@
   },
   "categories": ["Other", "Debuggers"],
   "activationEvents": [
-    "onStartupFinished",
     "onView:errpilot.sidebar",
     "onView:errpilot.settings",
     "onView:errpilot.providers",

@@ -4154,7 +4154,10 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'settings:update') {
         const cfg = vscode.workspace.getConfiguration('errpilot');
-        if (typeof message.key !== 'string' || WEBVIEW_BLOCKED_KEYS.has(message.key)) {
+        // Allowlist, not denylist: the webview must never be able to rewrite
+        // secrets (apiKey, telemetryEndpoint, ...) or undeclared keys even if
+        // one of the views is ever compromised.
+        if (typeof message.key !== 'string' || !WEBVIEW_ALLOWED_SETTINGS.has(message.key)) {
           return;
         }
         let value = message.value;
@@ -4253,7 +4256,17 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
         void probeMcpServers();
       }
       if (message?.type === 'link:open') {
-        void vscode.env.openExternal(vscode.Uri.parse(message.url));
+        const rawUrl = typeof message.url === 'string' ? message.url : '';
+        try {
+          const uri = vscode.Uri.parse(rawUrl, true);
+          if (uri.scheme !== 'https' && uri.scheme !== 'http') {
+            logDebug(`blocked non-http link from webview: ${uri.scheme}:`);
+            return;
+          }
+          void vscode.env.openExternal(uri);
+        } catch {
+          // malformed URL: ignore
+        }
       }
     });
   }
@@ -5151,9 +5164,19 @@ const SETTINGS_KEYS = [
   'updateDotColors',
 ];
 
-const WEBVIEW_BLOCKED_KEYS = new Set<string>([
-  'selfHealValidateCommand',
+// Keys the settings webview may update. Secrets and exfiltration-sensitive
+// knobs (apiKey, telemetryEndpoint, telemetrySampleRate, update checking)
+// are intentionally excluded even if present in SETTINGS_KEYS.
+const WEBVIEW_FORBIDDEN_SETTINGS = new Set<string>([
+  'apiKey',
+  'telemetryEndpoint',
+  'telemetrySampleRate',
+  'updateCheckIntervalHours',
+  'autoCheckUpdates',
 ]);
+const WEBVIEW_ALLOWED_SETTINGS = new Set<string>(
+  SETTINGS_KEYS.filter((key) => !WEBVIEW_FORBIDDEN_SETTINGS.has(key)),
+);
 
 async function exportSettings() {
   const cfg = vscode.workspace.getConfiguration('errpilot');
