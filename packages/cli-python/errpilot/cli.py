@@ -5048,12 +5048,13 @@ def prompts_cache_clear():
 
 
 @config_app.command("get")
-def config_get(key: str):
+def config_get(key: str, reveal: bool = typer.Option(False, "--reveal", help="Show secrets in plaintext")):
     value = get_config(key)
     if value is None:
         render_error(f"Config key '{key}' is not set.", get_config("theme"))
         raise typer.Exit(1)
-    typer.echo(f"{key} = {value}")
+    display = value if ("key" not in key.lower() or reveal) else "****"
+    typer.echo(f"{key} = {display}")
 
 
 @config_app.command("set")

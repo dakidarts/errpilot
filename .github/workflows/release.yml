@@ -27,10 +27,13 @@ jobs:
       - run: npm ci
       - run: npm run check:prompts
       - run: npm --workspace packages/cli-node test
-      - run: python -m pip install -e ./packages/cli-python pytest
+      - run: python -m pip install -e './packages/cli-python[dev]'
       - run: pytest -q packages/cli-python/tests
+      - run: npm run sync:python-data && git diff --exit-code -- packages/cli-python/errpilot/data
       - run: npm --prefix extensions/vscode install --no-audit --no-fund
       - run: npm --prefix extensions/vscode run build
+      - run: npm --prefix extensions/vscode run typecheck
+      - run: npm --prefix extensions/vscode test
 
   publish-npm:
     needs: verify

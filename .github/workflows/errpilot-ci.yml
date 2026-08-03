@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - name: Setup Python
@@ -44,12 +44,28 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: packages/cli-python/pyproject.toml
-      - name: Install dependencies
+      - name: Install dependencies (dev extra)
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ./packages/cli-python pytest
+          python -m pip install -e './packages/cli-python[dev]'
       - name: Run Python CLI tests
         run: pytest -q packages/cli-python/tests
+      - name: Build wheel and verify bundled assets
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir dist packages/cli-python
+          python -c "
+          import zipfile, glob
+          whl = glob.glob('dist/*.whl')[0]
+          names = zipfile.ZipFile(whl).namelist()
+          assert any('data/plugins/' in n for n in names), 'plugins missing from wheel'
+          assert 'errpilot/py.typed' in names, 'py.typed missing from wheel'
+          print('wheel assets ok:', whl)
+          " | tail -3
+      - name: Bundled data is in sync with repo stores
+        run: |
+          npm run sync:python-data
+          git diff --exit-code -- packages/cli-python/errpilot/data || (echo 'ERRPILOT BUNDLED DATA DRIFTED — run npm run sync:python-data' && exit 1)
 
   vscode-build-smoke:
     name: VS Code Build Smoke
@@ -93,5 +109,4 @@ jobs:
       - name: Build VS Code extension
         run: npm --prefix extensions/vscode run build
       - name: Run extension tests
-        run: npm --prefix extensions/vscode test --if-present
-        continue-on-error: true
+        run: npm --prefix extensions/vscode test
