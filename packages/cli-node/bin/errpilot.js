@@ -3051,12 +3051,30 @@ program
   .option('--apply-stage', 'Stage final successful patch')
   .action((logFile, options) => {
     const args = ['fix', logFile, '--self-heal'];
+    // Forward the flags the heal re-execution must preserve, or the heal
+    // pipeline silently changes format/behavior versus the original run.
     if (opt(options, 'validate')) args.push('--validate', String(opt(options, 'validate')));
     if (Number.isFinite(opt(options, 'maxAttempts'))) args.push('--max-attempts', String(opt(options, 'maxAttempts')));
     if (opt(options, 'provider')) args.push('--provider', String(opt(options, 'provider')));
     if (opt(options, 'model')) args.push('--model', String(opt(options, 'model')));
-    if (opt(options, 'apiKey')) args.push('--api-key', String(opt(options, 'apiKey')));
     if (opt(options, 'baseUrl')) args.push('--base-url', String(opt(options, 'baseUrl')));
+    if (opt(options, 'json')) args.push('--json');
+    if (opt(options, 'raw')) args.push('--raw');
+    if (opt(options, 'compact')) args.push('--compact');
+    if (opt(options, 'color') === false) args.push('--no-color');
+    if (opt(options, 'highlight') === false) args.push('--no-highlight');
+    if (opt(options, 'theme')) args.push('--theme', String(opt(options, 'theme')));
+    if (opt(options, 'ci')) args.push('--ci');
+    if (opt(options, 'ciProvider')) args.push('--ci-provider', String(opt(options, 'ciProvider')));
+    if (Array.isArray(opt(options, 'context')) && opt(options, 'context').length > 0) args.push('--context', ...opt(options, 'context').map((entry) => String(entry)));
+    if (opt(options, 'security')) args.push('--security');
+    if (opt(options, 'cache') === false) args.push('--no-cache');
+    if (Number.isFinite(opt(options, 'cacheTtl'))) args.push('--cache-ttl', String(opt(options, 'cacheTtl')));
+    if (opt(options, 'redact') === false) args.push('--no-redact');
+    if (opt(options, 'redactEmails')) args.push('--redact-emails');
+    if (Number.isFinite(opt(options, 'timeout'))) args.push('--timeout', String(opt(options, 'timeout')));
+    if (Number.isFinite(opt(options, 'retries'))) args.push('--retries', String(opt(options, 'retries')));
+    if (Number.isFinite(opt(options, 'retryBackoff'))) args.push('--retry-backoff', String(opt(options, 'retryBackoff')));
     if (opt(options, 'prompt')) args.push('--prompt', String(opt(options, 'prompt')));
     if (Number.isFinite(opt(options, 'promptTopK'))) args.push('--prompt-top-k', String(opt(options, 'promptTopK')));
     if (Number.isFinite(opt(options, 'promptMaxChars'))) args.push('--prompt-max-chars', String(opt(options, 'promptMaxChars')));
@@ -3092,7 +3110,10 @@ program
     if (Number.isFinite(opt(options, 'memoryMaxChars'))) args.push('--memory-max-chars', String(opt(options, 'memoryMaxChars')));
     if (opt(options, 'memoryEnv')) args.push('--memory-env', String(opt(options, 'memoryEnv')));
     if (opt(options, 'applyStage')) args.push('--apply-stage');
-    const result = spawnSync(process.execPath, [process.argv[1], ...args], { stdio: 'inherit' });
+    // API keys never travel via argv (visible in `ps`); forward via env.
+    const forwardedEnv = { ...process.env };
+    if (opt(options, 'apiKey')) forwardedEnv.ERRPILOT_API_KEY = String(opt(options, 'apiKey'));
+    const result = spawnSync(process.execPath, [process.argv[1], ...args], { stdio: 'inherit', env: forwardedEnv });
     process.exitCode = typeof result.status === 'number' ? result.status : 1;
   });
 
@@ -8857,4 +8878,13 @@ if (helpTarget) {
   }
   exitWithCode(0);
 }
-program.parse();
+program.parseAsync().catch((err) => {
+  // Async actions that throw (e.g. patch preview with an unknown incident id)
+  // surface as unhandled rejections otherwise — a raw stack trace and no
+  // clean error message.
+  if (process.env.ERRPILOT_DEBUG) {
+    console.error(err?.stack || err);
+  }
+  formatError(err?.message || String(err || 'Command failed.'));
+  exitWithCode(1);
+});

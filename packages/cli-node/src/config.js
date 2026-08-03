@@ -713,6 +713,7 @@ function resolveSingleProviderConfig(provider, {
       : undefined;
 
   const apiKey = apiKeyOverride
+    || process.env.ERRPILOT_API_KEY
     || (preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : undefined)
     || (preset.apiKeyConfig ? getConfig(preset.apiKeyConfig) : undefined)
     || (provider === 'openai-compatible' ? getConfig('compatKey') : undefined);
