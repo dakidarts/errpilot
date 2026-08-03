@@ -75,3 +75,18 @@ def test_analyze_error_detailed_provider_failure_propagates(monkeypatch: pytest.
 def test_analyze_error_detailed_empty_input_rejected():
     with pytest.raises(ValueError, match="No error message"):
         engine.analyze_error_detailed("   ", {})
+
+
+def test_analyze_fix_detailed_basic_flow(monkeypatch: pytest.MonkeyPatch):
+    calls: list = []
+    monkeypatch.setattr(engine, "query_provider", lambda cfg, prompt, **kw: (calls.append(cfg) or _fake_provider_response("--- a/app.py\n+++ b/app.py\n@@ -1 +1,2 @@\n print('x')")))
+    result = engine.analyze_fix_detailed("Traceback\nFile app.py line 1", {"provider": "openai", "model": "gpt-4.1-mini", "api_key": "x", "cache": False})
+    assert calls
+    assert result.get("raw")
+    assert result["meta"]["provider"] == "openai"
+    assert result["meta"]["cached"] is False
+
+
+def test_analyze_fix_detailed_empty_input_rejected():
+    with pytest.raises(ValueError, match="No error log"):
+        engine.analyze_fix_detailed("", {})
