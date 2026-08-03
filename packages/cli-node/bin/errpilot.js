@@ -10,7 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import chalk from 'chalk';
 import { analyzeErrorDetailed, analyzeFixDetailed } from '../src/engine.js';
-import { getConfig, setConfig, getAllConfig, resolveProviderConfig } from '../src/config.js';
+import { getConfig, setConfig, getAllConfig, resolveProviderConfig, getConfigSchema } from '../src/config.js';
 import { listPlugins, getPluginObservability, clearPluginHistory } from '../src/plugins/index.js';
 import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes, getThemePalette } from '../src/formatter.js';
 import { isOllamaAvailable } from '../src/providers/ollama.js';
@@ -1779,20 +1779,20 @@ program
     let waveStop = null;
     try {
       if (opt(options, 'dryRun')) return;
-      if (optFlag(options, 'color') === false) {
+      if (options.color === false) {
         chalk.level = 0;
       }
       const customThemes = getConfig('customThemes') || {};
       const customThemesOnly = getConfig('customThemesOnly') || false;
       if (!opt(options, 'theme')) {
-        opt(options, 'theme') = getConfig('theme');
+        options.theme = getConfig('theme');
       }
       const selfHealEnabled = Boolean(opt(options, 'selfHeal'));
       if (selfHealEnabled) {
-        opt(options, 'apply') = false;
-        opt(options, 'applyCheck') = false;
-        opt(options, 'autoApplySafe') = false;
-        opt(options, 'test') = null;
+        options.apply = false;
+        options.applyCheck = false;
+        options.autoApplySafe = false;
+        options.test = null;
       }
 
       if (opt(options, 'quickstart')) {
@@ -1854,14 +1854,14 @@ program
       }
       if (opt(options, 'watch') && opt(options, 'tui')) {
         formatWarning('TUI review is disabled in watch mode.');
-        opt(options, 'tui') = false;
+        options.tui = false;
       }
 
-      if (optFlag(options, 'compact') === undefined && isCiRuntime()) {
-        opt(options, 'compact') = true;
+      if (options.compact === undefined && isCiRuntime()) {
+        options.compact = true;
       }
-      if (optFlag(options, 'highlight') === undefined && isCiRuntime()) {
-        opt(options, 'highlight') = false;
+      if (options.highlight === undefined && isCiRuntime()) {
+        options.highlight = false;
       }
 
       // Priority: piped stdin > argument
@@ -2045,26 +2045,26 @@ const fixCmd = program
       if (opt(options, 'dryRun')) return;
       if (opt(options, 'tui') && (!process.stdin.isTTY || !process.stdout.isTTY)) {
         formatWarning('TUI review requires a TTY. Falling back to standard output.');
-        opt(options, 'tui') = false;
+        options.tui = false;
       }
-      if (optFlag(options, 'color') === false) {
+      if (options.color === false) {
         chalk.level = 0;
       }
       const customThemes = getConfig('customThemes') || {};
       const customThemesOnly = getConfig('customThemesOnly') || false;
       if (!opt(options, 'theme')) {
-        opt(options, 'theme') = getConfig('theme');
+        options.theme = getConfig('theme');
       }
       if (shouldRenderBanner(options)) {
         renderBanner({ theme: opt(options, 'theme'), customThemes, customThemesOnly });
       }
       const selfHealEnabled = Boolean(opt(options, 'selfHeal') || opt(options, 'autoIterate'));
       if (selfHealEnabled) {
-        opt(options, 'selfHeal') = true;
+        options.selfHeal = true;
       }
       if (opt(options, 'tui') && (optFlag(options, 'json') || opt(options, 'raw'))) {
         formatWarning('TUI review is disabled with --json/--raw output.');
-        opt(options, 'tui') = false;
+        options.tui = false;
       }
 
       const countChangedLines = (diffBody) => diffBody.split('\n').filter(line => {
@@ -2578,13 +2578,13 @@ fixCmd
     try {
       if (opt(options, 'dryRun')) return;
       steps = createStepper(4);
-      if (optFlag(options, 'color') === false) {
+      if (options.color === false) {
         chalk.level = 0;
       }
       const customThemes = getConfig('customThemes') || {};
       const customThemesOnly = getConfig('customThemesOnly') || false;
       if (!opt(options, 'theme')) {
-        opt(options, 'theme') = getConfig('theme');
+        options.theme = getConfig('theme');
       }
 
       const files = opt(options, 'file') || [];
@@ -2668,7 +2668,7 @@ fixCmd
         const patchPath = path.join(tmpdir(), `errpilot-fix-${Date.now()}.patch`);
         writeFileSync(patchPath, diffBody, 'utf8');
         if (opt(options, 'applyBackup') !== undefined) {
-          const backupPath = opt(options, 'applyBackup') === true || opt(options, 'applyBackup') === ''
+          const backupPath = options.applyBackup === true || options.applyBackup === ''
             ? path.join(process.cwd(), `errpilot-fix-${Date.now()}.patch`)
             : String(opt(options, 'applyBackup'));
           writeFileSync(backupPath, diffBody, 'utf8');
@@ -2828,13 +2828,13 @@ fixCmd
     try {
       if (opt(options, 'dryRun')) return;
       steps = createStepper(4);
-      if (optFlag(options, 'color') === false) {
+      if (options.color === false) {
         chalk.level = 0;
       }
       const customThemes = getConfig('customThemes') || {};
       const customThemesOnly = getConfig('customThemesOnly') || false;
       if (!opt(options, 'theme')) {
-        opt(options, 'theme') = getConfig('theme');
+        options.theme = getConfig('theme');
       }
 
       steps.next('Discovering project files');
@@ -2910,7 +2910,7 @@ fixCmd
         const patchPath = path.join(tmpdir(), `errpilot-fix-project-${Date.now()}.patch`);
         writeFileSync(patchPath, diffBody, 'utf8');
         if (opt(options, 'applyBackup') !== undefined) {
-          const backupPath = opt(options, 'applyBackup') === true || opt(options, 'applyBackup') === ''
+          const backupPath = options.applyBackup === true || options.applyBackup === ''
             ? path.join(process.cwd(), `errpilot-fix-project-${Date.now()}.patch`)
             : String(opt(options, 'applyBackup'));
           writeFileSync(backupPath, diffBody, 'utf8');
@@ -3062,16 +3062,16 @@ program
     if (opt(options, 'json')) args.push('--json');
     if (opt(options, 'raw')) args.push('--raw');
     if (opt(options, 'compact')) args.push('--compact');
-    if (opt(options, 'color') === false) args.push('--no-color');
-    if (opt(options, 'highlight') === false) args.push('--no-highlight');
+    if (options.color === false) args.push('--no-color');
+    if (options.highlight === false) args.push('--no-highlight');
     if (opt(options, 'theme')) args.push('--theme', String(opt(options, 'theme')));
     if (opt(options, 'ci')) args.push('--ci');
     if (opt(options, 'ciProvider')) args.push('--ci-provider', String(opt(options, 'ciProvider')));
     if (Array.isArray(opt(options, 'context')) && opt(options, 'context').length > 0) args.push('--context', ...opt(options, 'context').map((entry) => String(entry)));
     if (opt(options, 'security')) args.push('--security');
-    if (opt(options, 'cache') === false) args.push('--no-cache');
+    if (options.cache === false) args.push('--no-cache');
     if (Number.isFinite(opt(options, 'cacheTtl'))) args.push('--cache-ttl', String(opt(options, 'cacheTtl')));
-    if (opt(options, 'redact') === false) args.push('--no-redact');
+    if (options.redact === false) args.push('--no-redact');
     if (opt(options, 'redactEmails')) args.push('--redact-emails');
     if (Number.isFinite(opt(options, 'timeout'))) args.push('--timeout', String(opt(options, 'timeout')));
     if (Number.isFinite(opt(options, 'retries'))) args.push('--retries', String(opt(options, 'retries')));
@@ -3081,8 +3081,8 @@ program
     if (Number.isFinite(opt(options, 'promptMaxChars'))) args.push('--prompt-max-chars', String(opt(options, 'promptMaxChars')));
     if (opt(options, 'promptEnv')) args.push('--prompt-env', String(opt(options, 'promptEnv')));
     if (Array.isArray(opt(options, 'promptCustomPaths')) && opt(options, 'promptCustomPaths').length > 0) args.push('--prompt-custom-paths', ...opt(options, 'promptCustomPaths').map((entry) => String(entry)));
-    if (opt(options, 'mcp') === true) args.push('--mcp');
-    if (opt(options, 'mcp') === false) args.push('--no-mcp');
+    if (options.mcp === true) args.push('--mcp');
+    if (options.mcp === false) args.push('--no-mcp');
     if (Number.isFinite(opt(options, 'mcpTimeoutMs'))) args.push('--mcp-timeout-ms', String(opt(options, 'mcpTimeoutMs')));
     if (Number.isFinite(opt(options, 'mcpMaxContextChars'))) args.push('--mcp-max-context-chars', String(opt(options, 'mcpMaxContextChars')));
     if (Number.isFinite(opt(options, 'mcpMaxCalls'))) args.push('--mcp-max-calls', String(opt(options, 'mcpMaxCalls')));
@@ -3095,18 +3095,18 @@ program
     if (opt(options, 'multiAgent')) args.push('--multi-agent');
     if (opt(options, 'triageEnv')) args.push('--triage-env', String(opt(options, 'triageEnv')));
     if (opt(options, 'triageProfile')) args.push('--triage-profile', String(opt(options, 'triageProfile')));
-    if (opt(options, 'telemetry') === true) args.push('--telemetry');
-    if (opt(options, 'telemetry') === false) args.push('--no-telemetry');
+    if (options.telemetry === true) args.push('--telemetry');
+    if (options.telemetry === false) args.push('--no-telemetry');
     if (opt(options, 'telemetryEndpoint')) args.push('--telemetry-endpoint', String(opt(options, 'telemetryEndpoint')));
     if (opt(options, 'telemetryEnv')) args.push('--telemetry-env', String(opt(options, 'telemetryEnv')));
     if (Number.isFinite(opt(options, 'telemetryTimeoutMs'))) args.push('--telemetry-timeout-ms', String(opt(options, 'telemetryTimeoutMs')));
     if (Number.isFinite(opt(options, 'telemetrySampleRate'))) args.push('--telemetry-sample-rate', String(opt(options, 'telemetrySampleRate')));
     if (Number.isFinite(opt(options, 'telemetryMaxPayloadBytes'))) args.push('--telemetry-max-payload-bytes', String(opt(options, 'telemetryMaxPayloadBytes')));
-    if (opt(options, 'calibrateConfidence') === false) args.push('--no-calibrate-confidence');
-    if (opt(options, 'skills') === false) args.push('--no-skills');
+    if (options.calibrateConfidence === false) args.push('--no-calibrate-confidence');
+    if (options.skills === false) args.push('--no-skills');
     if (opt(options, 'skillsEnv')) args.push('--skills-env', String(opt(options, 'skillsEnv')));
-    if (opt(options, 'memory') === true) args.push('--memory');
-    if (opt(options, 'memory') === false) args.push('--no-memory');
+    if (options.memory === true) args.push('--memory');
+    if (options.memory === false) args.push('--no-memory');
     if (Number.isFinite(opt(options, 'memoryTopK'))) args.push('--memory-top-k', String(opt(options, 'memoryTopK')));
     if (Number.isFinite(opt(options, 'memoryMaxChars'))) args.push('--memory-max-chars', String(opt(options, 'memoryMaxChars')));
     if (opt(options, 'memoryEnv')) args.push('--memory-env', String(opt(options, 'memoryEnv')));
@@ -3670,7 +3670,7 @@ evalCmd
       const variants = (opt(options, 'variant') || []).map((line) => parseVariantSpec(line));
       const report = await runEvalBench({
         corpusFile,
-        mode: opt(options, 'mode') === 'fix' ? 'fix' : 'analyze',
+        mode: options.mode === 'fix' ? 'fix' : 'analyze',
         options,
         variants,
         profile: opt(options, 'profile'),
@@ -4271,22 +4271,22 @@ program
     const cmd = commandParts.join(' ');
     let waveStop = null;
 
-    if (optFlag(options, 'color') === false) {
+    if (options.color === false) {
       chalk.level = 0;
     }
     const customThemes = getConfig('customThemes') || {};
     const customThemesOnly = getConfig('customThemesOnly') || false;
     if (!opt(options, 'theme')) {
-      opt(options, 'theme') = getConfig('theme');
+      options.theme = getConfig('theme');
     }
     if (shouldRenderBanner(options)) {
       renderBanner({ theme: opt(options, 'theme'), customThemes, customThemesOnly });
     }
-    if (optFlag(options, 'compact') === undefined && isCiRuntime()) {
-      opt(options, 'compact') = true;
+    if (options.compact === undefined && isCiRuntime()) {
+      options.compact = true;
     }
-    if (optFlag(options, 'highlight') === undefined && isCiRuntime()) {
-      opt(options, 'highlight') = false;
+    if (options.highlight === undefined && isCiRuntime()) {
+      options.highlight = false;
     }
 
     console.log(chalk.bold(`  🚀 Running: ${cmd}`));
@@ -4300,18 +4300,23 @@ program
 
       const stdout = result.stdout || '';
       const stderr = result.stderr || '';
+      const timedOut = typeof result.signal === 'string' && result.signal.length > 0 && result.status === null;
       const exitCode = typeof result.status === 'number' ? result.status : 1;
 
       if (stdout) process.stdout.write(stdout);
       if (stderr) process.stderr.write(stderr);
 
-      if (exitCode === 0) {
+      if (timedOut) {
+        formatError(`Command timed out after ${Math.round(runCommandTimeoutMs(options) / 1000)}s.`);
+      }
+
+      if (exitCode === 0 && !timedOut) {
         formatSuccess('Command completed successfully — no errors detected!');
         return;
       }
 
       console.log('');
-      console.log(chalk.bold.red('  ❌ Execution failed'));
+      console.log(chalk.bold.red(timedOut ? '  ⏱ Execution timed out' : '  ❌ Execution failed'));
       console.log('');
       console.log(chalk.dim('  ── Raw Error Output ──'));
       if (stderr) {
@@ -4319,14 +4324,14 @@ program
       } else if (stdout) {
         console.log(chalk.dim(stdout));
       } else {
-        console.log(chalk.dim('(no output captured)'));
+        console.log(chalk.dim(timedOut ? '(command produced no output before timeout)' : '(no output captured)'));
       }
 
-      const errorOutput = stderr || stdout || `Process exited with code ${exitCode}`;
+      const errorOutput = stderr || stdout || (timedOut ? `Command timed out after ${Math.round(runCommandTimeoutMs(options) / 1000)}s.` : `Process exited with code ${exitCode}`);
 
       const extraContext = [
         `Command: ${cmd}`,
-        `Exit code: ${exitCode}`,
+        timedOut ? 'Exit: timed out (killed after timeout)' : `Exit code: ${exitCode}`,
         stdout ? `Stdout (first 2000 chars):\n${stdout.slice(0, 2000)}` : 'Stdout: (empty)',
         stderr ? `Stderr (first 2000 chars):\n${stderr.slice(0, 2000)}` : 'Stderr: (empty)',
       ].join('\n');
@@ -4407,12 +4412,37 @@ const configCmd = program
   .command('config')
   .description('Manage ErrPilot configuration');
 
+/**
+ * Coerce CLI string values to the schema type so `errpilot config set
+ * cacheTtlHours 48` stores a number, not "48" (which conf schema rejects).
+ */
+function coerceConfigValue(key, value) {
+  const schema = getConfigSchema ? getConfigSchema()[key] : undefined;
+  const type = schema?.type;
+  const raw = String(value ?? '');
+  if (type === 'number') {
+    const num = Number(raw);
+    if (!Number.isFinite(num)) throw new Error(`Config key "${key}" expects a number.`);
+    return num;
+  }
+  if (type === 'boolean') {
+    const normalized = raw.trim().toLowerCase();
+    if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+    if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+    throw new Error(`Config key "${key}" expects true/false.`);
+  }
+  if (type === 'array') {
+    return raw.split(',').map((part) => part.trim()).filter(Boolean);
+  }
+  return value;
+}
+
 configCmd
   .command('set <key> <value>')
   .description('Set a config value (provider, model, ollamaHost, openaiKey, etc.)')
   .action((key, value) => {
     try {
-      setConfig(key, value);
+      setConfig(key, coerceConfigValue(key, value));
       formatSuccess(`Set ${key} = ${key.toLowerCase().includes('key') ? '****' : value}`);
     } catch (error) {
       formatError(error.message);
@@ -6665,7 +6695,7 @@ pilotCmd
         if (opt(options, 'semanticMergeThreshold') !== undefined) args.push('--semantic-merge-threshold', String(opt(options, 'semanticMergeThreshold')));
         if (opt(options, 'semanticLexicalThreshold') !== undefined) args.push('--semantic-lexical-threshold', String(opt(options, 'semanticLexicalThreshold')));
         if (opt(options, 'semanticEmbeddingThreshold') !== undefined) args.push('--semantic-embedding-threshold', String(opt(options, 'semanticEmbeddingThreshold')));
-        if (opt(options, 'providerEmbeddings') === false) args.push('--no-provider-embeddings');
+        if (options.providerEmbeddings === false) args.push('--no-provider-embeddings');
         if (opt(options, 'embeddingModel')) args.push('--embedding-model', String(opt(options, 'embeddingModel')));
         if (opt(options, 'embeddingCacheTtlHours') !== undefined) args.push('--embedding-cache-ttl-hours', String(opt(options, 'embeddingCacheTtlHours')));
         if (opt(options, 'embeddingCacheMax') !== undefined) args.push('--embedding-cache-max', String(opt(options, 'embeddingCacheMax')));
@@ -7364,7 +7394,7 @@ program
           return;
         }
 
-        if (opt(options, 'group') === 'root-cause') {
+        if (options.group === 'root-cause') {
           const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 8 });
           console.log('');
           console.log(chalk.bold.white('  🔴 Live Root-Cause Feed'));
@@ -7475,7 +7505,7 @@ program
                   target: opt(options, 'sloTarget'),
                   windowHours: opt(options, 'sloWindowHours'),
                 });
-                if (opt(options, 'group') === 'root-cause') {
+                if (options.group === 'root-cause') {
                   const clusters = getRuntimeClusterStats({ workspaceRoot, limit: Math.max(1, opt(options, 'limit') || 8) });
                   console.log('');
                   console.log(chalk.bold.white('  🔴 Live Root-Cause Feed'));
@@ -8031,19 +8061,19 @@ program
   .option('--ci-provider <provider>', 'CI emitter override: auto, github, gitlab, azure, teamcity, generic', 'auto')
   .action(async (inputs, options) => {
     try {
-      if (optFlag(options, 'color') === false) {
+      if (options.color === false) {
         chalk.level = 0;
       }
       const customThemes = getConfig('customThemes') || {};
       const customThemesOnly = getConfig('customThemesOnly') || false;
       if (!opt(options, 'theme')) {
-        opt(options, 'theme') = getConfig('theme');
+        options.theme = getConfig('theme');
       }
-      if (optFlag(options, 'compact') === undefined && isCiRuntime()) {
-        opt(options, 'compact') = true;
+      if (options.compact === undefined && isCiRuntime()) {
+        options.compact = true;
       }
-      if (optFlag(options, 'highlight') === undefined && isCiRuntime()) {
-        opt(options, 'highlight') = false;
+      if (options.highlight === undefined && isCiRuntime()) {
+        options.highlight = false;
       }
 
       const inputRows = [];

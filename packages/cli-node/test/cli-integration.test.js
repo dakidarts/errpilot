@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -241,4 +242,16 @@ test('eval report works', () => {
   const result = run('eval report');
   // Command may fail if no eval data, but should not crash
   assert.ok(typeof result.exitCode === 'number');
+});
+
+test('config set coerces numbers per schema', () => {
+  const bin = CLI_PATH;
+  const run = (args) => execFileSync(process.execPath, [bin, ...args], { encoding: 'utf8' });
+  try {
+    run(['config', 'set', 'commandTimeout', '42']);
+    const out = run(['config', 'get', 'commandTimeout']);
+    assert.match(out, /commandTimeout = 42/);
+  } finally {
+    run(['config', 'set', 'commandTimeout', '600']);
+  }
 });

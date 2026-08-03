@@ -589,6 +589,10 @@ function getConfigStore() {
  * @param {string} key
  * @returns {any}
  */
+export function getConfigSchema() {
+  return { ...CONFIG_SCHEMA };
+}
+
 export function getConfig(key) {
   return getConfigStore().get(key);
 }
