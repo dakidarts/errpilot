@@ -22,8 +22,10 @@ function getMetricsStore() {
   if (metricsStore) return metricsStore;
   let store;
   try {
+    const storeDir = String(process.env.ERRPILOT_METRICS_DIR || '').trim();
     store = new Conf({
       projectName: 'errpilot-metrics',
+      ...(storeDir ? { cwd: storeDir } : {}),
     });
   } catch {
     // Fall back to in-memory metrics when persistent storage is unavailable.

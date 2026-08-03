@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clearMetrics, recordCommandMetric, recordProviderMetric, getObservabilityMetrics } from '../src/metrics.js';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtemp } from 'node:fs/promises';
+
+// Isolate the user-level metrics store per process: parallel test files
+// (e.g. engine tests) record metrics into the same Conf store, which makes
+// exact-count assertions flaky. XDG_CONFIG_HOME is not honored on macOS, so
+// point Conf's cwd at a per-process temp dir instead.
+const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'errpilot-metrics-test-'));
+process.env.ERRPILOT_METRICS_DIR = tempRoot;
+
+const { clearMetrics, recordCommandMetric, recordProviderMetric, getObservabilityMetrics } = await import('../src/metrics.js');
 
 test('observability metrics computes command cache hit rate', () => {
   clearMetrics();

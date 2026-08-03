@@ -59,8 +59,10 @@ function getCacheObservabilityStore() {
     return cacheObservabilityStore;
   }
   try {
+    const storeDir = String(process.env.ERRPILOT_CACHE_STATS_DIR || '').trim();
     cacheObservabilityStore = new Conf({
       projectName: CACHE_STATS_PROJECT_NAME,
+      ...(storeDir ? { cwd: storeDir } : {}),
     });
     migrateLegacyCacheStatsStore(cacheObservabilityStore);
   } catch {

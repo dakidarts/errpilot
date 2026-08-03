@@ -4,6 +4,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+// Isolate user-level stores (metrics, cache stats, histories) from parallel
+// test processes and from the developer's real config.
+const tempRoot = mkdtempSync(path.join(os.tmpdir(), 'errpilot-engine-test-'));
+process.env.XDG_CONFIG_HOME = tempRoot;
+process.env.XDG_CACHE_HOME = tempRoot;
+
 const FAKE_RESPONSE = {
   text: 'TypeError: boom',
   stats: {
