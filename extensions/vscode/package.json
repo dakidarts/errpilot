@@ -419,6 +419,18 @@
           "order": 55,
           "markdownDescription": "Maximum telemetry payload size in bytes before dropping."
         },
+        "errpilot.autoCheckUpdates": {
+          "type": "boolean",
+          "default": true,
+          "order": 56,
+          "markdownDescription": "Check for ErrPilot extension updates on startup."
+        },
+        "errpilot.updateCheckIntervalHours": {
+          "type": "number",
+          "default": 24,
+          "order": 57,
+          "markdownDescription": "How often (in hours) to check for extension updates."
+        },
         "errpilot.selfHealEnabled": {
           "type": "boolean",
           "default": false,
@@ -1467,39 +1479,15 @@
     ],
     "keybindings": [
       {
-        "command": "errpilot.openPanel",
-        "key": "ctrl+shift+e",
-        "mac": "cmd+shift+e",
-        "when": "editorTextFocus"
-      },
-      {
         "command": "errpilot.analyzeSelection",
         "key": "ctrl+shift+a",
         "mac": "cmd+shift+a",
         "when": "editorTextFocus && editorHasSelection"
       },
       {
-        "command": "errpilot.fixWithErrpilot",
-        "key": "ctrl+shift+f",
-        "mac": "cmd+shift+f",
-        "when": "editorTextFocus"
-      },
-      {
         "command": "errpilot.analyzeFile",
         "key": "ctrl+shift+alt+a",
         "mac": "cmd+shift+alt+a",
-        "when": "editorTextFocus"
-      },
-      {
-        "command": "errpilot.summarizeTerminal",
-        "key": "ctrl+shift+t",
-        "mac": "cmd+shift+t",
-        "when": "terminalFocus"
-      },
-      {
-        "command": "errpilot.selfHeal",
-        "key": "ctrl+shift+h",
-        "mac": "cmd+shift+h",
         "when": "editorTextFocus"
       },
       {
@@ -1576,8 +1564,10 @@
   "scripts": {
     "build": "node ./esbuild.mjs",
     "watch": "node ./esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
     "vscode:prepublish": "npm run build",
-    "test": "npx jest --passWithNoTests"
+    "prepare": "npm run build",
+    "test": "npx jest"
   },
   "devDependencies": {
     "@errpilot/cli-node": "*",

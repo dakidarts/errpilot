@@ -1308,13 +1308,15 @@ export async function showSkillEffectiveness(): Promise<void> {
     '',
     ...sorted.map(([name, stats]) => {
       const rate = stats.total > 0 ? Math.round((stats.accepted / stats.total) * 100) : 0;
-      return `### ${name}`,
+      return [
+        `### ${name}`,
         `- **Acceptance Rate:** ${rate}%`,
         `- **Accepted:** ${stats.accepted}`,
         `- **Rejected:** ${stats.rejected}`,
         `- **Partial:** ${stats.partial}`,
         `- **Total Uses:** ${stats.total}`,
-        '';
+        '',
+      ];
     }).flat(),
   ].join('\n');
 
@@ -1592,12 +1594,14 @@ export async function showSkillHistory(): Promise<void> {
     ...history.slice(0, 20).map((entry, i) => {
       const time = new Date(entry.timestamp).toLocaleString();
       const skills = entry.skills.map((s) => `${s.name} (${s.score})`).join(', ');
-      return `### Run ${i + 1} - ${time}`,
+      return [
+        `### Run ${i + 1} - ${time}`,
         `- **Mode:** ${entry.mode}`,
         `- **Environment:** ${entry.environment}`,
         `- **Error:** ${entry.errorSample.substring(0, 100)}${entry.errorSample.length > 100 ? '...' : ''}`,
         `- **Skills:** ${skills}`,
-        '';
+        '',
+      ];
     }).flat(),
   ].join('\n');
 

@@ -153,7 +153,8 @@ export async function showFixHistory(): Promise<void> {
     '',
     ...outcomes.slice(0, 20).map((o, i) => {
       const time = new Date(o.timestamp).toLocaleString();
-      return `### Fix ${i + 1} - ${time}`,
+      return [
+        `### Fix ${i + 1} - ${time}`,
         `- **Signature:** ${o.signature}`,
         `- **Provider:** ${o.provider} / ${o.model}`,
         `- **Files Changed:** ${o.filesChanged}`,
@@ -165,7 +166,8 @@ export async function showFixHistory(): Promise<void> {
         `- **Accepted:** ${o.accepted ? 'Yes' : 'No'}`,
         `- **Rolled Back:** ${o.rolledBack ? 'Yes' : 'No'}`,
         `- **Validation:** ${o.validationPassed ? 'Passed' : 'Failed'}`,
-        '';
+        '',
+      ];
     }).flat(),
   ].join('\n');
 
@@ -2775,7 +2777,7 @@ async function runRuntimeIntelFromWorkspace() {
   const memoryTopK = Math.max(1, Number(cfg.get<number>('memoryTopK', 5) || 5));
   const memoryEnv = String(cfg.get<string>('memoryEnvironment', 'auto') || 'auto');
   const hits = query
-    ? searchSimilarFixes(query, {
+    ? await searchSimilarFixes(query, {
       rootDir: workspaceRoot,
       topK: memoryTopK,
       environment: memoryEnv,
@@ -3012,7 +3014,7 @@ async function runMemorySuggestFromWorkspace() {
   const memoryTopK = Number(cfg.get<number>('memoryTopK', 5));
   const memoryEnv = String(cfg.get<string>('memoryEnvironment', 'auto') || 'auto');
   const memoryCustomPaths = cfg.get<string[]>('memoryCustomPaths') || [];
-  const hits = searchSimilarFixes(query, {
+  const hits = await searchSimilarFixes(query, {
     rootDir: workspaceRoot,
     topK: Number.isFinite(memoryTopK) && memoryTopK > 0 ? memoryTopK : 5,
     mode: 'fix',
@@ -3058,7 +3060,7 @@ async function runShareIncidentReportFromWorkspace() {
   const event = timeline.target || {};
   const provider = cfg.get('provider', 'unknown');
   const model = cfg.get('model') || cfg.get(`${provider}Model`) || 'default';
-  const version = context?.extension?.packageJSON?.version || 'unknown';
+  const version = extensionContext?.extension?.packageJSON?.version || 'unknown';
   const vscodeVersion = vscode.version;
 
   let report = [
@@ -3983,7 +3985,6 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
-      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'sidebar');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -4143,7 +4144,6 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
-      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'settings');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -4406,7 +4406,6 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
-      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'providers');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -4575,7 +4574,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
         models = await listLmStudioModels(cfg.host);
       } else if (cfg.provider === 'ollama') {
         const res = await fetch(`${cfg.host}/api/tags`);
-        const data = await res.json();
+        const data: any = await res.json();
         models = Array.isArray(data.models) ? data.models.map((m: any) => m.name).filter(Boolean) : [];
       } else if (cfg.provider === 'anthropic') {
         // Anthropic doesn't have a public /models endpoint, use curated list
@@ -4593,7 +4592,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
         const url = `${(cfg.baseUrl || 'https://generativelanguage.googleapis.com')}/v1beta/models`;
         const res = await fetch(url, { headers: { 'x-goog-api-key': cfg.apiKey || '' } });
         if (!res.ok) throw new Error(`Model list failed (${res.status})`);
-        const data = await res.json();
+        const data: any = await res.json();
         const apiModels = data.models || [];
         models = apiModels
           .filter((m: any) => m.supportedGenerationMethods?.includes('generateContent'))
@@ -4611,10 +4610,10 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
           ];
         }
       } else {
-        const url = `${(cfg.baseUrl || '').replace(/\\/+$/g, '')}/models`;
+        const url = `${(cfg.baseUrl || '').replace(/\/+$/, '')}/models`;
         const res = await fetch(url, { headers: { Authorization: `Bearer ${cfg.apiKey}` } });
         if (!res.ok) throw new Error(`Model list failed (${res.status})`);
-        const data = await res.json();
+        const data: any = await res.json();
         models = Array.isArray(data.data) ? data.data.map((m: any) => m.id).filter(Boolean) : [];
       }
     } catch (err: any) {
@@ -4789,7 +4788,6 @@ class ErrPilotDiagnosticsProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
-      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'diagnostics');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -4924,7 +4922,6 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
-      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'runtime');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -5011,7 +5008,6 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
-      retainContextWhenHidden: true,
     };
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'prompts');
     webviewView.webview.onDidReceiveMessage((message) => {
@@ -5182,7 +5178,7 @@ async function importSettings() {
   });
   if (!uri || uri.length === 0) return;
   const raw = await vscode.workspace.fs.readFile(uri[0]);
-  const parsed = JSON.parse(raw.toString('utf8'));
+  const parsed = JSON.parse(new TextDecoder().decode(raw));
   const cfg = vscode.workspace.getConfiguration('errpilot');
   for (const key of SETTINGS_KEYS) {
     if (key in parsed) {
@@ -5307,7 +5303,7 @@ async function importWorkspaceProfiles() {
   });
   if (!uri || uri.length === 0) return;
   const raw = await vscode.workspace.fs.readFile(uri[0]);
-  const parsed = JSON.parse(raw.toString('utf8'));
+  const parsed = JSON.parse(new TextDecoder().decode(raw));
   if (!Array.isArray(parsed)) {
     void vscode.window.showErrorMessage('Invalid profiles file.');
     return;
@@ -8186,29 +8182,29 @@ export function activate(context: vscode.ExtensionContext) {
 
   try {
     const webviewDeps = buildWebviewDeps();
-    sidebarProvider = new ErrPilotSidebarProvider(context, webviewDeps);
+    sidebarProvider = new ErrPilotSidebarProvider(context);
     context.subscriptions.push(
-      vscode.window.registerWebviewViewProvider('errpilot.sidebar', sidebarProvider)
+      vscode.window.registerWebviewViewProvider('errpilot.sidebar', sidebarProvider, { webviewOptions: { retainContextWhenHidden: true } })
     );
-    settingsProvider = new ErrPilotSettingsProvider(context, webviewDeps);
+    settingsProvider = new ErrPilotSettingsProvider(context);
     context.subscriptions.push(
-      vscode.window.registerWebviewViewProvider('errpilot.settings', settingsProvider)
+      vscode.window.registerWebviewViewProvider('errpilot.settings', settingsProvider, { webviewOptions: { retainContextWhenHidden: true } })
     );
     providersProvider = new ErrPilotProvidersProvider(context);
     context.subscriptions.push(
-      vscode.window.registerWebviewViewProvider('errpilot.providers', providersProvider)
+      vscode.window.registerWebviewViewProvider('errpilot.providers', providersProvider, { webviewOptions: { retainContextWhenHidden: true } })
     );
     diagnosticsProvider = new ErrPilotDiagnosticsProvider(context);
     context.subscriptions.push(
-      vscode.window.registerWebviewViewProvider('errpilot.diagnostics', diagnosticsProvider)
+      vscode.window.registerWebviewViewProvider('errpilot.diagnostics', diagnosticsProvider, { webviewOptions: { retainContextWhenHidden: true } })
     );
     runtimeProvider = new ErrPilotRuntimeProvider(context);
     context.subscriptions.push(
-      vscode.window.registerWebviewViewProvider('errpilot.runtime', runtimeProvider)
+      vscode.window.registerWebviewViewProvider('errpilot.runtime', runtimeProvider, { webviewOptions: { retainContextWhenHidden: true } })
     );
     promptsProvider = new ErrPilotPromptsProvider(context);
     context.subscriptions.push(
-      vscode.window.registerWebviewViewProvider('errpilot.prompts', promptsProvider)
+      vscode.window.registerWebviewViewProvider('errpilot.prompts', promptsProvider, { webviewOptions: { retainContextWhenHidden: true } })
     );
 
     vscode.workspace.textDocuments.forEach(scanForErrors);

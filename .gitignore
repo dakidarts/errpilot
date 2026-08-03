@@ -6,3 +6,8 @@ out/
 extensions/vscode/media/webview.js
 extensions/vscode/media/webview.js.map
 extensions/vscode/media/webview.css
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+**/.errpilot-prompt-index.json

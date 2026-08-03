@@ -160,7 +160,8 @@ export async function showErrorClusters(): Promise<void> {
           ? '✅ Fixed'
           : '❌ Fix failed'
         : '⚠️ No fix applied';
-      return `### ${i + 1}. ${c.signature}`,
+      return [
+        `### ${i + 1}. ${c.signature}`,
         `- **Count:** ${c.count}`,
         `- **Languages:** ${c.languages.join(', ') || 'unknown'}`,
         `- **Files:** ${c.files.join(', ') || 'unknown'}`,
@@ -168,7 +169,8 @@ export async function showErrorClusters(): Promise<void> {
         `- **Last Seen:** ${new Date(c.lastSeen).toLocaleString()}`,
         `- **Status:** ${fixStatus}`,
         `- **Sample:** ${c.samples[0]?.substring(0, 100) || 'N/A'}`,
-        '';
+        '',
+      ];
     }).flat(),
   ].join('\n');
 

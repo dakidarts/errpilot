@@ -1,10 +1,18 @@
+/**
+ * Ambient typings for @errpilot/cli-node.
+ *
+ * The CLI package is plain ESM JavaScript with no shipped types; these
+ * declarations describe the surface the extension actually uses, with `any`
+ * at the untyped JS boundary. Keep in sync with packages/cli-node/src/*.
+ */
+
 declare module 'diff' {
-  export function applyPatch(text: string, patch: string, options?: Record<string, unknown>): string | false;
+  export function applyPatch(text: string, patch: string, options?: any): string | false;
 }
 
 declare module '@errpilot/cli-node/engine' {
-  export function analyzeErrorDetailed(input: string, options?: Record<string, unknown>): Promise<{ formatted: string; raw: string; meta: Record<string, unknown> }>;
-  export function analyzeFixDetailed(input: string, options?: Record<string, unknown>): Promise<{ formatted: string; raw: string; meta: Record<string, unknown> }>;
+  export function analyzeErrorDetailed(input: string, options?: any): Promise<any>;
+  export function analyzeFixDetailed(input: string, options?: any): Promise<any>;
 }
 
 declare module '@errpilot/cli-node/config' {
@@ -22,42 +30,42 @@ declare module '@errpilot/cli-node/config' {
     providerAutoFallback: boolean;
     fallbacks: ProviderConfig[];
   }
-  export function resolveProviderConfig(options?: Record<string, unknown>): ProviderConfig;
-  export function getConfig(key: string): unknown;
-  export function setConfig(key: string, value: unknown): void;
-  export function getAllConfig(): Record<string, unknown>;
+  export function resolveProviderConfig(options?: any): ProviderConfig;
+  export function getConfig(key: string): any;
+  export function setConfig(key: string, value: any): void;
+  export function getAllConfig(): any;
   export function deleteConfig(key: string): void;
   export function getEffectiveModel(provider: string): string;
 }
 
 declare module '@errpilot/cli-node/metrics' {
-  export function getProviderMetrics(): Record<string, unknown>;
-  export function getObservabilityMetrics(): Record<string, unknown>;
+  export function getProviderMetrics(): any;
+  export function getObservabilityMetrics(): any;
   export function clearMetrics(): void;
 }
 
 declare module '@errpilot/cli-node/summary' {
-  export function getSummaryObservability(options?: { top?: number; recent?: number }): Record<string, unknown>;
+  export function getSummaryObservability(options?: any): any;
   export function clearSummaryHistory(): void;
 }
 
 declare module '@errpilot/cli-node/confidence-calibration' {
-  export function getConfidenceObservability(options?: { top?: number; recent?: number }): Record<string, unknown>;
+  export function getConfidenceObservability(options?: any): any;
   export function clearConfidenceHistory(): void;
 }
 
 declare module '@errpilot/cli-node/triage' {
-  export function getTriageObservability(options?: { top?: number; recent?: number }): Record<string, unknown>;
+  export function getTriageObservability(options?: any): any;
   export function clearTriageHistory(): void;
 }
 
 declare module '@errpilot/cli-node/telemetry' {
-  export function getTelemetryObservability(options?: { top?: number; recent?: number }): Record<string, unknown>;
+  export function getTelemetryObservability(options?: any): any;
   export function clearTelemetryHistory(): void;
 }
 
 declare module '@errpilot/cli-node/providers' {
-  export function queryProvider(config: Record<string, unknown> | { provider: string; type?: string; apiKey?: string; host?: string; baseUrl?: string; model?: string }, messages: { system: string; user: string }): Promise<Record<string, unknown>>;
+  export function queryProvider(config: any, messages: { system: string; user: string }): Promise<any>;
 }
 
 declare module '@errpilot/cli-node/providers/ollama' {
@@ -70,22 +78,14 @@ declare module '@errpilot/cli-node/providers/lmstudio' {
 }
 
 declare module '@errpilot/cli-node/providers/presets' {
-  export interface ProviderPreset {
-    id: string;
-    label: string;
-    type: string;
-    baseUrl?: string;
-    apiKeyEnv?: string;
-    apiKeyConfig?: string;
-    modelConfig?: string;
-  }
-  export function getProviderPreset(provider: string): ProviderPreset | null;
-  export function listProviderPresets(): ProviderPreset[];
-  export function getModelPreset(modelId: string): Record<string, unknown> | null;
+  export function getProviderPreset(provider: string): any;
+  export function listProviderPresets(): any[];
+  export function getModelPreset(modelId: string): any;
 }
 
 declare module '@errpilot/cli-node/fix' {
-  export function buildPwdContext(cwd?: string): Promise<Record<string, unknown>>;
+  export function buildPwdContext(options?: any): Promise<any>;
+  export function buildFixContext(options?: any): Promise<any>;
 }
 
 declare module '@errpilot/cli-node/detector' {
@@ -93,110 +93,116 @@ declare module '@errpilot/cli-node/detector' {
 }
 
 declare module '@errpilot/cli-node/plugins' {
-  export function getPluginObservability(options?: { top?: number; recent?: number }): Record<string, unknown>;
+  export function getPluginObservability(options?: any): any;
   export function clearPluginHistory(): void;
 }
 
 declare module '@errpilot/cli-node/batch' {
-  export function extractErrorBlocks(input: string, options?: Record<string, unknown>): string[];
-  export function extractBatchFromInputs(inputs: Array<{ source: string; text: string }>, options?: Record<string, unknown>): Promise<{ blocks: unknown[]; summary: string }>;
-  export function getBatchObservability(options?: { top?: number; recent?: number }): Record<string, unknown>;
+  export function extractErrorBlocks(input: string, options?: any): string[];
+  export function extractBatchFromInputs(inputs: Array<{ source: string; text: string }>, options?: any): { blocks: any[]; summary: any };
+  export function getBatchObservability(options?: any): any;
   export function clearBatchHistory(): void;
 }
 
 declare module '@errpilot/cli-node/cache' {
-  export function clearCache(): void;
-  export function getCacheObservability(options?: { top?: number; recent?: number }): Record<string, unknown>;
+  export function clearCache(context?: any): void;
+  export function getCacheObservability(options?: any): any;
   export function clearCacheHistory(): void;
 }
 
 declare module '@errpilot/cli-node/context' {
-  export function getContextObservability(): Record<string, unknown>;
+  export function getContextObservability(options?: any): any;
   export function clearContextHistory(): void;
 }
 
 declare module '@errpilot/cli-node/redact' {
-  export function getRedactObservability(options?: { top?: number; recent?: number }): Record<string, unknown>;
+  export function redactText(text: string, options?: any): string;
+  export function getRedactObservability(options?: any): any;
   export function clearRedactHistory(): void;
 }
 
 declare module '@errpilot/cli-node/ci' {
-  export function detectCiRuntime(): string;
-  export function resolveCiAdapter(options?: { enabled?: boolean; requestedProvider?: string; env?: Record<string, string | undefined> }): string;
+  export function detectCiRuntime(options?: any): any;
+  export function resolveCiAdapter(options?: any): { enabled: boolean; runtime: any; provider: string };
   export function buildCiRuntimeStatusLine(runtime?: string): string;
 }
 
 declare module '@errpilot/cli-node/policy' {
-  export function runPolicyChecks(diff: string, options?: Record<string, unknown>): Record<string, unknown>;
+  export function runPolicyChecks(diff: string, options?: any): any;
 }
 
 declare module '@errpilot/cli-node/diff-intel' {
-  export function buildDiffIntelligence(diff: string): Record<string, unknown>;
-  export function formatDiffIntelligenceReport(data: Record<string, unknown>, options?: { risk?: string; top?: number }): string;
+  export function buildDiffIntelligence(diff: string): any;
+  export function formatDiffIntelligenceReport(data: any, options?: any): string;
 }
 
 declare module '@errpilot/cli-node/incident' {
-  export function loadIncidentInput(input: string, options?: Record<string, unknown>): Promise<Record<string, unknown>>;
-  export function getIncidentObservability(options?: { top?: number; recent?: number }): Record<string, unknown>;
+  export function loadIncidentInput(input: string, options?: any): Promise<any>;
+  export function getIncidentObservability(options?: any): any;
   export function clearIncidentHistory(): void;
   export function buildFailingTestFirstPrompt(input: string): string;
-  export function recordIncidentEvent(event: Record<string, unknown>): void;
+  export function recordIncidentEvent(event: any): void;
 }
 
 declare module '@errpilot/cli-node/rollback' {
-  export function restoreRollbackSnapshot(snapshot: Record<string, unknown>, options?: { unstage?: boolean; command?: string; mode?: string; source?: string; record?: boolean }): void;
-  export function getRollbackObservability(options?: { top?: number; recent?: number }): Record<string, unknown>;
+  export function restoreRollbackSnapshot(snapshot: any, options?: any): any;
+  export function getRollbackObservability(options?: any): any;
   export function clearRollbackHistory(): void;
-  export function getTouchedDiffPaths(diff: string, options?: { command?: string; mode?: string; source?: string }): string[];
-  export function captureRollbackSnapshot(diffOrPaths: string | string[], options?: { baseDir?: string; command?: string; mode?: string; source?: string }): Record<string, unknown>;
+  export function getTouchedDiffPaths(diff: string, options?: any): string[];
+  export function captureRollbackSnapshot(diffOrPaths: string | string[], options?: any): any;
 }
 
 declare module '@errpilot/cli-node/pilot' {
-  export function startPilotTail(options: Record<string, unknown>): Promise<void>;
+  export function startPilotTail(options: any): Promise<void>;
   export function stopPilotTailLive(): void;
-  export function startPilotAttachProcess(options: Record<string, unknown>): Promise<void>;
+  export function startPilotAttachProcess(options: any): Promise<void>;
   export function stopPilotAttachProcess(): void;
-  export function startLiveFix(options: Record<string, unknown>): Promise<void>;
+  export function startLiveFix(options: any): Promise<void>;
   export function stopLiveFix(): void;
-  export function setPilotState(state: Record<string, unknown>, options?: Record<string, unknown>): void;
-  export function buildAttachCommandForPid(pid: string, timeout?: number): Promise<Record<string, unknown> | null>;
-  export function getLastRuntimeEvent(options?: { workspaceRoot?: string }): Record<string, unknown> | null;
-  export function getRuntimeEvents(options?: { workspaceRoot?: string; limit?: number; severity?: string }): unknown[];
-  export function getRuntimeClusterStats(options?: { workspaceRoot?: string; limit?: number }): Record<string, unknown>;
-  export function getKnownFingerprintSet(options?: { workspaceRoot?: string }): Set<string>;
+  export function setPilotState(state: any, options?: any): void;
+  export function buildAttachCommandForPid(pid: string, timeout?: number): Promise<any>;
+  export function getLastRuntimeEvent(options?: any): any;
+  export function getRuntimeEvents(options?: any): any[];
+  export function getRuntimeClusterStats(options?: any): any[];
+  export function getKnownFingerprintSet(options?: any): Set<string>;
   export function buildRuntimeFingerprint(trace: string): string;
   export function buildSemanticClusterKey(rootCause: string): string;
-  export function ingestRuntimeText(text: string, options?: { source?: string; workspaceRoot?: string; maxBlocks?: number; maxEvents?: number }): void;
-  export function ingestRuntimeEvents(events: unknown[], options?: { workspaceRoot?: string; maxEvents?: number }): void;
-  export function analyzeRuntimeText(text: string, options?: { source?: string; maxBlocks?: number }): Record<string, unknown>;
-  export function enrichRuntimeEventsEmbeddings(events: unknown[], options?: { workspaceRoot?: string }): Promise<unknown[]>;
+  export function ingestRuntimeText(text: string, options?: any): any;
+  export function ingestRuntimeEvents(events: any[], options?: any): any;
+  export function analyzeRuntimeText(text: string, options?: any): any[];
+  export function enrichRuntimeEventsEmbeddings(events: any[], options?: any): Promise<any[]>;
 }
 
 declare module '@errpilot/cli-node/eval-bench' {
-  export function runEvalBench(options: Record<string, unknown>): Promise<Record<string, unknown>>;
-  export function loadEvalReport(id: string): Record<string, unknown>;
-  export function listEvalReports(options?: { rootDir?: string; limit?: number }): Array<{ id: string; label?: string }>;
-  export function parseVariantSpec(spec: string): Record<string, unknown>;
+  export function runEvalBench(options: any): Promise<any>;
+  export function loadEvalReport(options?: any): any;
+  export function listEvalReports(options?: any): any[];
+  export function parseVariantSpec(spec: string): any;
 }
 
 declare module '@errpilot/cli-node/team-memory' {
-  export function searchSimilarFixes(query: string, options?: { rootDir?: string; topK?: number; environment?: string; mode?: string }): Promise<Record<string, unknown>>;
-  export function getTeamMemoryStats(options?: { rootDir?: string; customPaths?: string[] }): Record<string, unknown>;
-  export function detectMemorySources(options?: { rootDir?: string; customPaths?: string[] }): string[];
+  export function searchSimilarFixes(query: string, options?: any): Promise<any>;
+  export function getTeamMemoryStats(options?: any): any;
+  export function detectMemorySources(options?: any): any[];
 }
 
 declare module '@errpilot/cli-node/mcp' {
-  export function probeMcpServer(serverConfig: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<Record<string, unknown>>;
-  export function detectMcpSources(options?: { rootDir?: string; customPaths?: string[] }): string[];
+  export function probeMcpServer(serverConfig: any, options?: any): Promise<any>;
+  export function detectMcpSources(options?: any): any[];
 }
 
 declare module '@errpilot/cli-node/runtime-intel' {
-  export function computeRuntimeSloSignal(events: unknown[], options?: { target?: number; windowHours?: number }): Record<string, unknown>;
-  export function computeIncidentImpactScore(incident: Record<string, unknown>): number;
-  export function buildMemoryRecommendations(options?: { query?: string; hits?: unknown[]; stats?: Record<string, unknown> }): Record<string, unknown>;
-  export function computeRuntimeIntelSnapshot(options?: { events?: unknown[]; relatedEvents?: unknown[]; query?: string; hits?: unknown[]; stats?: Record<string, unknown> }): Record<string, unknown>;
+  export function computeRuntimeSloSignal(events: any[], options?: any): any;
+  export function computeIncidentImpactScore(options?: any): any;
+  export function buildMemoryRecommendations(options?: any): any[];
+  export function computeRuntimeIntelSnapshot(options?: any): any;
 }
 
 declare module '@errpilot/cli-node/formatter' {
-  export function parseStructuredResponse(text: string): Record<string, unknown>;
+  export function parseStructuredResponse(text: string): any;
+}
+
+declare module '@errpilot/cli-node/rag' {
+  export function buildRagContext(query: string, options?: any): any;
+  export function getRagStats(options?: any): any;
 }

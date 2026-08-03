@@ -355,8 +355,17 @@ export function getPromptsDir() {
 }
 
 function getPackagePromptsDir() {
-  const currentFile = new URL(import.meta.url).pathname;
-  return path.join(path.dirname(currentFile), '..', '..', '..', '..', 'prompts');
+  // Guarded for CJS-bundled consumers (e.g. the VS Code extension) where
+  // import.meta is an empty object and new URL() would throw.
+  if (typeof import.meta?.url !== 'string' || !import.meta.url) {
+    return '';
+  }
+  try {
+    const currentFile = new URL(import.meta.url).pathname;
+    return path.join(path.dirname(currentFile), '..', '..', '..', '..', 'prompts');
+  } catch {
+    return '';
+  }
 }
 
 function getPromptCachePath(dir) {
