@@ -4298,7 +4298,7 @@ def themes_validate(file: Path):
 def plugins_list():
     items = list_plugins()
     if not items:
-        typer.echo("No plugins found. Add JSON files to ./plugins or set ERRPILOT_PLUGINS_DIR.")
+        typer.echo("No plugins found. Add JSON files to the plugin dir or set ERRPILOT_PLUGINS_DIR.")
         return
     for plugin in items:
         typer.echo(plugin.id)

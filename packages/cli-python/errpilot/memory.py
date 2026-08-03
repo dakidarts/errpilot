@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from .config import get_config
+from .redact import redact_text
 
 MEMORY_DIR = ".errpilot"
 MEMORY_FILE = "team-memory.json"
@@ -561,7 +562,13 @@ def team_memory_stats(root_dir: str | Path | None = None, custom_paths: List[str
 
 def record_team_memory_entry(entry: Dict[str, Any], root_dir: str | Path | None = None) -> Dict[str, Any]:
     data = load_team_memory(root_dir)
-    next_entry = _normalize_entry(entry)
+    # Persist only redacted content — team memory files live in the workspace
+    # and may be committed; LLM output and diffs can contain secrets.
+    redacted_entry = dict(entry or {})
+    for field in ("signature", "summary", "diff_preview", "diffPreview"):
+        if field in redacted_entry:
+            redacted_entry[field] = redact_text(str(redacted_entry[field] or ""))["redacted"]
+    next_entry = _normalize_entry(redacted_entry)
 
     configured_max = get_config("memory_max_entries")
     if not isinstance(configured_max, (int, float)):

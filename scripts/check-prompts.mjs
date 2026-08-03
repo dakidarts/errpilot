@@ -36,18 +36,17 @@ function extractVersion(content, key) {
 if (!fs.existsSync(promptsDir)) fail('prompts directory not found');
 const files = fs.readdirSync(promptsDir).filter((f) => f.endsWith('.md') && f.toLowerCase() !== 'readme.md');
 if (files.length === 0) {
-  console.log('prompt-check: ok (0 templates found, checks skipped)');
-  process.exit(0);
-}
-
-for (const file of files) {
-  const full = path.join(promptsDir, file);
-  const raw = fs.readFileSync(full, 'utf8');
-  const parsed = parseFrontmatter(raw);
-  if (!parsed) fail(`${file}: missing YAML frontmatter`);
-  if (!parsed.meta.title) fail(`${file}: missing frontmatter title`);
-  if (!parsed.meta.tags) fail(`${file}: missing frontmatter tags`);
-  if (!parsed.body || parsed.body.length < 20) fail(`${file}: prompt body too short`);
+  console.log('prompt-check: no template files found; validating version parity only');
+} else {
+  for (const file of files) {
+    const full = path.join(promptsDir, file);
+    const raw = fs.readFileSync(full, 'utf8');
+    const parsed = parseFrontmatter(raw);
+    if (!parsed) fail(`${file}: missing YAML frontmatter`);
+    if (!parsed.meta.title) fail(`${file}: missing frontmatter title`);
+    if (!parsed.meta.tags) fail(`${file}: missing frontmatter tags`);
+    if (!parsed.body || parsed.body.length < 20) fail(`${file}: prompt body too short`);
+  }
 }
 
 const nodePrompt = fs.readFileSync(nodePromptFile, 'utf8');

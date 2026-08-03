@@ -331,7 +331,10 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       }
     }
 
-    if (spinner) spinner.stop();
+    if (spinner) {
+      spinner.clear();
+      spinner.stop();
+    }
 
     // Step 7: Format and return
     const normalized = validateAndNormalizeProviderResponse(response);
@@ -497,7 +500,10 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
     return { formatted, raw: normalized.text, meta };
 
   } catch (error) {
-    if (spinner) spinner.stop();
+    if (spinner) {
+      spinner.clear();
+      spinner.stop();
+    }
     throw error;
   }
 }
@@ -728,7 +734,10 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       }
     }
 
-    if (spinner) spinner.stop();
+    if (spinner) {
+      spinner.clear();
+      spinner.stop();
+    }
 
     const normalized = validateAndNormalizeProviderResponse(response);
     const execution = getProviderExecutionMeta(normalized);
@@ -888,7 +897,10 @@ export async function analyzeFixDetailed(errorText, options = {}) {
     return { formatted, raw: normalized.text, meta };
 
   } catch (error) {
-    if (spinner) spinner.stop();
+    if (spinner) {
+      spinner.clear();
+      spinner.stop();
+    }
     throw error;
   }
 }

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from .batch import extract_error_blocks
+from .redact import redact_text
 
 DEFAULT_EXCLUDES = {
     "node_modules", ".git", "dist", "build", "coverage", ".next", ".nuxt",
@@ -139,6 +140,38 @@ def read_file_context(path: Path, line: Optional[int], context_lines: int, max_b
     }
 
 
+def resolve_path(file: str | None, base_dir: Path) -> Optional[Path]:
+    """Resolve an explicitly user-supplied path (--include/--file args)."""
+    if not file:
+        return None
+    path = Path(file)
+    if not path.is_absolute():
+        path = base_dir / path
+    return path
+
+
+def resolve_ref_path(file: str | None, base_dir: Path) -> Optional[Path]:
+    """Resolve a file reference extracted from untrusted log text, confined to
+    the project subtree.
+
+    Absolute paths (e.g. `/etc/passwd` in a Python traceback) are rejected
+    unless they already live inside base_dir, preventing arbitrary file
+    exfiltration through crafted error logs.
+    """
+    if not file:
+        return None
+    path = Path(file)
+    if not path.is_absolute():
+        path = base_dir / path
+    try:
+        resolved = path.resolve(strict=False)
+        base_resolved = base_dir.resolve(strict=False)
+        resolved.relative_to(base_resolved)
+        return path
+    except (ValueError, OSError):
+        return None
+
+
 def build_fix_context(
     log_text: str,
     base_dir: Path,
@@ -179,15 +212,20 @@ def build_fix_context(
     selected = files[:max_files]
     contexts = []
     for file in selected:
-        path = Path(file)
-        if not path.is_absolute():
-            path = base_dir / path
+        ref = next((r for r in refs if r.get("file") == file), {})
+        is_user_include = file in include
+        path = resolve_path(file, base_dir) if is_user_include else resolve_ref_path(file, base_dir)
+        if path is None:
+            contexts.append({"file": file, "missing": True, "error": "path escapes project root"})
+            continue
         if not path.exists():
             contexts.append({"file": file, "missing": True})
             continue
-        ref = next((r for r in refs if r.get("file") == file), {})
         try:
             ctx = read_file_context(path, ref.get("line"), context_lines, max_bytes, full_file, snippet_only)
+            # File contents pulled for context may contain secrets; scrub
+            # before they enter the prompt.
+            ctx["content"] = redact_text(ctx["content"])["redacted"]
         except Exception as exc:
             contexts.append({"file": file, "missing": True, "error": str(exc)})
             continue
@@ -317,6 +355,7 @@ def build_pwd_context(
         total_bytes += size
         try:
             ctx = read_file_context(fp, None, context_lines, max_bytes, full_file, snippet_only)
+            ctx["content"] = redact_text(ctx["content"])["redacted"]
         except Exception as exc:
             file_contexts.append({"file": str(rel), "resolved": str(fp), "missing": True, "error": str(exc)})
             continue

@@ -545,10 +545,34 @@ export function readSourceInput(source) {
   }
 }
 
+function pidRunsErrpilot(pid) {
+  // Verify the PID actually belongs to an errpilot process before signaling.
+  // PID recycling means a stale stored PID may now belong to an unrelated
+  // process; never signal without checking the command line first.
+  try {
+    if (process.platform === 'win32') {
+      const out = execSync(
+        `wmic process where ProcessId=${pid} get CommandLine`,
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 },
+      );
+      return String(out || '').toLowerCase().includes('errpilot');
+    }
+    const out = execSync(`ps -p ${pid} -o command=`, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10000,
+    });
+    return String(out || '').toLowerCase().includes('errpilot');
+  } catch {
+    return false;
+  }
+}
+
 export function stopPid(pid) {
   if (!pid) return false;
   const safePid = Number(pid);
   if (!Number.isFinite(safePid) || safePid <= 0) return false;
+  if (!pidRunsErrpilot(safePid)) return false;
   try {
     if (process.platform === 'win32') {
       execSync(`taskkill /PID ${safePid} /F`, { stdio: 'ignore' });

@@ -82,6 +82,7 @@ import {
   getKnownFingerprintSet,
   buildRuntimeFingerprint,
   buildSemanticClusterKey,
+  stopPid,
 } from '../src/pilot.js';
 
 const require = createRequire(import.meta.url);
@@ -6919,8 +6920,13 @@ pilotCmd
       let stoppedPid = null;
       if (state?.pid) {
         try {
-          process.kill(state.pid, 'SIGTERM');
-          stoppedPid = state.pid;
+          // stopPid verifies the PID actually runs errpilot before signaling,
+          // so a stale/recycled PID can never kill an unrelated process.
+          if (stopPid(state.pid)) {
+            stoppedPid = state.pid;
+          } else {
+            stoppedPid = null;
+          }
         } catch {
           stoppedPid = null;
         }
