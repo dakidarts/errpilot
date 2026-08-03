@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { getConfig } from './config.js';
+import { redactText } from './redact.js';
 
 const MEMORY_DIR = '.errpilot';
 const MEMORY_FILE = 'team-memory.json';
@@ -526,7 +527,14 @@ export function getTeamMemoryStats({ rootDir = process.cwd(), customPaths = [] }
 
 export function recordTeamMemory(entry, { rootDir = process.cwd() } = {}) {
   const data = load(rootDir);
-  const next = normalizeEntry(entry, {
+  // Persist only redacted content — team memory files live in the workspace
+  // and may be committed; LLM output and diffs can contain secrets.
+  const next = normalizeEntry({
+    ...entry,
+    signature: redactText(String(entry?.signature || '')),
+    summary: redactText(String(entry?.summary || '')),
+    diffPreview: redactText(String(entry?.diffPreview || '')),
+  }, {
     fallbackId: `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
     fallbackTs: new Date().toISOString(),
   });

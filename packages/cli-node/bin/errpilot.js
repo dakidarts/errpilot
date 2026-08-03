@@ -684,6 +684,25 @@ function runCommandTimeoutMs(options) {
   return Number.isFinite(configured) && configured > 0 ? configured * 1000 : 600000;
 }
 
+/**
+ * Read a flag/option with fallback to the root program's parsed opts.
+ *
+ * Commander attaches flags declared on BOTH the root program and a
+ * subcommand (--json, --provider, --no-color, --theme, --api-key, ...) to the
+ * root opts only, leaving the subcommand's options object empty. Without this
+ * fallback, `errpilot fix --json`/`--provider openai` silently no-op.
+ */
+function opt(options, name) {
+  const local = options ? options[name] : undefined;
+  if (local !== undefined) return local;
+  return program.opts()[name];
+}
+
+function optFlag(options, name) {
+  const value = opt(options, name);
+  return value === true || value === false ? value : Boolean(value);
+}
+
 function extractSection(raw, startHeader, nextHeaders) {
   const lines = raw.split('\n');
   const startIndex = lines.findIndex(line => line.startsWith(startHeader));
@@ -1758,26 +1777,26 @@ program
   .action(async (errorParts, options) => {
     let waveStop = null;
     try {
-      if (options.dryRun) return;
-      if (options.color === false) {
+      if (opt(options, 'dryRun')) return;
+      if (optFlag(options, 'color') === false) {
         chalk.level = 0;
       }
       const customThemes = getConfig('customThemes') || {};
       const customThemesOnly = getConfig('customThemesOnly') || false;
-      if (!options.theme) {
-        options.theme = getConfig('theme');
+      if (!opt(options, 'theme')) {
+        opt(options, 'theme') = getConfig('theme');
       }
-      const selfHealEnabled = Boolean(options.selfHeal);
+      const selfHealEnabled = Boolean(opt(options, 'selfHeal'));
       if (selfHealEnabled) {
-        options.apply = false;
-        options.applyCheck = false;
-        options.autoApplySafe = false;
-        options.test = null;
+        opt(options, 'apply') = false;
+        opt(options, 'applyCheck') = false;
+        opt(options, 'autoApplySafe') = false;
+        opt(options, 'test') = null;
       }
 
-      if (options.quickstart) {
+      if (opt(options, 'quickstart')) {
         if (shouldRenderBanner(options)) {
-          renderBanner({ theme: options.theme, customThemes, customThemesOnly });
+          renderBanner({ theme: opt(options, 'theme'), customThemes, customThemesOnly });
         }
         console.log('🔍 Checking environment...');
         const ollamaOk = await isOllamaAvailable(getConfig('ollamaHost') || 'http://localhost:11434');
@@ -1821,27 +1840,27 @@ program
         console.log(chalk.dim(sampleError));
         console.log('');
         if (shouldRenderBanner(options)) {
-          waveStop = startWaveAnimation('✧ ErrPilot — Self-Healing Runtime Incident Responder', { theme: options.theme, customThemes, customThemesOnly });
+          waveStop = startWaveAnimation('✧ ErrPilot — Self-Healing Runtime Incident Responder', { theme: opt(options, 'theme'), customThemes, customThemesOnly });
         }
         const result = await analyzeErrorDetailed(sampleError, { ...options, noSpinner: true });
         if (waveStop) waveStop();
-        console.log(formatResponse(result.raw, { compact: options.compact, highlight: options.highlight, language: result.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: result.meta.stats, confidence: result.meta.analysisConfidence, searchSuggestion: result.meta.searchSuggestion }));
+        console.log(formatResponse(result.raw, { compact: optFlag(options, 'compact'), highlight: optFlag(options, 'highlight'), language: result.meta.language, theme: opt(options, 'theme'), customThemes, customThemesOnly, stats: result.meta.stats, confidence: result.meta.analysisConfidence, searchSuggestion: result.meta.searchSuggestion }));
         return;
       }
 
       if (shouldRenderBanner(options)) {
-        renderBanner({ theme: options.theme, customThemes, customThemesOnly });
+        renderBanner({ theme: opt(options, 'theme'), customThemes, customThemesOnly });
       }
-      if (options.watch && options.tui) {
+      if (opt(options, 'watch') && opt(options, 'tui')) {
         formatWarning('TUI review is disabled in watch mode.');
-        options.tui = false;
+        opt(options, 'tui') = false;
       }
 
-      if (options.compact === undefined && isCiRuntime()) {
-        options.compact = true;
+      if (optFlag(options, 'compact') === undefined && isCiRuntime()) {
+        opt(options, 'compact') = true;
       }
-      if (options.highlight === undefined && isCiRuntime()) {
-        options.highlight = false;
+      if (optFlag(options, 'highlight') === undefined && isCiRuntime()) {
+        opt(options, 'highlight') = false;
       }
 
       // Priority: piped stdin > argument
@@ -1868,7 +1887,7 @@ program
 
       const ciAdapter = resolveCiMode(options);
       const ciMode = ciAdapter.enabled;
-      const contextPaths = Array.isArray(options.context) ? options.context : (options.context ? [options.context] : []);
+      const contextPaths = Array.isArray(opt(options, 'context')) ? opt(options, 'context') : (opt(options, 'context') ? [opt(options, 'context')] : []);
       const contextInfo = contextPaths.length
         ? await buildContextFromPaths({
           paths: contextPaths,
@@ -1877,9 +1896,9 @@ program
         })
         : null;
       if (shouldRenderBanner(options)) {
-        waveStop = startWaveAnimation('✧ ErrPilot — Self-Healing Runtime Incident Responder', { theme: options.theme, customThemes, customThemesOnly });
+        waveStop = startWaveAnimation('✧ ErrPilot — Self-Healing Runtime Incident Responder', { theme: opt(options, 'theme'), customThemes, customThemesOnly });
       }
-      const securityNote = options.security
+      const securityNote = opt(options, 'security')
         ? 'Security mode: Focus on defensive security hardening and safe fixes.'
         : '';
       const analysisOptions = {
@@ -1888,10 +1907,10 @@ program
         ...(contextInfo ? { extraContext: `${contextInfo.contextText}${securityNote ? `\n\n${securityNote}` : ''}` } : (securityNote ? { extraContext: securityNote } : {})),
       };
 
-      if (options.json || options.raw) {
+      if (optFlag(options, 'json') || opt(options, 'raw')) {
         const result = await analyzeErrorDetailed(errorText, analysisOptions);
         if (waveStop) waveStop();
-        if (options.raw) {
+        if (opt(options, 'raw')) {
           console.log(result.raw);
         } else {
           console.log(formatJsonResponse(result.raw, result.meta));
@@ -1917,14 +1936,14 @@ program
           console.log(buildAnnotation({ level: 'error', message, provider: ciAdapter.provider, ...location }));
           process.exitCode = 1;
         } else {
-          console.log(formatResponse(result.raw, { compact: options.compact, highlight: options.highlight, language: result.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: result.meta.stats, confidence: result.meta.analysisConfidence, searchSuggestion: result.meta.searchSuggestion }));
+          console.log(formatResponse(result.raw, { compact: optFlag(options, 'compact'), highlight: optFlag(options, 'highlight'), language: result.meta.language, theme: opt(options, 'theme'), customThemes, customThemesOnly, stats: result.meta.stats, confidence: result.meta.analysisConfidence, searchSuggestion: result.meta.searchSuggestion }));
       }
       }
 
     } catch (error) {
       if (waveStop) waveStop();
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -2022,29 +2041,29 @@ const fixCmd = program
   .option('--dry-run', 'No-op (for CI smoke checks)')
   .action(async (logFileArg, options) => {
     try {
-      if (options.dryRun) return;
-      if (options.tui && (!process.stdin.isTTY || !process.stdout.isTTY)) {
+      if (opt(options, 'dryRun')) return;
+      if (opt(options, 'tui') && (!process.stdin.isTTY || !process.stdout.isTTY)) {
         formatWarning('TUI review requires a TTY. Falling back to standard output.');
-        options.tui = false;
+        opt(options, 'tui') = false;
       }
-      if (options.color === false) {
+      if (optFlag(options, 'color') === false) {
         chalk.level = 0;
       }
       const customThemes = getConfig('customThemes') || {};
       const customThemesOnly = getConfig('customThemesOnly') || false;
-      if (!options.theme) {
-        options.theme = getConfig('theme');
+      if (!opt(options, 'theme')) {
+        opt(options, 'theme') = getConfig('theme');
       }
       if (shouldRenderBanner(options)) {
-        renderBanner({ theme: options.theme, customThemes, customThemesOnly });
+        renderBanner({ theme: opt(options, 'theme'), customThemes, customThemesOnly });
       }
-      const selfHealEnabled = Boolean(options.selfHeal || options.autoIterate);
+      const selfHealEnabled = Boolean(opt(options, 'selfHeal') || opt(options, 'autoIterate'));
       if (selfHealEnabled) {
-        options.selfHeal = true;
+        opt(options, 'selfHeal') = true;
       }
-      if (options.tui && (options.json || options.raw)) {
+      if (opt(options, 'tui') && (optFlag(options, 'json') || opt(options, 'raw'))) {
         formatWarning('TUI review is disabled with --json/--raw output.');
-        options.tui = false;
+        opt(options, 'tui') = false;
       }
 
       const countChangedLines = (diffBody) => diffBody.split('\n').filter(line => {
@@ -2121,20 +2140,25 @@ const fixCmd = program
         const result = await analyzeFixDetailed(errorBlock, analysisOptions);
         let output = '';
 
-        if (options.raw) {
-          output = result.raw;
-        } else if (options.json) {
-          output = formatFixJsonResponse(result.raw, result.meta);
-        } else if (options.diffOnly || options.codeOnly) {
-          if (options.diffOnly) {
-            output = extractDiff(result.raw) || result.formatted;
-          } else if (options.codeOnly) {
-            output = extractPatchedFiles(result.raw) || result.formatted;
+        // File contents pulled for context may contain secrets; keep machine
+        // and file output redacted when redaction is enabled.
+        const applyOutputRedaction = opt(options, 'redact') !== false && getConfig('redact') !== false;
+        const redactOutput = (text) => (applyOutputRedaction ? redactText(String(text)) : String(text));
+
+        if (opt(options, 'raw')) {
+          output = redactOutput(result.raw);
+        } else if (optFlag(options, 'json')) {
+          output = redactOutput(formatFixJsonResponse(result.raw, result.meta));
+        } else if (opt(options, 'diffOnly') || opt(options, 'codeOnly')) {
+          if (opt(options, 'diffOnly')) {
+            output = redactOutput(extractDiff(result.raw) || result.formatted);
+          } else if (opt(options, 'codeOnly')) {
+            output = redactOutput(extractPatchedFiles(result.raw) || result.formatted);
           } else {
-            output = result.formatted;
+            output = redactOutput(result.formatted);
           }
         } else {
-          output = result.formatted;
+          output = redactOutput(result.formatted);
         }
 
         const diffSection = extractDiff(result.raw);
@@ -2143,8 +2167,8 @@ const fixCmd = program
           const diffLines = diffSection.split('\n');
           diffBody = diffLines.slice(1).join('\n').trim();
         }
-        const policyEnabled = options.policy ?? getConfig('policyEnabled');
-        const policyMaxLine = Number(options.policyMaxLine || getConfig('policyMaxLineLength') || 140);
+        const policyEnabled = opt(options, 'policy') ?? getConfig('policyEnabled');
+        const policyMaxLine = Number(opt(options, 'policyMaxLine') || getConfig('policyMaxLineLength') || 140);
         const policyReport = (policyEnabled && diffBody)
           ? runPolicyChecks(diffBody, { maxLineLength: policyMaxLine })
           : { summary: { total: 0, high: 0, medium: 0, low: 0, approvedAutofixes: [] }, violations: [] };
@@ -2152,12 +2176,12 @@ const fixCmd = program
         result.meta.policy = policyReport;
         result.meta.diffIntelligence = diffIntel;
 
-        if (options.out) {
-          if (options.json) {
+        if (opt(options, 'out')) {
+          if (optFlag(options, 'json')) {
             output = formatFixJsonResponse(result.raw, result.meta);
           }
-          writeFileSync(options.out, output, 'utf8');
-          formatSuccess(`Wrote fix output to ${options.out}`);
+          writeFileSync(opt(options, 'out'), output, 'utf8');
+          formatSuccess(`Wrote fix output to ${opt(options, 'out')}`);
         } else {
           if (tag === 'watch') {
             console.log(chalk.hex('#94a3b8')(`\n— Live Fix @ ${new Date().toLocaleTimeString()} —`));
@@ -2171,7 +2195,7 @@ const fixCmd = program
               console.log(`    ${violation.message} -> ${violation.suggestion}`);
             });
           }
-          if (options.streamCommentary || getConfig('streamDiffIntelligence')) {
+          if (opt(options, 'streamCommentary') || getConfig('streamDiffIntelligence')) {
             await streamDiffCommentary(diffBody || '', {
               onChunk: (chunk) => {
                 console.log(chunk);
@@ -2194,7 +2218,7 @@ const fixCmd = program
         let handledByTui = false;
         let applied = false;
         let rollbackSnapshot = null;
-        if (options.tui && diffBody) {
+        if (opt(options, 'tui') && diffBody) {
           const files = parseUnifiedDiff(diffBody);
           const { apply, selected } = await runFixReviewTui(files);
           handledByTui = true;
@@ -2211,7 +2235,7 @@ const fixCmd = program
           }
         }
 
-        if (!handledByTui && (options.apply || options.applyCheck) && diffBody) {
+        if (!handledByTui && (opt(options, 'apply') || opt(options, 'applyCheck')) && diffBody) {
           if (!diffBody.trim()) {
             throw new Error('Diff section is empty.');
           }
@@ -2219,23 +2243,23 @@ const fixCmd = program
             throw new Error('Policy guardrails blocked apply: high-severity violations detected.');
           }
           rollbackSnapshot = applyDiffBody(diffBody, options);
-          if (!options.applyCheck) applied = true;
-        } else if (!handledByTui && options.autoApplySafe && diffBody) {
+          if (!opt(options, 'applyCheck')) applied = true;
+        } else if (!handledByTui && opt(options, 'autoApplySafe') && diffBody) {
           const changedLines = countChangedLines(diffBody);
-          if (changedLines <= options.autoApplyMaxLines) {
+          if (changedLines <= opt(options, 'autoApplyMaxLines')) {
             formatWarning(`Auto-apply safe: applying tiny diff (${changedLines} changed line${changedLines === 1 ? '' : 's'}).`);
             rollbackSnapshot = applyDiffBody(diffBody, { ...options, applyCheck: false });
             applied = true;
           } else {
-            formatWarning(`Auto-apply safe skipped: ${changedLines} changed lines exceeds limit (${options.autoApplyMaxLines}).`);
+            formatWarning(`Auto-apply safe skipped: ${changedLines} changed lines exceeds limit (${opt(options, 'autoApplyMaxLines')}).`);
           }
         }
 
-        if (options.test) {
+        if (opt(options, 'test')) {
           if (!applied) {
             formatWarning('Skipping tests: --test requires --apply or --auto-apply-safe.');
           } else {
-            const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
+            const testCmd = Array.isArray(opt(options, 'test')) ? opt(options, 'test').join(' ') : String(opt(options, 'test'));
             console.log(chalk.bold(`  🧪 Running tests: ${testCmd}`));
             const testResult = runCommand(testCmd, { timeoutMs: runCommandTimeoutMs(options) });
             const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
@@ -2251,16 +2275,16 @@ const fixCmd = program
               source: 'validate',
             });
             if (exitCode !== 0) {
-              if (options.applyRollback) {
+              if (opt(options, 'applyRollback')) {
                 restoreRollbackSnapshot(rollbackSnapshot, {
-                  unstage: Boolean(options.applyStage),
+                  unstage: Boolean(opt(options, 'applyStage')),
                   command: 'fix',
                   mode: 'fix',
                   source: 'cli-node',
                 });
                 formatWarning('Tests failed; changes rolled back.');
               }
-              if (options.memory !== false && isTeamMemoryEnabled()) {
+              if (opt(options, 'memory') !== false && isTeamMemoryEnabled()) {
                 recordTeamMemory({
                   signature: result?.raw?.slice(0, 120) || '',
                   language: result?.meta?.language || 'unknown',
@@ -2275,7 +2299,7 @@ const fixCmd = program
               process.exitCode = exitCode;
             } else {
               formatSuccess('Tests passed.');
-              if (options.memory !== false && isTeamMemoryEnabled()) {
+              if (opt(options, 'memory') !== false && isTeamMemoryEnabled()) {
                 recordTeamMemory({
                   signature: result?.raw?.slice(0, 120) || '',
                   language: result?.meta?.language || 'unknown',
@@ -2295,8 +2319,8 @@ const fixCmd = program
       };
 
       const runSelfHealLoop = async (logText) => {
-        const attempts = Number(options.maxAttempts || getConfig('selfHealMaxAttempts') || 3);
-        const validateCommand = options.validate || getConfig('selfHealValidateCommand');
+        const attempts = Number(opt(options, 'maxAttempts') || getConfig('selfHealMaxAttempts') || 3);
+        const validateCommand = opt(options, 'validate') || getConfig('selfHealValidateCommand');
         if (!validateCommand) {
           throw new Error('Self-heal requires a validation command. Use --validate "<cmd>" or set config selfHealValidateCommand.');
         }
@@ -2335,7 +2359,7 @@ const fixCmd = program
 
           if (success) {
             formatSuccess(`Self-heal succeeded on attempt ${attempt}.`);
-            if (options.memory !== false && isTeamMemoryEnabled()) {
+            if (opt(options, 'memory') !== false && isTeamMemoryEnabled()) {
               recordTeamMemory({
                 signature: result?.raw?.slice(0, 120) || '',
                 language: result?.meta?.language || 'unknown',
@@ -2347,7 +2371,7 @@ const fixCmd = program
                 tags: ['self-heal', 'accepted'],
               });
             }
-            if (options.applyStage) {
+            if (opt(options, 'applyStage')) {
               const touchedPaths = getTouchedDiffPaths(diffBody, {
                 command: 'self-heal',
                 mode: 'fix',
@@ -2371,7 +2395,7 @@ const fixCmd = program
             mode: 'fix',
             source: 'cli-node',
           });
-          if (options.memory !== false && isTeamMemoryEnabled()) {
+          if (opt(options, 'memory') !== false && isTeamMemoryEnabled()) {
             recordTeamMemory({
               signature: result?.raw?.slice(0, 120) || '',
               language: result?.meta?.language || 'unknown',
@@ -2390,15 +2414,16 @@ const fixCmd = program
         throw new Error(`Self-heal exhausted ${attempts} attempts without passing validation.`);
       };
 
-      if (options.watch) {
-        const logFile = options.log || logFileArg;
+      if (opt(options, 'watch')) {
+        const logFile = opt(options, 'log') || logFileArg;
         if (!logFile) {
           throw new Error('Watch mode requires a log file path.');
         }
-        if (options.stdin) {
+        if (opt(options, 'stdin')) {
           throw new Error('Watch mode cannot be used with --stdin.');
         }
         let lastMtime = 0;
+        let lastContentHash = '';
         let running = false;
         let lastDiffHash = '';
         formatSuccess(`Live Fix Mode: watching ${logFile}`);
@@ -2413,6 +2438,14 @@ const fixCmd = program
             }
             lastMtime = statResult.mtimeMs;
             const logText = await readFile(logFile, 'utf8');
+            // Same-millisecond rewrites and logrotate (identical mtime) can be
+            // missed by mtime comparison alone; dedupe on content instead.
+            const contentHash = createHash('sha1').update(logText).digest('hex');
+            if (contentHash === lastContentHash) {
+              running = false;
+              return;
+            }
+            lastContentHash = contentHash;
             const { diffBody } = await runFixOnce(logText, 'watch');
             if (diffBody) {
               const hash = createHash('sha1').update(diffBody).digest('hex');
@@ -2429,23 +2462,23 @@ const fixCmd = program
           }
         };
         await runIfChanged();
-        setInterval(runIfChanged, Number(options.watchInterval) || 1000);
+        setInterval(runIfChanged, Number(opt(options, 'watchInterval')) || 1000);
         return;
       }
 
       let logText = '';
-      if (options.stdin) {
+      if (opt(options, 'stdin')) {
         logText = await readStdin();
-      } else if (options.incidentId) {
+      } else if (opt(options, 'incidentId')) {
         const workspaceRoot = process.cwd();
         const pool = getRuntimeEvents({ workspaceRoot, limit: 1000 });
-        const incidentEvent = pool.find((item) => item.id === options.incidentId);
+        const incidentEvent = pool.find((item) => item.id === opt(options, 'incidentId'));
         if (!incidentEvent?.block) {
-          throw new Error(`Incident id not found: ${options.incidentId}`);
+          throw new Error(`Incident id not found: ${opt(options, 'incidentId')}`);
         }
         logText = incidentEvent.block;
       } else {
-        const logFile = options.log || logFileArg;
+        const logFile = opt(options, 'log') || logFileArg;
         if (!logFile) {
           throw new Error('No log file provided. Use errpilot fix <error.log> or --stdin.');
         }
@@ -2467,7 +2500,7 @@ const fixCmd = program
       }
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -2542,20 +2575,20 @@ fixCmd
   .action(async (options) => {
     let steps = null;
     try {
-      if (options.dryRun) return;
+      if (opt(options, 'dryRun')) return;
       steps = createStepper(4);
-      if (options.color === false) {
+      if (optFlag(options, 'color') === false) {
         chalk.level = 0;
       }
       const customThemes = getConfig('customThemes') || {};
       const customThemesOnly = getConfig('customThemesOnly') || false;
-      if (!options.theme) {
-        options.theme = getConfig('theme');
+      if (!opt(options, 'theme')) {
+        opt(options, 'theme') = getConfig('theme');
       }
 
-      const files = options.file || [];
-      const dirs = options.dir || [];
-      const discover = Boolean(options.discover);
+      const files = opt(options, 'file') || [];
+      const dirs = opt(options, 'dir') || [];
+      const discover = Boolean(opt(options, 'discover'));
 
       if (files.length === 0 && dirs.length === 0 && !discover) {
         throw new Error('No files provided. Use --file/--dir or --discover.');
@@ -2583,8 +2616,8 @@ fixCmd
       }
       console.log(chalk.dim(`  Top extensions: ${summarizeExtensions(includedFiles)}`));
 
-      const goal = options.goal || 'Review the provided code and fix the most likely bugs and defensive security risks.';
-      const goalText = options.security
+      const goal = opt(options, 'goal') || 'Review the provided code and fix the most likely bugs and defensive security risks.';
+      const goalText = opt(options, 'security')
         ? `${goal}\nFocus on defensive security hardening and safe fixes.`
         : goal;
 
@@ -2602,24 +2635,26 @@ fixCmd
       steps.next('Preparing output');
       let output = '';
 
-      if (options.raw) {
-        output = result.raw;
-      } else if (options.json) {
-        output = formatFixJsonResponse(result.raw, result.meta);
-      } else if (options.diffOnly || options.codeOnly) {
-        if (options.diffOnly) {
-          output = extractDiff(result.raw) || result.formatted;
-        } else if (options.codeOnly) {
-          output = extractPatchedFiles(result.raw) || result.formatted;
+      const applyOutputRedaction = opt(options, 'redact') !== false && getConfig('redact') !== false;
+      const redactOutput = (text) => (applyOutputRedaction ? redactText(String(text)) : String(text));
+      if (opt(options, 'raw')) {
+        output = redactOutput(result.raw);
+      } else if (optFlag(options, 'json')) {
+        output = redactOutput(formatFixJsonResponse(result.raw, result.meta));
+      } else if (opt(options, 'diffOnly') || opt(options, 'codeOnly')) {
+        if (opt(options, 'diffOnly')) {
+          output = redactOutput(extractDiff(result.raw) || result.formatted);
+        } else if (opt(options, 'codeOnly')) {
+          output = redactOutput(extractPatchedFiles(result.raw) || result.formatted);
         } else {
-          output = result.formatted;
+          output = redactOutput(result.formatted);
         }
       } else {
-        output = result.formatted;
+        output = redactOutput(result.formatted);
       }
 
       let rollbackSnapshot = null;
-      if (options.apply || options.applyCheck) {
+      if (opt(options, 'apply') || opt(options, 'applyCheck')) {
         const diffSection = extractDiff(result.raw);
         if (!diffSection) {
           throw new Error('No diff section found in fix response.');
@@ -2631,14 +2666,14 @@ fixCmd
         }
         const patchPath = path.join(tmpdir(), `errpilot-fix-${Date.now()}.patch`);
         writeFileSync(patchPath, diffBody, 'utf8');
-        if (options.applyBackup !== undefined) {
-          const backupPath = options.applyBackup === true || options.applyBackup === ''
+        if (opt(options, 'applyBackup') !== undefined) {
+          const backupPath = opt(options, 'applyBackup') === true || opt(options, 'applyBackup') === ''
             ? path.join(process.cwd(), `errpilot-fix-${Date.now()}.patch`)
-            : String(options.applyBackup);
+            : String(opt(options, 'applyBackup'));
           writeFileSync(backupPath, diffBody, 'utf8');
           formatSuccess(`Saved patch backup to ${backupPath}`);
         }
-        rollbackSnapshot = options.applyCheck
+        rollbackSnapshot = opt(options, 'applyCheck')
           ? null
           : captureRollbackSnapshot(diffBody, process.cwd(), {
             command: 'fix pwd',
@@ -2651,17 +2686,17 @@ fixCmd
           source: 'cli-node',
           record: false,
         });
-        const applyArgs = options.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
+        const applyArgs = opt(options, 'applyCheck') ? ['apply', '--check', patchPath] : ['apply', patchPath];
         const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
         if (applyResult.status !== 0) {
           const err = applyResult.stderr || applyResult.stdout || 'git apply failed';
           throw new Error(err.trim());
         }
-        if (options.applyCheck) {
+        if (opt(options, 'applyCheck')) {
           formatSuccess('Diff applies cleanly (check only).');
         } else {
           formatSuccess('Diff applied to working tree.');
-          if (options.applyStage) {
+          if (opt(options, 'applyStage')) {
             const stageArgs = touchedPaths.length > 0 ? ['add', '--', ...touchedPaths] : ['add', '-A'];
             const stageResult = spawnSync('git', stageArgs, { encoding: 'utf8' });
             if (stageResult.status !== 0) {
@@ -2673,11 +2708,11 @@ fixCmd
         }
       }
 
-      if (options.test) {
-        if (!options.apply) {
+      if (opt(options, 'test')) {
+        if (!opt(options, 'apply')) {
           formatWarning('Skipping tests: --test requires --apply.');
         } else {
-          const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
+          const testCmd = Array.isArray(opt(options, 'test')) ? opt(options, 'test').join(' ') : String(opt(options, 'test'));
           console.log(chalk.bold(`  🧪 Running tests: ${testCmd}`));
           const testResult = runCommand(testCmd, { timeoutMs: runCommandTimeoutMs(options) });
           const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
@@ -2693,9 +2728,9 @@ fixCmd
             source: 'validate',
           });
           if (exitCode !== 0) {
-            if (options.applyRollback) {
+            if (opt(options, 'applyRollback')) {
               restoreRollbackSnapshot(rollbackSnapshot, {
-                unstage: Boolean(options.applyStage),
+                unstage: Boolean(opt(options, 'applyStage')),
                 command: 'fix pwd',
                 mode: 'fix',
                 source: 'cli-node',
@@ -2709,9 +2744,9 @@ fixCmd
         }
       }
 
-      if (options.out) {
-        writeFileSync(options.out, output, 'utf8');
-        formatSuccess(`Wrote fix output to ${options.out}`);
+      if (opt(options, 'out')) {
+        writeFileSync(opt(options, 'out'), output, 'utf8');
+        formatSuccess(`Wrote fix output to ${opt(options, 'out')}`);
       } else {
         console.log(output);
       }
@@ -2719,7 +2754,7 @@ fixCmd
     } catch (error) {
       if (steps) steps.fail('Fix failed');
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -2790,15 +2825,15 @@ fixCmd
   .action(async (options) => {
     let steps = null;
     try {
-      if (options.dryRun) return;
+      if (opt(options, 'dryRun')) return;
       steps = createStepper(4);
-      if (options.color === false) {
+      if (optFlag(options, 'color') === false) {
         chalk.level = 0;
       }
       const customThemes = getConfig('customThemes') || {};
       const customThemesOnly = getConfig('customThemesOnly') || false;
-      if (!options.theme) {
-        options.theme = getConfig('theme');
+      if (!opt(options, 'theme')) {
+        opt(options, 'theme') = getConfig('theme');
       }
 
       steps.next('Discovering project files');
@@ -2807,7 +2842,7 @@ fixCmd
         files: [],
         dirs: [],
         discover: true,
-        options: { ...options, maxFiles: options.maxFiles || 12 },
+        options: { ...options, maxFiles: opt(options, 'maxFiles') || 12 },
       });
 
       renderFileSummary(includedFiles);
@@ -2823,8 +2858,8 @@ fixCmd
       }
       console.log(chalk.dim(`  Top extensions: ${summarizeExtensions(includedFiles)}`));
 
-      const goal = options.goal || 'Review the project context, identify likely issues, and propose safe minimal fixes with a unified diff.';
-      const goalText = options.security
+      const goal = opt(options, 'goal') || 'Review the project context, identify likely issues, and propose safe minimal fixes with a unified diff.';
+      const goalText = opt(options, 'security')
         ? `${goal}\nFocus on defensive security hardening and safe fixes.`
         : goal;
 
@@ -2842,24 +2877,26 @@ fixCmd
       steps.next('Preparing output');
       let output = '';
 
-      if (options.raw) {
-        output = result.raw;
-      } else if (options.json) {
-        output = formatFixJsonResponse(result.raw, result.meta);
-      } else if (options.diffOnly || options.codeOnly) {
-        if (options.diffOnly) {
-          output = extractDiff(result.raw) || result.formatted;
-        } else if (options.codeOnly) {
-          output = extractPatchedFiles(result.raw) || result.formatted;
+      const applyOutputRedaction = opt(options, 'redact') !== false && getConfig('redact') !== false;
+      const redactOutput = (text) => (applyOutputRedaction ? redactText(String(text)) : String(text));
+      if (opt(options, 'raw')) {
+        output = redactOutput(result.raw);
+      } else if (optFlag(options, 'json')) {
+        output = redactOutput(formatFixJsonResponse(result.raw, result.meta));
+      } else if (opt(options, 'diffOnly') || opt(options, 'codeOnly')) {
+        if (opt(options, 'diffOnly')) {
+          output = redactOutput(extractDiff(result.raw) || result.formatted);
+        } else if (opt(options, 'codeOnly')) {
+          output = redactOutput(extractPatchedFiles(result.raw) || result.formatted);
         } else {
-          output = result.formatted;
+          output = redactOutput(result.formatted);
         }
       } else {
-        output = result.formatted;
+        output = redactOutput(result.formatted);
       }
 
       let rollbackSnapshot = null;
-      if (options.apply || options.applyCheck) {
+      if (opt(options, 'apply') || opt(options, 'applyCheck')) {
         const diffSection = extractDiff(result.raw);
         if (!diffSection) {
           throw new Error('No diff section found in fix response.');
@@ -2871,14 +2908,14 @@ fixCmd
         }
         const patchPath = path.join(tmpdir(), `errpilot-fix-project-${Date.now()}.patch`);
         writeFileSync(patchPath, diffBody, 'utf8');
-        if (options.applyBackup !== undefined) {
-          const backupPath = options.applyBackup === true || options.applyBackup === ''
+        if (opt(options, 'applyBackup') !== undefined) {
+          const backupPath = opt(options, 'applyBackup') === true || opt(options, 'applyBackup') === ''
             ? path.join(process.cwd(), `errpilot-fix-project-${Date.now()}.patch`)
-            : String(options.applyBackup);
+            : String(opt(options, 'applyBackup'));
           writeFileSync(backupPath, diffBody, 'utf8');
           formatSuccess(`Saved patch backup to ${backupPath}`);
         }
-        rollbackSnapshot = options.applyCheck
+        rollbackSnapshot = opt(options, 'applyCheck')
           ? null
           : captureRollbackSnapshot(diffBody, process.cwd(), {
             command: 'fix project',
@@ -2891,17 +2928,17 @@ fixCmd
           source: 'cli-node',
           record: false,
         });
-        const applyArgs = options.applyCheck ? ['apply', '--check', patchPath] : ['apply', patchPath];
+        const applyArgs = opt(options, 'applyCheck') ? ['apply', '--check', patchPath] : ['apply', patchPath];
         const applyResult = spawnSync('git', applyArgs, { encoding: 'utf8' });
         if (applyResult.status !== 0) {
           const err = applyResult.stderr || applyResult.stdout || 'git apply failed';
           throw new Error(err.trim());
         }
-        if (options.applyCheck) {
+        if (opt(options, 'applyCheck')) {
           formatSuccess('Diff applies cleanly (check only).');
         } else {
           formatSuccess('Diff applied to working tree.');
-          if (options.applyStage) {
+          if (opt(options, 'applyStage')) {
             const stageArgs = touchedPaths.length > 0 ? ['add', '--', ...touchedPaths] : ['add', '-A'];
             const stageResult = spawnSync('git', stageArgs, { encoding: 'utf8' });
             if (stageResult.status !== 0) {
@@ -2913,11 +2950,11 @@ fixCmd
         }
       }
 
-      if (options.test) {
-        if (!options.apply) {
+      if (opt(options, 'test')) {
+        if (!opt(options, 'apply')) {
           formatWarning('Skipping tests: --test requires --apply.');
         } else {
-          const testCmd = Array.isArray(options.test) ? options.test.join(' ') : String(options.test);
+          const testCmd = Array.isArray(opt(options, 'test')) ? opt(options, 'test').join(' ') : String(opt(options, 'test'));
           console.log(chalk.bold(`  🧪 Running tests: ${testCmd}`));
           const testResult = runCommand(testCmd, { timeoutMs: runCommandTimeoutMs(options) });
           const exitCode = typeof testResult.status === 'number' ? testResult.status : 1;
@@ -2933,9 +2970,9 @@ fixCmd
             source: 'validate',
           });
           if (exitCode !== 0) {
-            if (options.applyRollback) {
+            if (opt(options, 'applyRollback')) {
               restoreRollbackSnapshot(rollbackSnapshot, {
-                unstage: Boolean(options.applyStage),
+                unstage: Boolean(opt(options, 'applyStage')),
                 command: 'fix project',
                 mode: 'fix',
                 source: 'cli-node',
@@ -2949,9 +2986,9 @@ fixCmd
         }
       }
 
-      if (options.out) {
-        writeFileSync(options.out, output, 'utf8');
-        formatSuccess(`Wrote fix output to ${options.out}`);
+      if (opt(options, 'out')) {
+        writeFileSync(opt(options, 'out'), output, 'utf8');
+        formatSuccess(`Wrote fix output to ${opt(options, 'out')}`);
       } else {
         console.log(output);
       }
@@ -2959,7 +2996,7 @@ fixCmd
     } catch (error) {
       if (steps) steps.fail('Fix failed');
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -3014,47 +3051,47 @@ program
   .option('--apply-stage', 'Stage final successful patch')
   .action((logFile, options) => {
     const args = ['fix', logFile, '--self-heal'];
-    if (options.validate) args.push('--validate', String(options.validate));
-    if (Number.isFinite(options.maxAttempts)) args.push('--max-attempts', String(options.maxAttempts));
-    if (options.provider) args.push('--provider', String(options.provider));
-    if (options.model) args.push('--model', String(options.model));
-    if (options.apiKey) args.push('--api-key', String(options.apiKey));
-    if (options.baseUrl) args.push('--base-url', String(options.baseUrl));
-    if (options.prompt) args.push('--prompt', String(options.prompt));
-    if (Number.isFinite(options.promptTopK)) args.push('--prompt-top-k', String(options.promptTopK));
-    if (Number.isFinite(options.promptMaxChars)) args.push('--prompt-max-chars', String(options.promptMaxChars));
-    if (options.promptEnv) args.push('--prompt-env', String(options.promptEnv));
-    if (Array.isArray(options.promptCustomPaths) && options.promptCustomPaths.length > 0) args.push('--prompt-custom-paths', ...options.promptCustomPaths.map((entry) => String(entry)));
-    if (options.mcp === true) args.push('--mcp');
-    if (options.mcp === false) args.push('--no-mcp');
-    if (Number.isFinite(options.mcpTimeoutMs)) args.push('--mcp-timeout-ms', String(options.mcpTimeoutMs));
-    if (Number.isFinite(options.mcpMaxContextChars)) args.push('--mcp-max-context-chars', String(options.mcpMaxContextChars));
-    if (Number.isFinite(options.mcpMaxCalls)) args.push('--mcp-max-calls', String(options.mcpMaxCalls));
-    if (options.mcpEnv) args.push('--mcp-env', String(options.mcpEnv));
-    if (Array.isArray(options.mcpCustomPaths) && options.mcpCustomPaths.length > 0) args.push('--mcp-custom-paths', ...options.mcpCustomPaths.map((entry) => String(entry)));
-    if (options.rag) args.push('--rag');
-    if (Number.isFinite(options.ragTopK)) args.push('--rag-top-k', String(options.ragTopK));
-    if (Number.isFinite(options.ragMaxChars)) args.push('--rag-max-chars', String(options.ragMaxChars));
-    if (options.ragEnv) args.push('--rag-env', String(options.ragEnv));
-    if (options.multiAgent) args.push('--multi-agent');
-    if (options.triageEnv) args.push('--triage-env', String(options.triageEnv));
-    if (options.triageProfile) args.push('--triage-profile', String(options.triageProfile));
-    if (options.telemetry === true) args.push('--telemetry');
-    if (options.telemetry === false) args.push('--no-telemetry');
-    if (options.telemetryEndpoint) args.push('--telemetry-endpoint', String(options.telemetryEndpoint));
-    if (options.telemetryEnv) args.push('--telemetry-env', String(options.telemetryEnv));
-    if (Number.isFinite(options.telemetryTimeoutMs)) args.push('--telemetry-timeout-ms', String(options.telemetryTimeoutMs));
-    if (Number.isFinite(options.telemetrySampleRate)) args.push('--telemetry-sample-rate', String(options.telemetrySampleRate));
-    if (Number.isFinite(options.telemetryMaxPayloadBytes)) args.push('--telemetry-max-payload-bytes', String(options.telemetryMaxPayloadBytes));
-    if (options.calibrateConfidence === false) args.push('--no-calibrate-confidence');
-    if (options.skills === false) args.push('--no-skills');
-    if (options.skillsEnv) args.push('--skills-env', String(options.skillsEnv));
-    if (options.memory === true) args.push('--memory');
-    if (options.memory === false) args.push('--no-memory');
-    if (Number.isFinite(options.memoryTopK)) args.push('--memory-top-k', String(options.memoryTopK));
-    if (Number.isFinite(options.memoryMaxChars)) args.push('--memory-max-chars', String(options.memoryMaxChars));
-    if (options.memoryEnv) args.push('--memory-env', String(options.memoryEnv));
-    if (options.applyStage) args.push('--apply-stage');
+    if (opt(options, 'validate')) args.push('--validate', String(opt(options, 'validate')));
+    if (Number.isFinite(opt(options, 'maxAttempts'))) args.push('--max-attempts', String(opt(options, 'maxAttempts')));
+    if (opt(options, 'provider')) args.push('--provider', String(opt(options, 'provider')));
+    if (opt(options, 'model')) args.push('--model', String(opt(options, 'model')));
+    if (opt(options, 'apiKey')) args.push('--api-key', String(opt(options, 'apiKey')));
+    if (opt(options, 'baseUrl')) args.push('--base-url', String(opt(options, 'baseUrl')));
+    if (opt(options, 'prompt')) args.push('--prompt', String(opt(options, 'prompt')));
+    if (Number.isFinite(opt(options, 'promptTopK'))) args.push('--prompt-top-k', String(opt(options, 'promptTopK')));
+    if (Number.isFinite(opt(options, 'promptMaxChars'))) args.push('--prompt-max-chars', String(opt(options, 'promptMaxChars')));
+    if (opt(options, 'promptEnv')) args.push('--prompt-env', String(opt(options, 'promptEnv')));
+    if (Array.isArray(opt(options, 'promptCustomPaths')) && opt(options, 'promptCustomPaths').length > 0) args.push('--prompt-custom-paths', ...opt(options, 'promptCustomPaths').map((entry) => String(entry)));
+    if (opt(options, 'mcp') === true) args.push('--mcp');
+    if (opt(options, 'mcp') === false) args.push('--no-mcp');
+    if (Number.isFinite(opt(options, 'mcpTimeoutMs'))) args.push('--mcp-timeout-ms', String(opt(options, 'mcpTimeoutMs')));
+    if (Number.isFinite(opt(options, 'mcpMaxContextChars'))) args.push('--mcp-max-context-chars', String(opt(options, 'mcpMaxContextChars')));
+    if (Number.isFinite(opt(options, 'mcpMaxCalls'))) args.push('--mcp-max-calls', String(opt(options, 'mcpMaxCalls')));
+    if (opt(options, 'mcpEnv')) args.push('--mcp-env', String(opt(options, 'mcpEnv')));
+    if (Array.isArray(opt(options, 'mcpCustomPaths')) && opt(options, 'mcpCustomPaths').length > 0) args.push('--mcp-custom-paths', ...opt(options, 'mcpCustomPaths').map((entry) => String(entry)));
+    if (opt(options, 'rag')) args.push('--rag');
+    if (Number.isFinite(opt(options, 'ragTopK'))) args.push('--rag-top-k', String(opt(options, 'ragTopK')));
+    if (Number.isFinite(opt(options, 'ragMaxChars'))) args.push('--rag-max-chars', String(opt(options, 'ragMaxChars')));
+    if (opt(options, 'ragEnv')) args.push('--rag-env', String(opt(options, 'ragEnv')));
+    if (opt(options, 'multiAgent')) args.push('--multi-agent');
+    if (opt(options, 'triageEnv')) args.push('--triage-env', String(opt(options, 'triageEnv')));
+    if (opt(options, 'triageProfile')) args.push('--triage-profile', String(opt(options, 'triageProfile')));
+    if (opt(options, 'telemetry') === true) args.push('--telemetry');
+    if (opt(options, 'telemetry') === false) args.push('--no-telemetry');
+    if (opt(options, 'telemetryEndpoint')) args.push('--telemetry-endpoint', String(opt(options, 'telemetryEndpoint')));
+    if (opt(options, 'telemetryEnv')) args.push('--telemetry-env', String(opt(options, 'telemetryEnv')));
+    if (Number.isFinite(opt(options, 'telemetryTimeoutMs'))) args.push('--telemetry-timeout-ms', String(opt(options, 'telemetryTimeoutMs')));
+    if (Number.isFinite(opt(options, 'telemetrySampleRate'))) args.push('--telemetry-sample-rate', String(opt(options, 'telemetrySampleRate')));
+    if (Number.isFinite(opt(options, 'telemetryMaxPayloadBytes'))) args.push('--telemetry-max-payload-bytes', String(opt(options, 'telemetryMaxPayloadBytes')));
+    if (opt(options, 'calibrateConfidence') === false) args.push('--no-calibrate-confidence');
+    if (opt(options, 'skills') === false) args.push('--no-skills');
+    if (opt(options, 'skillsEnv')) args.push('--skills-env', String(opt(options, 'skillsEnv')));
+    if (opt(options, 'memory') === true) args.push('--memory');
+    if (opt(options, 'memory') === false) args.push('--no-memory');
+    if (Number.isFinite(opt(options, 'memoryTopK'))) args.push('--memory-top-k', String(opt(options, 'memoryTopK')));
+    if (Number.isFinite(opt(options, 'memoryMaxChars'))) args.push('--memory-max-chars', String(opt(options, 'memoryMaxChars')));
+    if (opt(options, 'memoryEnv')) args.push('--memory-env', String(opt(options, 'memoryEnv')));
+    if (opt(options, 'applyStage')) args.push('--apply-stage');
     const result = spawnSync(process.execPath, [process.argv[1], ...args], { stdio: 'inherit' });
     process.exitCode = typeof result.status === 'number' ? result.status : 1;
   });
@@ -3089,13 +3126,13 @@ mcpCmd
   .option('--query <text>', 'Query text used for runtime server ranking', '')
   .option('--custom-paths <path...>', 'Additional MCP adapter paths')
   .action((options) => {
-    const customPaths = Array.isArray(options.customPaths) ? options.customPaths : [];
+    const customPaths = Array.isArray(opt(options, 'customPaths')) ? opt(options, 'customPaths') : [];
     const sources = detectMcpSources({ rootDir: process.cwd(), customPaths });
     const servers = getMcpServers({
       rootDir: process.cwd(),
-      mode: options.mode,
-      mcpEnv: options.env,
-      query: options.query,
+      mode: opt(options, 'mode'),
+      mcpEnv: opt(options, 'env'),
+      query: opt(options, 'query'),
       mcpCustomPaths: customPaths,
       mcpMaxCalls: 12,
     });
@@ -3123,7 +3160,7 @@ mcpCmd
   .option('--json', 'Output JSON')
   .option('--custom-paths <path...>', 'Additional MCP adapter paths')
   .action((options) => {
-    const customPaths = Array.isArray(options.customPaths) ? options.customPaths : [];
+    const customPaths = Array.isArray(opt(options, 'customPaths')) ? opt(options, 'customPaths') : [];
     const sources = detectMcpSources({ rootDir: process.cwd(), customPaths });
     if (wantsJsonOutput(options)) {
       console.log(JSON.stringify({ sources }, null, 2));
@@ -3150,7 +3187,7 @@ mcpCmd
   .action((name, command, args = [], options) => {
     const current = getMcpConfigEntries();
     const next = current.filter((item) => String(item?.name || item?.id) !== name);
-    const rawModes = Array.isArray(options.mode) ? options.mode : [];
+    const rawModes = Array.isArray(opt(options, 'mode')) ? opt(options, 'mode') : [];
     const modes = rawModes
       .map((entry) => String(entry || '').trim().toLowerCase())
       .filter((entry) => entry === 'analyze' || entry === 'fix');
@@ -3159,13 +3196,13 @@ mcpCmd
       name,
       command,
       args: Array.isArray(args) ? args : [],
-      tool: options.tool || '',
-      enabled: !options.disabled,
-      environment: normalizeMcpEnvironment(options.env),
+      tool: opt(options, 'tool') || '',
+      enabled: !opt(options, 'disabled'),
+      environment: normalizeMcpEnvironment(opt(options, 'env')),
       modes,
-      tags: Array.isArray(options.tag) ? options.tag.map((entry) => String(entry)) : [],
-      cwd: options.cwd ? String(options.cwd) : undefined,
-      priority: Number.isFinite(options.priority) ? Number(options.priority) : 0,
+      tags: Array.isArray(opt(options, 'tag')) ? opt(options, 'tag').map((entry) => String(entry)) : [],
+      cwd: opt(options, 'cwd') ? String(opt(options, 'cwd')) : undefined,
+      priority: Number.isFinite(opt(options, 'priority')) ? Number(opt(options, 'priority')) : 0,
     });
     saveMcpConfigEntries(next);
     setConfig('mcpEnabled', true);
@@ -3195,8 +3232,8 @@ mcpCmd
     if (!target) {
       throw new Error(`MCP server "${name}" not found.`);
     }
-    const result = await probeMcpServer(target, { query: options.query, timeoutMs: options.timeout, cwd: options.cwd || process.cwd() });
-    if (options.json) {
+    const result = await probeMcpServer(target, { query: opt(options, 'query'), timeoutMs: opt(options, 'timeout'), cwd: opt(options, 'cwd') || process.cwd() });
+    if (optFlag(options, 'json')) {
       console.log(JSON.stringify(result, null, 2));
       return;
     }
@@ -3221,11 +3258,11 @@ ragCmd
   .option('--path <path...>', 'Paths to index (defaults to docs + README + runbooks)')
   .option('--max-files <n>', 'Max files to scan', parseInt, 500)
   .action((options) => {
-    const includePaths = Array.isArray(options.path) && options.path.length ? options.path : (getConfig('ragPaths') || ['docs', 'README.md', 'runbooks']);
+    const includePaths = Array.isArray(opt(options, 'path')) && opt(options, 'path').length ? opt(options, 'path') : (getConfig('ragPaths') || ['docs', 'README.md', 'runbooks']);
     const { outPath, index } = buildRagIndex({
       rootDir: process.cwd(),
       includePaths,
-      maxFiles: Number(options.maxFiles) || 500,
+      maxFiles: Number(opt(options, 'maxFiles')) || 500,
     });
     formatSuccess(`RAG index built at ${outPath} (${index.filesIndexed} files, ${index.chunksIndexed} chunks)`);
   });
@@ -3237,7 +3274,7 @@ ragCmd
   .option('--json', 'Output JSON')
   .action((textParts, options) => {
     const query = textParts.join(' ').trim();
-    const topK = Number(options.topK || getConfig('ragTopK') || 4);
+    const topK = Number(opt(options, 'topK') || getConfig('ragTopK') || 4);
     const result = queryRagIndex(query, { rootDir: process.cwd(), topK });
     if (wantsJsonOutput(options)) {
       console.log(JSON.stringify(result, null, 2));
@@ -3371,7 +3408,7 @@ program
         stdinText: sourceInput === '-' ? await readStdin() : undefined,
       });
       let prompt = buildFailingTestFirstPrompt(incident);
-      if (options.repro || options.testFirst) {
+      if (opt(options, 'repro') || opt(options, 'testFirst')) {
         prompt += '\n\nPriority:\n- Output a minimal reproducible failing test first.\n- Then provide the smallest safe patch.\n';
       }
       const result = await analyzeFixDetailed(incident.errorText || incident.raw, {
@@ -3387,8 +3424,8 @@ program
         source: 'cli-node',
         sourceType: incident.sourceType || 'unknown',
         payloadFormat: incident.payloadFormat || 'unknown',
-        provider: result.meta?.provider || options.provider || 'unknown',
-        model: result.meta?.model || options.model || 'unknown',
+        provider: result.meta?.provider || opt(options, 'provider') || 'unknown',
+        model: result.meta?.model || opt(options, 'model') || 'unknown',
         severity: incident.severity || 'unknown',
         rawChars: String(incident.raw || '').length,
         errorChars: String(incident.errorText || '').length,
@@ -3401,7 +3438,7 @@ program
         success: true,
         latencyMs: Date.now() - startedAt,
       });
-      if (options.json) {
+      if (optFlag(options, 'json')) {
         console.log(formatFixJsonResponse(result.raw, {
           ...result.meta,
           incident: {
@@ -3428,7 +3465,7 @@ program
         latencyMs: Date.now() - startedAt,
       });
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -3450,24 +3487,24 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear incident observability history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearIncidentHistory();
     }
     const payload = getIncidentObservability({
       top: topN,
       recent: recentN,
-      stage: options.stage || '',
-      sourceType: options.sourceType || '',
-      provider: options.provider || '',
-      model: options.model || '',
-      command: options.command || '',
-      mode: options.mode || '',
-      source: options.source || '',
-      success: options.success || '',
+      stage: opt(options, 'stage') || '',
+      sourceType: opt(options, 'sourceType') || '',
+      provider: opt(options, 'provider') || '',
+      model: opt(options, 'model') || '',
+      command: opt(options, 'command') || '',
+      mode: opt(options, 'mode') || '',
+      source: opt(options, 'source') || '',
+      success: opt(options, 'success') || '',
     });
     if (jsonOut) {
       if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
@@ -3486,7 +3523,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  🚨 Incident Observability'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: incident observability history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(42)));
@@ -3608,20 +3645,20 @@ evalCmd
   .option('--json', 'Output JSON')
   .action(async (corpusFile, options) => {
     try {
-      const variants = (options.variant || []).map((line) => parseVariantSpec(line));
+      const variants = (opt(options, 'variant') || []).map((line) => parseVariantSpec(line));
       const report = await runEvalBench({
         corpusFile,
-        mode: options.mode === 'fix' ? 'fix' : 'analyze',
+        mode: opt(options, 'mode') === 'fix' ? 'fix' : 'analyze',
         options,
         variants,
-        profile: options.profile,
-        environment: options.env,
+        profile: opt(options, 'profile'),
+        environment: opt(options, 'env'),
         rootDir: process.cwd(),
-        persist: options.persist !== false,
-        reportFile: options.out || '',
+        persist: opt(options, 'persist') !== false,
+        reportFile: opt(options, 'out') || '',
       });
 
-      if (options.json) {
+      if (optFlag(options, 'json')) {
         console.log(JSON.stringify(report, null, 2));
         return;
       }
@@ -3640,7 +3677,7 @@ evalCmd
       }
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -3654,9 +3691,9 @@ evalCmd
   .option('--json', 'Output JSON')
   .action((options) => {
     try {
-      if (options.list) {
-        const reports = listEvalReports({ rootDir: process.cwd(), limit: options.limit });
-        if (options.json) {
+      if (opt(options, 'list')) {
+        const reports = listEvalReports({ rootDir: process.cwd(), limit: opt(options, 'limit') });
+        if (optFlag(options, 'json')) {
           console.log(JSON.stringify({ reports }, null, 2));
           return;
         }
@@ -3676,10 +3713,10 @@ evalCmd
 
       const report = loadEvalReport({
         rootDir: process.cwd(),
-        timestamp: options.timestamp || '',
-        last: Boolean(options.last || !options.timestamp),
+        timestamp: opt(options, 'timestamp') || '',
+        last: Boolean(opt(options, 'last') || !opt(options, 'timestamp')),
       });
-      if (options.json) {
+      if (optFlag(options, 'json')) {
         console.log(JSON.stringify(report, null, 2));
         return;
       }
@@ -3698,7 +3735,7 @@ evalCmd
       }
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -3717,13 +3754,13 @@ intelCmd
   .option('--window-hours <n>', 'Lookback window (hours)', parseInt, Number(getConfig('runtimeSloWindowHours') || 24))
   .option('--json', 'Output JSON')
   .action((options) => {
-    const workspaceRoot = path.resolve(options.workspace || process.cwd());
-    const severity = String(options.severity || '').trim().toLowerCase();
+    const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
+    const severity = String(opt(options, 'severity') || '').trim().toLowerCase();
     const allEvents = listWorkspaceRuntimeEvents(workspaceRoot, 5000);
     const events = severity ? allEvents.filter((item) => String(item.severity || '').toLowerCase() === severity) : allEvents;
     const slo = computeRuntimeSloSignal(events, {
-      target: Number(options.target || 99.9),
-      windowHours: Math.max(1, Number(options.windowHours || 24)),
+      target: Number(opt(options, 'target') || 99.9),
+      windowHours: Math.max(1, Number(opt(options, 'windowHours') || 24)),
     });
     if (wantsJsonOutput(options)) {
       console.log(JSON.stringify({ workspaceRoot, eventCount: events.length, severity: severity || 'all', slo }, null, 2));
@@ -3746,12 +3783,12 @@ intelCmd
   .option('--window-hours <n>', 'Lookback window (hours)', parseInt, Number(getConfig('runtimeSloWindowHours') || 24))
   .option('--json', 'Output JSON')
   .action((options) => {
-    const workspaceRoot = path.resolve(options.workspace || process.cwd());
+    const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
     const allEvents = listWorkspaceRuntimeEvents(workspaceRoot, 5000);
     if (!allEvents.length) {
       throw new Error('No runtime events found. Run `errpilot pilot start` or `errpilot tail <logfile>` first.');
     }
-    const incidentId = String(options.incidentId || '').trim();
+    const incidentId = String(opt(options, 'incidentId') || '').trim();
     const target = incidentId
       ? findIncidentEventById(incidentId, workspaceRoot)
       : allEvents[allEvents.length - 1];
@@ -3762,8 +3799,8 @@ intelCmd
     const snapshot = computeRuntimeIntelSnapshot({
       events: allEvents,
       relatedEvents: scope.related,
-      sloTarget: Number(options.target || 99.9),
-      sloWindowHours: Math.max(1, Number(options.windowHours || 24)),
+      sloTarget: Number(opt(options, 'target') || 99.9),
+      sloWindowHours: Math.max(1, Number(opt(options, 'windowHours') || 24)),
       incident: target,
     });
     const payload = {
@@ -3800,12 +3837,12 @@ intelCmd
   .option('--window-hours <n>', 'Lookback window (hours)', parseInt, Number(getConfig('runtimeSloWindowHours') || 24))
   .option('--json', 'Output JSON')
   .action((options) => {
-    const workspaceRoot = path.resolve(options.workspace || process.cwd());
+    const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
     const allEvents = listWorkspaceRuntimeEvents(workspaceRoot, 5000);
     if (!allEvents.length) {
       throw new Error('No runtime events found. Run `errpilot pilot start` or `errpilot tail <logfile>` first.');
     }
-    const incidentId = String(options.incidentId || '').trim();
+    const incidentId = String(opt(options, 'incidentId') || '').trim();
     const target = incidentId
       ? findIncidentEventById(incidentId, workspaceRoot)
       : allEvents[allEvents.length - 1];
@@ -3813,12 +3850,12 @@ intelCmd
       throw new Error(`Incident id not found: ${incidentId}`);
     }
     const scope = buildIncidentScope(target, allEvents);
-    const query = String(options.for || target.message || target.rootCause || '').trim();
+    const query = String(opt(options, 'for') || target.message || target.rootCause || '').trim();
     const hits = query
       ? searchSimilarFixes(query, {
         rootDir: workspaceRoot,
-        topK: Number(options.topK) || 5,
-        environment: options.env,
+        topK: Number(opt(options, 'topK')) || 5,
+        environment: opt(options, 'env'),
         mode: 'fix',
       })
       : [];
@@ -3829,8 +3866,8 @@ intelCmd
       query,
       hits,
       stats,
-      sloTarget: Number(options.target || 99.9),
-      sloWindowHours: Math.max(1, Number(options.windowHours || 24)),
+      sloTarget: Number(opt(options, 'target') || 99.9),
+      sloWindowHours: Math.max(1, Number(opt(options, 'windowHours') || 24)),
       incident: target,
     });
     if (wantsJsonOutput(options)) {
@@ -3871,8 +3908,8 @@ memoryCmd
   .option('--json', 'Output JSON')
   .action((options) => {
     const stats = getTeamMemoryStats({ rootDir: process.cwd() });
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const recommendations = options.recommend
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const recommendations = opt(options, 'recommend')
       ? buildMemoryRecommendations({ stats, hits: [], query: '' })
       : [];
     if (jsonOut) {
@@ -3896,11 +3933,11 @@ memoryCmd
     const query = queryParts.join(' ');
     const hits = searchSimilarFixes(query, {
       rootDir: process.cwd(),
-      topK: Number(options.topK) || 5,
-      environment: options.env,
+      topK: Number(opt(options, 'topK')) || 5,
+      environment: opt(options, 'env'),
       mode: 'fix',
     });
-    if (Boolean(options.json || program.opts().json)) {
+    if (Boolean(optFlag(options, 'json') || program.opts().json)) {
       console.log(JSON.stringify({ hits }, null, 2));
       return;
     }
@@ -3924,22 +3961,22 @@ memoryCmd
   .option('--recommend', 'Include continuous learning recommendations', true)
   .option('--json', 'Output JSON')
   .action((options) => {
-    const query = String(options.for || '').trim();
+    const query = String(opt(options, 'for') || '').trim();
     if (!query) {
       throw new Error('Missing --for "<error>" query.');
     }
-    const topK = Number(options.topK) || 5;
+    const topK = Number(opt(options, 'topK')) || 5;
     const hits = searchSimilarFixes(query, {
       rootDir: process.cwd(),
       topK,
-      environment: options.env,
+      environment: opt(options, 'env'),
       mode: 'fix',
     });
     const stats = getTeamMemoryStats({ rootDir: process.cwd() });
-    const recommendations = options.recommend
+    const recommendations = opt(options, 'recommend')
       ? buildMemoryRecommendations({ query, hits, stats })
       : [];
-    if (Boolean(options.json || program.opts().json)) {
+    if (Boolean(optFlag(options, 'json') || program.opts().json)) {
       console.log(JSON.stringify({ query, stats, hits, recommendations }, null, 2));
       return;
     }
@@ -3972,12 +4009,12 @@ memoryCmd
   .option('--model <model>', 'Model')
   .action((options) => {
     const entry = recordTeamMemory({
-      signature: options.signature,
-      outcome: options.outcome,
-      summary: options.summary || '',
-      language: options.language || 'unknown',
-      provider: options.provider || 'unknown',
-      model: options.model || 'unknown',
+      signature: opt(options, 'signature'),
+      outcome: opt(options, 'outcome'),
+      summary: opt(options, 'summary') || '',
+      language: opt(options, 'language') || 'unknown',
+      provider: opt(options, 'provider') || 'unknown',
+      model: opt(options, 'model') || 'unknown',
     }, { rootDir: process.cwd() });
     formatSuccess(`Recorded memory entry ${entry.id}`);
   });
@@ -4022,7 +4059,7 @@ program
   .action(async (diffFile, options) => {
     try {
       let input = '';
-      if (options.stdin) {
+      if (opt(options, 'stdin')) {
         input = await readStdin();
       }
       if (!input && diffFile) {
@@ -4033,11 +4070,11 @@ program
       }
       const normalized = normalizeDiffIntelInput(input);
       const intel = buildDiffIntelligence(normalized);
-      if (options.json) {
+      if (optFlag(options, 'json')) {
         console.log(JSON.stringify({
           generatedAt: new Date().toISOString(),
           input: {
-            source: options.stdin ? 'stdin' : path.resolve(String(diffFile || '')),
+            source: opt(options, 'stdin') ? 'stdin' : path.resolve(String(diffFile || '')),
             lines: normalized.split('\n').length,
           },
           intelligence: intel,
@@ -4045,11 +4082,11 @@ program
         return;
       }
       console.log('');
-      console.log(formatDiffIntelligenceReport(intel, { risk: options.risk, top: options.top }));
+      console.log(formatDiffIntelligenceReport(intel, { risk: opt(options, 'risk'), top: opt(options, 'top') }));
       console.log('');
     } catch (error) {
       formatError(error.message || String(error));
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -4077,7 +4114,7 @@ patchCmd
   .option('--no-calibrate-confidence', 'Disable historical confidence calibration')
   .option('--json', 'Output JSON')
   .action(async (incidentId, options) => {
-    const workspaceRoot = path.resolve(options.workspace || process.cwd());
+    const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
     const event = findIncidentEventById(incidentId, workspaceRoot);
     if (!event?.block) {
       throw new Error(`Incident id not found: ${incidentId}`);
@@ -4088,12 +4125,12 @@ patchCmd
     });
     const diff = extractDiff(result.raw) || '';
     const diffBody = diff ? diff.split('\n').slice(1).join('\n').trim() : '';
-    const risk = options.risk ? (diffBody ? buildDiffIntelligence(diffBody) : { summary: { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0 }, hotspots: [], hunks: [] }) : null;
-    const rollback = options.rollbackPlan ? buildRollbackPlan(diffBody) : null;
+    const risk = opt(options, 'risk') ? (diffBody ? buildDiffIntelligence(diffBody) : { summary: { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0 }, hotspots: [], hunks: [] }) : null;
+    const rollback = opt(options, 'rollbackPlan') ? buildRollbackPlan(diffBody) : null;
     const verify = runPatchPreviewVerification({
       diffBody,
-      verifyCommand: options.verify || String(getConfig('patchPreviewVerifyCommand') || ''),
-      verifyTimeoutSec: options.verifyTimeout,
+      verifyCommand: opt(options, 'verify') || String(getConfig('patchPreviewVerifyCommand') || ''),
+      verifyTimeoutSec: opt(options, 'verifyTimeout'),
       workspaceRoot,
     });
     const payload = {
@@ -4106,7 +4143,7 @@ patchCmd
       rollbackPlan: rollback,
       verify,
     };
-    if (options.json) {
+    if (optFlag(options, 'json')) {
       console.log(JSON.stringify(payload, null, 2));
       return;
     }
@@ -4212,22 +4249,22 @@ program
     const cmd = commandParts.join(' ');
     let waveStop = null;
 
-    if (options.color === false) {
+    if (optFlag(options, 'color') === false) {
       chalk.level = 0;
     }
     const customThemes = getConfig('customThemes') || {};
     const customThemesOnly = getConfig('customThemesOnly') || false;
-    if (!options.theme) {
-      options.theme = getConfig('theme');
+    if (!opt(options, 'theme')) {
+      opt(options, 'theme') = getConfig('theme');
     }
     if (shouldRenderBanner(options)) {
-      renderBanner({ theme: options.theme, customThemes, customThemesOnly });
+      renderBanner({ theme: opt(options, 'theme'), customThemes, customThemesOnly });
     }
-    if (options.compact === undefined && isCiRuntime()) {
-      options.compact = true;
+    if (optFlag(options, 'compact') === undefined && isCiRuntime()) {
+      opt(options, 'compact') = true;
     }
-    if (options.highlight === undefined && isCiRuntime()) {
-      options.highlight = false;
+    if (optFlag(options, 'highlight') === undefined && isCiRuntime()) {
+      opt(options, 'highlight') = false;
     }
 
     console.log(chalk.bold(`  🚀 Running: ${cmd}`));
@@ -4271,14 +4308,14 @@ program
         stdout ? `Stdout (first 2000 chars):\n${stdout.slice(0, 2000)}` : 'Stdout: (empty)',
         stderr ? `Stderr (first 2000 chars):\n${stderr.slice(0, 2000)}` : 'Stderr: (empty)',
       ].join('\n');
-      const securityNote = options.security
+      const securityNote = opt(options, 'security')
         ? '\n\nSecurity mode: Focus on defensive security hardening and safe fixes.'
         : '';
 
       try {
         const ciAdapter = resolveCiMode(options);
         const ciMode = ciAdapter.enabled;
-        const contextPaths = Array.isArray(options.context) ? options.context : (options.context ? [options.context] : []);
+        const contextPaths = Array.isArray(opt(options, 'context')) ? opt(options, 'context') : (opt(options, 'context') ? [opt(options, 'context')] : []);
         const contextInfo = contextPaths.length
           ? await buildContextFromPaths({
             paths: contextPaths,
@@ -4290,14 +4327,14 @@ program
           ? `${extraContext}\n\n${contextInfo.contextText}${securityNote}`
           : `${extraContext}${securityNote}`;
         if (shouldRenderBanner(options)) {
-          waveStop = startWaveAnimation('✧ ErrPilot — Self-Healing Runtime Incident Responder', { theme: options.theme, customThemes, customThemesOnly });
+          waveStop = startWaveAnimation('✧ ErrPilot — Self-Healing Runtime Incident Responder', { theme: opt(options, 'theme'), customThemes, customThemesOnly });
         }
         const analysisOptions = { ...options, extraContext: mergedContext, ...(waveStop ? { noSpinner: true } : {}) };
 
-        if (options.json || options.raw) {
+        if (optFlag(options, 'json') || opt(options, 'raw')) {
           const analysis = await analyzeErrorDetailed(errorOutput, analysisOptions);
           if (waveStop) waveStop();
-          if (options.raw) {
+          if (opt(options, 'raw')) {
             console.log(analysis.raw);
           } else {
             console.log(formatJsonResponse(analysis.raw, analysis.meta));
@@ -4324,7 +4361,7 @@ program
             console.log('');
             console.log(chalk.bold('  🧠 AI Debug Analysis'));
             console.log(chalk.dim('  ─────────────────────────'));
-            console.log(formatResponse(analysis.raw, { compact: options.compact, highlight: options.highlight, language: analysis.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: analysis.meta.stats, confidence: analysis.meta.analysisConfidence, searchSuggestion: analysis.meta.searchSuggestion }));
+            console.log(formatResponse(analysis.raw, { compact: optFlag(options, 'compact'), highlight: optFlag(options, 'highlight'), language: analysis.meta.language, theme: opt(options, 'theme'), customThemes, customThemesOnly, stats: analysis.meta.stats, confidence: analysis.meta.analysisConfidence, searchSuggestion: analysis.meta.searchSuggestion }));
         }
         }
 
@@ -4333,12 +4370,12 @@ program
       } catch (analyzeErr) {
         if (waveStop) waveStop();
         formatError(analyzeErr.message);
-        process.exit(1);
+        exitWithCode(1);
       }
     } catch (execError) {
       if (waveStop) waveStop();
       formatError(execError.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -4357,7 +4394,7 @@ configCmd
       formatSuccess(`Set ${key} = ${key.toLowerCase().includes('key') ? '****' : value}`);
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -4490,24 +4527,24 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear plugin observability history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearPluginHistory();
     }
     const payload = getPluginObservability({
       top: topN,
       recent: recentN,
-      command: options.command || '',
-      mode: options.mode || '',
-      source: options.source || '',
-      language: options.language || '',
-      pluginId: options.plugin || '',
-      matched: options.matched || '',
-      returned: options.returned || '',
-      success: options.success || '',
+      command: opt(options, 'command') || '',
+      mode: opt(options, 'mode') || '',
+      source: opt(options, 'source') || '',
+      language: opt(options, 'language') || '',
+      pluginId: opt(options, 'plugin') || '',
+      matched: opt(options, 'matched') || '',
+      returned: opt(options, 'returned') || '',
+      success: opt(options, 'success') || '',
     });
 
     if (jsonOut) {
@@ -4527,7 +4564,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  🧩 Plugin Observability'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: plugin observability history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(40)));
@@ -4625,22 +4662,22 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear rollback observability history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearRollbackHistory();
     }
     const payload = getRollbackObservability({
       top: topN,
       recent: recentN,
-      op: options.op || '',
-      command: options.command || '',
-      mode: options.mode || '',
-      source: options.source || '',
-      success: options.success || '',
-      unstage: options.unstage || '',
+      op: opt(options, 'op') || '',
+      command: opt(options, 'command') || '',
+      mode: opt(options, 'mode') || '',
+      source: opt(options, 'source') || '',
+      success: opt(options, 'success') || '',
+      unstage: opt(options, 'unstage') || '',
     });
 
     if (jsonOut) {
@@ -4659,7 +4696,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  ↩ Rollback Observability'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: rollback observability history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(40)));
@@ -4748,18 +4785,18 @@ promptsCmd
   .option('--json', 'Output JSON')
   .action((options) => {
     let items = listPromptTemplateMeta();
-    if (options.tagOnly) {
-      const needle = String(options.tagOnly).toLowerCase();
+    if (opt(options, 'tagOnly')) {
+      const needle = String(opt(options, 'tagOnly')).toLowerCase();
       items = items.filter(item => Array.isArray(item.tags) && item.tags.some(tag => String(tag).toLowerCase().includes(needle)));
     }
-    const sortMode = String(options.sort || 'name').toLowerCase();
+    const sortMode = String(opt(options, 'sort') || 'name').toLowerCase();
     if (sortMode === 'tag-count') {
       items = items.sort((a, b) => (b.tags?.length || 0) - (a.tags?.length || 0) || a.name.localeCompare(b.name));
     } else {
       items = items.sort((a, b) => a.name.localeCompare(b.name));
     }
-    const format = String(options.format || 'table').toLowerCase();
-    const columns = String(options.columns || 'name,title,tags,summary')
+    const format = String(opt(options, 'format') || 'table').toLowerCase();
+    const columns = String(opt(options, 'columns') || 'name,title,tags,summary')
       .split(',')
       .map(c => c.trim())
       .filter(Boolean);
@@ -4773,7 +4810,7 @@ promptsCmd
       }
       return out;
     };
-    if (options.json || format === 'json') {
+    if (optFlag(options, 'json') || format === 'json') {
       const payload = items.map(pickColumns);
       console.log(JSON.stringify(payload, null, 2));
       return;
@@ -4790,7 +4827,7 @@ promptsCmd
         if (col === 'summary') return item.summary || '';
         return '';
       };
-      if (!options.noHeader) {
+      if (!opt(options, 'noHeader')) {
         console.log(columns.join('\t'));
       }
       items.forEach((item) => {
@@ -4800,7 +4837,7 @@ promptsCmd
     }
     if (format === 'markdown') {
       const header = columns.map(col => col.charAt(0).toUpperCase() + col.slice(1)).join(' | ');
-      if (!options.noHeader) {
+      if (!opt(options, 'noHeader')) {
         console.log(`| ${header} |`);
         console.log(`| ${columns.map(() => '---').join(' | ')} |`);
       }
@@ -4824,7 +4861,7 @@ promptsCmd
         }
         return text;
       };
-      if (!options.noHeader) {
+      if (!opt(options, 'noHeader')) {
         console.log(columns.map(col => escape(col)).join(','));
       }
       items.forEach((item) => {
@@ -4864,9 +4901,9 @@ promptsCmd
     const entry = getPromptTemplate(name);
     if (!entry) {
       formatError(`Prompt template "${name}" not found.`);
-      process.exit(1);
+      exitWithCode(1);
     }
-    const columns = String(options.columns || 'name,title,tags,summary,content')
+    const columns = String(opt(options, 'columns') || 'name,title,tags,summary,content')
       .split(',')
       .map(c => c.trim())
       .filter(Boolean);
@@ -4881,8 +4918,8 @@ promptsCmd
       }
       return out;
     };
-    const format = String(options.format || 'table').toLowerCase();
-    if (options.json || format === 'json') {
+    const format = String(opt(options, 'format') || 'table').toLowerCase();
+    if (optFlag(options, 'json') || format === 'json') {
       console.log(JSON.stringify(pick(), null, 2));
       return;
     }
@@ -4935,7 +4972,7 @@ promptsCmd
   .option('--json', 'Output JSON')
   .action((query, options) => {
     const needle = String(query || '').toLowerCase();
-    const tagNeedle = options.tag ? String(options.tag).toLowerCase() : '';
+    const tagNeedle = opt(options, 'tag') ? String(opt(options, 'tag')).toLowerCase() : '';
     const items = listPromptTemplateMeta().filter((item) => {
       const name = String(item.name || '').toLowerCase();
       const title = String(item.title || '').toLowerCase();
@@ -4943,15 +4980,15 @@ promptsCmd
       const tags = Array.isArray(item.tags) ? item.tags.map(t => String(t).toLowerCase()) : [];
       const tagMatch = tagNeedle ? tags.some(t => t.includes(tagNeedle)) : true;
       if (!tagMatch) return false;
-      if (options.tagOnly) {
+      if (opt(options, 'tagOnly')) {
         return tags.some(t => t.includes(needle));
       }
-      if (options.titleOnly) {
+      if (opt(options, 'titleOnly')) {
         return title.includes(needle);
       }
       return name.includes(needle) || title.includes(needle) || summary.includes(needle) || tags.some(t => t.includes(needle));
     });
-    if (options.json) {
+    if (optFlag(options, 'json')) {
       console.log(JSON.stringify(items, null, 2));
       return;
     }
@@ -4999,33 +5036,33 @@ promptsCmd
     }
     let list = Object.entries(counts)
       .map(([tag, count]) => ({ tag, count }));
-    if (options.minCount && Number.isFinite(options.minCount)) {
-      list = list.filter(entry => entry.count >= options.minCount);
+    if (opt(options, 'minCount') && Number.isFinite(opt(options, 'minCount'))) {
+      list = list.filter(entry => entry.count >= opt(options, 'minCount'));
     }
-    if (options.contains) {
-      const needle = String(options.contains).toLowerCase();
+    if (opt(options, 'contains')) {
+      const needle = String(opt(options, 'contains')).toLowerCase();
       list = list.filter(entry => String(entry.tag).toLowerCase().includes(needle));
     }
-    const sortMode = String(options.sort || 'count').toLowerCase();
+    const sortMode = String(opt(options, 'sort') || 'count').toLowerCase();
     if (sortMode === 'name') {
       list = list.sort((a, b) => a.tag.localeCompare(b.tag));
     } else {
       list = list.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
     }
-    if (options.reverse) {
+    if (opt(options, 'reverse')) {
       list = list.reverse();
     }
-    if (options.top && Number.isFinite(options.top)) {
-      list = list.slice(0, options.top);
+    if (opt(options, 'top') && Number.isFinite(opt(options, 'top'))) {
+      list = list.slice(0, opt(options, 'top'));
     }
-    const format = String(options.format || 'table').toLowerCase();
-    if (options.jsonl) {
+    const format = String(opt(options, 'format') || 'table').toLowerCase();
+    if (optFlag(options, 'jsonl')) {
       list.forEach((entry) => {
         console.log(JSON.stringify(entry));
       });
       return;
     }
-    if (options.json || format === 'json') {
+    if (optFlag(options, 'json') || format === 'json') {
       console.log(JSON.stringify(list, null, 2));
       return;
     }
@@ -5034,7 +5071,7 @@ promptsCmd
       return;
     }
     console.log('');
-    const groupMode = String(options.groupBy || '').toLowerCase();
+    const groupMode = String(opt(options, 'groupBy') || '').toLowerCase();
     const groupByFirstLetter = groupMode === 'first-letter';
     const groupByBucket = groupMode === 'count-bucket';
     const buildBuckets = () => {
@@ -5062,21 +5099,21 @@ promptsCmd
       return groups;
     };
     if (format === 'plain') {
-      if (!options.noHeader) {
+      if (!opt(options, 'noHeader')) {
         console.log('tag\tcount');
       }
       if (groupByBucket) {
         const buckets = buildBuckets();
         Object.keys(buckets).forEach((key) => {
           if (!buckets[key].length) return;
-          if (!options.noHeader) console.log(`# ${key}`);
+          if (!opt(options, 'noHeader')) console.log(`# ${key}`);
           buckets[key].forEach(({ tag, count }) => console.log(`${tag}\t${count}`));
         });
       } else if (groupByFirstLetter) {
         const groups = buildFirstLetterGroups();
         Object.keys(groups).sort().forEach((key) => {
           if (!groups[key].length) return;
-          if (!options.noHeader) console.log(`# ${key}`);
+          if (!opt(options, 'noHeader')) console.log(`# ${key}`);
           groups[key].forEach(({ tag, count }) => console.log(`${tag}\t${count}`));
         });
       } else {
@@ -5114,7 +5151,7 @@ promptsCmd
       return;
     }
     if (format === 'csv') {
-      if (!options.noHeader) {
+      if (!opt(options, 'noHeader')) {
         console.log('tag,count');
       }
       list.forEach(({ tag, count }) => {
@@ -5153,9 +5190,9 @@ promptsCmd
   .action((options) => {
     const sources = detectPromptSources({
       rootDir: process.cwd(),
-      customPaths: options.customPaths,
+      customPaths: opt(options, 'customPaths'),
     });
-    if (options.json) {
+    if (optFlag(options, 'json')) {
       console.log(JSON.stringify(sources, null, 2));
       return;
     }
@@ -5180,9 +5217,9 @@ promptsCmd
   .action((options) => {
     const stats = getPromptStats({
       rootDir: process.cwd(),
-      customPaths: options.customPaths,
+      customPaths: opt(options, 'customPaths'),
     });
-    if (options.json) {
+    if (optFlag(options, 'json')) {
       console.log(JSON.stringify(stats, null, 2));
       return;
     }
@@ -5221,8 +5258,8 @@ promptsCacheCmd
     const info = getPromptCacheInfo();
     const ageSeconds = info.generatedAt ? Math.max(0, Math.floor((Date.now() - info.generatedAt) / 1000)) : null;
     const payload = { ...info, ageSeconds };
-    const format = String(options.format || 'table').toLowerCase();
-    if (options.json || format === 'json') {
+    const format = String(opt(options, 'format') || 'table').toLowerCase();
+    if (optFlag(options, 'json') || format === 'json') {
       console.log(JSON.stringify(payload, null, 2));
       return;
     }
@@ -5238,23 +5275,23 @@ promptsCacheCmd
       ['age', ageSeconds === null ? 'n/a' : `${ageSeconds}s`],
     ];
     if (format === 'plain') {
-      if (!options.noHeader) {
+      if (!opt(options, 'noHeader')) {
         console.log('key\tvalue');
       }
       rows.forEach(([k, v]) => console.log(`${k}\t${v}`));
       return;
     }
-    if (!options.noHeader) {
+    if (!opt(options, 'noHeader')) {
       console.log('');
       console.log(chalk.bold.white('  🧊 Prompt Cache'));
       console.log(chalk.dim('  ─'.repeat(22)));
     }
     const maxKey = Math.max(...rows.map(r => r[0].length), 6);
     rows.forEach(([k, v]) => {
-      const prefix = options.noHeader ? '' : '  ';
+      const prefix = opt(options, 'noHeader') ? '' : '  ';
       console.log(`${prefix}${k.padEnd(maxKey)}  ${v}`);
     });
-    if (!options.noHeader) {
+    if (!opt(options, 'noHeader')) {
       console.log('');
     }
   });
@@ -5292,6 +5329,7 @@ providersCmd
   .option('--missing', 'Show only providers missing API keys')
   .option('--details', 'Include all fields')
   .action((options) => {
+    console.error('DEBUG json=', JSON.stringify(optFlag(options, 'json')), 'hintOnly=', optFlag(options, 'hintOnly'), 'jsonl=', optFlag(options, 'jsonl'));
     const presets = listProviderPresets();
     const allConfig = getAllConfig();
     const activeProvider = allConfig.provider || 'ollama';
@@ -5315,7 +5353,7 @@ providersCmd
       .filter((item) => item !== activeProvider);
     const autoFallbackEnabled = parseBool(allConfig.providerAutoFallback, true);
 
-    const perf = options.perf ? getProviderMetrics() : {};
+    const perf = opt(options, 'perf') ? getProviderMetrics() : {};
     let list = presets.map(preset => {
       const envKey = preset.apiKeyEnv || '';
       const configKey = preset.apiKeyConfig || '';
@@ -5343,31 +5381,31 @@ providersCmd
       };
     });
 
-    if (!options.provider) {
+    if (!opt(options, 'provider')) {
       list = list.filter(p => !p.deprecated);
     }
 
-    if (options.provider) {
-      list = list.filter(p => p.id === options.provider);
+    if (opt(options, 'provider')) {
+      list = list.filter(p => p.id === opt(options, 'provider'));
       if (list.length === 0) {
-        formatError(`Unknown provider "${options.provider}".`);
-        process.exit(1);
+        formatError(`Unknown provider "${opt(options, 'provider')}".`);
+        exitWithCode(1);
       }
     }
 
-    if (options.active) {
+    if (opt(options, 'active')) {
       list = list.filter(p => p.active);
     }
 
-    if (options.missing) {
+    if (opt(options, 'missing')) {
       list = list.filter(p => !p.hasKey);
     }
 
-    if (options.hintOnly) {
+    if (optFlag(options, 'hintOnly')) {
       list = list.filter(p => !p.hasKey);
     }
 
-    if (options.jsonl && options.hintOnly) {
+    if (optFlag(options, 'jsonl') && optFlag(options, 'hintOnly')) {
       list
         .filter(p => !p.hasKey)
         .forEach((p) => {
@@ -5386,7 +5424,7 @@ providersCmd
       return;
     }
 
-    if (options.json && options.hintOnly) {
+    if (optFlag(options, 'json') && optFlag(options, 'hintOnly')) {
       const hints = list
         .filter(p => !p.hasKey)
         .map((p) => {
@@ -5405,19 +5443,19 @@ providersCmd
       return;
     }
 
-    if (options.jsonl) {
+    if (optFlag(options, 'jsonl')) {
       list.forEach((p) => {
         console.log(JSON.stringify(p));
       });
       return;
     }
 
-    if (options.json) {
+    if (optFlag(options, 'json')) {
       console.log(JSON.stringify(list, null, 2));
       return;
     }
 
-    if (options.hintOnly) {
+    if (optFlag(options, 'hintOnly')) {
       list
         .filter(p => !p.hasKey)
         .forEach((p) => {
@@ -5431,7 +5469,7 @@ providersCmd
       return;
     }
 
-    if (options.env) {
+    if (opt(options, 'env')) {
       for (const p of list) {
         if (!p.apiKeyEnv) continue;
         console.log(`export ${p.apiKeyEnv}=`);
@@ -5446,14 +5484,14 @@ providersCmd
       const status = p.active ? chalk.green('active') : chalk.dim('idle');
       const keyStatus = p.hasKey ? chalk.green('key set') : chalk.yellow('key missing');
       console.log(`  ${chalk.cyan(p.id)} ${chalk.dim(`(${p.label})`)} — ${status}, ${keyStatus}`);
-      if (options.perf && p.perf) {
+      if (opt(options, 'perf') && p.perf) {
         const avg = Number.isFinite(p.perf.avgLatencyMs) ? `${Math.round(p.perf.avgLatencyMs)}ms` : 'n/a';
         const last = Number.isFinite(p.perf.lastLatencyMs) ? `${Math.round(p.perf.lastLatencyMs)}ms` : 'n/a';
         const rate = Number.isFinite(p.perf.successRate) ? `${p.perf.successRate}% ok` : 'n/a';
         const model = p.perf.lastModel ? ` · model ${p.perf.lastModel}` : '';
         console.log(`    perf: avg ${avg} · last ${last} · ${rate}${model}`);
       }
-      if (options.details) {
+      if (opt(options, 'details')) {
         if (p.baseUrl) console.log(`    baseUrl: ${p.baseUrl}`);
         if (p.apiKeyEnv) console.log(`    env: ${p.apiKeyEnv}`);
         if (p.apiKeyConfig) console.log(`    config: ${p.apiKeyConfig}`);
@@ -5491,7 +5529,7 @@ providersCmd
     const presets = listProviderPresets();
     const allConfig = getAllConfig();
     const activeProvider = allConfig.provider || 'ollama';
-    const timeoutMs = Number.isFinite(options.timeout) ? options.timeout : 5000;
+    const timeoutMs = Number.isFinite(opt(options, 'timeout')) ? opt(options, 'timeout') : 5000;
 
     let list = presets.map(preset => {
       const envKey = preset.apiKeyEnv || '';
@@ -5499,8 +5537,8 @@ providersCmd
       const modelKey = preset.modelConfig || '';
       const envValue = envKey ? process.env[envKey] : '';
       const cfgValue = configKey ? allConfig[configKey] : '';
-      const modelValue = options.model || (modelKey ? allConfig[modelKey] : '');
-      const baseUrl = options.baseUrl || preset.baseUrl || '';
+      const modelValue = opt(options, 'model') || (modelKey ? allConfig[modelKey] : '');
+      const baseUrl = opt(options, 'baseUrl') || preset.baseUrl || '';
       return {
         id: preset.id,
         label: preset.label || preset.id,
@@ -5514,24 +5552,24 @@ providersCmd
       };
     });
 
-    if (!options.provider) {
+    if (!opt(options, 'provider')) {
       list = list.filter(p => !p.deprecated);
     }
-    if (options.provider) {
-      list = list.filter(p => p.id === options.provider);
+    if (opt(options, 'provider')) {
+      list = list.filter(p => p.id === opt(options, 'provider'));
       if (list.length === 0) {
-        formatError(`Unknown provider "${options.provider}".`);
-        process.exit(1);
+        formatError(`Unknown provider "${opt(options, 'provider')}".`);
+        exitWithCode(1);
       }
     }
 
-    if (options.active) {
+    if (opt(options, 'active')) {
       list = list.filter(p => p.active);
     }
 
     const results = [];
     let autoResults = [];
-    if (options.auto) {
+    if (opt(options, 'auto')) {
       const candidates = [
         { id: 'ollama', url: 'http://localhost:11434/api/tags' },
         { id: 'lmstudio', url: 'http://localhost:1234/api/v1/models' },
@@ -5554,11 +5592,11 @@ providersCmd
         const host = allConfig.ollamaHost || 'http://localhost:11434';
         const check = await checkOllama({ host, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '', latencyMs: check.latencyMs ?? null };
-        if (options.allModels && check.models) result.models = check.models;
+        if (opt(options, 'allModels') && check.models) result.models = check.models;
         result.baseUrl = host;
         result.host = host;
       } else if (p.type === 'lmstudio') {
-        const host = options.baseUrl || allConfig.lmstudioHost || 'http://localhost:1234';
+        const host = opt(options, 'baseUrl') || allConfig.lmstudioHost || 'http://localhost:1234';
         try {
           const start = Date.now();
           const response = await fetchWithTimeout(`${host}/api/v1/models`, { timeoutMs });
@@ -5569,14 +5607,14 @@ providersCmd
             const list = Array.isArray(data.data) ? data.data.map(m => m.id).filter(Boolean) : [];
             const hasModel = p.model ? list.includes(p.model) : null;
             result = { ...result, ok: true, hasModel, latencyMs: Date.now() - start };
-            if (options.allModels) result.models = list;
+            if (opt(options, 'allModels')) result.models = list;
           }
         } catch (err) {
           result = { ...result, ok: false, hasModel: null, message: err.message };
         }
         result.baseUrl = host;
         result.host = host;
-        if (options.probe) {
+        if (opt(options, 'probe')) {
           const probe = await probeLmStudio({ host, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
           result.probeLatencyMs = probe.latencyMs ?? null;
@@ -5585,10 +5623,10 @@ providersCmd
       } else if (p.type === 'google') {
         const check = await checkGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '', latencyMs: check.latencyMs ?? null };
-        if (options.allModels && check.models) result.models = check.models;
+        if (opt(options, 'allModels') && check.models) result.models = check.models;
         result.baseUrl = p.baseUrl;
         result.host = p.baseUrl || '';
-        if (options.probe) {
+        if (opt(options, 'probe')) {
           const probe = await probeGoogle({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
           result.probeLatencyMs = probe.latencyMs ?? null;
@@ -5597,10 +5635,10 @@ providersCmd
       } else if (p.type === 'openai_compat') {
         const check = await checkOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '', latencyMs: check.latencyMs ?? null };
-        if (options.allModels && check.models) result.models = check.models;
+        if (opt(options, 'allModels') && check.models) result.models = check.models;
         result.baseUrl = p.baseUrl;
         result.host = p.baseUrl || '';
-        if (options.probe) {
+        if (opt(options, 'probe')) {
           const probe = await probeOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
           result.probeLatencyMs = probe.latencyMs ?? null;
@@ -5611,7 +5649,7 @@ providersCmd
         result = { ...result, ok, hasModel: null, message: ok ? 'auth key set (connectivity check not supported)' : 'API key missing' };
         result.baseUrl = p.baseUrl;
         result.host = p.baseUrl || '';
-        if (options.probe) {
+        if (opt(options, 'probe')) {
           const probe = await probeAnthropic({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
           result.probeOk = probe.ok;
           result.probeLatencyMs = probe.latencyMs ?? null;
@@ -5623,7 +5661,7 @@ providersCmd
       results.push(result);
     }
 
-    if (options.jsonl && options.hintOnly) {
+    if (optFlag(options, 'jsonl') && optFlag(options, 'hintOnly')) {
       results.forEach((r) => {
         const list = [];
         if (r.hasModel === false && r.model) {
@@ -5636,7 +5674,7 @@ providersCmd
         if (!r.ok && r.message) {
           list.push(r.message);
         }
-        if (options.fix) {
+        if (opt(options, 'fix')) {
           const preset = presets.find(p => p.id === r.id);
           const cfgKey = preset?.apiKeyConfig;
           const envKey = preset?.apiKeyEnv;
@@ -5663,43 +5701,43 @@ providersCmd
           const payload = { id: r.id, hints: list };
           if (r.baseUrl) payload.baseUrl = r.baseUrl;
           if (r.host) payload.host = r.host;
-          if (options.latency) {
+          if (opt(options, 'latency')) {
             payload.latencyMs = r.latencyMs ?? null;
             payload.probeLatencyMs = r.probeLatencyMs ?? null;
           }
           console.log(JSON.stringify(payload));
         }
       });
-      if (options.auto && autoResults.length) {
+      if (opt(options, 'auto') && autoResults.length) {
         autoResults.forEach((r) => {
           const payload = { id: r.id, url: r.url, ok: r.ok, status: r.status };
-          if (options.latency) payload.latencyMs = r.latencyMs ?? null;
+          if (opt(options, 'latency')) payload.latencyMs = r.latencyMs ?? null;
           console.log(JSON.stringify({ type: 'auto', ...payload }));
         });
       }
       return;
     }
 
-    if (options.jsonl) {
+    if (optFlag(options, 'jsonl')) {
       results.forEach((r) => {
         const out = { ...r };
-        if (!options.latency) {
+        if (!opt(options, 'latency')) {
           delete out.latencyMs;
           delete out.probeLatencyMs;
         }
         console.log(JSON.stringify(out));
       });
-      if (options.auto && autoResults.length) {
+      if (opt(options, 'auto') && autoResults.length) {
         autoResults.forEach((r) => {
           const payload = { id: r.id, url: r.url, ok: r.ok, status: r.status };
-          if (options.latency) payload.latencyMs = r.latencyMs ?? null;
+          if (opt(options, 'latency')) payload.latencyMs = r.latencyMs ?? null;
           console.log(JSON.stringify({ type: 'auto', ...payload }));
         });
       }
       return;
     }
 
-    if (options.json && options.hintOnly) {
+    if (optFlag(options, 'json') && optFlag(options, 'hintOnly')) {
       const hints = results.map((r) => {
         const list = [];
         if (r.hasModel === false && r.model) {
@@ -5712,7 +5750,7 @@ providersCmd
         if (!r.ok && r.message) {
           list.push(r.message);
         }
-        if (options.fix) {
+        if (opt(options, 'fix')) {
           const preset = presets.find(p => p.id === r.id);
           const cfgKey = preset?.apiKeyConfig;
           const envKey = preset?.apiKeyEnv;
@@ -5737,7 +5775,7 @@ providersCmd
         }
         return { id: r.id, hints: list };
       }).filter(entry => entry.hints.length);
-      const autoPayload = options.latency
+      const autoPayload = opt(options, 'latency')
         ? autoResults.map(r => ({
           ...r,
           latencyMs: Number.isFinite(r.latencyMs) ? r.latencyMs : undefined,
@@ -5747,16 +5785,16 @@ providersCmd
       return;
     }
 
-    if (options.json) {
+    if (optFlag(options, 'json')) {
       const jsonResults = results.map((r) => {
         const out = { ...r };
-        if (!options.latency) {
+        if (!opt(options, 'latency')) {
           delete out.latencyMs;
           delete out.probeLatencyMs;
         }
         return out;
       });
-      const autoPayload = options.latency
+      const autoPayload = opt(options, 'latency')
         ? autoResults.map(r => ({
           ...r,
           latencyMs: Number.isFinite(r.latencyMs) ? r.latencyMs : undefined,
@@ -5766,7 +5804,7 @@ providersCmd
       return;
     }
 
-    if (options.hintOnly) {
+    if (optFlag(options, 'hintOnly')) {
       for (const r of results) {
         const hints = [];
         if (r.hasModel === false && r.model) {
@@ -5779,7 +5817,7 @@ providersCmd
         if (!r.ok && r.message) {
           hints.push(r.message);
         }
-        if (options.fix) {
+        if (opt(options, 'fix')) {
           const preset = presets.find(p => p.id === r.id);
           const cfgKey = preset?.apiKeyConfig;
           const envKey = preset?.apiKeyEnv;
@@ -5812,7 +5850,7 @@ providersCmd
     console.log('');
     console.log(chalk.bold.white('  🩺 Provider Doctor'));
     console.log(chalk.dim('  ─'.repeat(22)));
-    if (options.auto && autoResults.length) {
+    if (opt(options, 'auto') && autoResults.length) {
       console.log(chalk.bold.white('  🔎 Auto-detect'));
       autoResults.forEach(r => {
         const status = r.ok ? chalk.green('up') : chalk.red('down');
@@ -5836,7 +5874,7 @@ providersCmd
       console.log(`  ${chalk.cyan(r.id)} — ${status}, ${modelStatus}${suffix}`);
       if (r.baseUrl) console.log(`    baseUrl: ${r.baseUrl}`);
       if (r.model) console.log(`    model: ${r.model}`);
-      if (options.latency) {
+      if (opt(options, 'latency')) {
         if (Number.isFinite(r.latencyMs)) console.log(`    latency: ${r.latencyMs}ms`);
         if (Number.isFinite(r.probeLatencyMs)) console.log(`    probe latency: ${r.probeLatencyMs}ms`);
       }
@@ -5846,7 +5884,7 @@ providersCmd
         console.log(`    hint: model "${r.model}" not found`);
         console.log('    hint: run "errpilot providers doctor --all-models" to list available models');
       }
-      if (options.fix) {
+      if (opt(options, 'fix')) {
         const preset = presets.find(p => p.id === r.id);
         const cfgKey = preset?.apiKeyConfig;
         const envKey = preset?.apiKeyEnv;
@@ -5877,11 +5915,11 @@ providersCmd
           suggestions.forEach(s => console.log(`      ${s}`));
         }
       }
-      if (options.allModels && Array.isArray(r.models) && r.models.length) {
+      if (opt(options, 'allModels') && Array.isArray(r.models) && r.models.length) {
         const missing = r.model && !r.models.includes(r.model);
         const header = missing ? chalk.yellow('    models (missing selected):') : '    models:';
         console.log(header);
-        const limit = Number.isFinite(options.allModels) ? options.allModels : 50;
+        const limit = Number.isFinite(opt(options, 'allModels')) ? opt(options, 'allModels') : 50;
         const list = r.models.slice(0, limit).join(', ');
         console.log(`      ${list}${r.models.length > limit ? ' …' : ''}`);
       }
@@ -5922,23 +5960,23 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear cache observability history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearCacheHistory();
     }
     const payload = getCacheObservability({
       top: topN,
       recent: recentN,
-      op: options.op || '',
-      result: options.result || '',
-      provider: options.provider || '',
-      model: options.model || '',
-      command: options.command || '',
-      mode: options.mode || '',
-      source: options.source || '',
+      op: opt(options, 'op') || '',
+      result: opt(options, 'result') || '',
+      provider: opt(options, 'provider') || '',
+      model: opt(options, 'model') || '',
+      command: opt(options, 'command') || '',
+      mode: opt(options, 'mode') || '',
+      source: opt(options, 'source') || '',
     });
     if (jsonOut) {
       if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
@@ -5958,7 +5996,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  💾 Cache Observability'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: cache observability history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(40)));
@@ -6054,21 +6092,21 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear context observability history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearContextHistory();
     }
     const payload = getContextObservability({
       top: topN,
       recent: recentN,
-      command: options.command || '',
-      mode: options.mode || '',
-      source: options.source || '',
-      strategy: options.strategy || '',
-      success: options.success || '',
+      command: opt(options, 'command') || '',
+      mode: opt(options, 'mode') || '',
+      source: opt(options, 'source') || '',
+      strategy: opt(options, 'strategy') || '',
+      success: opt(options, 'success') || '',
     });
 
     if (jsonOut) {
@@ -6087,7 +6125,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  🧩 Context Observability'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: context observability history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(40)));
@@ -6177,24 +6215,24 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear redaction observability history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearRedactHistory();
     }
     const payload = getRedactObservability({
       top: topN,
       recent: recentN,
-      command: options.command || '',
-      mode: options.mode || '',
-      source: options.source || '',
-      redactEnabled: options.redactEnabled || '',
-      redactEmails: options.redactEmails || '',
-      changed: options.changed || '',
-      success: options.success || '',
-      rule: options.rule || '',
+      command: opt(options, 'command') || '',
+      mode: opt(options, 'mode') || '',
+      source: opt(options, 'source') || '',
+      redactEnabled: opt(options, 'redactEnabled') || '',
+      redactEmails: opt(options, 'redactEmails') || '',
+      changed: opt(options, 'changed') || '',
+      success: opt(options, 'success') || '',
+      rule: opt(options, 'rule') || '',
     });
 
     if (jsonOut) {
@@ -6222,7 +6260,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  🧼 Redaction Observability'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: redaction observability history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(40)));
@@ -6351,7 +6389,7 @@ themesCmd
   .action((file, options) => {
     const customThemes = getConfig('customThemes') || {};
     const customThemesOnly = getConfig('customThemesOnly') || false;
-    const payload = options.onlyCustom
+    const payload = opt(options, 'onlyCustom')
       ? JSON.stringify(customThemes || {}, null, 2)
       : exportThemesJson(customThemes, customThemesOnly);
     writeFileSync(file, payload, 'utf8');
@@ -6373,7 +6411,7 @@ themesCmd
       const parsed = JSON.parse(data);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         formatError('Theme file must be a JSON object keyed by theme name.');
-        process.exit(1);
+        exitWithCode(1);
       }
 
       const validThemes = {};
@@ -6393,7 +6431,7 @@ themesCmd
           continue;
         }
         const extras = Object.keys(theme).filter(k => !keys.includes(k));
-        if (extras.length && options.strict) {
+        if (extras.length && opt(options, 'strict')) {
           errors.push(`Theme "${name}" has unknown keys: ${extras.join(', ')}.`);
           continue;
         }
@@ -6408,7 +6446,7 @@ themesCmd
       if (Object.keys(validThemes).length === 0) {
         errors.forEach(e => formatWarning(e));
         formatError('No valid themes found in file.');
-        process.exit(1);
+        exitWithCode(1);
       }
 
       if (errors.length) {
@@ -6416,17 +6454,17 @@ themesCmd
         errors.slice(0, 5).forEach(e => formatWarning(e));
       }
 
-      const existing = options.replace || options.replaceDefaults ? {} : (getConfig('customThemes') || {});
+      const existing = opt(options, 'replace') || opt(options, 'replaceDefaults') ? {} : (getConfig('customThemes') || {});
       setConfig('customThemes', { ...existing, ...validThemes });
-      if (options.replaceDefaults) setConfig('customThemesOnly', true);
-      if (options.setActive) {
-        const name = options.setActive;
-        const allThemes = options.replaceDefaults
+      if (opt(options, 'replaceDefaults')) setConfig('customThemesOnly', true);
+      if (opt(options, 'setActive')) {
+        const name = opt(options, 'setActive');
+        const allThemes = opt(options, 'replaceDefaults')
           ? { ...validThemes }
           : { ...(getConfig('customThemes') || {}), ...validThemes };
-        if (!allThemes[name] && !options.replaceDefaults) {
+        if (!allThemes[name] && !opt(options, 'replaceDefaults')) {
           formatWarning(`Active theme "${name}" not found in imported file; keeping current theme.`);
-        } else if (options.replaceDefaults && !validThemes[name]) {
+        } else if (opt(options, 'replaceDefaults') && !validThemes[name]) {
           formatWarning(`Active theme "${name}" not found in imported file; keeping current theme.`);
         } else {
           setConfig('theme', name);
@@ -6435,7 +6473,7 @@ themesCmd
       formatSuccess(`Imported ${Object.keys(validThemes).length} theme(s).`);
     } catch (err) {
       formatError(err.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -6464,7 +6502,7 @@ themesCmd
     ].join('\\n');
 
     const active = getConfig('theme');
-    const list = options.active ? themes.filter(t => t === active) : themes;
+    const list = opt(options, 'active') ? themes.filter(t => t === active) : themes;
     list.forEach((theme) => {
       console.log('');
       console.log(chalk.bold(`Theme: ${theme}`));
@@ -6506,7 +6544,7 @@ themesCmd
       const parsed = JSON.parse(data);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         formatError('Theme file must be a JSON object keyed by theme name.');
-        process.exit(1);
+        exitWithCode(1);
       }
 
       const errors = [];
@@ -6526,7 +6564,7 @@ themesCmd
           continue;
         }
         const extras = Object.keys(theme).filter(k => !keys.includes(k));
-        if (extras.length && options.strict) {
+        if (extras.length && opt(options, 'strict')) {
           errors.push(`Theme "${name}" has unknown keys: ${extras.join(', ')}.`);
           continue;
         }
@@ -6541,13 +6579,13 @@ themesCmd
       if (errors.length) {
         errors.forEach(e => formatWarning(e));
         formatError(`Validation failed (${errors.length} issue(s)).`);
-        process.exit(1);
+        exitWithCode(1);
       }
 
       formatSuccess(`Theme file is valid (${validCount} theme(s)).`);
     } catch (err) {
       formatError(err.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -6583,32 +6621,32 @@ pilotCmd
   .option('--json', 'Output structured JSON')
   .action(async (sources, options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const positional = Array.isArray(sources) ? sources.filter(Boolean) : [];
-      const optionSources = Array.isArray(options.source) ? options.source.filter(Boolean) : [];
+      const optionSources = Array.isArray(opt(options, 'source')) ? opt(options, 'source').filter(Boolean) : [];
       const sourceList = [...positional, ...optionSources];
       const parsedSources = sourceList.map((item) => parsePilotSourceDescriptor(item));
       const hasAdapterSources = parsedSources.some((item) => item?.kind === 'adapter');
 
-      if (options.daemon) {
+      if (opt(options, 'daemon')) {
         if (hasAdapterSources) {
           throw new Error('Daemon mode with adapter URIs is not supported via `pilot start`. Use `errpilot pilot stream <adapter> <target>` for live adapter ingestion.');
         }
         const cliPath = process.argv[1];
         const args = [cliPath, 'pilot', 'watch', ...sourceList, '--workspace', workspaceRoot];
-        if (options.pollInterval) args.push('--poll-interval', String(options.pollInterval));
-        if (options.maxBlocks) args.push('--max-blocks', String(options.maxBlocks));
-        if (options.fromStart) args.push('--from-start');
-        if (options.aiGroup) args.push('--ai-group');
-        if (options.aiGroupMaxEvents) args.push('--ai-group-max-events', String(options.aiGroupMaxEvents));
-        if (options.semanticMergeThreshold !== undefined) args.push('--semantic-merge-threshold', String(options.semanticMergeThreshold));
-        if (options.semanticLexicalThreshold !== undefined) args.push('--semantic-lexical-threshold', String(options.semanticLexicalThreshold));
-        if (options.semanticEmbeddingThreshold !== undefined) args.push('--semantic-embedding-threshold', String(options.semanticEmbeddingThreshold));
-        if (options.providerEmbeddings === false) args.push('--no-provider-embeddings');
-        if (options.embeddingModel) args.push('--embedding-model', String(options.embeddingModel));
-        if (options.embeddingCacheTtlHours !== undefined) args.push('--embedding-cache-ttl-hours', String(options.embeddingCacheTtlHours));
-        if (options.embeddingCacheMax !== undefined) args.push('--embedding-cache-max', String(options.embeddingCacheMax));
+        if (opt(options, 'pollInterval')) args.push('--poll-interval', String(opt(options, 'pollInterval')));
+        if (opt(options, 'maxBlocks')) args.push('--max-blocks', String(opt(options, 'maxBlocks')));
+        if (opt(options, 'fromStart')) args.push('--from-start');
+        if (opt(options, 'aiGroup')) args.push('--ai-group');
+        if (opt(options, 'aiGroupMaxEvents')) args.push('--ai-group-max-events', String(opt(options, 'aiGroupMaxEvents')));
+        if (opt(options, 'semanticMergeThreshold') !== undefined) args.push('--semantic-merge-threshold', String(opt(options, 'semanticMergeThreshold')));
+        if (opt(options, 'semanticLexicalThreshold') !== undefined) args.push('--semantic-lexical-threshold', String(opt(options, 'semanticLexicalThreshold')));
+        if (opt(options, 'semanticEmbeddingThreshold') !== undefined) args.push('--semantic-embedding-threshold', String(opt(options, 'semanticEmbeddingThreshold')));
+        if (opt(options, 'providerEmbeddings') === false) args.push('--no-provider-embeddings');
+        if (opt(options, 'embeddingModel')) args.push('--embedding-model', String(opt(options, 'embeddingModel')));
+        if (opt(options, 'embeddingCacheTtlHours') !== undefined) args.push('--embedding-cache-ttl-hours', String(opt(options, 'embeddingCacheTtlHours')));
+        if (opt(options, 'embeddingCacheMax') !== undefined) args.push('--embedding-cache-max', String(opt(options, 'embeddingCacheMax')));
         const child = spawn(process.execPath, args, {
           cwd: workspaceRoot,
           detached: true,
@@ -6637,7 +6675,7 @@ pilotCmd
           let data = '';
           let sourceLabel = desc.source;
           if (desc.kind === 'adapter') {
-            const resolved = buildAdapterCommand(desc.adapter, desc.target, options.tailLines, false);
+            const resolved = buildAdapterCommand(desc.adapter, desc.target, opt(options, 'tailLines'), false);
             const run = spawnSync(resolved.cmd, resolved.args, { encoding: 'utf8' });
             if (run.status !== 0) {
               const detail = run.stderr || run.stdout || `${resolved.cmd} exited ${run.status}`;
@@ -6652,9 +6690,9 @@ pilotCmd
           if (!data.trim()) continue;
           let events = analyzeRuntimeText(data, {
             source: sourceLabel,
-            maxBlocks: options.maxBlocks,
+            maxBlocks: opt(options, 'maxBlocks'),
           });
-          if (options.aiGroup) {
+          if (opt(options, 'aiGroup')) {
             events = await applyAiSemanticGrouping(events, options);
             events = await enrichSemanticEvents(events, options, workspaceRoot);
           }
@@ -6669,9 +6707,9 @@ pilotCmd
         if (stdin.trim()) {
           let events = analyzeRuntimeText(stdin, {
             source: 'stdin',
-            maxBlocks: options.maxBlocks,
+            maxBlocks: opt(options, 'maxBlocks'),
           });
-          if (options.aiGroup) {
+          if (opt(options, 'aiGroup')) {
             events = await applyAiSemanticGrouping(events, options);
             events = await enrichSemanticEvents(events, options, workspaceRoot);
           }
@@ -6684,14 +6722,14 @@ pilotCmd
       }
 
       const state = setPilotState({
-        running: Boolean(options.follow),
-        pid: options.follow ? process.pid : null,
+        running: Boolean(opt(options, 'follow')),
+        pid: opt(options, 'follow') ? process.pid : null,
         startedAt: new Date().toISOString(),
         sources: sourceList,
-        mode: options.follow ? 'foreground' : 'manual',
+        mode: opt(options, 'follow') ? 'foreground' : 'manual',
       }, { workspaceRoot });
 
-      if (options.follow) {
+      if (opt(options, 'follow')) {
         if (hasAdapterSources) {
           throw new Error('Follow mode with adapter URIs is not supported via `pilot start`. Use `errpilot pilot stream <adapter> <target>`.');
         }
@@ -6699,7 +6737,7 @@ pilotCmd
         for (const source of sourceList) {
           try {
             const data = await readFile(source, 'utf8');
-            cursors[source] = options.fromStart ? 0 : data.length;
+            cursors[source] = opt(options, 'fromStart') ? 0 : data.length;
           } catch {
             cursors[source] = 0;
           }
@@ -6724,9 +6762,9 @@ pilotCmd
               if (!chunk.trim()) continue;
               let events = analyzeRuntimeText(chunk, {
                 source,
-                maxBlocks: options.maxBlocks,
+                maxBlocks: opt(options, 'maxBlocks'),
               });
-              if (options.aiGroup) {
+              if (opt(options, 'aiGroup')) {
                 events = await applyAiSemanticGrouping(events, options);
                 events = await enrichSemanticEvents(events, options, workspaceRoot);
               }
@@ -6743,7 +6781,7 @@ pilotCmd
               // Ignore transient file errors in follow mode.
             }
           }
-          await sleep(Math.max(200, options.pollInterval || 1500));
+          await sleep(Math.max(200, opt(options, 'pollInterval') || 1500));
         }
         return;
       }
@@ -6762,7 +6800,7 @@ pilotCmd
       }
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -6784,14 +6822,14 @@ pilotCmd
   .option('--embedding-cache-max <n>', 'Embedding cache max entries', parseInt, 400)
   .option('--quiet', 'Suppress console output')
   .action(async (sources, options) => {
-    const workspaceRoot = path.resolve(options.workspace || process.cwd());
+    const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
     const sourceList = Array.isArray(sources) ? sources.filter(Boolean) : [];
     const cursors = {};
 
     for (const source of sourceList) {
       try {
         const data = await readFile(source, 'utf8');
-        cursors[source] = options.fromStart ? 0 : data.length;
+        cursors[source] = opt(options, 'fromStart') ? 0 : data.length;
       } catch {
         cursors[source] = 0;
       }
@@ -6824,9 +6862,9 @@ pilotCmd
           if (!chunk.trim()) continue;
           let events = analyzeRuntimeText(chunk, {
             source,
-            maxBlocks: options.maxBlocks,
+            maxBlocks: opt(options, 'maxBlocks'),
           });
-          if (options.aiGroup) {
+          if (opt(options, 'aiGroup')) {
             events = await applyAiSemanticGrouping(events, options);
             events = await enrichSemanticEvents(events, options, workspaceRoot);
           }
@@ -6834,7 +6872,7 @@ pilotCmd
             workspaceRoot,
             ...buildSemanticIngestOptions(options),
           });
-          if (!options.quiet && result.ingested > 0) {
+          if (!opt(options, 'quiet') && result.ingested > 0) {
             for (const event of result.events) {
               console.log(`${runtimeSeverityIcon(event.severity)} [${event.severity}] ${event.message}`);
             }
@@ -6843,7 +6881,7 @@ pilotCmd
           // Keep daemon alive on source read failures.
         }
       }
-      await sleep(Math.max(200, options.pollInterval || 1500));
+      await sleep(Math.max(200, opt(options, 'pollInterval') || 1500));
     }
   });
 
@@ -6854,8 +6892,8 @@ pilotCmd
   .option('--json', 'Output structured JSON')
   .action((options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const state = getPilotState({ workspaceRoot });
       let stoppedPid = null;
       if (state?.pid) {
@@ -6880,7 +6918,7 @@ pilotCmd
       }
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -6892,11 +6930,11 @@ pilotCmd
   .option('--json', 'Output structured JSON')
   .action((options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const state = getPilotState({ workspaceRoot });
       const recent = getRuntimeEvents({ workspaceRoot, limit: 1 });
-      const clusters = getRuntimeClusterStats({ workspaceRoot, limit: options.limit || 5 });
+      const clusters = getRuntimeClusterStats({ workspaceRoot, limit: opt(options, 'limit') || 5 });
       if (jsonOut) {
         console.log(JSON.stringify({
           workspaceRoot,
@@ -6927,7 +6965,7 @@ pilotCmd
       console.log('');
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -6949,9 +6987,9 @@ pilotCmd
   .option('--json', 'Output structured JSON')
   .action(async (adapter, target, options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
-      const resolved = buildAdapterCommand(String(adapter || '').toLowerCase(), target, options.tailLines);
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
+      const resolved = buildAdapterCommand(String(adapter || '').toLowerCase(), target, opt(options, 'tailLines'));
       const run = spawnSync(resolved.cmd, resolved.args, { encoding: 'utf8' });
       if (run.status !== 0) {
         const detail = run.stderr || run.stdout || `${resolved.cmd} exited ${run.status}`;
@@ -6968,9 +7006,9 @@ pilotCmd
       }
       let events = analyzeRuntimeText(text, {
         source: `${adapter}:${target || 'default'}`,
-        maxBlocks: options.maxBlocks,
+        maxBlocks: opt(options, 'maxBlocks'),
       });
-      if (options.aiGroup) {
+      if (opt(options, 'aiGroup')) {
         events = await applyAiSemanticGrouping(events, options);
         events = await enrichSemanticEvents(events, options, workspaceRoot);
       }
@@ -6991,7 +7029,7 @@ pilotCmd
       }
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -7013,9 +7051,9 @@ pilotCmd
   .option('--json', 'Output structured JSON')
   .action(async (adapter, target, options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
-      const resolved = buildAdapterCommand(String(adapter || '').toLowerCase(), target, options.tailLines, true);
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
+      const resolved = buildAdapterCommand(String(adapter || '').toLowerCase(), target, opt(options, 'tailLines'), true);
       setPilotState({
         running: true,
         pid: process.pid,
@@ -7048,9 +7086,9 @@ pilotCmd
         if (!text) return;
         let events = analyzeRuntimeText(text, {
           source: `${adapter}:${target || 'default'}`,
-          maxBlocks: options.maxBlocks,
+          maxBlocks: opt(options, 'maxBlocks'),
         });
-        if (options.aiGroup) {
+        if (opt(options, 'aiGroup')) {
           events = await applyAiSemanticGrouping(events, options);
           events = await enrichSemanticEvents(events, options, workspaceRoot);
         }
@@ -7084,7 +7122,7 @@ pilotCmd
       });
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -7110,11 +7148,11 @@ program
   .option('--json', 'Output JSON')
   .action(async (options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const candidates = listWorkspaceProcessCandidates(workspaceRoot, 40);
 
-      if (options.list) {
+      if (opt(options, 'list')) {
         if (jsonOut) {
           console.log(JSON.stringify({ workspaceRoot, candidates }, null, 2));
           return;
@@ -7133,19 +7171,19 @@ program
         return;
       }
 
-      const chosenPid = Number(options.pid) || Number(candidates[0]?.pid || 0);
+      const chosenPid = Number(opt(options, 'pid')) || Number(candidates[0]?.pid || 0);
       if (!chosenPid) {
         throw new Error('No process selected. Use `errpilot attach --list` and retry with `--pid <n>`.');
       }
-      if (options.autopatch && !options.validate) {
+      if (opt(options, 'autopatch') && !opt(options, 'validate')) {
         throw new Error('`--autopatch` requires `--validate <command>` for guarded apply.');
       }
-      const autopatchPolicy = resolveAutopatchPolicy(options.autopatchPolicy, {
-        maxLines: options.autopatchMaxLines,
-        maxAttempts: options.autopatchMaxAttempts,
-        minConfidence: options.autopatchMinConfidence,
+      const autopatchPolicy = resolveAutopatchPolicy(opt(options, 'autopatchPolicy'), {
+        maxLines: opt(options, 'autopatchMaxLines'),
+        maxAttempts: opt(options, 'autopatchMaxAttempts'),
+        minConfidence: opt(options, 'autopatchMinConfidence'),
       });
-      const attachSpec = buildAttachCommand(chosenPid, { tailLines: options.tailLines });
+      const attachSpec = buildAttachCommand(chosenPid, { tailLines: opt(options, 'tailLines') });
       if (!attachSpec) {
         throw new Error('No supported process-log attach backend found on this OS. Supported: Linux(journalctl), macOS(log stream).');
       }
@@ -7165,7 +7203,7 @@ program
 
       if (!jsonOut) {
         formatSuccess(`Attached to pid ${chosenPid} via ${attachSpec.label}. Listening for runtime incidents...`);
-        if (options.autopatch) {
+        if (opt(options, 'autopatch')) {
           formatSuccess(`Autopatch policy=${autopatchPolicy.profile} maxLines=${autopatchPolicy.maxLines} maxAttempts=${autopatchPolicy.maxAttempts} minConfidence=${autopatchPolicy.minConfidence}`);
         }
       }
@@ -7196,15 +7234,15 @@ program
 
         let events = analyzeRuntimeText(text, {
           source: `attach:pid:${chosenPid}`,
-          maxBlocks: options.maxBlocks,
+          maxBlocks: opt(options, 'maxBlocks'),
         });
         if (!events.length) return;
 
-        if (options.autoAnalyze) {
+        if (opt(options, 'autoAnalyze')) {
           const enriched = [];
           for (const event of events) {
             let next = { ...event };
-            if (options.ai && event.block) {
+            if (opt(options, 'ai') && event.block) {
               try {
                 const analysis = await analyzeErrorDetailed(event.block, { ...options, noSpinner: true });
                 const sections = parseStructuredResponse(analysis.raw || '');
@@ -7219,17 +7257,17 @@ program
           events = enriched;
         }
 
-        if (options.ai) {
+        if (opt(options, 'ai')) {
           events = await applyAiSemanticGrouping(events, options);
           events = await enrichSemanticEvents(events, { ...options, aiGroup: true }, workspaceRoot);
         }
 
         const result = ingestRuntimeEvents(events, {
           workspaceRoot,
-          ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(options.ai) }),
+          ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(opt(options, 'ai')) }),
         });
 
-        if (options.autopatch) {
+        if (opt(options, 'autopatch')) {
           const maxAttempts = Math.max(1, Number(autopatchPolicy.maxAttempts || 2));
           for (const event of result.events) {
             const key = String(event.fingerprint || event.id || '');
@@ -7251,7 +7289,7 @@ program
               const diffSection = extractDiff(fixResult.raw || '');
               const guarded = tryGuardedAutoPatch(diffSection, {
                 workspaceRoot,
-                validateCommand: String(options.validate || ''),
+                validateCommand: String(opt(options, 'validate') || ''),
                 maxChangedLines: Number(autopatchPolicy.maxLines || 8),
               });
               if (!jsonOut) {
@@ -7263,8 +7301,8 @@ program
                   recordFixOutcome({
                     command: 'attach',
                     language: detectLanguage(event.block || '').language || 'unknown',
-                    provider: options.provider || resolveProviderConfig(options).provider || 'unknown',
-                    model: options.model || resolveProviderConfig(options).model || 'unknown',
+                    provider: opt(options, 'provider') || resolveProviderConfig(options).provider || 'unknown',
+                    model: opt(options, 'model') || resolveProviderConfig(options).model || 'unknown',
                     success: true,
                     score: Number(fixResult?.meta?.analysisConfidence?.score),
                     level: String(fixResult?.meta?.analysisConfidence?.level || ''),
@@ -7276,8 +7314,8 @@ program
                       outcome: 'accepted',
                       summary: event.rootCause || '',
                       language: detectLanguage(event.block || '').language || 'unknown',
-                      provider: options.provider || resolveProviderConfig(options).provider || 'unknown',
-                      model: options.model || resolveProviderConfig(options).model || 'unknown',
+                      provider: opt(options, 'provider') || resolveProviderConfig(options).provider || 'unknown',
+                      model: opt(options, 'model') || resolveProviderConfig(options).model || 'unknown',
                       diffPreview: String(diffSection || '').slice(0, 2800),
                       tags: ['attach', 'autopatch', 'runtime'],
                     }, { rootDir: workspaceRoot });
@@ -7299,7 +7337,7 @@ program
           return;
         }
 
-        if (options.group === 'root-cause') {
+        if (opt(options, 'group') === 'root-cause') {
           const clusters = getRuntimeClusterStats({ workspaceRoot, limit: 8 });
           console.log('');
           console.log(chalk.bold.white('  🔴 Live Root-Cause Feed'));
@@ -7335,7 +7373,7 @@ program
       });
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -7356,31 +7394,31 @@ program
   .option('--json', 'Output structured JSON')
   .action(async (source, options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
-      if (options.live && !source) {
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
+      if (opt(options, 'live') && !source) {
         throw new Error('Live mode requires a source file path.');
       }
-      if (options.live && jsonOut) {
+      if (opt(options, 'live') && jsonOut) {
         throw new Error('Live mode does not support --json.');
       }
       if (source) {
-        if (!options.live) {
+        if (!opt(options, 'live')) {
           const data = await readFile(source, 'utf8');
-          let events = analyzeRuntimeText(data, { source, maxBlocks: options.maxBlocks });
-          if (options.ai) {
+          let events = analyzeRuntimeText(data, { source, maxBlocks: opt(options, 'maxBlocks') });
+          if (opt(options, 'ai')) {
             events = await applyAiSemanticGrouping(events, options);
             events = await enrichSemanticEvents(events, { ...options, aiGroup: true }, workspaceRoot);
           }
           ingestRuntimeEvents(events, {
             workspaceRoot,
-            ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(options.ai) }),
+            ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(opt(options, 'ai')) }),
           });
         } else {
           let cursor = 0;
           try {
             const initial = await readFile(source, 'utf8');
-            cursor = options.fromStart ? 0 : initial.length;
+            cursor = opt(options, 'fromStart') ? 0 : initial.length;
           } catch {
             cursor = 0;
           }
@@ -7396,22 +7434,22 @@ program
               const chunk = data.slice(start);
               cursor = data.length;
               if (chunk.trim()) {
-                let events = analyzeRuntimeText(chunk, { source, maxBlocks: options.maxBlocks });
-                if (options.ai) {
+                let events = analyzeRuntimeText(chunk, { source, maxBlocks: opt(options, 'maxBlocks') });
+                if (opt(options, 'ai')) {
                   events = await applyAiSemanticGrouping(events, options);
                   events = await enrichSemanticEvents(events, { ...options, aiGroup: true }, workspaceRoot);
                 }
                 const result = ingestRuntimeEvents(events, {
                   workspaceRoot,
-                  ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(options.ai) }),
+                  ...buildSemanticIngestOptions({ ...options, aiGroup: Boolean(opt(options, 'ai')) }),
                 });
                 const windowEvents = getRuntimeEvents({ workspaceRoot, limit: 5000 });
                 const sloSignal = computeRuntimeSloSignal(windowEvents, {
-                  target: options.sloTarget,
-                  windowHours: options.sloWindowHours,
+                  target: opt(options, 'sloTarget'),
+                  windowHours: opt(options, 'sloWindowHours'),
                 });
-                if (options.group === 'root-cause') {
-                  const clusters = getRuntimeClusterStats({ workspaceRoot, limit: Math.max(1, options.limit || 8) });
+                if (opt(options, 'group') === 'root-cause') {
+                  const clusters = getRuntimeClusterStats({ workspaceRoot, limit: Math.max(1, opt(options, 'limit') || 8) });
                   console.log('');
                   console.log(chalk.bold.white('  🔴 Live Root-Cause Feed'));
                   console.log(chalk.dim('  ─'.repeat(26)));
@@ -7435,20 +7473,20 @@ program
             } catch {
               // Ignore transient source read errors in live mode.
             }
-            await sleep(Math.max(200, Number(options.pollInterval || 1200)));
+            await sleep(Math.max(200, Number(opt(options, 'pollInterval') || 1200)));
           }
           return;
         }
       }
       const events = getRuntimeEvents({
         workspaceRoot,
-        limit: options.limit || 20,
-        severity: options.severity,
+        limit: opt(options, 'limit') || 20,
+        severity: opt(options, 'severity'),
       });
       const windowEvents = getRuntimeEvents({ workspaceRoot, limit: 5000 });
       const sloSignal = computeRuntimeSloSignal(windowEvents, {
-        target: options.sloTarget,
-        windowHours: options.sloWindowHours,
+        target: opt(options, 'sloTarget'),
+        windowHours: opt(options, 'sloWindowHours'),
       });
       if (jsonOut) {
         console.log(JSON.stringify({ workspaceRoot, count: events.length, events, slo: sloSignal }, null, 2));
@@ -7470,7 +7508,7 @@ program
       console.log('');
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -7483,11 +7521,11 @@ program
   .option('--json', 'Output structured JSON')
   .action((incidentId, options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const timeline = buildIncidentTimeline(incidentId, workspaceRoot, {
-        sloTarget: options.sloTarget,
-        sloWindowHours: options.sloWindowHours,
+        sloTarget: opt(options, 'sloTarget'),
+        sloWindowHours: opt(options, 'sloWindowHours'),
       });
       if (jsonOut) {
         console.log(JSON.stringify(timeline, null, 2));
@@ -7525,7 +7563,7 @@ program
       console.log('');
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -7540,8 +7578,8 @@ program
   .option('--json', 'Output JSON')
   .action((incidentId, options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const timeline = buildIncidentTimeline(incidentId, workspaceRoot);
       const event = timeline.target;
       const header = `# ErrPilot Incident Report\n\n- Incident ID: ${incidentId}\n- Severity: ${event.severity || 'warning'}\n- First Seen: ${timeline.firstSeen || 'n/a'}\n- Last Seen: ${timeline.lastSeen || 'n/a'}\n- Occurrences: ${timeline.occurrences}\n`;
@@ -7553,19 +7591,19 @@ program
         : '\n## Deploy Correlation Hints\n\n- No commit hints found in the incident window.\n';
       const snippet = `\n## Error Snippet\n\n\`\`\`\n${String(event.block || '').slice(0, 2400)}\n\`\`\`\n`;
       let report = `${header}${rootCause}${fixPlan}${blast}${deploy}${snippet}`;
-      if (options.redact) {
-        report = redactReportText(report, { redactEmails: Boolean(options.redactEmails) });
+      if (opt(options, 'redact')) {
+        report = redactReportText(report, { redactEmails: Boolean(opt(options, 'redactEmails')) });
       }
 
-      const outFile = options.out
-        ? path.resolve(options.out)
+      const outFile = opt(options, 'out')
+        ? path.resolve(opt(options, 'out'))
         : path.join(workspaceRoot, '.errpilot', 'shares', `incident-${incidentId}.md`);
       mkdirSync(path.dirname(outFile), { recursive: true });
       writeFileSync(outFile, report, 'utf8');
 
       let gistUrl = '';
       let gistError = '';
-      if (options.gist) {
+      if (opt(options, 'gist')) {
         const gist = spawnSync('gh', ['gist', 'create', outFile, '-d', `ErrPilot incident ${incidentId}`], { encoding: 'utf8' });
         if (gist.status === 0) {
           gistUrl = String(gist.stdout || '').trim();
@@ -7577,7 +7615,7 @@ program
       const payload = {
         incidentId,
         outFile,
-        redacted: Boolean(options.redact),
+        redacted: Boolean(opt(options, 'redact')),
         gist: gistUrl,
         gistError,
       };
@@ -7587,10 +7625,10 @@ program
       }
       formatSuccess(`Incident report exported: ${outFile}`);
       if (gistUrl) formatSuccess(`Gist: ${gistUrl}`);
-      if (options.gist && !gistUrl) formatWarning(`Gist publish failed: ${gistError || 'gh CLI not available.'}`);
+      if (opt(options, 'gist') && !gistUrl) formatWarning(`Gist publish failed: ${gistError || 'gh CLI not available.'}`);
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -7611,8 +7649,8 @@ program
   .option('--no-provider-auto-fallback', 'Disable automatic provider fallback chain')
   .action(async (target, options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const key = target || 'last-error';
       let event = null;
       if (key === 'last-error') {
@@ -7627,7 +7665,7 @@ program
       }
 
       let ai = null;
-      if (options.ai) {
+      if (opt(options, 'ai')) {
         const analysis = await analyzeErrorDetailed(event.block, { ...options, noSpinner: true });
         const sections = parseStructuredResponse(analysis.raw);
         ai = {
@@ -7655,7 +7693,7 @@ program
       console.log(chalk.dim('  ─'.repeat(28)));
       console.log(`  ${event.message}`);
       console.log('');
-      if (options.simple || !ai) {
+      if (opt(options, 'simple') || !ai) {
         console.log(chalk.bold('  🧠 Root Cause'));
         console.log(`  ${event.rootCause}`);
         console.log('');
@@ -7664,16 +7702,16 @@ program
       } else {
         console.log(formatResponse(ai.raw, {
           compact: false,
-          highlight: options.highlight,
+          highlight: optFlag(options, 'highlight'),
           language: detectLanguage(event.block).language || 'javascript',
-          theme: options.theme || getConfig('theme'),
+          theme: opt(options, 'theme') || getConfig('theme'),
           customThemes: getConfig('customThemes') || {},
           customThemesOnly: getConfig('customThemesOnly') || false,
           stats: ai.meta?.stats || null,
           confidence: ai.meta?.analysisConfidence || null,
           searchSuggestion: ai.meta?.searchSuggestion || null,
         }));
-        if (options.whyConfidence) {
+        if (opt(options, 'whyConfidence')) {
           console.log('');
           console.log(chalk.bold('  🎯 Confidence Delta'));
           console.log(`  ${summarizeConfidenceDelta(ai.meta?.analysisConfidence || null)}`);
@@ -7686,7 +7724,7 @@ program
       console.log('');
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -7714,8 +7752,8 @@ program
   .option('--ci-provider <provider>', 'CI emitter override: auto, github, gitlab, azure, teamcity, generic', 'auto')
   .action(async (inputs, options) => {
     try {
-      const jsonOut = Boolean(options.json || program.opts().json);
-      const workspaceRoot = path.resolve(options.workspace || process.cwd());
+      const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const inputRows = [];
       for (const input of inputs) {
         if (input === '-') inputRows.push({ source: 'stdin', text: await readStdin() });
@@ -7723,18 +7761,18 @@ program
       }
 
       const parsedBatch = extractBatchFromInputs(inputRows, {
-        maxBlocks: options.maxErrors,
-        maxLinesPerBlock: options.maxLinesPerBlock,
+        maxBlocks: opt(options, 'maxErrors'),
+        maxLinesPerBlock: opt(options, 'maxLinesPerBlock'),
         command: 'ci-check',
         mode: 'analyze',
         source: 'cli-node',
       });
       const blocks = parsedBatch.blocks;
       const levelOrder = { warning: 0, error: 1, critical: 2 };
-      const threshold = options.severity || 'critical';
+      const threshold = opt(options, 'severity') || 'critical';
       const thresholdRank = levelOrder[threshold] ?? 2;
       const known = getKnownFingerprintSet({ workspaceRoot });
-      const baselineKnown = loadKnownFromBaselineRef(options.baseline);
+      const baselineKnown = loadKnownFromBaselineRef(opt(options, 'baseline'));
       for (const key of baselineKnown) known.add(key);
       let events = blocks.map((block) => ({
         block,
@@ -7742,7 +7780,7 @@ program
         fingerprint: buildRuntimeFingerprint(block),
         location: extractLocation(block),
       }));
-      if (options.aiGroup) {
+      if (opt(options, 'aiGroup')) {
         let enriched = await applyAiSemanticGrouping(
           events.map((event) => ({
             block: event.block,
@@ -7770,10 +7808,10 @@ program
       }
 
       const findings = events.map((event) => {
-        const key = options.aiGroup ? (event.semanticKey || event.fingerprint) : event.fingerprint;
+        const key = opt(options, 'aiGroup') ? (event.semanticKey || event.fingerprint) : event.fingerprint;
         const recurring = known.has(key);
         const failBySeverity = (levelOrder[event.severity] ?? 0) >= thresholdRank;
-        const failByKnown = Boolean(options.failKnown) && recurring;
+        const failByKnown = Boolean(opt(options, 'failKnown')) && recurring;
         return {
           severity: event.severity,
           block: event.block,
@@ -7792,15 +7830,15 @@ program
         threshold,
         failing: failing.length,
         recurring: recurring.length,
-        failKnown: Boolean(options.failKnown),
-        baseline: options.baseline || '',
+        failKnown: Boolean(opt(options, 'failKnown')),
+        baseline: opt(options, 'baseline') || '',
         batch: parsedBatch.summary,
       };
       summary.message = `failing=${summary.failing}/${summary.total}, recurring=${summary.recurring}`;
       const ciAdapter = resolveCiMode(options);
       summary.ciRuntime = ciAdapter.runtime;
 
-      if (options.aiGroup) {
+      if (opt(options, 'aiGroup')) {
         const runtimeEvents = events.map((event) => ({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           ts: new Date().toISOString(),
@@ -7822,7 +7860,7 @@ program
         ingestRuntimeText(texts.join('\n\n'), {
           source: 'ci-check',
           workspaceRoot,
-          maxBlocks: options.maxErrors,
+          maxBlocks: opt(options, 'maxErrors'),
         });
       }
 
@@ -7846,7 +7884,7 @@ program
       if (summary.failing > 0) process.exitCode = 1;
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -7873,15 +7911,15 @@ program
       }
 
       const parsedBatch = extractBatchFromInputs(inputRows, {
-        maxBlocks: options.maxErrors,
-        maxLinesPerBlock: options.maxLinesPerBlock,
+        maxBlocks: opt(options, 'maxErrors'),
+        maxLinesPerBlock: opt(options, 'maxLinesPerBlock'),
         command: 'check',
         mode: 'analyze',
         source: 'cli-node',
       });
       const blocks = parsedBatch.blocks;
       const levelOrder = { warning: 0, error: 1, critical: 2 };
-      const threshold = options.severity || 'critical';
+      const threshold = opt(options, 'severity') || 'critical';
       const thresholdRank = levelOrder[threshold] ?? 2;
       const findings = blocks.map((block) => {
         const severity = classifySeverity(block);
@@ -7907,7 +7945,7 @@ program
       const ciAdapter = resolveCiMode(options);
       summary.ciRuntime = ciAdapter.runtime;
 
-      if (options.json) {
+      if (optFlag(options, 'json')) {
         console.log(JSON.stringify({ summary, failing }, null, 2));
       } else if (ciAdapter.enabled) {
         failing.forEach((item) => {
@@ -7930,7 +7968,7 @@ program
       if (failing.length > 0) process.exitCode = 1;
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -7966,19 +8004,19 @@ program
   .option('--ci-provider <provider>', 'CI emitter override: auto, github, gitlab, azure, teamcity, generic', 'auto')
   .action(async (inputs, options) => {
     try {
-      if (options.color === false) {
+      if (optFlag(options, 'color') === false) {
         chalk.level = 0;
       }
       const customThemes = getConfig('customThemes') || {};
       const customThemesOnly = getConfig('customThemesOnly') || false;
-      if (!options.theme) {
-        options.theme = getConfig('theme');
+      if (!opt(options, 'theme')) {
+        opt(options, 'theme') = getConfig('theme');
       }
-      if (options.compact === undefined && isCiRuntime()) {
-        options.compact = true;
+      if (optFlag(options, 'compact') === undefined && isCiRuntime()) {
+        opt(options, 'compact') = true;
       }
-      if (options.highlight === undefined && isCiRuntime()) {
-        options.highlight = false;
+      if (optFlag(options, 'highlight') === undefined && isCiRuntime()) {
+        opt(options, 'highlight') = false;
       }
 
       const inputRows = [];
@@ -7991,8 +8029,8 @@ program
       }
 
       const parsedBatch = extractBatchFromInputs(inputRows, {
-        maxBlocks: options.maxErrors,
-        maxLinesPerBlock: options.maxLinesPerBlock,
+        maxBlocks: opt(options, 'maxErrors'),
+        maxLinesPerBlock: opt(options, 'maxLinesPerBlock'),
         command: 'batch',
         mode: 'analyze',
         source: 'cli-node',
@@ -8004,8 +8042,8 @@ program
       }
 
       const results = [];
-      const limit = Math.min(blocks.length, options.maxErrors);
-      const securityNote = options.security
+      const limit = Math.min(blocks.length, opt(options, 'maxErrors'));
+      const securityNote = opt(options, 'security')
         ? 'Security mode: Focus on defensive security hardening and safe fixes.'
         : '';
       for (let i = 0; i < limit; i++) {
@@ -8027,17 +8065,17 @@ program
       const summary = summarizeAnalyses(results, {
         command: 'batch',
         mode: 'analyze',
-        provider: options.provider || '',
-        model: options.model || '',
+        provider: opt(options, 'provider') || '',
+        model: opt(options, 'model') || '',
         ci: ciMode,
         source: 'cli-node',
       });
       summary.ciRuntime = ciAdapter.runtime;
       summary.batch = parsedBatch.summary;
 
-      if (options.raw) {
+      if (opt(options, 'raw')) {
         for (const item of results) console.log(item.raw);
-      } else if (options.json) {
+      } else if (optFlag(options, 'json')) {
         console.log(JSON.stringify({ summary, results }, null, 2));
       } else if (ciMode) {
         for (const item of results) {
@@ -8065,15 +8103,15 @@ program
         }
         console.log('');
 
-        if (!options.summaryOnly) {
+        if (!opt(options, 'summaryOnly')) {
           results.forEach((item, idx) => {
             console.log(chalk.dim(`  ── Error ${idx + 1}/${summary.total} ──`));
-            console.log(formatResponse(item.raw, { compact: options.compact, highlight: options.highlight, language: item.meta.language, theme: options.theme, customThemes, customThemesOnly, stats: item.meta.stats, confidence: item.meta.analysisConfidence, searchSuggestion: item.meta.searchSuggestion }));
+            console.log(formatResponse(item.raw, { compact: optFlag(options, 'compact'), highlight: optFlag(options, 'highlight'), language: item.meta.language, theme: opt(options, 'theme'), customThemes, customThemesOnly, stats: item.meta.stats, confidence: item.meta.analysisConfidence, searchSuggestion: item.meta.searchSuggestion }));
           });
         }
       }
 
-      if (ciMode && (options.json || options.raw)) {
+      if (ciMode && (optFlag(options, 'json') || opt(options, 'raw'))) {
         for (const item of results) {
           const title = item.sections.error_detected || 'Error detected';
           const detail = (item.sections.what_happened || '').split('\n')[0].trim();
@@ -8089,7 +8127,7 @@ program
       if (ciMode) process.exitCode = 1;
     } catch (error) {
       formatError(error.message);
-      process.exit(1);
+      exitWithCode(1);
     }
   });
 
@@ -8106,19 +8144,19 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear batch extraction history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearBatchHistory();
     }
     const payload = getBatchObservability({
       top: topN,
       recent: recentN,
-      command: options.command || '',
-      mode: options.mode || '',
-      source: options.source || '',
+      command: opt(options, 'command') || '',
+      mode: opt(options, 'mode') || '',
+      source: opt(options, 'source') || '',
     });
     if (jsonOut) {
       if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
@@ -8135,7 +8173,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  📦 Batch Observability'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: batch extraction history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(40)));
@@ -8206,20 +8244,20 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear summary history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearSummaryHistory();
     }
     const payload = getSummaryObservability({
       top: topN,
       recent: recentN,
-      command: options.command || '',
-      mode: options.mode || '',
-      provider: options.provider || '',
-      model: options.model || '',
+      command: opt(options, 'command') || '',
+      mode: opt(options, 'mode') || '',
+      provider: opt(options, 'provider') || '',
+      model: opt(options, 'model') || '',
     });
     if (jsonOut) {
       if (section === 'summary') console.log(JSON.stringify({ generatedAt: payload.generatedAt, summary: payload.summary, filters: payload.filters }, null, 2));
@@ -8236,7 +8274,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  🧾 Summary Observability'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: summary history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(40)));
@@ -8314,15 +8352,15 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear recorded metrics after printing')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
     const raw = getObservabilityMetrics();
-    let section = String(options.section || 'all').trim().toLowerCase();
+    let section = String(opt(options, 'section') || 'all').trim().toLowerCase();
     if (!['all', 'summary', 'providers', 'commands', 'top'].includes(section)) {
       section = 'all';
     }
-    const topN = Math.max(1, Number(options.top) || 5);
-    const providerFilter = String(options.provider || '').trim().toLowerCase();
-    const commandFilter = String(options.command || '').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const providerFilter = String(opt(options, 'provider') || '').trim().toLowerCase();
+    const commandFilter = String(opt(options, 'command') || '').trim().toLowerCase();
 
     const providerEntries = Object.entries(raw.providers || {})
       .filter(([name]) => !providerFilter || name.toLowerCase().includes(providerFilter));
@@ -8424,7 +8462,7 @@ program
       }
       console.log('');
     }
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       clearMetrics();
       formatSuccess('Metrics cleared.');
     }
@@ -8442,19 +8480,19 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear telemetry history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearTelemetryHistory();
     }
     const payload = getTelemetryObservability({
       top: topN,
       recent: recentN,
-      event: options.event || '',
-      status: options.status || '',
-      environment: options.environment || '',
+      event: opt(options, 'event') || '',
+      status: opt(options, 'status') || '',
+      environment: opt(options, 'environment') || '',
     });
 
     if (jsonOut) {
@@ -8480,7 +8518,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  📡 Telemetry Observability'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: telemetry history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(40)));
@@ -8556,20 +8594,20 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear confidence history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearConfidenceHistory();
     }
     const payload = getConfidenceObservability({
       top: topN,
       recent: recentN,
-      provider: options.provider || '',
-      model: options.model || '',
-      language: options.language || '',
-      command: options.command || '',
+      provider: opt(options, 'provider') || '',
+      model: opt(options, 'model') || '',
+      language: opt(options, 'language') || '',
+      command: opt(options, 'command') || '',
     });
 
     if (jsonOut) {
@@ -8587,7 +8625,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  🎯 Confidence Calibration'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: confidence history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(42)));
@@ -8642,22 +8680,22 @@ program
   .option('--json', 'Output as JSON')
   .option('--clear', 'Clear triage history before snapshot')
   .action((options) => {
-    const jsonOut = Boolean(options.json || program.opts().json);
-    const section = String(options.section || 'all').trim().toLowerCase();
-    const topN = Math.max(1, Number(options.top) || 5);
-    const recentN = Math.max(1, Number(options.recent) || 20);
-    if (options.clear) {
+    const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+    const section = String(opt(options, 'section') || 'all').trim().toLowerCase();
+    const topN = Math.max(1, Number(opt(options, 'top')) || 5);
+    const recentN = Math.max(1, Number(opt(options, 'recent')) || 20);
+    if (opt(options, 'clear')) {
       clearTriageHistory();
     }
 
     const payload = getTriageObservability({
       top: topN,
       recent: recentN,
-      mode: options.mode || '',
-      environment: options.environment || '',
-      profile: options.profile || '',
-      provider: options.provider || '',
-      model: options.model || '',
+      mode: opt(options, 'mode') || '',
+      environment: opt(options, 'environment') || '',
+      profile: opt(options, 'profile') || '',
+      provider: opt(options, 'provider') || '',
+      model: opt(options, 'model') || '',
     });
 
     if (jsonOut) {
@@ -8689,7 +8727,7 @@ program
     console.log('');
     console.log(chalk.bold.white('  🧭 Triage Observability'));
     console.log(chalk.dim(`  Generated: ${payload.generatedAt || 'n/a'}`));
-    if (options.clear) {
+    if (opt(options, 'clear')) {
       console.log(chalk.dim('  State: triage history cleared before snapshot'));
     }
     console.log(chalk.dim('  ─'.repeat(40)));
@@ -8762,13 +8800,38 @@ program
     console.log('');
   });
 
+/**
+ * Exit with a code after flushing pending stdout/stderr writes.
+ * `process.exit()` drops buffered pipe data (e.g. `--json > out.json` gets
+ * truncated mid-write in CI), so flush synchronously-ish before exiting.
+ */
+function exitWithCode(code) {
+  const pending = [process.stdout, process.stderr].filter(
+    (stream) => !stream.destroyed && stream.writableLength > 0,
+  );
+  if (pending.length === 0) {
+    process.exit(code);
+    return;
+  }
+  let remaining = pending.length;
+  const settle = () => {
+    remaining -= 1;
+    if (remaining <= 0) process.exit(code);
+  };
+  for (const stream of pending) {
+    stream.write('', settle);
+  }
+  // Safety net: never hang on a wedged stream.
+  setTimeout(() => process.exit(code), 250).unref();
+}
+
 program.on('command:*', (operands) => {
   formatError(`Unknown command: ${operands[0]}`);
   console.log(chalk.bold('  Available commands:'));
   const names = program.commands.map(cmd => cmd.name()).sort();
   names.forEach(name => console.log(`  ${name}`));
   console.log('');
-  process.exit(1);
+  exitWithCode(1);
 });
 
 // ─── Parse & Run ─────────────────────────────────────────
@@ -8792,6 +8855,6 @@ if (helpTarget) {
       pathParts: helpTarget.pathParts,
     });
   }
-  process.exit(0);
+  exitWithCode(0);
 }
 program.parse();

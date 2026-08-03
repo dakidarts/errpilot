@@ -14,6 +14,25 @@ import { getConfig } from '../config.js';
 
 const DEFAULT_QUERY_TIMEOUT = 30000;
 const DEFAULT_MAX_TOKENS = 8192;
+const AVAILABILITY_TTL_MS = 5000;
+
+const availabilityCache = new Map();
+
+async function withAvailabilityCache(host, probe) {
+  const now = Date.now();
+  const cached = availabilityCache.get(host);
+  if (cached && now - cached.ts < AVAILABILITY_TTL_MS) {
+    return cached.available;
+  }
+  let available = false;
+  try {
+    available = await probe();
+  } catch {
+    available = false;
+  }
+  availabilityCache.set(host, { ts: now, available });
+  return available;
+}
 
 function retryableError(error) {
   const message = summarizeError(error).toLowerCase();
@@ -151,7 +170,7 @@ async function queryProviderSingle(config, prompt) {
   if (type === 'ollama') {
     const host = config.host || 'http://localhost:11434';
 
-    const available = await isOllamaAvailable(host);
+    const available = await withAvailabilityCache(host, () => isOllamaAvailable(host));
     if (!available) {
       throw new Error(
         `Cannot connect to Ollama at ${host}\n\n` +
@@ -177,7 +196,7 @@ async function queryProviderSingle(config, prompt) {
   if (type === 'lmstudio') {
     const host = config.host || 'http://localhost:1234';
 
-    const available = await isLmStudioAvailable(host);
+    const available = await withAvailabilityCache(host, () => isLmStudioAvailable(host));
     if (!available) {
       throw new Error(
         `Cannot connect to LM Studio at ${host}\n\n` +

@@ -574,6 +574,8 @@ function getConfigStore() {
     configStore = new Conf({
       projectName: 'errpilot',
       schema: CONFIG_SCHEMA,
+      // API keys live in this file; keep it owner-readable only (default 0o666).
+      configFileMode: 0o600,
     });
   } catch {
     // Fall back to in-memory config when filesystem-backed storage is unavailable.

@@ -10,4 +10,5 @@ __pycache__/
 *.pyc
 *.egg-info/
 build/
+.errpilot/
 **/.errpilot-prompt-index.json
