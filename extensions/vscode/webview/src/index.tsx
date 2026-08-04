@@ -1797,7 +1797,7 @@ const updateSetting = (key: string, value: any) => {
               <div className="shimmer" style={{ height: '16px', width: '45%' }} />
             </div>
           ) : state.result ? (
-            <pre className="mono" ref={resultRef} tabIndex={-1}>{state.result}</pre>
+            <ResultView text={state.result} textRef={resultRef} />
           ) : (
             <EmptyState
               icon="$(output)"
@@ -2028,7 +2028,7 @@ const updateSetting = (key: string, value: any) => {
             </div>
           ) : state.diff && state.diff !== 'No diff found.' ? (
             <>
-              <pre className="mono">{state.diff}</pre>
+              <ResultView text={state.diff} mode="diff" gutter={false} />
               <div className="actions">
                 <button onClick={() => vscode.postMessage({ type: 'applyDiff', diff: state.diff })}>Apply</button>
                 <button className="secondary" onClick={() => vscode.postMessage({ type: 'copyDiff', diff: state.diff })}>Copy</button>
@@ -2738,8 +2738,46 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode; fallbac
   }
 }
 
-function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
+/**
+ * Instrument readout for raw analysis text.
+ * Renders section headers, numbered lines, and diff +/- coloring as React
+ * elements (no innerHTML — fully escaped), keeping the pre semantics.
+ */
+function ResultView({ text, textRef, gutter = true, mode = 'text' }: { text: string; textRef?: React.Ref<HTMLPreElement>; gutter?: boolean; mode?: 'text' | 'diff' }) {
+  const lines = String(text || '').split('\n');
+  return (
+    <pre className={`mono result-view mode-${mode}`} ref={textRef} tabIndex={-1}>
+      {lines.map((line, i) => {
+        const trimmed = line.trim();
+        const isHeader = trimmed.length > 0 && trimmed.length <= 90
+          && (/^#{1,3}\s/.test(trimmed)
+            || /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{2705}\u{2714}\u{2716}\u{2728}\u{26A0}\u{26D4}\u{2B50}]/u.test(trimmed)
+            || /^[A-Z][A-Z0-9 /&()\-,.']{3,64}:\s*$/.test(trimmed));
+        const isRule = /^[-─━=]{8,}$/.test(trimmed);
+        const isDiffFile = /^(diff --git|---|\+\+\+)\s/.test(trimmed);
+        const isDiffHunk = /^@@\s/.test(trimmed);
+        const isAdd = mode === 'diff' && /^\+[^+]/.test(trimmed);
+        const isDel = mode === 'diff' && /^-[^-]/.test(trimmed);
+        const cls = ['rv-line']
+          .concat(isHeader ? ['rv-header'] : [])
+          .concat(isRule ? ['rv-rule'] : [])
+          .concat(isDiffFile ? ['rv-diff-file'] : [])
+          .concat(isDiffHunk ? ['rv-diff-hunk'] : [])
+          .concat(isAdd ? ['rv-add'] : [])
+          .concat(isDel ? ['rv-del'] : [])
+          .join(' ');
+        return (
+          <span key={i} className={cls}>
+            {gutter && <span className="rv-gutter">{String(i + 1).padStart(3, '0')}</span>}
+            <span className="rv-content">{line || ' '}</span>
+          </span>
+        );
+      })}
+    </pre>
+  );
+}
+
+function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {  const [copied, setCopied] = useState(false);
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(text);

@@ -1575,6 +1575,53 @@ pre.mono {
 .app.sidebar .subtitle { display: none; }
 .app.sidebar .status-text { max-width: 90px; }
 
+/* Result view — instrument readout */
+.result-view {
+  max-height: 460px;
+  padding: 6px 0;
+  display: flex;
+  flex-direction: column;
+}
+.rv-line {
+  display: flex;
+  min-width: 0;
+  padding: 0 10px;
+}
+.rv-line:hover { background: color-mix(in srgb, var(--ep-ink) 5%, transparent); }
+.rv-gutter {
+  flex: none;
+  width: 42px;
+  padding-right: 10px;
+  text-align: right;
+  color: var(--ep-faint);
+  border-right: var(--ep-border-w) solid var(--ep-line);
+  margin-right: 10px;
+  user-select: none;
+}
+.rv-content { white-space: pre-wrap; word-break: break-word; flex: 1; min-width: 0; }
+
+.rv-header {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  margin-top: 8px;
+  border-left: 3px solid var(--ep-accent);
+  padding-left: 8px;
+  background: var(--ep-accent-soft);
+  padding-top: 2px;
+  padding-bottom: 2px;
+  text-transform: none;
+}
+.rv-header:first-child { margin-top: 0; }
+.rv-rule {
+  color: var(--ep-faint);
+  user-select: none;
+}
+
+.mode-diff .rv-add { background: var(--ep-ok-soft); }
+.mode-diff .rv-del { background: var(--ep-danger-soft); }
+.rv-diff-file { color: var(--ep-info); font-weight: 700; }
+.rv-diff-hunk { color: var(--ep-accent-ink); background: var(--ep-accent-soft); font-weight: 600; }
+
 /* ============================================================
    Responsive
    ============================================================ */
