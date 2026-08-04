@@ -31,7 +31,10 @@
   "engines": {
     "vscode": "^1.90.0"
   },
-  "categories": ["Other", "Debuggers"],
+  "categories": [
+    "Other",
+    "Debuggers"
+  ],
   "activationEvents": [
     "onView:errpilot.sidebar",
     "onView:errpilot.settings",
@@ -450,7 +453,11 @@
         },
         "errpilot.autopatchPolicy": {
           "type": "string",
-          "enum": ["strict", "balanced", "aggressive"],
+          "enum": [
+            "strict",
+            "balanced",
+            "aggressive"
+          ],
           "default": "balanced",
           "order": 63,
           "markdownDescription": "Attach autopatch policy profile used for guarded runtime fixes."
@@ -901,51 +908,63 @@
     "commands": [
       {
         "command": "errpilot.openPanel",
-        "title": "ErrPilot: Open Panel"
+        "title": "ErrPilot: Open Panel",
+        "icon": "$(shield)"
       },
       {
         "command": "errpilot.quickWorkflow",
-        "title": "ErrPilot: Quick Workflow"
+        "title": "ErrPilot: Quick Workflow",
+        "icon": "$(zap)"
       },
       {
         "command": "errpilot.analyzeSelection",
-        "title": "ErrPilot: Analyze Selection"
+        "title": "ErrPilot: Analyze Selection",
+        "icon": "$(lightbulb)"
       },
       {
         "command": "errpilot.analyzeFile",
-        "title": "ErrPilot: Analyze File"
+        "title": "ErrPilot: Analyze File",
+        "icon": "$(file-code)"
       },
       {
         "command": "errpilot.securityAudit",
-        "title": "ErrPilot: Security Audit"
+        "title": "ErrPilot: Security Audit",
+        "icon": "$(shield-lock)"
       },
       {
         "command": "errpilot.analyzeLog",
-        "title": "ErrPilot: Analyze Log File"
+        "title": "ErrPilot: Analyze Log File",
+        "icon": "$(file-text)"
       },
       {
         "command": "errpilot.providersDoctor",
-        "title": "ErrPilot: Providers Doctor"
+        "title": "ErrPilot: Providers Doctor",
+        "icon": "$(debug-alt)"
       },
       {
         "command": "errpilot.quickstart",
-        "title": "ErrPilot: Quickstart"
+        "title": "ErrPilot: Quickstart",
+        "icon": "$(rocket)"
       },
       {
         "command": "errpilot.summarizeTerminal",
-        "title": "ErrPilot: Summarize Terminal"
+        "title": "ErrPilot: Summarize Terminal",
+        "icon": "$(terminal)"
       },
       {
         "command": "errpilot.openSettings",
-        "title": "ErrPilot: Settings"
+        "title": "ErrPilot: Settings",
+        "icon": "$(gear)"
       },
       {
         "command": "errpilot.openProviders",
-        "title": "ErrPilot: Providers Panel"
+        "title": "ErrPilot: Providers Panel",
+        "icon": "$(server)"
       },
       {
         "command": "errpilot.openDiagnostics",
-        "title": "ErrPilot: Diagnostics"
+        "title": "ErrPilot: Diagnostics",
+        "icon": "$(tools)"
       },
       {
         "command": "errpilot.metricsSnapshot",
@@ -1049,7 +1068,8 @@
       },
       {
         "command": "errpilot.openPrompts",
-        "title": "ErrPilot: Prompt Templates"
+        "title": "ErrPilot: Prompt Templates",
+        "icon": "$(symbol-misc)"
       },
       {
         "command": "errpilot.fixProject",
@@ -1073,11 +1093,13 @@
       },
       {
         "command": "errpilot.fixWithErrpilot",
-        "title": "ErrPilot: Fix with ErrPilot"
+        "title": "ErrPilot: Fix with ErrPilot",
+        "icon": "$(wrench)"
       },
       {
         "command": "errpilot.selfHeal",
-        "title": "ErrPilot: Self Heal"
+        "title": "ErrPilot: Self Heal",
+        "icon": "$(debug-restart)"
       },
       {
         "command": "errpilot.fromIncidentUrl",
@@ -1141,7 +1163,8 @@
       },
       {
         "command": "errpilot.attachProcess",
-        "title": "ErrPilot: Attach to Running Process"
+        "title": "ErrPilot: Attach to Running Process",
+        "icon": "$(debug-disconnect)"
       },
       {
         "command": "errpilot.attachProcessAutopatch",

@@ -1547,6 +1547,34 @@ pre.mono {
 }
 .collapsible-icon.open { transform: rotate(90deg); }
 
+/* Sidebar webview is narrow (~300px) — stack nav horizontally */
+.app.sidebar .workspace-shell { grid-template-columns: 1fr; }
+.app.sidebar .side-nav {
+  position: static;
+  top: auto;
+  height: auto;
+  border-right: 0;
+  border-bottom: var(--ep-border-w) solid var(--ep-line-strong);
+  padding: 6px 8px;
+}
+.app.sidebar .side-nav [role="tablist"] { flex-direction: row; overflow-x: auto; }
+.app.sidebar .nav-item {
+  width: auto;
+  flex: 1 0 auto;
+  border-left: 0;
+  border-bottom: 2px solid transparent;
+  padding: 6px 8px;
+}
+.app.sidebar .nav-item.active { border-left: 0; border-bottom-color: var(--ep-accent); }
+.app.sidebar .nav-item.active::after { display: none; }
+.app.sidebar .nav-index { display: none; }
+.app.sidebar .nav-label { font-size: 10px; }
+.app.sidebar .panel-grid { grid-template-columns: 1fr; }
+.app.sidebar .settings-grid { grid-template-columns: 1fr; }
+.app.sidebar .header { padding: 6px 10px; }
+.app.sidebar .subtitle { display: none; }
+.app.sidebar .status-text { max-width: 90px; }
+
 /* ============================================================
    Responsive
    ============================================================ */
