@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+  /* VS Code theme variable stand-ins (dark) */
+  :root {
+    color-scheme: dark;
+    --vscode-editor-background: #1e1e1e;
+    --vscode-foreground: #d4d4d4;
+    --vscode-sideBar-background: #252526;
+    --vscode-editorWidget-background: #2a2d2e;
+    --vscode-descriptionForeground: #9d9d9d;
+    --vscode-panel-border: #3c3c3c;
+    --vscode-widget-border: #454545;
+    --vscode-font-family: -apple-system, "Segoe UI", sans-serif;
+    --vscode-editor-font-family: "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+    --vscode-errorForeground: #f14c4c;
+    --vscode-editorWarning-foreground: #cca700;
+    --vscode-textLink-foreground: #3794ff;
+    --vscode-testing-iconPassed: #73c991;
+    --vscode-focusBorder: #e8a33d;
+  }
+  body { margin: 0; }
+</style>
+<link rel="stylesheet" href="../media/webview.css">
+</head>
+<body>
+  <div id="root" data-view="panel"></div>
+  <script>
+    window.__ERRPILOT_VIEW__ = 'panel';
+    window.__ERRPILOT_BRAND_ICON__ = '';
+    window.vscode = {
+      postMessage: (msg) => console.log('[webview→ext]', JSON.stringify(msg).slice(0, 120)),
+      getState: () => ({}),
+      setState: () => {},
+    };
+    window.acquireVsCodeApi = () => window.vscode;
+    window.addEventListener('load', () => {
+      setTimeout(() => {
+        const win = window;
+        const post = (payload) => win.dispatchEvent(new MessageEvent('message', { data: payload }));
+        post({ type: 'status', text: 'Analyzing...' });
+        post({ type: 'progress', visible: true, label: 'Generating patch', percent: 62 });
+        post({
+          type: 'result',
+          text: '### Error Detected: TypeError\nunsupported operand type(s) for +:\n  File "app.py", line 42\n\n### What It Means\nYou are adding a string and an integer.\n\n### Fix\nresult = str(age) + " years"',
+          diff: '--- a/app.py\n+++ b/app.py\n@@ -42,1 +42,1 @@\n-    return age + 1\n+    return str(age) + " years"',
+          diffFiles: [{ filePath: 'app.py', patch: 'x', added: 1, removed: 1, hunks: 1, risk: 'low' }],
+          confidence: { level: 'high', score: 0.92 },
+        });
+      }, 300);
+    });
+  </script>
+  <script src="../media/webview.js"></script>
+</body>
+</html>

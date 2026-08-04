@@ -13,6 +13,8 @@ errpilot-vscode-*/**
 AGENT_VSCODE.md
 src/**
 webview/src/**
+webview/preview.html
+webview/shots/**
 **/*.ts
 **/*.tsx
 **/*.map

@@ -718,15 +718,15 @@ const updateSetting = (key: string, value: any) => {
   return (
     <div className={`app ${viewMode}`}>
       <header className="header">
-        <div>
+        <div className="brand-block">
           <div className="title-row">
             {brandIcon && <img className="brand-icon" src={brandIcon} alt="ErrPilot" />}
-            <div className="title">ErrPilot</div>
+            <div className="title">ERR<span className="title-accent">PILOT</span></div>
             <button className="version-badge" onClick={() => setShowChangelog(true)} title="View changelog" aria-label="View changelog">
               v{version}
             </button>
           </div>
-          <div className="subtitle">Enterprise debugging, right inside VS Code</div>
+          <div className="subtitle">SELF-HEALING RUNTIME RESPONDER</div>
         </div>
         <div className="header-controls">
           <div className="theme-toggle" role="radiogroup" aria-label="Theme selection">
@@ -745,8 +745,11 @@ const updateSetting = (key: string, value: any) => {
             ))}
           </div>
           <div className={`status status-${statusView.tone}`} title={statusView.detail || statusView.text}>
-            <span className={`status-dot dot-${statusView.tone}${busyStatus ? ' pulse' : ''}`} aria-hidden="true" />
-            <span>{statusView.text}</span>
+            <span className="status-led" aria-hidden="true">
+              <span className={`status-dot dot-${statusView.tone}${busyStatus ? ' pulse' : ''}`} />
+            </span>
+            <span className="status-label">SYS</span>
+            <span className="status-text">{statusView.text}</span>
           </div>
         </div>
       </header>
@@ -767,7 +770,14 @@ const updateSetting = (key: string, value: any) => {
           aria-busy={state.progress.percent == null}
           aria-label={state.progress.label}
         >
-          <div className="progress-bar-fill" style={{ width: state.progress.percent ? `${state.progress.percent}%` : '100%' }} />
+          <div className="progress-leds" aria-hidden="true">
+            {Array.from({ length: 12 }, (_, i) => (
+              <span
+                key={i}
+                className={`progress-led${state.progress.percent != null && (i + 1) / 12 <= state.progress.percent / 100 ? ' lit' : ''}${state.progress.percent == null ? ' indeterminate' : ''}`}
+              />
+            ))}
+          </div>
           <span className="progress-bar-label">{state.progress.label}</span>
         </div>
       )}
@@ -824,6 +834,7 @@ const updateSetting = (key: string, value: any) => {
                 }}
                 title={`${item.label} (${itemIndex + 1})`}
               >
+                <span className="nav-index" aria-hidden="true">{String(itemIndex + 1).padStart(2, '0')}</span>
                 <span className="nav-icon" aria-hidden="true">{item.icon}</span>
                 <span className="nav-label">{item.label}</span>
               </button>
@@ -2670,7 +2681,7 @@ function EmptyState({ icon, title, desc, actions }: { icon: string; title: strin
   const isCodicon = icon.startsWith('$(') && icon.endsWith(')');
   const iconClass = isCodicon ? `codicon ${icon.slice(2, -1)}` : '';
   return (
-    <div className="empty-state">
+    <div className="empty-state" role="status">
       <div className="empty-state-icon" aria-hidden="true">
         {isCodicon ? <span className={iconClass} /> : icon}
       </div>
