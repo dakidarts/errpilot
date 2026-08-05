@@ -66,6 +66,7 @@ import { showWorkflowQuickPick } from './modules/command-quickpick';
 import { exportIncidentReports, IncidentReport } from './modules/export-reports';
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
 import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetricsPanel, clearMetrics, getMetricsSnapshot } from './modules/performance';
+import { withAnalysisLock } from './modules/analysis-lock';
 import { getWorkspaceFolders, isMultiRootWorkspace, getActiveWorkspaceFolder, showWorkspaceFolderPicker, showWorkspaceOverview, getRunCwdForFolder } from './modules/workspace';
 import { showSettingsRecommendations, getRecommendationsSummary } from './modules/settings-recommendations';
 import { startOnboarding, resetOnboarding, showOnboardingQuickPick } from './modules/onboarding';
@@ -5488,63 +5489,73 @@ function getAttachAutopatchPolicy() {
   });
 }
 
+/**
+ * Serialize analyses that chdir() into a workspace: process.cwd() is global
+ * extension-host state, so two concurrent analyses with different cwd targets
+ * would race (provider calls would resolve context/RAG paths against the
+ * wrong workspace). LLM analyses are heavyweight anyway; a strict queue keeps
+ * cwd scoping correct.
+ */
 async function runErrpilot(input: string, cwd?: string): Promise<{ raw: string; meta: any; signature?: string; location?: { file?: string; line?: number } }> {
-  if (!input || !input.trim()) {
-    throw new Error('No error text provided.');
-  }
-  const prevCwd = process.cwd();
-  if (cwd) {
-    try { process.chdir(cwd); } catch { /* ignore invalid cwd */ }
-  }
-  try {
-    const options = buildEngineOptions();
-    logProviderMeta('analyze request', options);
-    const result = await withRetry(
-      () => analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false }),
-      {
-        maxAttempts: 3,
-        baseDelayMs: 1500,
-        maxDelayMS: 15000,
-        backoffFactor: 2,
-        onRetry: (attempt, error, delayMs) => {
-          outputChannel?.appendLine(`[ErrPilot] Analysis retry ${attempt}/3 after ${Math.round(delayMs)}ms: ${error.message}`);
-          vscode.window.setStatusBarMessage(`Retrying analysis (${attempt}/3)...`, 3000);
-        },
-      }
-    );
-    const requestedProvider = resolveProviderConfig(options);
-    const runtimeProvider = result.meta?.provider || requestedProvider.provider;
-    setProviderUiState({
-      state: 'connected',
-      text: `Provider: ${getProviderLabel(runtimeProvider)}`,
-      provider: runtimeProvider,
-      detail: runtimeProvider !== requestedProvider.provider
-        ? `${getProviderLabel(requestedProvider.provider)} failed over to ${getProviderLabel(runtimeProvider)} for analysis.`
-        : `${getProviderLabel(runtimeProvider)} responded to analysis request.`,
-      checkedAt: Date.now(),
-      consecutiveFailures: providerUiState.consecutiveFailures,
-    });
-    const sig = extractSignature(result.raw);
-    return { raw: result.raw || '', meta: result.meta || {}, signature: sig.signature, location: sig.location };
-  } finally {
-    if (cwd) {
-      try { process.chdir(prevCwd); } catch { /* ignore restore failure */ }
+  return withAnalysisLock(async () => {
+    if (!input || !input.trim()) {
+      throw new Error('No error text provided.');
     }
-  }
+    const prevCwd = process.cwd();
+    if (cwd) {
+      try { process.chdir(cwd); } catch { /* ignore invalid cwd */ }
+    }
+    try {
+      const options = buildEngineOptions();
+      logProviderMeta('analyze request', options);
+      const result = await withRetry(
+        () => analyzeErrorDetailed(input, { ...options, noSpinner: true, highlight: false }),
+        {
+          maxAttempts: 3,
+          baseDelayMs: 1500,
+          maxDelayMS: 15000,
+          backoffFactor: 2,
+          onRetry: (attempt, error, delayMs) => {
+            outputChannel?.appendLine(`[ErrPilot] Analysis retry ${attempt}/3 after ${Math.round(delayMs)}ms: ${error.message}`);
+            vscode.window.setStatusBarMessage(`Retrying analysis (${attempt}/3)...`, 3000);
+          },
+        }
+      );
+      const requestedProvider = resolveProviderConfig(options);
+      const runtimeProvider = result.meta?.provider || requestedProvider.provider;
+      setProviderUiState({
+        state: 'connected',
+        text: `Provider: ${getProviderLabel(runtimeProvider)}`,
+        provider: runtimeProvider,
+        detail: runtimeProvider !== requestedProvider.provider
+          ? `${getProviderLabel(requestedProvider.provider)} failed over to ${getProviderLabel(runtimeProvider)} for analysis.`
+          : `${getProviderLabel(runtimeProvider)} responded to analysis request.`,
+        checkedAt: Date.now(),
+        consecutiveFailures: providerUiState.consecutiveFailures,
+      });
+      const sig = extractSignature(result.raw);
+      return { raw: result.raw || '', meta: result.meta || {}, signature: sig.signature, location: sig.location };
+    } finally {
+      if (cwd) {
+        try { process.chdir(prevCwd); } catch { /* ignore restore failure */ }
+      }
+    }
+  });
 }
 
 let fixCancellationTokenSource: vscode.CancellationTokenSource | null = null;
 
 async function runErrpilotFix(input: string, cwd?: string, token?: vscode.CancellationToken): Promise<{ raw: string; formatted: string; meta: any; signature?: string; location?: { file?: string; line?: number } }> {
-  if (!input || !input.trim()) {
-    throw new Error('No error text provided.');
-  }
-  const prevCwd = process.cwd();
-  if (cwd) {
-    try { process.chdir(cwd); } catch { /* ignore invalid cwd */ }
-  }
-  try {
-    const options = buildEngineOptions();
+  return withAnalysisLock(async () => {
+    if (!input || !input.trim()) {
+      throw new Error('No error text provided.');
+    }
+    const prevCwd = process.cwd();
+    if (cwd) {
+      try { process.chdir(cwd); } catch { /* ignore invalid cwd */ }
+    }
+    try {
+      const options = buildEngineOptions();
     logProviderMeta('fix request', options);
     const result = await withRetry(
       () => {
@@ -5616,6 +5627,7 @@ async function runErrpilotFix(input: string, cwd?: string, token?: vscode.Cancel
       try { process.chdir(prevCwd); } catch { /* ignore restore failure */ }
     }
   }
+  });
 }
 
 async function startLiveFix(logPath: string, autoApplySafe: boolean, maxLines: number) {
