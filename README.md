@@ -8,7 +8,7 @@
 
 [![npm version](https://img.shields.io/npm/v/errpilot.svg)](https://www.npmjs.com/package/errpilot)
 [![PyPI version](https://img.shields.io/pypi/v/errpilot.svg)](https://pypi.org/project/errpilot/)
-[![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/dakidarts.errpilot.svg)](https://marketplace.visualstudio.com/items?itemName=dakidarts.errpilot)
+[![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/dakidarts.errpilot-vscode.svg)](https://marketplace.visualstudio.com/items?itemName=dakidarts.errpilot-vscode)
 
 ![ErrPilot Banner](assets/img/Banner.jpg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)

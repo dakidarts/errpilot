@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
 import * as https from 'https';
 
-const EXTENSION_ID = 'errpilot.vscode';
+// Must match the marketplace extension id: publisher.name from package.json.
+const EXTENSION_ID = 'dakidarts.errpilot-vscode';
 const MARKETPLACE_API = 'https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery';
-const CHECK_INTERVAL = 24 * 60 * 60 * 1000; // 24 hours
+const DEFAULT_CHECK_INTERVAL = 24 * 60 * 60 * 1000; // 24 hours
 
 interface MarketplaceExtension {
   name: string;
@@ -90,14 +91,17 @@ async function fetchMarketplaceVersion(extensionId: string): Promise<string | nu
 }
 
 export async function checkForUpdates(context: vscode.ExtensionContext): Promise<void> {
-  const extension = vscode.extensions.getExtension('errpilot.vscode');
+  const extension = vscode.extensions.getExtension(EXTENSION_ID);
   if (!extension) return;
 
   const currentVersion = extension.packageJSON.version;
+  const config = vscode.workspace.getConfiguration('errpilot');
+  const intervalHours = Number(config.get<number>('updateCheckIntervalHours', 24) || 24);
+  const checkInterval = Math.max(1, intervalHours) * 60 * 60 * 1000;
   const lastCheck = context.globalState.get<number>('errpilot.lastUpdateCheck', 0);
   const now = Date.now();
 
-  if (now - lastCheck < CHECK_INTERVAL) {
+  if (now - lastCheck < checkInterval) {
     return;
   }
 
@@ -126,7 +130,7 @@ export async function checkForUpdates(context: vscode.ExtensionContext): Promise
 }
 
 export async function showUpdateHistory(context: vscode.ExtensionContext): Promise<void> {
-  const extension = vscode.extensions.getExtension('errpilot.vscode');
+  const extension = vscode.extensions.getExtension(EXTENSION_ID);
   if (!extension) return;
 
   const currentVersion = extension.packageJSON.version;
