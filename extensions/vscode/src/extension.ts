@@ -2024,24 +2024,26 @@ async function summarizeTerminal(auto = false) {
   }
   setStatus('Summarizing terminal output...');
   try {
-    const prevCwd = process.cwd();
-    const runCwd = getRunCwd();
-    if (runCwd) process.chdir(runCwd);
-    try {
-      const options = buildEngineOptions();
-      logProviderMeta('terminal summary', options);
-      const result = await analyzeErrorDetailed(buffer, { ...options, noSpinner: true, highlight: false, extraContext: 'Summarize the terminal output, highlight key errors, and suggest fixes.' });
-      lastTerminalSummary = result.raw || result.formatted || '';
-      postToOpenViews({ type: 'terminal', text: lastTerminalSummary });
-      setStatus('Done');
-      const panel = ErrPilotPanel.getCurrent();
-      if (panel) recordRun(panel, 'Terminal Summary', 'Done');
-      if (auto && notify) {
-        void vscode.window.showInformationMessage('ErrPilot auto-summary ready from terminal output.');
+    await withAnalysisLock(async () => {
+      const prevCwd = process.cwd();
+      const runCwd = getRunCwd();
+      if (runCwd) process.chdir(runCwd);
+      try {
+        const options = buildEngineOptions();
+        logProviderMeta('terminal summary', options);
+        const result = await analyzeErrorDetailed(buffer, { ...options, noSpinner: true, highlight: false, extraContext: 'Summarize the terminal output, highlight key errors, and suggest fixes.' });
+        lastTerminalSummary = result.raw || result.formatted || '';
+        postToOpenViews({ type: 'terminal', text: lastTerminalSummary });
+        setStatus('Done');
+        const panel = ErrPilotPanel.getCurrent();
+        if (panel) recordRun(panel, 'Terminal Summary', 'Done');
+        if (auto && notify) {
+          void vscode.window.showInformationMessage('ErrPilot auto-summary ready from terminal output.');
+        }
+      } finally {
+        if (runCwd) process.chdir(prevCwd);
       }
-    } finally {
-      if (runCwd) process.chdir(prevCwd);
-    }
+    });
   } catch (err: any) {
     setStatus('Failed');
     void vscode.window.showErrorMessage(err?.message || 'ErrPilot failed.');
@@ -2248,7 +2250,7 @@ async function runFixProject() {
   };
   logProviderMeta('fix project', analysisOptions);
   setStatus('Generating project fix...');
-  const result = await analyzeFixDetailed(goal || 'Review the project and propose minimal fixes.', { ...analysisOptions, noSpinner: true, highlight: false });
+  const result = await withAnalysisLock(() => analyzeFixDetailed(goal || 'Review the project and propose minimal fixes.', { ...analysisOptions, noSpinner: true, highlight: false }));
   const diff = extractDiff(result.raw);
   lastDiff = diff ? { text: diff, baseDir: root } : null;
   postToOpenViews({
@@ -2299,7 +2301,7 @@ async function runFixPwd() {
   };
   logProviderMeta('fix pwd', analysisOptions);
   setStatus('Generating fix...');
-  const result = await analyzeFixDetailed(goal || 'Review the provided code and fix the most likely bugs.', { ...analysisOptions, noSpinner: true, highlight: false });
+  const result = await withAnalysisLock(() => analyzeFixDetailed(goal || 'Review the provided code and fix the most likely bugs.', { ...analysisOptions, noSpinner: true, highlight: false }));
   const diff = extractDiff(result.raw);
   lastDiff = diff ? { text: diff, baseDir: root } : null;
   postToOpenViews({
@@ -2339,7 +2341,7 @@ async function runBatchSummary() {
   const summaryPrompt = `Summarize these error logs. Group by root cause, list counts and top fixes:\\n\\n${blocks.map((b, i) => `#${i + 1}\\n${b}`).join('\\n\\n')}`;
   const options = buildEngineOptions();
   logProviderMeta('batch summary', options);
-  const result = await analyzeErrorDetailed(summaryPrompt, { ...options, noSpinner: true, highlight: false });
+  const result = await withAnalysisLock(() => analyzeErrorDetailed(summaryPrompt, { ...options, noSpinner: true, highlight: false }));
   const batchSummary = parsedBatch.summary || {};
   const report = [
     `Batch parser: ${batchSummary.totalBlocks || 0} block(s) from ${batchSummary.totalInputs || 0} input(s) • avg lines/block ${Number(batchSummary.avgLinesPerBlock || 0).toFixed(2)}`,
@@ -2574,7 +2576,7 @@ async function runPilotExplainLastError(options: { ai?: boolean; whyConfidence?:
   ];
   if (options.ai && event.block) {
     try {
-      const analysis = await analyzeErrorDetailed(event.block, { ...buildEngineOptions(), noSpinner: true, highlight: false });
+      const analysis = await withAnalysisLock(() => analyzeErrorDetailed(event.block, { ...buildEngineOptions(), noSpinner: true, highlight: false }));
       const sections = parseStructuredResponse(analysis.raw || '');
       lines.push('', `AI Root Cause: ${(sections.why_happened || sections.what_happened || '').split('\n')[0] || 'Unknown'}`);
       if (options.whyConfidence && analysis.meta?.analysisConfidence) {
@@ -2955,7 +2957,7 @@ async function runPatchPreviewFromIncident() {
     void vscode.window.showWarningMessage(`Incident id not found: ${incidentId}`);
     return;
   }
-  const result = await analyzeFixDetailed(event.block, { ...buildEngineOptions(), noSpinner: true, highlight: false });
+  const result = await withAnalysisLock(() => analyzeFixDetailed(event.block, { ...buildEngineOptions(), noSpinner: true, highlight: false }));
   const diff = extractDiff(result.raw || '');
   const diffBody = diff ? diff.split('\n').slice(1).join('\n').trim() : '';
   const intel = diffBody ? buildDiffIntelligence(diffBody) : { summary: { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0 }, hotspots: [] };
@@ -3303,7 +3305,7 @@ async function runPilotAttachProcessFromWorkspace(options: { autoPatch?: boolean
     for (const event of events.slice(0, 3)) {
       let next = { ...event };
       try {
-        const analysis = await analyzeErrorDetailed(event.block, { ...options, noSpinner: true, highlight: false });
+        const analysis = await withAnalysisLock(() => analyzeErrorDetailed(event.block, { ...options, noSpinner: true, highlight: false }));
         const sections = parseStructuredResponse(analysis.raw || '');
         const root = (sections.why_happened || sections.what_happened || '').split('\n')[0];
         const fix = (sections.how_to_fix || sections.suggested_fix || '').split('\n')[0];
@@ -3509,12 +3511,12 @@ async function runFromIncidentUrl() {
     });
     const extra = buildFailingTestFirstPrompt(incident);
     const options = buildEngineOptions();
-    const result = await analyzeFixDetailed(incident.errorText || incident.raw, {
+    const result = await withAnalysisLock(() => analyzeFixDetailed(incident.errorText || incident.raw, {
       ...options,
       extraContext: extra,
       noSpinner: true,
       highlight: false,
-    });
+    }));
     const diff = extractDiff(result.raw);
     recordIncidentEvent({
       stage: 'fix',
@@ -7610,16 +7612,18 @@ async function copyDiagnosticsJsonl() {
 
 async function runQuickstartSample(cwd?: string): Promise<string> {
   const sample = `Traceback (most recent call last):\n  File \"app.py\", line 2, in <module>\n    print(\"age: \" + 42)\nTypeError: can only concatenate str (not \"int\") to str`;
-  const prevCwd = process.cwd();
-  if (cwd) {
-    try { process.chdir(cwd); } catch { /* non-existent or no permission; fall through */ }
-  }
-  try {
-    const result = await analyzeErrorDetailed(sample, { ...buildEngineOptions(), noSpinner: true, highlight: false });
-    return result.formatted || result.raw || '';
-  } finally {
-    if (cwd) process.chdir(prevCwd);
-  }
+  return withAnalysisLock(async () => {
+    const prevCwd = process.cwd();
+    if (cwd) {
+      try { process.chdir(cwd); } catch { /* non-existent or no permission; fall through */ }
+    }
+    try {
+      const result = await analyzeErrorDetailed(sample, { ...buildEngineOptions(), noSpinner: true, highlight: false });
+      return result.formatted || result.raw || '';
+    } finally {
+      if (cwd) process.chdir(prevCwd);
+    }
+  });
 }
 
 let lastAppliedSkills: Array<{ id: string; name: string }> | null = null;
@@ -9520,7 +9524,7 @@ export function activate(context: vscode.ExtensionContext) {
       postAll(panel, { type: 'steps', text: formatSteps(steps) });
       try {
         const options = buildEngineOptions();
-        const result = await analyzeErrorDetailed(text, { ...options, noSpinner: true, highlight: false, security: true, extraContext: `File: ${filePath}\nPerform a defensive security audit. Identify vulnerabilities, map to CWE categories, and suggest secure remediation.` });
+        const result = await withAnalysisLock(() => analyzeErrorDetailed(text, { ...options, noSpinner: true, highlight: false, security: true, extraContext: `File: ${filePath}\nPerform a defensive security audit. Identify vulnerabilities, map to CWE categories, and suggest secure remediation.` }));
         steps.push({ label: 'Run provider', ms: Date.now() - start });
         steps.push({ label: 'Render output', ms: Date.now() - start });
         postAll(panel, { type: 'steps', text: formatSteps(steps) });
