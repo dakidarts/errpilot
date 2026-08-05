@@ -88,7 +88,7 @@ jobs:
       - name: Validate package.json
         run: node -e "const p = require('./extensions/vscode/package.json'); if (!p.name || !p.version || !p.engines.vscode) process.exit(1)"
       - name: Package VSIX
-        run: npx --prefix extensions/vscode @vscode/vsce package --no-dependencies --out errpilot-test.vsix
+        run: npm --prefix extensions/vscode run package -- --out errpilot-test.vsix
         if: success()
 
   vscode-tests:

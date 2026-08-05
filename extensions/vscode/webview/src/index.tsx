@@ -2826,7 +2826,7 @@ function renderBootError(error: unknown) {
   if (!rootElement) return;
   const message = error instanceof Error ? error.message : String(error || 'Unknown webview boot error.');
   rootElement.innerHTML = `
-    <div class="empty-state" role="alert">
+    <div class="empty-state boot-error" role="alert">
       <div class="empty-state-title">ErrPilot failed to start</div>
       <div class="empty-state-desc">${message.replace(/[<>&"]/g, (char) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[char] || char))}</div>
     </div>

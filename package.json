@@ -9,6 +9,8 @@
   ],
   "scripts": {
     "test": "npm --workspace packages/cli-node test",
+    "test:python": "pytest -q packages/cli-python/tests",
+    "test:ext": "npm --prefix extensions/vscode test",
     "start": "npm --workspace packages/cli-node start",
     "sync:python-data": "node ./scripts/sync-python-data.mjs",
     "check:prompts": "node ./scripts/check-prompts.mjs",

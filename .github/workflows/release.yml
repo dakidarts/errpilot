@@ -91,9 +91,8 @@ jobs:
       - run: npm --prefix extensions/vscode run build
       - name: Package/publish VS Code extension
         run: |
-          npm --prefix extensions/vscode install --no-audit --no-fund @vscode/vsce
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            npx --prefix extensions/vscode vsce package --no-yarn
+            npm --prefix extensions/vscode run package
           else
-            npx --prefix extensions/vscode vsce publish --no-yarn -p "${{ secrets.VSCE_PAT }}"
+            npm --prefix extensions/vscode run publish -- -p "${{ secrets.VSCE_PAT }}"
           fi

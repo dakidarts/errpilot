@@ -827,6 +827,16 @@ input[type="range"]::-webkit-slider-thumb {
 .empty-state-desc { font-size: 12px; color: var(--ep-muted); max-width: 34ch; }
 .empty-state-actions { display: flex; gap: 8px; margin-top: 8px; }
 
+/* Boot failure — unmissable amber */
+.boot-error {
+  border-style: solid;
+  border-color: var(--ep-accent);
+  border-left-width: 3px;
+  background: var(--ep-accent-soft);
+}
+.boot-error .empty-state-title { color: var(--ep-accent-ink); }
+.boot-error .empty-state-desc { color: var(--ep-ink); }
+
 /* ============================================================
    Result & mono blocks
    ============================================================ */
