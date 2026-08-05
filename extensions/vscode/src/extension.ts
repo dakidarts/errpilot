@@ -5415,6 +5415,7 @@ function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContex
   const brandIconUri = webview.asWebviewUri(
     vscode.Uri.joinPath(context.extensionUri, 'media', 'img', 'vsc-colored-logo.png')
   );
+  const extensionVersion = String(context.extension.packageJSON.version || '0.1.0');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5426,7 +5427,7 @@ function getWebviewHtml(webview: vscode.Webview, context: vscode.ExtensionContex
 </head>
 <body>
   <div id="root" data-view="${view}"></div>
-  <script nonce="${nonce}">window.__ERRPILOT_VIEW__ = "${view}"; window.__ERRPILOT_BRAND_ICON__ = "${brandIconUri}";</script>
+  <script nonce="${nonce}">window.__ERRPILOT_VIEW__ = "${view}"; window.__ERRPILOT_BRAND_ICON__ = "${brandIconUri}"; window.__ERRPILOT_VERSION__ = "${extensionVersion}";</script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;

@@ -1,6 +1,6 @@
 # ErrPilot
 
-![ErrPilot Runtime Hero](https://res.cloudinary.com/ds64xs2lp/image/upload/v1774021013/vsc-banner_ppjbns.jpg)
+![ErrPilot Runtime Hero](media/img/vsc-banner.jpg)
 
 **Your self-healing runtime incident responder inside VS Code.**
 
@@ -17,6 +17,7 @@ ErrPilot turns runtime failures into an autonomous, developer-first workflow:
 - Guarded automation with policy checks, confidence calibration, and validation
 - Cross-workspace memory of past accepted and rejected fixes
 - Production-ready controls for providers, prompts, MCP, RAG, and clustering
+- SIGNAL PANEL interface: a diagnostic instrument aesthetic with zero gradients — flat LEDs, hairline typography, and diff-colored instrument readouts
 
 ## SOTA workflows
 

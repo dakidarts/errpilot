@@ -283,7 +283,7 @@ function App() {
   const [showChangelog, setShowChangelog] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<{ message: string; onConfirm: () => void; onCancel: () => void } | null>(null);
   const navItems = useMemo(() => getMenuItems(viewMode), [viewMode]);
-  const version = '0.1.0';
+  const version = (window as any).__ERRPILOT_VERSION__ || '0.1.0';
 
   useEffect(() => {
     if (theme === 'dark') {

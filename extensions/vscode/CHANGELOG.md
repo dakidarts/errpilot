@@ -1,5 +1,30 @@
 # ErrPilot Changelog
 
+## v0.2.0 (unreleased)
+
+### UI/UX — SIGNAL PANEL redesign
+- **New design system**: diagnostic instrument aesthetic — sharp corners, hairline borders, PCB-style corner registration marks, flat LEDs, monospace-first typography in the user's editor font
+- **Zero gradients**: all 33 gradient usages replaced with SVG dot-grid/hatch textures, offset shadows, and solid fills
+- **Instrument strip header**: mono wordmark, SYS status block with flat LED, segmented theme switch
+- **Numbered nav tabs** (01–07), amber signal accent, dashed technical focus rings
+- **Segmented LED progress bar** replaces smooth fill; LED scanline loaders replace gradient shimmer
+- **Instrument readout** for results: line-numbered gutters, section-header detection, full diff syntax coloring (+/-/@@/file lines)
+- **Narrow sidebar layout**: horizontal nav, no overflow at 320px
+- **Command palette icons** on 16 core commands
+- **Boot error state**: unmissable amber treatment
+- `prefers-reduced-motion` support, staggered card entrances
+
+### Fixes & hardening
+- **Update checker dead**: extension id was hardcoded `errpilot.vscode` instead of `dakidarts.errpilot-vscode` — update checks, marketplace queries, and install actions silently no-oped; `updateCheckIntervalHours` setting now honored
+- **Analysis cwd race**: all 13 engine call sites serialize through a promise lock — `process.chdir` is global extension-host state and concurrent analyses scoped context to the wrong workspace
+- **Webview message hardening**: settings updates allowlisted (secrets and telemetry knobs excluded), `link:open` restricted to http/https, `applyDiff` payloads type-validated
+- **Typecheck pipeline green** (164 → 0 errors); `@errpilot/cli-node` .d.ts shim rewritten to match real APIs
+- **Keybindings**: no longer hijack `cmd+shift+e/f/h/t` defaults
+- **Dead code removed**: duplicate webview provider classes, committed build artifacts (vsix, unpacked dirs)
+- **Activation cost**: dropped `onStartupFinished` — no more document scanning on every VS Code session
+- **Webview version** now sourced from the extension manifest instead of a hardcoded string
+- **Icon** resized to marketplace spec (128px, 355KB → 16.7KB)
+
 ## v0.1.0 (2026-05-20)
 
 ### Features
