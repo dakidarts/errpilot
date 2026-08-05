@@ -2,6 +2,7 @@ node_modules/
 dist/
 out/
 *.vsix
+errpilot-vscode-*/
 .DS_Store
 extensions/vscode/media/webview.js
 extensions/vscode/media/webview.js.map

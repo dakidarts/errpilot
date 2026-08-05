@@ -29,7 +29,8 @@
 <body>
   <div id="root" data-view="panel"></div>
   <script>
-    window.__ERRPILOT_VIEW__ = 'panel';
+    const view = new URLSearchParams(location.search).get('view') || 'panel';
+    window.__ERRPILOT_VIEW__ = view;
     window.__ERRPILOT_BRAND_ICON__ = '';
     window.vscode = {
       postMessage: (msg) => console.log('[webview→ext]', JSON.stringify(msg).slice(0, 120)),
@@ -39,8 +40,8 @@
     window.acquireVsCodeApi = () => window.vscode;
     window.addEventListener('load', () => {
       setTimeout(() => {
-        const win = window;
-        const post = (payload) => win.dispatchEvent(new MessageEvent('message', { data: payload }));
+        const post = (payload) => window.dispatchEvent(new MessageEvent('message', { data: payload }));
+
         post({ type: 'status', text: 'Analyzing...' });
         post({ type: 'progress', visible: true, label: 'Generating patch', percent: 62 });
         post({
@@ -49,7 +50,71 @@
           diff: '--- a/app.py\n+++ b/app.py\n@@ -42,1 +42,1 @@\n-    return age + 1\n+    return str(age) + " years"',
           diffFiles: [{ filePath: 'app.py', patch: 'x', added: 1, removed: 1, hunks: 1, risk: 'low' }],
           confidence: { level: 'high', score: 0.92 },
+          triage: { lanes: { root: 'Type mismatch', fix: 'Cast to string' } },
+          mcp: { environment: 'auto', calls: [{ server: 'filesystem', tool: 'read' }], errors: [] },
+          citations: [{ filePath: 'app.py', startLine: 1, endLine: 5, score: 0.9, excerpt: 'def f():' }],
+          policy: { summary: { total: 1, high: 0, medium: 1, low: 0 }, violations: [{ id: 'style', severity: 'medium', filePath: 'app.py', message: 'line too long', suggestion: 'wrap' }] },
+          diffIntelligence: { summary: { totalHunks: 1, highRisk: 0, mediumRisk: 1, lowRisk: 0 }, hunks: [{ commentary: 'Safe', risk: 'medium', filePath: 'app.py', header: '@@ -42 @@' }] },
+          similarFixes: [{ signature: 'TypeError: +', summary: 'cast needed', score: 0.8, outcome: 'accepted' }],
+          skills: { selected: [{ name: 'python-fix', score: 0.7, sourceType: 'builtin' }], contextChars: 120 },
+          memoryStats: { total: 3, accepted: 2, rejected: 1 },
+          fixSafety: 'Small, well-contained change.',
+          fixSafetyScore: 0.9,
         });
+        post({ type: 'steps', text: 'Done' });
+        post({ type: 'recent', text: 'Analyze Selection — Done\nFix PWD — Failed: patch rejected' });
+        post({ type: 'terminal', text: 'Traceback (most recent call last)\nTypeError: unsupported operand' });
+        post({ type: 'terminalLive', text: 'ERROR: build failed\nWARN: deprecated api\nok line' });
+        post({ type: 'signatures', items: [
+          { signature: 'TypeError: unsupported operand', count: 3, lastSeen: '2m ago', label: 'python', language: 'python', filePath: 'app.py', line: 42, lastSeenAt: Date.now() - 120000, cacheAgeMs: 5000 },
+        ] });
+        post({ type: 'workspace:trust', trusted: true, pendingApply: false });
+        post({ type: 'provider:state', state: 'connected', text: 'Provider: openai', provider: 'openai', detail: 'model gpt-4.1' });
+        post({ type: 'toast', text: 'Analysis complete', toastType: 'success', duration: 60000 });
+        post({ type: 'prompts:data', items: [
+          { name: 'default', title: 'Default', tags: ['core'], summary: 'General analysis' },
+          { name: 'security', title: 'Security', tags: ['audit'], summary: 'Security review' },
+        ], active: 'default' });
+        post({ type: 'prompts:preview', name: 'default', preview: 'Analyze the following error:\n{{selection}}' });
+
+        if (view === 'settings') {
+          post({ type: 'settings:data', data: {
+            provider: 'openai', model: 'gpt-4.1', baseUrl: '', prompt: '', promptTopK: 4,
+            promptEnvironment: 'auto', providerAutoFallback: true, cache: true, cacheTtlHours: 48,
+            redact: true, theme: '', compact: false, highlight: true, security: false, debug: false,
+            mcpEnabled: true, mcpTimeoutMs: 3500, mcpMaxCalls: 3, mcpEnvironment: 'auto',
+            ragEnabled: true, ragTopK: 4, ragEnvironment: 'auto', ragAutoBuild: true,
+            selfHealEnabled: true, selfHealMaxAttempts: 3, selfHealValidateCommand: 'npm test',
+            autopatchPolicy: 'balanced', confidenceCalibrate: true, skillsEnabled: true,
+            policyEnabled: true, policyMaxLineLength: 140, streamDiffIntelligence: false,
+            teamMemoryEnabled: true, memoryTopK: 5, memoryEnvironment: 'auto',
+            terminalCapture: true, terminalAutoSummary: true, terminalAutoNotify: true,
+            statusAnimationEnabled: true, statusAnimationMs: 1000, updateDotFadeMs: 4000,
+            updateDotPulseEnabled: true, fixSafetyHighThreshold: 75, fixSafetyMediumThreshold: 50,
+            runtimeSloTarget: 99.9, runtimeSloWindowHours: 24,
+          }, profiles: [{ name: 'prod', settings: {} }] });
+        }
+        if (view === 'providers') {
+          post({ type: 'providers:data', items: [
+            { id: 'openai', label: 'OpenAI', type: 'cloud', baseUrl: '', apiKeyEnv: 'OPENAI_API_KEY', apiKeySet: true, active: true, deprecated: false, capabilities: { streaming: true, toolUse: true, vision: true, reasoning: true, embeddings: true }, perf: { total: 10, success: 9, failure: 1, avgLatencyMs: 800, lastLatencyMs: 700, successRate: 0.9, latencyP50Ms: 760, latencyP95Ms: 1200, lastModel: 'gpt-4.1', lastSeen: '2m ago', modelCount: 3, latencies: [700, 800, 900, 750, 850] } },
+            { id: 'ollama', label: 'Ollama', type: 'ollama', baseUrl: 'http://localhost:11434', apiKeyEnv: '', apiKeySet: false, active: false, deprecated: false, capabilities: { streaming: true, toolUse: true, vision: true, embeddings: true } },
+            { id: 'zai', label: 'ZAI', type: 'cloud', baseUrl: '', apiKeyEnv: 'ZAI_API_KEY', apiKeySet: false, active: false, deprecated: true, capabilities: { streaming: true, toolUse: false, vision: false } },
+          ] });
+          post({ type: 'providers:auto', items: [{ id: 'ollama', ok: true, host: 'http://localhost:11434', keySource: 'none' }, { id: 'openai', ok: false, host: 'api.openai.com', keySource: 'none' }], ts: Date.now() });
+          post({ type: 'providers:doctor', provider: 'openai', ok: true, message: 'Provider responded', baseUrl: '' });
+          post({ type: 'providers:models', provider: 'openai', count: 3, text: '', list: ['gpt-4.1', 'gpt-4.1-mini', 'gpt-5'], cached: true });
+        }
+        if (view === 'runtime') {
+          post({ type: 'pilot:data', workspaceRoot: '/repo', events: [
+            { id: 'e1', ts: '12:00:01', source: 'app', severity: 'error', message: 'TypeError: unsupported operand', location: { file: 'app.py', line: 42 } },
+          ], clusters: [
+            { clusterId: 'sig:abc', groupingMode: 'signature', count: 5, severity: 'error', message: 'TypeError: unsupported operand', rootCause: 'age is str', suggestion: 'cast first', lastSeen: '2m ago' },
+          ] });
+          post({ type: 'settings:data', data: { autopatchPolicy: 'balanced', pilotAiGroupEnabled: true, pilotSemanticMergeThreshold: 0.74, runtimeSloTarget: 99.9, patchPreviewVerifyCommand: 'npm test', patchPreviewVerifyTimeout: 300 } });
+        }
+        if (view === 'diagnostics') {
+          post({ type: 'diagnostics:data', report: '# Health\n- provider: ok\n- cache: ok', checkerStatus: 'Syntax checkers: none | CI runtime: local' });
+        }
       }, 300);
     });
   </script>

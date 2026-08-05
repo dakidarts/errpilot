@@ -65,9 +65,6 @@ errpilot run --ci npm test
 | `--raw` | Output raw LLM response |
 | `--compact` | Compact output (minimal lines) |
 | `--no-highlight` | Disable syntax highlighting |
-| `--timeout` | Provider request timeout in seconds |
-| `--retries` | Provider retry count |
-| `--retry-backoff` | Retry backoff base seconds |
 | `--debug` | Print safe request metadata |
 | `--prompt <name>` | Force a prompt template name |
 | `--security` | Focus on defensive security hardening |

@@ -61,12 +61,14 @@ import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkL
 import { validatePatch, orderPatchesByDependency } from './patch-validation';
 import { showInlineFixPreviewForDiff, clearInlineFixPreview } from './inline-fix-preview';
 import { WebviewProviderDeps } from './modules/webview-providers';
-import { createStatusBarItems, setStatusAll as setStatusAllFn, resetStatus, updateTrustStatus as updateTrustStatusFn, updateIncidentBadge, disposeStatusBar, updateSkillsStatus } from './modules/status-bar';
+import { createStatusBarItems, resetStatus, updateIncidentBadge, disposeStatusBar, updateSkillsStatus } from './modules/status-bar';
 import { showWorkflowQuickPick } from './modules/command-quickpick';
 import { exportIncidentReports, IncidentReport } from './modules/export-reports';
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
 import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetricsPanel, clearMetrics, getMetricsSnapshot } from './modules/performance';
 import { withAnalysisLock } from './modules/analysis-lock';
+import { withRetry, RetryOptions } from './modules/retry';
+import { SETTINGS_KEYS, isWebviewSettingsUpdate } from './modules/settings-allowlist';
 import { getWorkspaceFolders, isMultiRootWorkspace, getActiveWorkspaceFolder, showWorkspaceFolderPicker, showWorkspaceOverview, getRunCwdForFolder } from './modules/workspace';
 import { showSettingsRecommendations, getRecommendationsSummary } from './modules/settings-recommendations';
 import { startOnboarding, resetOnboarding, showOnboardingQuickPick } from './modules/onboarding';
@@ -74,7 +76,7 @@ import { runHealthCheck, showHealthCheck, getHealthSummary } from './modules/hea
 import { registerQuickFixProvider } from './modules/quick-fix';
 import { initNotificationCenter, showNotificationCenter, getNotificationSummary, addNotification, getUnreadCount, clearNotificationHistory } from './modules/notification-center';
 import { insertSnippet, showSnippetLibrary } from './modules/snippet-library';
-import { openPromptEditor, showPromptLibrary, applyPromptTemplate as applyPromptFromModule, listPromptTemplates } from './modules/prompt-editor';
+import { openPromptEditor, showPromptLibrary, listPromptTemplates } from './modules/prompt-editor';
 import { checkForUpdates, showUpdateHistory, recordUpdate, configureUpdateSettings } from './modules/update-checker';
 import { showShortcutReference, searchShortcuts } from './modules/shortcut-reference';
 import { showWorkspaceTemplates, createCustomTemplate } from './modules/workspace-templates';
@@ -84,7 +86,7 @@ import { searchErrorPatterns, showErrorPatternLibrary, createCustomPattern, getP
 import { startRecording, stopRecording, showSessionRecordings, isCurrentlyRecording, getRecordingStatus } from './modules/session-recording';
 import { importSharedIncident, showSharedIncidents, createSharedIncident } from './modules/collaborative-sharing';
 import { performRootCauseAnalysis, showAnalysisHistory, analyzeSelection as analyzeSelectionRCA } from './modules/root-cause-analysis';
-import { showSkillsBrowser, createCustomSkill, getSkillsStatus, selectSkillsForContext, buildSkillsPrompt, detectSkillSources, inferSkillsEnvironment, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills, showSkillHistory, clearSkillHistory, recordSkillUsage, startSkillFileWatcher, editSkill, validateSkill, exportSkills, importSkills, showSkillEffectiveness, clearSkillEffectiveness, recordSkillEffectiveness } from './modules/skills-manager';
+import { showSkillsBrowser, createCustomSkill, getSkillsStatus, detectSkillSources, scoreSelection, recommendSkillsForFile, toggleSkillDisabled, getDisabledSkills, showSkillHistory, clearSkillHistory, recordSkillUsage, startSkillFileWatcher, editSkill, validateSkill, exportSkills, importSkills, showSkillEffectiveness, clearSkillEffectiveness, recordSkillEffectiveness } from './modules/skills-manager';
 
 export interface FixOutcome {
   id: string;
@@ -1762,50 +1764,6 @@ async function collectLanguageServiceSyntaxDiagnostics(document: vscode.TextDocu
     if (diag.relatedInformation) cloned.relatedInformation = [...diag.relatedInformation];
     return cloned;
   });
-}
-
-interface RetryOptions {
-  maxAttempts?: number;
-  baseDelayMs?: number;
-  maxDelayMS?: number;
-  backoffFactor?: number;
-  retryableErrors?: string[];
-  onRetry?: (attempt: number, error: Error, delayMs: number) => void;
-}
-
-async function withRetry<T>(
-  fn: () => Promise<T>,
-  options: RetryOptions = {}
-): Promise<T> {
-  const maxAttempts = options.maxAttempts ?? 3;
-  const baseDelayMS = options.baseDelayMs ?? 1000;
-  const maxDelayMS = options.maxDelayMS ?? 30000;
-  const backoffFactor = options.backoffFactor ?? 2;
-  const retryableErrors = options.retryableErrors ?? ['ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'NETWORK_ERROR', 'timeout', 'rate_limit'];
-
-  let lastError: Error | null = null;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      return await fn();
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
-      const isRetryable = retryableErrors.some((pattern) =>
-        lastError!.message.toLowerCase().includes(pattern.toLowerCase()) ||
-        (lastError as any)?.code?.toLowerCase?.().includes(pattern.toLowerCase())
-      );
-
-      if (!isRetryable || attempt === maxAttempts) {
-        throw lastError;
-      }
-
-      const jitter = Math.random() * 0.3 + 0.85;
-      const delayMs = Math.min(maxDelayMS, baseDelayMS * Math.pow(backoffFactor, attempt - 1)) * jitter;
-      options.onRetry?.(attempt, lastError, delayMs);
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
-  }
-
-  throw lastError ?? new Error('Retry failed');
 }
 
 async function runExecCommand(
@@ -3996,16 +3954,6 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
     webviewView.webview.html = getWebviewHtml(webviewView.webview, this.context, 'sidebar');
     webviewView.webview.onDidReceiveMessage((message) => {
       handleSharedWebviewMessage(webviewView.webview, message);
-      if (message?.type === 'prompts:request') {
-        postPromptTemplates(webviewView.webview);
-      }
-      if (message?.type === 'prompts:preview') {
-        const preview = loadPromptPreview(message.name || '');
-        void webviewView.webview.postMessage({ type: 'prompts:preview', name: message.name, preview });
-      }
-      if (message?.type === 'prompts:apply') {
-        void applyPromptTemplate(message.name || '');
-      }
       if (message?.type === 'prompts:open') {
         void vscode.commands.executeCommand('errpilot.openPrompts');
       }
@@ -4017,113 +3965,6 @@ class ErrPilotSidebarProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'prompts:createFromSelection') {
         void createPromptTemplateFromSelection();
-      }
-      if (message?.type === 'workspace:request') {
-        void webviewView.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted, pendingApply: Boolean(pendingApplyDiff) });
-      }
-      if (message?.type === 'workspace:trust') {
-        void vscode.commands.executeCommand('workbench.trust.manage');
-      }
-      if (message?.type === 'applyDiff') {
-        const target = typeof message.diff === 'string' ? message.diff : (lastDiff?.text || '');
-        void applyPatchToWorkspace(target,
-          Array.isArray(message.files) ? message.files.map((f: any) => String(f)) : undefined,
-          typeof message.hunkPatch === 'string' ? message.hunkPatch : undefined);
-      }
-      if (message?.type === 'previewDiff') {
-        if (message.filePath && message.patch) {
-          void showDiffPreview(message.patch, lastDiff?.baseDir, message.filePath, message.hunkPatch);
-        }
-      }
-      if (message?.type === 'summarizeTerminal') {
-        void summarizeTerminal(false);
-      }
-      if (message?.type === 'signature:analyze') {
-        void rerunSignature(message.signature, 'analyze');
-      }
-      if (message?.type === 'signature:fix') {
-        void rerunSignature(message.signature, 'fix');
-      }
-      if (message?.type === 'signature:preview') {
-        void previewSignature(message.signature);
-      }
-      if (message?.type === 'signature:applyPreview') {
-        void previewAndApplySignature(message.signature);
-      }
-      if (message?.type === 'signature:apply') {
-        void applySignatureFix(message.signature);
-      }
-      if (message?.type === 'signature:clearCache') {
-        clearSignatureCache(message.signature);
-      }
-      if (message?.type === 'signature:openFile') {
-        void openSignatureFile(message.filePath, message.line);
-      }
-      if (message?.type === 'action:fixProject') {
-        void runFixProject();
-      }
-      if (message?.type === 'action:fixPwd') {
-        void runFixPwd();
-      }
-      if (message?.type === 'action:selfHeal') {
-        void runSelfHealFromEditor();
-      }
-      if (message?.type === 'action:applyValidate') {
-        void runSelfHealFromEditor();
-      }
-      if (message?.type === 'action:batchSummary') {
-        void runBatchSummary();
-      }
-      if (message?.type === 'action:incident') {
-        void runFromIncidentUrl();
-      }
-      if (message?.type === 'action:timeline') {
-        void runRuntimeTimelineFromWorkspace();
-      }
-      if (message?.type === 'action:runtimeIntel') {
-        void runRuntimeIntelFromWorkspace();
-      }
-      if (message?.type === 'action:patchPreview') {
-        void runPatchPreviewFromIncident();
-      }
-      if (message?.type === 'action:diffIntel') {
-        void runDiffIntelSnapshotFromEditor();
-      }
-      if (message?.type === 'action:memorySuggest') {
-        void runMemorySuggestFromWorkspace();
-      }
-      if (message?.type === 'action:shareIncident') {
-        void runShareIncidentReportFromWorkspace();
-      }
-      if (message?.type === 'action:attachProcess') {
-        void vscode.commands.executeCommand('errpilot.attachProcess');
-      }
-      if (message?.type === 'action:attachProcessAutopatch') {
-        void vscode.commands.executeCommand('errpilot.attachProcessAutopatch');
-      }
-      if (message?.type === 'action:evalBench') {
-        void runEvalBenchFromWorkspace();
-      }
-      if (message?.type === 'action:evalReport') {
-        void runEvalReportFromWorkspace();
-      }
-      if (message?.type === 'action:liveFix') {
-        void vscode.commands.executeCommand('errpilot.liveFix');
-      }
-      if (message?.type === 'action:pilotStart') {
-        void vscode.commands.executeCommand('errpilot.pilotStart');
-      }
-      if (message?.type === 'action:pilotTail') {
-        void vscode.commands.executeCommand('errpilot.pilotTail');
-      }
-      if (message?.type === 'action:pilotTailLive') {
-        void vscode.commands.executeCommand('errpilot.pilotTailLive');
-      }
-      if (message?.type === 'action:pilotExplain') {
-        void vscode.commands.executeCommand('errpilot.pilotExplainLastError');
-      }
-      if (message?.type === 'action:pilotCiCheck') {
-        void vscode.commands.executeCommand('errpilot.pilotCiCheck');
       }
       if (message?.type === 'ready') {
         webviewView.webview.postMessage({ type: 'recent', text: recentRuns.join('\n') || 'No runs yet.' });
@@ -4166,7 +4007,7 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
         // Allowlist, not denylist: the webview must never be able to rewrite
         // secrets (apiKey, telemetryEndpoint, ...) or undeclared keys even if
         // one of the views is ever compromised.
-        if (typeof message.key !== 'string' || !WEBVIEW_ALLOWED_SETTINGS.has(message.key)) {
+        if (!isWebviewSettingsUpdate(message.key, message.value)) {
           return;
         }
         let value = message.value;
@@ -4486,6 +4327,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
         fallbackProviders: preset.id === active.provider ? fallbackProviders : [],
         fallbackAuto: preset.id === active.provider ? fallbackAuto : false,
         deprecated: Boolean((preset as any).deprecated),
+        capabilities: getProviderCapabilities(preset.id),
         perf: m ? {
           ...m,
           latencyP50Ms: m.latencyP50Ms ?? 0,
@@ -4962,6 +4804,11 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
         void webviewView.webview.postMessage({ type: 'settings:data', data: getSettingsSnapshot(), profiles: [] });
       }
       if (message?.type === 'runtime:settings:update') {
+        // Same allowlist as settings:update — the runtime view must not be
+        // able to rewrite secrets or undeclared keys either.
+        if (!isWebviewSettingsUpdate(message.key, message.value)) {
+          return;
+        }
         const cfg = vscode.workspace.getConfiguration('errpilot');
         void cfg.update(message.key, message.value, vscode.ConfigurationTarget.Workspace);
         void webviewView.webview.postMessage({ type: 'settings:data', data: getSettingsSnapshot(), profiles: [] });
@@ -4972,45 +4819,6 @@ class ErrPilotRuntimeProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'runtime:explainConfidence') {
         void runPilotExplainLastError({ ai: true, whyConfidence: true });
-      }
-      if (message?.type === 'action:incident') {
-        void runFromIncidentUrl();
-      }
-      if (message?.type === 'action:applyValidate') {
-        void runSelfHealFromEditor();
-      }
-      if (message?.type === 'action:timeline') {
-        void runRuntimeTimelineFromWorkspace();
-      }
-      if (message?.type === 'action:runtimeIntel') {
-        void runRuntimeIntelFromWorkspace();
-      }
-      if (message?.type === 'action:patchPreview') {
-        void runPatchPreviewFromIncident();
-      }
-      if (message?.type === 'action:diffIntel') {
-        void runDiffIntelSnapshotFromEditor();
-      }
-      if (message?.type === 'action:memorySuggest') {
-        void runMemorySuggestFromWorkspace();
-      }
-      if (message?.type === 'action:shareIncident') {
-        void runShareIncidentReportFromWorkspace();
-      }
-      if (message?.type === 'action:attachProcess') {
-        void vscode.commands.executeCommand('errpilot.attachProcess');
-      }
-      if (message?.type === 'action:attachProcessAutopatch') {
-        void vscode.commands.executeCommand('errpilot.attachProcessAutopatch');
-      }
-      if (message?.type === 'action:pilotTail') {
-        void vscode.commands.executeCommand('errpilot.pilotTail');
-      }
-      if (message?.type === 'action:pilotTailLive') {
-        void vscode.commands.executeCommand('errpilot.pilotTailLive');
-      }
-      if (message?.type === 'action:pilotCiCheck') {
-        void vscode.commands.executeCommand('errpilot.pilotCiCheck');
       }
     });
   }
@@ -5038,16 +4846,6 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
         postProviderStateToWebview(webviewView.webview);
         ensureProviderUiStateFresh(20000);
       }
-      if (message?.type === 'prompts:request') {
-        postPromptTemplates(webviewView.webview);
-      }
-      if (message?.type === 'prompts:preview') {
-        const preview = loadPromptPreview(message.name || '');
-        void webviewView.webview.postMessage({ type: 'prompts:preview', name: message.name, preview });
-      }
-      if (message?.type === 'prompts:apply') {
-        void applyPromptTemplate(message.name || '');
-      }
       if (message?.type === 'prompts:openFolder') {
         void openPromptsFolder();
       }
@@ -5056,12 +4854,6 @@ class ErrPilotPromptsProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'prompts:createFromSelection') {
         void createPromptTemplateFromSelection();
-      }
-      if (message?.type === 'workspace:request') {
-        void webviewView.webview.postMessage({ type: 'workspace:trust', trusted: vscode.workspace.isTrusted, pendingApply: Boolean(pendingApplyDiff) });
-      }
-      if (message?.type === 'workspace:trust') {
-        void vscode.commands.executeCommand('workbench.trust.manage');
       }
     });
   }
@@ -5116,76 +4908,6 @@ async function switchProvider(providerId: string) {
   void refreshProviderUiState(true);
   void vscode.window.showInformationMessage(`ErrPilot provider switched to ${providerId}`);
 }
-
-const SETTINGS_KEYS = [
-  'provider',
-  'model',
-  'prompt',
-  'promptTopK',
-  'promptMaxChars',
-  'promptEnvironment',
-  'promptCustomPaths',
-  'providerFallbacks',
-  'providerAutoFallback',
-  'baseUrl',
-  'cache',
-  'cacheTtlHours',
-  'signatureCachePersist',
-  'signatureCacheMax',
-  'signatureHistoryMax',
-  'redact',
-  'redactEmails',
-  'theme',
-  'compact',
-  'highlight',
-  'security',
-  'debug',
-  'terminalCapture',
-  'terminalCaptureMaxChars',
-  'terminalAutoSummary',
-  'terminalAutoCooldownMs',
-  'terminalAutoNotify',
-  'triageEnabled',
-  'triageEnvironment',
-  'triageProfile',
-  'telemetry',
-  'telemetryEndpoint',
-  'telemetryEnvironment',
-  'telemetryTimeoutMs',
-  'telemetrySampleRate',
-  'telemetryMaxPayloadBytes',
-  'autopatchPolicy',
-  'autopatchMaxLines',
-  'autopatchMaxAttempts',
-  'autopatchMinConfidence',
-  'pilotAiGroupEnabled',
-  'pilotSemanticMergeThreshold',
-  'pilotSemanticLexicalThreshold',
-  'pilotSemanticEmbeddingThreshold',
-  'pilotProviderEmbeddings',
-  'pilotEmbeddingModel',
-  'pilotEmbeddingCacheTtlHours',
-  'pilotEmbeddingCacheMax',
-  'statusAnimationMs',
-  'statusAnimationEnabled',
-  'updateDotFadeMs',
-  'updateDotPulseEnabled',
-  'updateDotColors',
-];
-
-// Keys the settings webview may update. Secrets and exfiltration-sensitive
-// knobs (apiKey, telemetryEndpoint, telemetrySampleRate, update checking)
-// are intentionally excluded even if present in SETTINGS_KEYS.
-const WEBVIEW_FORBIDDEN_SETTINGS = new Set<string>([
-  'apiKey',
-  'telemetryEndpoint',
-  'telemetrySampleRate',
-  'updateCheckIntervalHours',
-  'autoCheckUpdates',
-]);
-const WEBVIEW_ALLOWED_SETTINGS = new Set<string>(
-  SETTINGS_KEYS.filter((key) => !WEBVIEW_FORBIDDEN_SETTINGS.has(key)),
-);
 
 async function exportSettings() {
   const cfg = vscode.workspace.getConfiguration('errpilot');

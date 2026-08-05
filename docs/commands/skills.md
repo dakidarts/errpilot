@@ -90,10 +90,6 @@ errpilot skills list --existing-only
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--json` | Output structured JSON | Disabled |
-| `--verbose` | Show detailed skill info | Disabled |
-| `--existing-only` | Only show existing sources | Disabled |
-| `--workspace <path>` | Override workspace root | Current dir |
-| `--custom-paths <path...>` | Additional custom paths | — |
 
 ---
 

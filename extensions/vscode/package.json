@@ -222,10 +222,22 @@
           "order": 5,
           "markdownDescription": "API key override for the selected provider."
         },
+        "errpilot.ollamaHost": {
+          "type": "string",
+          "default": "http://localhost:11434",
+          "order": 6,
+          "markdownDescription": "Ollama endpoint used for health checks and auto-detection."
+        },
+        "errpilot.lmstudioHost": {
+          "type": "string",
+          "default": "http://localhost:1234",
+          "order": 7,
+          "markdownDescription": "LM Studio endpoint used for health checks and auto-detection."
+        },
         "errpilot.baseUrl": {
           "type": "string",
           "default": "",
-          "order": 6,
+          "order": 8,
           "markdownDescription": "Base URL override for OpenAI-compatible providers."
         },
         "errpilot.prompt": {
@@ -538,12 +550,6 @@
           "maximum": 8,
           "order": 73,
           "markdownDescription": "Maximum number of skills to include per analysis/fix context."
-        },
-        "errpilot.skillsContextMaxChars": {
-          "type": "number",
-          "default": 5200,
-          "order": 74,
-          "markdownDescription": "Maximum characters for skills context injected into prompts."
         },
         "errpilot.skillsDisabledIds": {
           "type": "array",

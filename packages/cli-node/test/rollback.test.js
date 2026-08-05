@@ -70,6 +70,26 @@ test('captureRollbackSnapshot + restoreRollbackSnapshot restores edited and crea
   assert.equal(existsSync(newFile), false);
 });
 
+test('captureRollbackSnapshot rejects paths that escape the workspace', () => {
+  const root = makeTempDir();
+  const escapeFile = path.join(tmpdir(), `errpilot-escape-${Date.now()}-${Math.random().toString(16).slice(2)}.txt`);
+  writeFileSync(escapeFile, 'sentinel\n', 'utf8');
+  const diff = [
+    'diff --git a/x b/x',
+    '--- a/x',
+    `+++ b/${path.relative(root, escapeFile)}`,
+    '@@ -1 +1 @@',
+    '-x',
+    '+y',
+  ].join('\n');
+  try {
+    assert.throws(() => captureRollbackSnapshot(diff, root), /outside workspace/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(escapeFile, { force: true });
+  }
+});
+
 test('rollback observability records extract/capture/restore and clear works', () => {
   const historyFile = path.join(tmpdir(), `errpilot-rollback-observability-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
   const prev = process.env.ERRPILOT_ROLLBACK_HISTORY_FILE;

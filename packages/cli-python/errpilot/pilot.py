@@ -5,22 +5,13 @@ import os
 import re
 import signal
 import time
-import hashlib
 from pathlib import Path
 from typing import Any
-
-try:
-    import urllib.request
-    import urllib.error
-except ImportError:
-    urllib = None  # type: ignore[assignment]
 
 from .batch import extract_error_blocks
 from .ci import extract_location
 
 MAX_EVENTS_DEFAULT = 500
-EMBEDDING_CACHE_DEFAULT_TTL_HOURS = 24
-EMBEDDING_CACHE_DEFAULT_MAX = 400
 SEMANTIC_MERGE_THRESHOLD_DEFAULT = 0.74
 SEMANTIC_LEXICAL_THRESHOLD_DEFAULT = 0.62
 SEMANTIC_EMBEDDING_THRESHOLD_DEFAULT = 0.84
@@ -474,147 +465,6 @@ def stop_pid(pid: int | None) -> bool:
         return False
 
 
-def read_source_input(source: str | None) -> str:
-    if not source or source == "-":
-        return ""
-    path = Path(source)
-    if not path.exists():
-        return ""
-    try:
-        return path.read_text(encoding="utf-8")
-    except Exception:
-        return ""
-
-
 def clear_runtime_workspace(workspace_root: str | Path | None = None) -> None:
     save_runtime_data(workspace_root, _default_data())
 
-
-def _semantic_normalize(text: str) -> str:
-    out = (text or "").lower()
-    out = re.sub(r"\b\d+\b", "#", out)
-    out = re.sub(r"\s+", " ", out).strip()
-    return out[:500]
-
-
-def _build_embedding_cache_key(provider_config: dict, text: str, embedding_model: str = "") -> str:
-    provider = provider_config.get("provider") or provider_config.get("type") or "unknown"
-    model = embedding_model or provider_config.get("model") or "default"
-    text_hash = hashlib.md5(_semantic_normalize(text).encode()).hexdigest()[:8]
-    return f"{provider}:{model}:{text_hash}"
-
-
-def _prune_embedding_cache(cache: dict, max_entries: int) -> dict:
-    if len(cache) <= max_entries:
-        return cache
-    entries = sorted(cache.items(), key=lambda kv: kv[1].get("updatedAtTs", 0))
-    to_remove = len(cache) - max_entries
-    for key, _ in entries[:to_remove]:
-        cache.pop(key, None)
-    return cache
-
-
-def _fetch_provider_embedding(
-    text: str,
-    provider_config: dict,
-    embedding_model: str = "",
-) -> list[float] | None:
-    normalized = _semantic_normalize(text)
-    if not normalized:
-        return None
-
-    model = embedding_model or provider_config.get("model") or ""
-    ptype = provider_config.get("type") or provider_config.get("provider") or ""
-
-    try:
-        if ptype == "ollama":
-            host = (provider_config.get("host") or "http://localhost:11434").rstrip("/")
-            url = f"{host}/api/embeddings"
-            body = json.dumps({"model": model, "prompt": normalized}).encode()
-            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read())
-                emb = data.get("embedding")
-                return emb if isinstance(emb, list) else None
-
-        base = ""
-        if ptype == "lmstudio":
-            base = (provider_config.get("host") or "http://localhost:1234").rstrip("/")
-        else:
-            base = (provider_config.get("baseUrl") or "").rstrip("/")
-        if not base:
-            return None
-
-        url = f"{base}/embeddings"
-        body = json.dumps({"model": model, "input": normalized}).encode()
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        api_key = provider_config.get("apiKey")
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-        req = urllib.request.Request(url, data=body, headers=headers)
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read())
-            if isinstance(data.get("data"), list) and isinstance(data["data"][0].get("embedding"), list):
-                return data["data"][0]["embedding"]
-            if isinstance(data.get("embedding"), list):
-                return data["embedding"]
-            return None
-    except Exception:
-        return None
-
-
-def enrich_runtime_events_embeddings(
-    events: list[dict[str, Any]],
-    workspace_root: str | Path | None = None,
-    provider_config: dict | None = None,
-    embedding_model: str = "",
-    cache_ttl_hours: int = EMBEDDING_CACHE_DEFAULT_TTL_HOURS,
-    cache_max: int = EMBEDDING_CACHE_DEFAULT_MAX,
-    provider_embeddings: bool = True,
-    semantic_merge_threshold: float = SEMANTIC_MERGE_THRESHOLD_DEFAULT,
-    lexical_merge_threshold: float = SEMANTIC_LEXICAL_THRESHOLD_DEFAULT,
-    embedding_merge_threshold: float = SEMANTIC_EMBEDDING_THRESHOLD_DEFAULT,
-) -> list[dict[str, Any]]:
-    if not events:
-        return events or []
-
-    data = load_runtime_data(workspace_root)
-    now = int(time.time() * 1000)
-    ttl_ms = max(1, cache_ttl_hours) * 60 * 60 * 1000
-    provider_config = provider_config or {}
-    data["embeddingCache"] = data.get("embeddingCache") or {}
-
-    enriched: list[dict[str, Any]] = []
-    for event in events:
-        semantic_text = event.get("rootCause") or event.get("message") or event.get("block") or ""
-        cache_key = _build_embedding_cache_key(provider_config, semantic_text, embedding_model)
-        cached = data["embeddingCache"].get(cache_key)
-        fresh = (
-            cached
-            and cached.get("updatedAtTs", 0) > 0
-            and (now - cached["updatedAtTs"]) <= ttl_ms
-        )
-        vector = cached.get("embedding") if (fresh and isinstance(cached.get("embedding"), list)) else None
-
-        if vector is None and provider_embeddings:
-            vector = _fetch_provider_embedding(semantic_text, provider_config, embedding_model)
-            if isinstance(vector, list) and len(vector) > 0:
-                data["embeddingCache"][cache_key] = {
-                    "provider": provider_config.get("provider") or "unknown",
-                    "model": embedding_model or provider_config.get("model") or "",
-                    "embedding": vector,
-                    "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "updatedAtTs": now,
-                }
-
-        enriched.append({
-            **event,
-            "semanticEmbedding": vector if isinstance(vector, list) else None,
-            "semanticMergeThreshold": semantic_merge_threshold,
-            "lexicalMergeThreshold": lexical_merge_threshold,
-            "embeddingMergeThreshold": embedding_merge_threshold,
-        })
-
-    data["embeddingCache"] = _prune_embedding_cache(data["embeddingCache"], max(20, cache_max))
-    save_runtime_data(workspace_root, data)
-    return enriched

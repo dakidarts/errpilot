@@ -77,13 +77,14 @@ errpilot eval report --list
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--mode <mode>` | Evaluation mode (`analyze` or `fix`) | `analyze` |
-| `--variant <name=provider:model>` | Test variant configuration | Default only |
+| `--variant <name=provider:model...>` | Test variant configuration, repeatable | Default only |
 | `--provider <provider>` | Single provider override | — |
 | `--model <model>` | Single model override | — |
-| `--output <file>` | Write results to file | stdout |
+| `--profile <profile>` | Eval profile: quick, standard, exhaustive | — |
+| `--env <env>` | Eval environment: auto, dev, prod | — |
+| `--out <file>` | Write results to file | stdout |
+| `--no-persist` | Do not persist report | Persisted |
 | `--json` | Output structured JSON | Disabled |
-| `--timeout <ms>` | Per-case timeout | `30000` |
-| `--concurrency <n>` | Parallel case execution | `1` |
 
 ### Report Options
 
@@ -92,6 +93,7 @@ errpilot eval report --list
 | `--last` | Show most recent report | — |
 | `--timestamp <ts>` | Show report by timestamp | — |
 | `--list` | List all reports | — |
+| `--limit <n>` | Max reports for `--list` | — |
 | `--json` | Output structured JSON | Disabled |
 
 ---

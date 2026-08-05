@@ -73,7 +73,7 @@ def _run_validation_command(
         raise
 
 from .cache import clear_cache, get_cache_observability, clear_cache_history
-from .config import get_config, set_config, get_all_config, reset_config
+from .config import DEFAULTS, get_config, set_config, get_all_config, reset_config, parse_boolean_like
 from .context import (
     build_context,
     discover_project_files,
@@ -3676,7 +3676,7 @@ def quickstart():
     typer.echo("\n🧪 Running sample error...")
     if not provider_ok:
         render_error("Skipping sample run: provider not reachable.", get_config("theme"), custom_themes, custom_only)
-        return
+        raise typer.Exit(1)
     sample = "\n".join([
         "Traceback (most recent call last):",
         "  File \"app.py\", line 4, in <module>",
@@ -3687,7 +3687,7 @@ def quickstart():
         result = analyze_error_detailed(sample, {})
     except Exception as exc:
         render_error(str(exc), get_config("theme"), custom_themes, custom_only)
-        return
+        raise typer.Exit(1)
     formatted = format_response(result["raw"], result["meta"], get_config("theme"))
     render_output(formatted, get_config("theme"), custom_themes=custom_themes, custom_only=custom_only, highlight=True)
 
@@ -4650,7 +4650,7 @@ def prompts_list(
         typer.echo(json.dumps([pick(item) for item in items], indent=2))
         return
     if not items:
-        typer.echo("No prompt templates found. Add .md files to ./prompts.")
+        typer.echo("No prompt templates found. Set ERRPILOT_PROMPTS_DIR or add templates to the prompts data directory.")
         return
     if fmt.lower() == "plain":
         def resolve(item: dict, col: str) -> str:
@@ -5060,6 +5060,7 @@ def prompts_cache_clear():
 
 @config_app.command("get")
 def config_get(key: str, reveal: bool = typer.Option(False, "--reveal", help="Show secrets in plaintext")):
+    key = _normalize_config_key(key)
     value = get_config(key)
     if value is None:
         render_error(f"Config key '{key}' is not set.", get_config("theme"))
@@ -5068,9 +5069,42 @@ def config_get(key: str, reveal: bool = typer.Option(False, "--reveal", help="Sh
     typer.echo(f"{key} = {display}")
 
 
+def _normalize_config_key(key: str) -> str:
+    """Map README-style camelCase keys (cacheTtlHours) to snake_case (cache_ttl_hours).
+
+    Without this, `errpilot config set cacheTtlHours 48` writes a key the
+    engine never reads and the setting silently does nothing.
+    """
+    normalized = re.sub(r"(?<!^)(?=[A-Z])", "_", key.strip()).lower()
+    return normalized
+
+
+def _coerce_config_value(key: str, value: str) -> Any:
+    """Coerce CLI string values to the DEFAULTS type so numeric/bool
+    config keys set from the CLI actually work downstream."""
+    default = DEFAULTS.get(key)
+    if isinstance(default, bool):
+        return parse_boolean_like(value, fallback=bool(default))
+    if isinstance(default, int):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return value
+    if isinstance(default, float):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return value
+    if isinstance(default, list):
+        parsed = _parse_csv_or_json_list(value)
+        return parsed if parsed else value
+    return value
+
+
 @config_app.command("set")
 def config_set(key: str, value: str):
-    set_config(key, value)
+    key = _normalize_config_key(key)
+    set_config(key, _coerce_config_value(key, value))
     typer.echo(f"Set {key} = {value if 'key' not in key.lower() else '****'}")
 
 
@@ -5154,6 +5188,9 @@ def batch(
     )
     blocks = list(parsed_batch.get("blocks") or [])
     if not blocks:
+        if read_errors:
+            render_error(f"Failed to read {read_errors} input(s) and no error blocks were extracted.", theme or get_config("theme"), custom_themes, custom_only)
+            raise typer.Exit(1)
         if json_out:
             payload = {
                 "summary": {
@@ -5178,7 +5215,7 @@ def batch(
     errors = read_errors
     security_note = "Security mode: Focus on defensive security hardening and safe fixes." if security else ""
 
-    def _analyze_one(block: str) -> Dict[str, Any]:
+    def _analyze_one(block: str) -> dict[str, Any]:
         try:
             result = analyze_error_detailed(block, {
                 "provider": provider,
@@ -5222,6 +5259,7 @@ def batch(
             else:
                 errors += 1
                 render_error(str(item.get("error") or ""), theme or get_config("theme"), custom_themes, custom_only)
+    all_failed = bool(blocks) and not results
     ci_adapter = resolve_ci_mode(ci, ci_provider)
     ci_mode = bool(ci_adapter.get("enabled"))
     summary = summarize_analyses(
@@ -5238,6 +5276,8 @@ def batch(
     if json_out:
         payload = {"summary": summary, "results": results}
         typer.echo(json.dumps(payload, indent=2))
+        if all_failed:
+            raise typer.Exit(1)
     else:
         theme_name = theme or get_config("theme")
         if should_render_banner(False, False, compact):
@@ -5287,6 +5327,8 @@ def batch(
                     if debug:
                         formatted += "\n\n🧪 Debug\n" + format_debug(entry.get("meta") or {})
                     render_output(formatted, theme_name, compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
+        if all_failed:
+            raise typer.Exit(1)
 
 
 @app.command()
@@ -8367,4 +8409,8 @@ if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] in {"-v", "--version"}:
         typer.echo(__version__)
         raise SystemExit(0)
-    app()
+    try:
+        app()
+    except KeyboardInterrupt:
+        typer.echo("Interrupted.", err=True)
+        raise SystemExit(130)

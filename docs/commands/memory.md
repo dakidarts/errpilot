@@ -68,7 +68,7 @@ Options:
 - `--for <error>` query text (required)
 - `-k, --top-k <n>` number of results (default: `5`)
 - `--env <auto|dev|prod>` memory environment mode
-- `--recommend/--no-recommend` include recommendations
+- `--recommend` include recommendations
 - `--json` JSON output
 
 ### `errpilot memory record`

@@ -83,7 +83,6 @@ type State = {
   similarFixes: Array<{ signature?: string; summary?: string; score?: number; outcome?: string }>;
   skills: { selected?: Array<{ id?: string; name?: string; score?: number; sourceType?: string; sourcePlatform?: string; summary?: string }>; contextChars?: number } | null;
   memoryStats: { total?: number; accepted?: number; rejected?: number; acceptanceRate?: number } | null;
-  incident: { source?: string } | null;
   pilotWorkspace: string;
   pilotEvents: Array<{ id?: string; ts?: string; source?: string; severity?: string; message?: string; location?: { file?: string; line?: number; col?: number } }>;
   pilotClusters: Array<{ clusterId?: string; groupingMode?: string; count?: number; severity?: string; message?: string; rootCause?: string; suggestion?: string; lastSeen?: string }>;
@@ -99,7 +98,7 @@ type State = {
   signatureItems: Array<{ signature: string; count: number; lastSeen: string; label: string; language?: string; filePath?: string; sample?: string; lastSeenAt?: number; line?: number; cacheAgeMs?: number }>;
   signatureGroupBy: 'none' | 'language' | 'file';
   trendWindow: 'last10' | 'lastHour';
-  providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean; fallbackProviders?: string[]; fallbackAuto?: boolean; perf?: { total: number; success: number; failure: number; avgLatencyMs: number; lastLatencyMs: number; successRate: number; lastModel?: string; latencies?: number[] } | null }>;
+  providers: Array<{ id: string; label: string; type: string; baseUrl: string; apiKeyEnv: string; apiKeySet: boolean; active: boolean; fallbackProviders?: string[]; fallbackAuto?: boolean; deprecated?: boolean; capabilities?: { streaming?: boolean; toolUse?: boolean; vision?: boolean; reasoning?: boolean; embeddings?: boolean; modelDiscovery?: boolean }; perf?: { total: number; success: number; failure: number; avgLatencyMs: number; lastLatencyMs: number; successRate: number; latencyP50Ms?: number; latencyP95Ms?: number; lastModel?: string; lastSeen?: string; lastTs?: number; modelCount?: number; latencies?: number[] } | null }>;
   providerAuto: Array<{ id: string; ok: boolean; host: string }>;
   providerAutoTs: number | null;
   providerDoctor: { provider: string; baseUrl?: string; message: string; ok?: boolean } | null;
@@ -108,8 +107,6 @@ type State = {
   providerFilter: 'all' | 'local' | 'cloud';
   providerSort: 'name' | 'success' | 'latency';
   settingsSearch: string;
-  savePill: { state: 'idle' | 'saving' | 'saved' | 'error'; detail?: string };
-  pendingUpdates: Record<string, number>;
   diagnostics: string;
   diagnosticsCheckerStatus: string;
   diagnosticsExportNote: string;
@@ -165,7 +162,6 @@ const initialState: State = {
   similarFixes: [],
   skills: null,
   memoryStats: null,
-  incident: null,
   pilotWorkspace: '',
   pilotEvents: [],
   pilotClusters: [],
@@ -190,8 +186,6 @@ const initialState: State = {
   providerFilter: 'all',
   providerSort: 'name',
   settingsSearch: '',
-  savePill: { state: 'idle' },
-  pendingUpdates: {},
   diagnostics: 'Diagnostics will appear here.',
   diagnosticsCheckerStatus: 'Syntax checkers: none yet. | CI runtime: local (not detected)',
   diagnosticsExportNote: '',
@@ -410,7 +404,6 @@ const updateSetting = (key: string, value: any) => {
           next.similarFixes = Array.isArray(message.similarFixes) ? message.similarFixes : [];
           next.skills = message.skills || null;
           next.memoryStats = message.memoryStats || null;
-          next.incident = message.incident || null;
           if (message.fixSafety) next.fixSafety = message.fixSafety;
           if (typeof message.fixSafetyScore === 'number') {
             next.fixSafetyScore = message.fixSafetyScore;
@@ -2228,7 +2221,7 @@ const updateSetting = (key: string, value: any) => {
           aria-modal="true"
           aria-labelledby="changelog-heading"
         >
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} onKeyDown={trapModalTab}>
             <div className="modal-header">
               <h3 id="changelog-heading">Changelog</h3>
               <button className="modal-close" onClick={() => setShowChangelog(false)} aria-label="Close changelog">×</button>
@@ -2268,6 +2261,25 @@ const updateSetting = (key: string, value: any) => {
 
 function renderHint(help: string, label = '?') {
   return <Hint help={help} label={label} />;
+}
+
+/** Keep Tab/Shift+Tab cycling inside an open modal instead of escaping it. */
+function trapModalTab(event: React.KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'Tab') return;
+  const root = event.currentTarget as HTMLElement;
+  const focusables = Array.from(
+    root.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'),
+  ).filter((el) => !el.hasAttribute('disabled'));
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === root)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -2627,14 +2639,14 @@ function collectTags(items: Array<{ tags?: string[] }>) {
   return Array.from(set).sort();
 }
 
-type RecentRunTone = 'success' | 'failed' | 'pending' | 'warning' | 'neutral';
+type RecentRunTone = 'ok' | 'error' | 'pending' | 'warning' | 'neutral';
 
 function classifyRecentRunTone(line: string): RecentRunTone {
   const text = line.toLowerCase();
-  if (/(fail|error|rollback)/.test(text)) return 'failed';
+  if (/(fail|error|rollback)/.test(text)) return 'error';
   if (/(warn|skip|partial)/.test(text)) return 'warning';
   if (/(running|starting|analyzing|generating|probing|summarizing|tail|watch|attach|apply)/.test(text)) return 'pending';
-  if (/(done|success|ok|passed|applied|connected)/.test(text)) return 'success';
+  if (/(done|success|ok|passed|applied|connected)/.test(text)) return 'ok';
   return 'neutral';
 }
 
@@ -2651,8 +2663,8 @@ function renderRecentRuns(text: string) {
       {lines.map((line, idx) => {
         const tone = classifyRecentRunTone(line);
         return (
-          <li key={`${line}-${idx}`} className={`recent-item recent-${tone}`}>
-            <span className={`recent-dot recent-dot-${tone}`} />
+          <li key={`${line}-${idx}`} className="recent-item">
+            <span className={`recent-dot${tone === 'neutral' ? '' : ` recent-dot-${tone}`}`} />
             <span className="recent-text">{line}</span>
           </li>
         );
@@ -2797,7 +2809,7 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
 function ConfirmDialog({ message, onConfirm, onCancel }: { message: string; onConfirm: () => void; onCancel: () => void }) {
   return (
     <div className="confirm-overlay" role="dialog" aria-modal="true" aria-label="Confirmation">
-      <div className="confirm-dialog">
+      <div className="confirm-dialog" onKeyDown={trapModalTab}>
         <div className="confirm-message">{message}</div>
         <div className="confirm-actions">
           <button className="danger" onClick={onConfirm}>Confirm</button>

@@ -3,6 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +17,11 @@ from . import config as _config
 
 CACHE_DIR = user_cache_path("errpilot") / "cache"
 MAX_HISTORY_ENTRIES = 1500
+
+# Batch mode runs concurrent analyses in a thread pool; all workers share
+# the cache-history state file, so read-modify-write cycles must be
+# serialized or observability events are silently dropped.
+_STATE_LOCK = threading.RLock()
 
 
 def _state_file() -> Path:
@@ -68,7 +76,19 @@ def _save_state(data: Dict[str, Any]) -> None:
     file_path = _state_file()
     try:
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        file_path.write_text(json.dumps(data, indent=2))
+        fd, tmp_path = tempfile.mkstemp(prefix="cache-history-", suffix=".json", dir=str(file_path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, indent=2)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_path, file_path)
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
     except Exception:
         pass
 
@@ -290,84 +310,87 @@ def build_cache_key(provider: str, model: str, system: str, user: str, prompt_ve
 
 
 def get_cached_response(key: str, context: Optional[Dict[str, Any]] = None) -> Optional[Any]:
-    meta = _normalize_context(context)
-    path = CACHE_DIR / f"{key}.json"
-    if not path.exists():
-        _record_event({"op": "get", "result": "miss", "key": key, **meta})
-        return None
-    try:
-        payload = json.loads(path.read_text())
-    except Exception:
-        _record_event({"op": "get", "result": "error", "key": key, "reason": "invalid-json", **meta})
-        return None
-    expires_at = payload.get("expires_at")
-    if expires_at and time.time() > float(expires_at):
+    with _STATE_LOCK:
+        meta = _normalize_context(context)
+        path = CACHE_DIR / f"{key}.json"
+        if not path.exists():
+            _record_event({"op": "get", "result": "miss", "key": key, **meta})
+            return None
         try:
-            path.unlink()
+            payload = json.loads(path.read_text())
         except Exception:
-            pass
-        state = _load_state()
-        _remove_from_index(state, key)
-        _record_event({
-            "op": "get",
-            "result": "expired",
-            "key": key,
-            "expiresAt": datetime.fromtimestamp(float(expires_at), tz=timezone.utc).isoformat(),
-            **meta,
-        }, _state=state)
-        return None
-    state = _load_state()
-    _update_index_on_hit(state, key)
-    _record_event({"op": "get", "result": "hit", "key": key, **meta}, _state=state)
-    return payload.get("value")
-
-
-def set_cached_response(key: str, value: Any, ttl_seconds: int | None, context: Optional[Dict[str, Any]] = None) -> None:
-    meta = _normalize_context(context)
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    ttl = max(0, int(ttl_seconds or 0))
-    expires_at = time.time() + ttl if ttl > 0 else None
-    payload = {"value": value, "expires_at": expires_at}
-    (CACHE_DIR / f"{key}.json").write_text(json.dumps(payload))
-    payload_bytes = _estimate_payload_bytes(value)
-    state = _load_state()
-    _update_index_on_set(
-        state,
-        key,
-        meta,
-        (float(expires_at) * 1000.0) if expires_at else 0.0,
-        payload_bytes,
-    )
-    _record_event({
-        "op": "set",
-        "result": "write",
-        "key": key,
-        "ttlMs": ttl * 1000,
-        "expiresAt": datetime.fromtimestamp(float(expires_at), tz=timezone.utc).isoformat() if expires_at else "",
-        "payloadBytes": payload_bytes,
-        **meta,
-    }, _state=state)
-
-
-def clear_cache(context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    meta = _normalize_context(context)
-    state = _load_state()
-    _prune_expired_index(state)
-    removed_entries = len(state.get("index") or {})
-    if CACHE_DIR.exists():
-        for path in CACHE_DIR.glob("*.json"):
+            _record_event({"op": "get", "result": "error", "key": key, "reason": "invalid-json", **meta})
+            return None
+        expires_at = payload.get("expires_at")
+        if expires_at and time.time() > float(expires_at):
             try:
                 path.unlink()
             except Exception:
                 pass
-    state["index"] = {}
-    _record_event({
-        "op": "clear",
-        "result": "clear",
-        "removedEntries": removed_entries,
-        **meta,
-    }, _state=state)
-    return {"removedEntries": removed_entries}
+            state = _load_state()
+            _remove_from_index(state, key)
+            _record_event({
+                "op": "get",
+                "result": "expired",
+                "key": key,
+                "expiresAt": datetime.fromtimestamp(float(expires_at), tz=timezone.utc).isoformat(),
+                **meta,
+            }, _state=state)
+            return None
+        state = _load_state()
+        _update_index_on_hit(state, key)
+        _record_event({"op": "get", "result": "hit", "key": key, **meta}, _state=state)
+        return payload.get("value")
+
+
+def set_cached_response(key: str, value: Any, ttl_seconds: int | None, context: Optional[Dict[str, Any]] = None) -> None:
+    with _STATE_LOCK:
+        meta = _normalize_context(context)
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        ttl = max(0, int(ttl_seconds or 0))
+        expires_at = time.time() + ttl if ttl > 0 else None
+        payload = {"value": value, "expires_at": expires_at}
+        (CACHE_DIR / f"{key}.json").write_text(json.dumps(payload))
+        payload_bytes = _estimate_payload_bytes(value)
+        state = _load_state()
+        _update_index_on_set(
+            state,
+            key,
+            meta,
+            (float(expires_at) * 1000.0) if expires_at else 0.0,
+            payload_bytes,
+        )
+        _record_event({
+            "op": "set",
+            "result": "write",
+            "key": key,
+            "ttlMs": ttl * 1000,
+            "expiresAt": datetime.fromtimestamp(float(expires_at), tz=timezone.utc).isoformat() if expires_at else "",
+            "payloadBytes": payload_bytes,
+            **meta,
+        }, _state=state)
+
+
+def clear_cache(context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    with _STATE_LOCK:
+        meta = _normalize_context(context)
+        state = _load_state()
+        _prune_expired_index(state)
+        removed_entries = len(state.get("index") or {})
+        if CACHE_DIR.exists():
+            for path in CACHE_DIR.glob("*.json"):
+                try:
+                    path.unlink()
+                except Exception:
+                    pass
+        state["index"] = {}
+        _record_event({
+            "op": "clear",
+            "result": "clear",
+            "removedEntries": removed_entries,
+            **meta,
+        }, _state=state)
+        return {"removedEntries": removed_entries}
 
 
 def clear_cache_history() -> None:

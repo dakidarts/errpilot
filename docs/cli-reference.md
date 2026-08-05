@@ -64,7 +64,7 @@ errpilot --provider openai --model gpt-4.1-mini "error"
 
 | Option | Description |
 |--------|-------------|
-| `-p, --provider <provider>` | LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible) |
+| `-p, --provider <provider>` | LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, deepseek, xai, alibaba, kimi, zai, nvidia, meta-llama, meta, nemotron, openai-compatible, groq, together, fireworks, deepinfra, openrouter, cerebras, sambanova, azure, perplexity, ai21, cohere, huggingface, bedrock, chutes) |
 | `-m, --model <model>` | LLM model name |
 | `--api-key <key>` | Override API key for the selected provider |
 | `--base-url <url>` | Override API base URL for the selected provider |
@@ -88,9 +88,6 @@ errpilot --provider openai --model gpt-4.1-mini "error"
 | `--raw` | Output raw LLM response without formatting |
 | `--compact` | Compact output (minimal lines) |
 | `--no-highlight` | Disable syntax highlighting (Node: token-based; Python: heuristic line tinting) |
-| `--timeout` | Provider request timeout in seconds |
-| `--retries` | Provider retry count |
-| `--retry-backoff` | Retry backoff base seconds |
 | `--debug` | Print safe request metadata |
 | `--prompt <name>` | Force a prompt template name |
 | `--security` | Focus on defensive security hardening |

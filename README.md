@@ -122,17 +122,30 @@ errpilot config set providerAutoFallback true
 | Anthropic | `anthropic` | `anthropicKey` | `ANTHROPIC_API_KEY` |
 | Google (Gemini) | `google` | `googleKey` | `GOOGLE_API_KEY` |
 | Mistral | `mistral` | `mistralKey` | `MISTRAL_API_KEY` |
-| Alibaba/Qwen (DashScope) | `alibaba` | `alibabaKey` | `DASHSCOPE_API_KEY` |
-| Kimi (Moonshot) | `kimi` | `kimiKey` | `MOONSHOT_API_KEY` |
-| MiniMax | `minimax` | `minimaxKey` | `MINIMAX_API_KEY` |
 | DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` |
 | xAI (Grok) | `xai` | `xaiKey` | `XAI_API_KEY` |
+| Alibaba/Qwen (DashScope) | `alibaba` | `alibabaKey` | `DASHSCOPE_API_KEY` |
+| Kimi (Moonshot) | `kimi` | `kimiKey` | `MOONSHOT_API_KEY` |
 | Z.ai/GLM | `zai` | `zaiKey` | `ZAI_API_KEY` |
 | NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | Meta Llama API (official) | `meta-llama` | `llamaKey` | `LLAMA_API_KEY` |
 | Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` |
 | OpenAI-Compatible | `openai-compatible` | `openaiCompatibleKey` | `ERRPILOT_API_KEY` |
+| Groq (LPU inference) | `groq` | `groqKey` | `GROQ_API_KEY` |
+| Together AI | `together` | `togetherKey` | `TOGETHER_API_KEY` |
+| Fireworks AI | `fireworks` | `fireworksKey` | `FIREWORKS_API_KEY` |
+| DeepInfra | `deepinfra` | `deepinfraKey` | `DEEPINFRA_API_KEY` |
+| OpenRouter | `openrouter` | `openrouterKey` | `OPENROUTER_API_KEY` |
+| Cerebras | `cerebras` | `cerebrasKey` | `CEREBRAS_API_KEY` |
+| SambaNova | `sambanova` | `sambanovaKey` | `SAMBANOVA_API_KEY` |
+| Azure OpenAI | `azure` | `azureKey` | `AZURE_OPENAI_API_KEY` |
+| Perplexity (Sonar) | `perplexity` | `perplexityKey` | `PERPLEXITY_API_KEY` |
+| AI21 Labs (Jamba) | `ai21` | `ai21Key` | `AI21_API_KEY` |
+| Cohere | `cohere` | `cohereKey` | `COHERE_API_KEY` |
+| Hugging Face Inference | `huggingface` | `huggingfaceKey` | `HF_TOKEN` |
+| AWS Bedrock (OpenAI-compatible) | `bedrock` | `bedrockKey` | `AWS_BEARER_TOKEN_BEDROCK` |
+| Chutes.ai | `chutes` | `chutesKey` | `CHUTES_API_KEY` |
 
 ### Providers Command
 
@@ -382,7 +395,7 @@ errpilot fix error.log --watch                     # Live Fix: re-run when log c
 errpilot fix error.log --watch --watch-interval 2  # Poll interval (seconds)
 errpilot fix error.log --watch --auto-apply-safe   # Auto-apply tiny diffs
 errpilot fix error.log --watch --auto-apply-max-lines 8
-errpilot fix pwd --file src/index.js --goal "Fix runtime crash"
+errpilot fix pwd --file src/index.js "Fix runtime crash"
 errpilot fix pwd --dir src --discover --security
 ```
 
@@ -396,7 +409,8 @@ errpilot themes export themes.json --only-custom
 errpilot themes import themes.json
 errpilot themes import themes.json --replace
 errpilot themes import themes.json --replace-defaults
-errpilot themes import themes.json --replace-defaults --set-active my-theme
+errpilot themes import themes.json --replace-defaults
+errpilot themes set my-theme
 errpilot themes preview
 errpilot themes preview --active
 errpilot themes template theme-template.json

@@ -64,14 +64,11 @@ errpilot heal error.log --validate "cargo test" --cwd ./rust-project
 |--------|-------------|---------|
 | `--validate <cmd>` | Validation command to run after each patch | **Required** |
 | `--max-attempts <n>` | Maximum healing attempts | `3` |
-| `--cwd <path>` | Working directory for validation | Current dir |
+| `--apply-stage` | Auto-stage changes after a successful patch | Disabled |
 | `--provider <provider>` | LLM provider to use | Configured |
 | `--model <model>` | LLM model name | Configured |
 | `--api-key <key>` | Override API key | — |
 | `--base-url <url>` | Override API base URL | — |
-| `--no-cache` | Disable response cache | Cache enabled |
-| `--debug` | Show debug metadata | Disabled |
-| `--json` | Output structured JSON | Disabled |
 
 ---
 

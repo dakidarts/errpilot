@@ -347,8 +347,13 @@ export function captureRollbackSnapshot(diffBodyOrPaths, baseDir = process.cwd()
   try {
     const paths = normalizeCaptureInput(diffBodyOrPaths, { command, mode, source });
     touched = paths.length;
+    const base = path.resolve(resolvedBaseDir || process.cwd());
     const snapshot = paths.map((relPath) => {
-      const absPath = path.resolve(resolvedBaseDir || process.cwd(), relPath);
+      const absPath = path.resolve(base, relPath);
+      const rel = path.relative(base, absPath);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) {
+        throw new Error(`Refusing to snapshot path outside workspace: ${relPath}`);
+      }
       if (!existsSync(absPath)) {
         return { relPath, absPath, existed: false, content: null };
       }

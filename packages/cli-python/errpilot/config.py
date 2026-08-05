@@ -120,23 +120,10 @@ DEFAULTS: Dict[str, Any] = {
     "stream_diff_intelligence": False,
     "fix_safety_high_threshold": 75,
     "fix_safety_medium_threshold": 50,
-    "signature_cache_max": 128,
-    "signature_history_max": 256,
-    "signature_cache_persist": False,
     "debug": False,
     "security": False,
     "compact": False,
     "highlight": True,
-    "status_animation_enabled": True,
-    "status_animation_ms": 600,
-    "update_dot_fade_ms": 4000,
-    "update_dot_pulse_enabled": True,
-    "update_dot_colors": {},
-    "terminal_capture": False,
-    "terminal_capture_max_chars": 12000,
-    "terminal_auto_summary": False,
-    "terminal_auto_cooldown_ms": 3000,
-    "terminal_auto_notify": False,
     "pilot_ai_group_enabled": True,
     "pilot_semantic_merge_threshold": 0.74,
     "pilot_semantic_lexical_threshold": 0.62,
@@ -176,27 +163,6 @@ AUTO_FALLBACK_ORDER = [
     "openai-compatible",
     "compat",
 ]
-
-PROVIDER_MODEL_KEYS: Dict[str, str] = {
-    "ollama": "ollama_model",
-    "lmstudio": "lmstudio_model",
-    "openai": "openai_model",
-    "anthropic": "anthropic_model",
-    "google": "google_model",
-    "mistral": "mistral_model",
-    "alibaba": "alibaba_model",
-    "kimi": "kimi_model",
-    "minimax": "minimax_model",
-    "deepseek": "deepseek_model",
-    "xai": "xai_model",
-    "zai": "zai_model",
-    "nvidia": "nvidia_model",
-    "meta-llama": "llama_model",
-    "meta": "meta_model",
-    "nemotron": "nemotron_model",
-    "openai-compatible": "openai_compatible_model",
-    "compat": "compat_model",
-}
 
 
 def _parse_basic_toml(text: str) -> Dict[str, Any]:
@@ -294,7 +260,9 @@ def _load() -> Dict[str, Any]:
     except Exception:
         data = {}
     merged = DEFAULTS.copy()
-    merged.update(data)
+    for key, value in data.items():
+        if key in DEFAULTS:
+            merged[key] = value
     _cache = merged
     return _cache
 
@@ -364,29 +332,12 @@ def set_config(key: str, value: Any) -> None:
     _save(data)
 
 
-def delete_config(key: str) -> None:
-    data = _load()
-    data.pop(key, None)
-    _save(data)
-
-
 def get_all_config() -> Dict[str, Any]:
     return _load()
 
 
 def reset_config() -> None:
     _save(DEFAULTS.copy())
-
-
-def get_effective_model(provider: Optional[str] = None) -> str:
-    active_provider = provider or get_config("provider", "ollama")
-    model_override = get_config("model", "")
-    if model_override:
-        return model_override
-    model_key = PROVIDER_MODEL_KEYS.get(active_provider, "")
-    if model_key:
-        return get_config(model_key, "")
-    return ""
 
 
 def parse_boolean_like(value: Any, fallback: bool = False) -> bool:
@@ -403,17 +354,3 @@ def parse_boolean_like(value: Any, fallback: bool = False) -> bool:
         if normalized in ("0", "false", "no", "off"):
             return False
     return fallback
-
-
-def parse_provider_fallback_input(input_val: Any) -> list:
-    if isinstance(input_val, list):
-        result = []
-        for item in input_val:
-            result.extend(str(item or "").split(","))
-        return [s.strip() for s in result if s.strip()]
-    if isinstance(input_val, str):
-        normalized = input_val.strip()
-        if not normalized:
-            return []
-        return [s.strip() for s in normalized.split(",") if s.strip()]
-    return []

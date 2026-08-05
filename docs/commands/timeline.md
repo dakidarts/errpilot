@@ -201,11 +201,15 @@ errpilot timeline 1761234567890-ab12cd
 
 ### With Deploy Correlation
 
-```bash
-# Correlate with git history
-errpilot timeline 1761234567890-ab12cd --correlate-deploys
+Deploy correlation with git history is automatic:
 
-# Output includes:
+```bash
+errpilot timeline 1761234567890-ab12cd
+```
+
+The output includes:
+
+```
 # Deploy Correlation:
 # ─────────────────────────────────────
 # Deploys in window (24h): 3
@@ -224,19 +228,7 @@ errpilot timeline 1761234567890-ab12cd --correlate-deploys
 #   Proximity: MEDIUM
 ```
 
----
-
-### Custom Time Range
-
-```bash
-# Show specific window
-errpilot timeline 1761234567890-ab12cd \
-  --since 2025-03-19T12:00:00 \
-  --until 2025-03-19T14:00:00
-
-# Last 2 hours only
-errpilot timeline 1761234567890-ab12cd --since 2h
-```
+The deploy window and spike detection are fixed by the SLO window (`--slo-window-hours`).
 
 ---
 
@@ -461,13 +453,11 @@ errpilot timeline 1761234567890-ab12cd --json
 ```bash
 # Generate full timeline for post-mortem
 errpilot timeline <id> \
-  --correlate-deploys \
   --json \
   > postmortem-$(date +%Y%m%d).json
 
 # Create markdown report
 errpilot timeline <id> \
-  --correlate-deploys \
   > postmortem-$(date +%Y%m%d).md
 ```
 
@@ -479,11 +469,11 @@ errpilot timeline <id> \
 # Quick timeline during incident
 errpilot timeline <id>
 
-# Check for recent deploys
-errpilot timeline <id> --correlate-deploys --deploy-window 4h
+# Check for recent deploys (deploy correlation is automatic)
+errpilot timeline <id>
 
-# Identify blast radius
-errpilot timeline <id> --no-blast-radius=false
+# Tune the deploy-correlation window
+errpilot timeline <id> --slo-window-hours 4
 ```
 
 ---
@@ -528,15 +518,11 @@ jobs:
       - name: Generate Timeline
         run: |
           errpilot timeline ${{ github.event.inputs.incident_id }} \
-            --correlate-deploys \
-            --deploy-window 72h \
             --json > timeline.json
       
       - name: Create Markdown Report
         run: |
           errpilot timeline ${{ github.event.inputs.incident_id }} \
-            --correlate-deploys \
-            --deploy-window 72h \
             > incident-report.md
       
       - name: Upload Artifacts

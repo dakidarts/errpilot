@@ -8,8 +8,6 @@
 
 ```bash
 errpilot patch preview <incident-id> [options]
-errpilot patch apply <incident-id> [options]
-errpilot patch validate <incident-id> [options]
 ```
 
 ---
@@ -57,38 +55,7 @@ errpilot patch preview 1761234567890-ab12cd --risk --rollback-plan
 errpilot patch preview 1761234567890-ab12cd --risk --verify "npm test" --verify-timeout 300
 ```
 
----
-
-### `errpilot patch apply`
-
-Apply a patch to the workspace.
-
-```bash
-# Apply patch
-errpilot patch apply 1761234567890-ab12cd
-
-# Apply with validation
-errpilot patch apply 1761234567890-ab12cd --validate "npm test"
-
-# Apply with rollback on failure
-errpilot patch apply 1761234567890-ab12cd \
-  --validate "npm test" \
-  --rollback-on-fail
-```
-
----
-
-### `errpilot patch validate`
-
-Validate a patch without applying.
-
-```bash
-# Validate patch applies cleanly
-errpilot patch validate 1761234567890-ab12cd
-
-# Validate with test command
-errpilot patch validate 1761234567890-ab12cd --test "npm test"
-```
+> **Note:** `patch` currently ships the `preview` subcommand only. Apply/validate workflows are handled by [`errpilot fix`](fix.md) (`--apply`, `--apply-check`, `--test`) and [`errpilot heal`](heal.md).
 
 ---
 
@@ -107,23 +74,6 @@ errpilot patch validate 1761234567890-ab12cd --test "npm test"
 | `--model <model>` | Model override | Configured |
 | `--api-key <key>` | API key override | — |
 | `--base-url <url>` | Base URL override | — |
-| `--json` | Output structured JSON | Disabled |
-
-### Apply Options
-
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--validate <cmd>` | Validation command | — |
-| `--rollback-on-fail` | Rollback if validation fails | Disabled |
-| `--dry-run` | Preview without applying | Disabled |
-| `--workspace <path>` | Workspace root | Current dir |
-
-### Validate Options
-
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--test <cmd>` | Test command | — |
-| `--workspace <path>` | Workspace root | Current dir |
 | `--json` | Output structured JSON | Disabled |
 
 ---
@@ -275,14 +225,11 @@ errpilot patch preview 1761234567890-ab12cd --rollback-plan
 
 ### Apply Patch
 
-```bash
-# Apply with validation
-errpilot patch apply 1761234567890-ab12cd --validate "npm test"
+Applying is handled by [`errpilot fix --apply`](fix.md) / [`errpilot heal`](heal.md); `patch` previews only. To validate a preview diff before applying:
 
-# Apply with automatic rollback on failure
-errpilot patch apply 1761234567890-ab12cd \
-  --validate "npm test" \
-  --rollback-on-fail
+```bash
+# Temporarily apply, validate, then rollback
+errpilot patch preview 1761234567890-ab12cd --verify "npm test" --verify-timeout 300
 ```
 
 ---
@@ -497,25 +444,19 @@ errpilot patch apply 1761234567890-ab12cd \
 
 3. **Plan validation:**
    ```bash
-   # Define test command
-   errpilot patch apply <id> --validate "npm test"
+   # Validate the preview diff with a test command
+   errpilot patch preview <id> --verify "npm test"
    ```
 
 ---
 
 ### During Application
 
-1. **Use dry-run for first review:**
-   ```bash
-   errpilot patch apply <id> --dry-run
-   ```
+Applying the diff is done with `fix`/`heal`, not `patch`:
 
-2. **Enable rollback for risky changes:**
-   ```bash
-   errpilot patch apply <id> \
-     --validate "npm test" \
-     --rollback-on-fail
-   ```
+```bash
+errpilot fix --apply --test "npm test" --apply-rollback <error.log>
+```
 
 ---
 
@@ -566,11 +507,10 @@ jobs:
             --risk \
             --json > patch-preview.json
       
-      - name: Apply Patch
+      - name: Validate Patch
         run: |
-          errpilot patch apply ${{ github.event.inputs.incident_id }} \
-            --validate "npm test" \
-            --rollback-on-fail
+          errpilot patch preview ${{ github.event.inputs.incident_id }} \
+            --verify "npm test"
       
       - name: Upload Preview
         uses: actions/upload-artifact@v4
@@ -606,10 +546,8 @@ if [[ ! $REPLY =~ ^[Yy]$ ]]; then
 fi
 
 # Apply with validation
-echo "Applying patch..."
-errpilot patch apply "$INCIDENT_ID" \
-  --validate "npm test" \
-  --rollback-on-fail
+echo "Applying patch via fix..."
+errpilot fix --apply --test "npm test" --apply-rollback "$INCIDENT_ID" 2>/dev/null || errpilot patch preview "$INCIDENT_ID" --verify "npm test"
 
 if [ $? -eq 0 ]; then
   echo "✓ Patch applied successfully"

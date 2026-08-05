@@ -9,7 +9,7 @@
 ```bash
 errpilot incident ./incident.json
 errpilot incident https://example.com/sentry-event.json --json
-errpilot incident ./error.log --fix-mode
+errpilot incident ./error.log --test-first
 ```
 
 ---
@@ -66,10 +66,10 @@ errpilot incident https://sentry.io/api/... --json
 
 ```bash
 # Generate fix with failing test first
-errpilot incident ./incident.json --fix-mode
+errpilot incident ./incident.json --test-first
 
-# Apply the fix
-errpilot incident ./incident.json --fix-mode --apply
+# Prioritize reproducible failing test output
+errpilot incident ./incident.json --repro
 ```
 
 ---
@@ -78,16 +78,13 @@ errpilot incident ./incident.json --fix-mode --apply
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--fix-mode` | Enable failing-test-first fix generation | Disabled |
-| `--apply` | Apply generated patch (fix-mode only) | Disabled |
-| `--test <cmd>` | Run test after applying (fix-mode only) | — |
+| `--test-first` | Force failing-test-first framing in prompt | Disabled |
+| `--repro` | Prioritize reproducible failing test output | Disabled |
 | `--provider <provider>` | LLM provider to use | Configured |
 | `--model <model>` | LLM model name | Configured |
 | `--api-key <key>` | Override API key | — |
 | `--base-url <url>` | Override API base URL | — |
 | `--json` | Output structured JSON | Disabled |
-| `--debug` | Show debug metadata | Disabled |
-| `--no-cache` | Disable response cache | Cache enabled |
 
 ---
 
@@ -262,10 +259,10 @@ errpilot incident ./error.log
 
 ```bash
 # Generate fix with failing test first
-errpilot incident ./incident.json --fix-mode
+errpilot incident ./incident.json --test-first
 
-# Apply fix and run tests
-errpilot incident ./incident.json --fix-mode --apply --test "npm test"
+# Prioritize reproducible failing test output
+errpilot incident ./incident.json --test-first --repro
 ```
 
 ---
@@ -374,15 +371,11 @@ errpilot incident ./incident.json --fix-mode --apply --test "npm test"
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| `incidentAutoFixMode` | Default to fix-mode | `false` |
-| `incidentTestCommand` | Default test command for fix-mode | `""` |
 
 ### Environment Variables
 
 | Variable | Description |
 |----------|-------------|
-| `ERRPILOT_INCIDENT_FIX_MODE` | Enable fix-mode by default |
-| `ERRPILOT_INCIDENT_TEST_CMD` | Default test command |
 
 ---
 
@@ -406,7 +399,7 @@ errpilot incident ./incident.json --fix-mode --apply --test "npm test"
 
 ### Fix Mode Usage
 
-**When to use fix-mode:**
+**When to use `--test-first`:**
 - Clear, reproducible errors
 - Well-defined failure cases
 - Testable code paths
@@ -415,6 +408,8 @@ errpilot incident ./incident.json --fix-mode --apply --test "npm test"
 - Exploratory analysis
 - Complex multi-error incidents
 - Non-code incidents (config, infra)
+
+Applying the generated patch is handled by [`errpilot fix --apply`](fix.md) / [`errpilot heal`](heal.md).
 
 ---
 
@@ -463,9 +458,8 @@ jobs:
       
       - name: Analyze Incident
         run: |
-          errpilot incident ./sentry-event.json --fix-mode \
-            --test "npm test" \
-            --apply
+          errpilot incident ./sentry-event.json --test-first \
+            --json
 ```
 
 ---
@@ -494,7 +488,7 @@ curl -H "Authorization: Bearer $INCIDENT_TOKEN" \
   | jq '.error_payload' > incident.json
 
 # Analyze with fix
-errpilot incident ./incident.json --fix-mode --apply --test "pytest tests/"
+errpilot incident ./incident.json --test-first
 ```
 
 ---

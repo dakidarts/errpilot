@@ -85,11 +85,8 @@ errpilot share 1761234567890-ab12cd --redact --redact-emails
 | `--redact` | Redact secrets/IPs | Enabled |
 | `--redact-emails` | Redact email addresses | Disabled |
 | `--gist` | Publish via `gh gist create` | Disabled |
-| `--description <text>` | Gist description | "ErrPilot Incident Report" |
 | `--out <file>` | Custom output path | `incident-<id>.md` |
 | `--json` | Output structured JSON | Disabled |
-| `--no-timeline` | Skip timeline section | Disabled |
-| `--no-fix-plan` | Skip fix plan section | Disabled |
 
 ---
 

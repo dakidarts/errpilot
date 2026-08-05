@@ -419,18 +419,6 @@ const CONFIG_SCHEMA = {
       type: 'number',
       default: 0.4,
     },
-    signatureCacheMax: {
-      type: 'number',
-      default: 128,
-    },
-    signatureCachePersist: {
-      type: 'boolean',
-      default: false,
-    },
-    signatureHistoryMax: {
-      type: 'number',
-      default: 256,
-    },
     debug: {
       type: 'boolean',
       default: false,
@@ -447,49 +435,9 @@ const CONFIG_SCHEMA = {
       type: 'boolean',
       default: true,
     },
-    statusAnimationEnabled: {
-      type: 'boolean',
-      default: true,
-    },
-    statusAnimationMs: {
-      type: 'number',
-      default: 600,
-    },
-    updateDotFadeMs: {
-      type: 'number',
-      default: 4000,
-    },
-    updateDotPulseEnabled: {
-      type: 'boolean',
-      default: true,
-    },
-    updateDotColors: {
-      type: 'object',
-      default: {},
-    },
-    terminalCapture: {
-      type: 'boolean',
-      default: false,
-    },
-    terminalCaptureMaxChars: {
-      type: 'number',
-      default: 12000,
-    },
-    terminalAutoSummary: {
-      type: 'boolean',
-      default: false,
-    },
-    terminalAutoCooldownMs: {
-      type: 'number',
-      default: 3000,
-    },
-    terminalAutoNotify: {
-      type: 'boolean',
-      default: false,
-    },
     pilotAiGroupEnabled: {
       type: 'boolean',
-      default: true,
+      default: false,
     },
     pilotSemanticMergeThreshold: {
       type: 'number',
@@ -505,7 +453,7 @@ const CONFIG_SCHEMA = {
     },
     pilotProviderEmbeddings: {
       type: 'boolean',
-      default: false,
+      default: true,
     },
     pilotEmbeddingModel: {
       type: 'string',
@@ -534,14 +482,6 @@ const CONFIG_SCHEMA = {
     autopatchMinConfidence: {
       type: 'number',
       default: -1,
-    },
-    fixSafetyHighThreshold: {
-      type: 'number',
-      default: 75,
-    },
-    fixSafetyMediumThreshold: {
-      type: 'number',
-      default: 50,
     },
 };
 
@@ -627,6 +567,10 @@ export function deleteConfig(key) {
  */
 export function resetConfig() {
   const store = getConfigStore();
+  const known = new Set(Object.keys(CONFIG_SCHEMA));
+  for (const key of Object.keys(store.store)) {
+    if (!known.has(key)) store.delete(key);
+  }
   for (const [key, schema] of Object.entries(CONFIG_SCHEMA)) {
     store.set(key, schema.default);
   }
@@ -649,7 +593,9 @@ export function getEffectiveModel(provider) {
 
   const preset = getProviderPreset(activeProvider);
   if (preset?.modelConfig) {
-    return getConfig(preset.modelConfig);
+    const model = getConfig(preset.modelConfig);
+    if (model) return model;
+    if (activeProvider === 'openai-compatible') return getConfig('compatModel');
   }
 
   return '';

@@ -488,7 +488,9 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       sampleRate: options.telemetrySampleRate,
       maxPayloadBytes: options.telemetryMaxPayloadBytes,
       source: options.telemetrySource || 'errpilot-node',
-    }).catch(() => {});
+    }).catch((error) => {
+      if (getConfig('debug')) console.error(`[telemetry] ${error?.message || error}`);
+    });
     recordCommandMetric({
       command: 'analyze',
       provider: runtimeProvider,
@@ -885,7 +887,9 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       sampleRate: options.telemetrySampleRate,
       maxPayloadBytes: options.telemetryMaxPayloadBytes,
       source: options.telemetrySource || 'errpilot-node',
-    }).catch(() => {});
+    }).catch((error) => {
+      if (getConfig('debug')) console.error(`[telemetry] ${error?.message || error}`);
+    });
     recordCommandMetric({
       command: 'fix',
       provider: runtimeProvider,

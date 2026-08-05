@@ -1081,26 +1081,3 @@ def get_prompt_template(name: str) -> Dict[str, Any] | None:
             "modes": _infer_template_modes(meta, tags),
         }
     return None
-
-
-def list_prompt_templates() -> List[str]:
-    return [name for name, _ in _load_prompt_index()]
-
-
-def load_prompt_templates(error_text: str, extra_text: str | None = None, prompt_name: str | None = None, options: Dict[str, Any] | None = None) -> str | None:
-    opts = dict(options or {})
-    if prompt_name:
-        opts["prompt_name"] = prompt_name
-    runtime = build_prompt_runtime_context(
-        error_text,
-        workspace_root=opts.get("workspace_root") or opts.get("root_dir"),
-        extra_text=extra_text or "",
-        mode=str(opts.get("mode") or "analyze"),
-        prompt_name=str(opts.get("prompt_name") or opts.get("prompt") or "") or None,
-        top_k=opts.get("prompt_top_k") if opts.get("prompt_top_k") is not None else opts.get("promptTopK"),
-        max_chars=opts.get("prompt_max_chars") if opts.get("prompt_max_chars") is not None else opts.get("promptMaxChars"),
-        environment=opts.get("prompt_env") if opts.get("prompt_env") is not None else opts.get("promptEnv"),
-        custom_paths=opts.get("prompt_custom_paths") if opts.get("prompt_custom_paths") is not None else opts.get("promptCustomPaths"),
-    )
-    text = str(runtime.get("text") or "")
-    return text if text else None

@@ -4,7 +4,7 @@ import os
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from .cache import build_cache_key, get_cached_response, set_cached_response
 from .confidence import estimate_confidence, build_search_suggestion
@@ -221,7 +221,6 @@ def _classify_fallback_error(exc: Exception) -> tuple[bool, str]:
 
 def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout: float, retries: int, backoff: float) -> Dict[str, Any]:
     attempt = 0
-    last_error: Exception | None = None
     while attempt <= retries:
         start = time.monotonic()
         max_output_tokens = get_config("max_output_tokens") or 8192
@@ -323,7 +322,6 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
             }
             return _normalize_response(text, stats)
         except Exception as exc:
-            last_error = exc
             if attempt < retries:
                 time.sleep(backoff * (2 ** attempt))
                 attempt += 1

@@ -239,11 +239,6 @@ def calibrate_confidence(base_confidence: Dict[str, Any], **meta: Any) -> Dict[s
     return out
 
 
-def get_confidence_history_summary(**filters: Any) -> Dict[str, Any]:
-    events = [event for event in (_load_history().get("events") or []) if _matches(event, filters)]
-    return _summarize(events)
-
-
 def get_confidence_observability(
     top: int = 5,
     recent: int = 25,

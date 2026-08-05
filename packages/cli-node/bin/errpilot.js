@@ -10,7 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import chalk from 'chalk';
 import { analyzeErrorDetailed, analyzeFixDetailed } from '../src/engine.js';
-import { getConfig, setConfig, getAllConfig, resolveProviderConfig, getConfigSchema } from '../src/config.js';
+import { getConfig, setConfig, getAllConfig, resetConfig, resolveProviderConfig, getConfigSchema } from '../src/config.js';
 import { listPlugins, getPluginObservability, clearPluginHistory } from '../src/plugins/index.js';
 import { formatError, formatSuccess, formatWarning, formatJsonResponse, formatFixJsonResponse, parseStructuredResponse, formatResponse, exportThemesJson, getAvailableThemes, getThemePalette } from '../src/formatter.js';
 import { isOllamaAvailable } from '../src/providers/ollama.js';
@@ -24,7 +24,7 @@ import {
 } from '../src/summary.js';
 import { extractLocation, buildAnnotation, resolveCiAdapter, buildCiRuntimeStatusLine, detectCiRuntime } from '../src/ci.js';
 import { readFile, stat } from 'node:fs/promises';
-import { writeFileSync, readFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
+import { writeFileSync, readFileSync, mkdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -84,6 +84,13 @@ import {
   buildSemanticClusterKey,
   stopPid,
 } from '../src/pilot.js';
+
+const PROVIDER_IDS_HELP = listProviderPresets()
+  .filter((preset) => !preset.deprecated)
+  .map((preset) => preset.id)
+  .join(', ');
+
+const PROVIDER_OPTION_DESC = `LLM provider (${PROVIDER_IDS_HELP})`;
 
 const require = createRequire(import.meta.url);
 const { version, description } = require('../package.json');
@@ -383,7 +390,7 @@ function renderCommandHelpView(cmd, { theme, customThemes, customThemesOnly, pat
 function renderRootHelp({ theme, customThemes, customThemesOnly } = {}) {
   const palette = getThemePalette(theme, customThemes, customThemesOnly);
   const optionRows = [
-    ['-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)'],
+    ['-p, --provider <provider>', PROVIDER_OPTION_DESC],
     ['-m, --model <model>', 'LLM model name'],
     ['--api-key <key>', 'Override API key for the selected provider'],
     ['--base-url <url>', 'Override API base URL for the selected provider'],
@@ -928,15 +935,26 @@ async function applyAiSemanticGrouping(events = [], options = {}) {
   return out;
 }
 
+function cliFlagProvided(name) {
+  return process.argv.includes(`--${name}`) || process.argv.includes(`--no-${name}`);
+}
+
 function getSemanticThresholds(options = {}) {
+  const threshold = (flag, configKey, fallback) => {
+    const raw = cliFlagProvided(flag) ? options[flag.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase())] : getConfig(configKey);
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : fallback;
+  };
   return {
-    semanticMergeThreshold: Number(options.semanticMergeThreshold ?? 0.74),
-    lexicalMergeThreshold: Number(options.semanticLexicalThreshold ?? 0.62),
-    embeddingMergeThreshold: Number(options.semanticEmbeddingThreshold ?? 0.84),
-    cacheTtlHours: Number(options.embeddingCacheTtlHours ?? 24),
-    cacheMax: Number(options.embeddingCacheMax ?? 400),
-    embeddingModel: options.embeddingModel || '',
-    providerEmbeddings: options.providerEmbeddings !== false,
+    semanticMergeThreshold: threshold('semantic-merge-threshold', 'pilotSemanticMergeThreshold', 0.74),
+    lexicalMergeThreshold: threshold('semantic-lexical-threshold', 'pilotSemanticLexicalThreshold', 0.62),
+    embeddingMergeThreshold: threshold('semantic-embedding-threshold', 'pilotSemanticEmbeddingThreshold', 0.84),
+    cacheTtlHours: threshold('embedding-cache-ttl-hours', 'pilotEmbeddingCacheTtlHours', 24),
+    cacheMax: threshold('embedding-cache-max', 'pilotEmbeddingCacheMax', 400),
+    embeddingModel: options.embeddingModel || getConfig('pilotEmbeddingModel') || '',
+    providerEmbeddings: cliFlagProvided('provider-embeddings')
+      ? options.providerEmbeddings !== false
+      : Boolean(getConfig('pilotProviderEmbeddings')),
   };
 }
 
@@ -1714,7 +1732,7 @@ program
   .addHelpText('afterAll', '\nAliases:\n  ep → errpilot\n')
   .showSuggestionAfterError(true)
   .version(version, '-v, --version')
-  .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)', undefined)
+  .option('-p, --provider <provider>', PROVIDER_OPTION_DESC, undefined)
   .option('-m, --model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -1787,7 +1805,7 @@ program
       if (!opt(options, 'theme')) {
         options.theme = getConfig('theme');
       }
-      const selfHealEnabled = Boolean(opt(options, 'selfHeal'));
+      const selfHealEnabled = Boolean(opt(options, 'selfHeal') || getConfig('selfHealEnabled'));
       if (selfHealEnabled) {
         options.apply = false;
         options.applyCheck = false;
@@ -2032,7 +2050,7 @@ const fixCmd = program
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
   .option('--debug', 'Show debug metadata in output')
-  .option('--provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)', undefined)
+  .option('--provider <provider>', PROVIDER_OPTION_DESC, undefined)
   .option('--model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -2058,7 +2076,7 @@ const fixCmd = program
       if (shouldRenderBanner(options)) {
         renderBanner({ theme: opt(options, 'theme'), customThemes, customThemesOnly });
       }
-      const selfHealEnabled = Boolean(opt(options, 'selfHeal') || opt(options, 'autoIterate'));
+      const selfHealEnabled = Boolean(opt(options, 'selfHeal') || opt(options, 'autoIterate') || getConfig('selfHealEnabled'));
       if (selfHealEnabled) {
         options.selfHeal = true;
       }
@@ -2565,7 +2583,7 @@ fixCmd
   .option('--compact', 'Compact output (minimal lines)')
   .option('--no-highlight', 'Disable syntax highlighting')
   .option('--theme <name>', 'Color theme (neon, mono, ocean)')
-  .option('--provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)', undefined)
+  .option('--provider <provider>', PROVIDER_OPTION_DESC, undefined)
   .option('--model <model>', 'LLM model name', undefined)
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -4216,7 +4234,7 @@ patchCmd
 program
   .command('run <command...>')
   .description('Execute a command and analyze any errors')
-  .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)')
+  .option('-p, --provider <provider>', PROVIDER_OPTION_DESC)
   .option('-m, --model <model>', 'LLM model name')
   .option('--api-key <key>', 'Override API key for the selected provider')
   .option('--base-url <url>', 'Override API base URL for the selected provider')
@@ -4487,59 +4505,7 @@ configCmd
   .command('reset')
   .description('Reset all configuration to defaults')
   .action(() => {
-    const defaults = {
-      provider: 'ollama',
-      providerFallbacks: [],
-      providerAutoFallback: true,
-      ollamaModel: 'mistral',
-      lmstudioModel: '',
-      openaiModel: 'gpt-5.5',
-      ollamaHost: 'http://localhost:11434',
-      lmstudioHost: 'http://localhost:1234',
-      model: '',
-      openaiKey: '',
-      anthropicKey: '',
-      anthropicModel: '',
-      googleKey: '',
-      googleModel: '',
-      mistralKey: '',
-      mistralModel: '',
-      alibabaKey: '',
-      alibabaModel: '',
-      kimiKey: '',
-      kimiModel: '',
-      minimaxKey: '',
-      minimaxModel: '',
-      deepseekKey: '',
-      deepseekModel: '',
-      zaiKey: '',
-      zaiModel: '',
-      nvidiaKey: '',
-      nvidiaModel: '',
-      metaModel: '',
-      nemotronModel: '',
-      compatKey: '',
-      compatModel: '',
-      openaiCompatibleKey: '',
-      openaiCompatibleModel: '',
-      cache: true,
-      cacheTtlHours: 48,
-      triageEnabled: false,
-      triageEnvironment: 'auto',
-      triageProfile: 'auto',
-      telemetry: false,
-      telemetryEndpoint: '',
-      telemetryEnvironment: 'auto',
-      telemetryTimeoutMs: 2000,
-      telemetrySampleRate: 1,
-      telemetryMaxPayloadBytes: 24000,
-      redact: true,
-      redactEmails: false,
-      theme: 'neon',
-      customThemes: {},
-      customThemesOnly: false,
-    };
-    for (const [k, v] of Object.entries(defaults)) setConfig(k, v);
+    resetConfig();
     formatSuccess('Configuration reset to defaults.');
   });
 
@@ -5381,7 +5347,6 @@ providersCmd
   .option('--missing', 'Show only providers missing API keys')
   .option('--details', 'Include all fields')
   .action((options) => {
-    console.error('DEBUG json=', JSON.stringify(optFlag(options, 'json')), 'hintOnly=', optFlag(options, 'hintOnly'), 'jsonl=', optFlag(options, 'jsonl'));
     const presets = listProviderPresets();
     const allConfig = getAllConfig();
     const activeProvider = allConfig.provider || 'ollama';
@@ -6666,6 +6631,7 @@ pilotCmd
   .option('--semantic-merge-threshold <n>', 'Semantic merge threshold (0-1)', parseFloat, 0.74)
   .option('--semantic-lexical-threshold <n>', 'Lexical fallback merge threshold (0-1)', parseFloat, 0.62)
   .option('--semantic-embedding-threshold <n>', 'Embedding similarity floor for merges (0-1)', parseFloat, 0.84)
+  .option('--no-provider-embeddings', 'Disable provider embeddings (lexical-only semantic grouping)')
   .option('--provider-embeddings', 'Use provider embeddings for semantic grouping', true)
   .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
   .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
@@ -6674,6 +6640,7 @@ pilotCmd
   .action(async (sources, options) => {
     try {
       const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      options.aiGroup = optFlag(options, 'aiGroup') || getConfig('pilotAiGroupEnabled') === true;
       const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const positional = Array.isArray(sources) ? sources.filter(Boolean) : [];
       const optionSources = Array.isArray(opt(options, 'source')) ? opt(options, 'source').filter(Boolean) : [];
@@ -6868,6 +6835,7 @@ pilotCmd
   .option('--semantic-merge-threshold <n>', 'Semantic merge threshold (0-1)', parseFloat, 0.74)
   .option('--semantic-lexical-threshold <n>', 'Lexical fallback merge threshold (0-1)', parseFloat, 0.62)
   .option('--semantic-embedding-threshold <n>', 'Embedding similarity floor for merges (0-1)', parseFloat, 0.84)
+  .option('--no-provider-embeddings', 'Disable provider embeddings (lexical-only semantic grouping)')
   .option('--provider-embeddings', 'Use provider embeddings for semantic grouping', true)
   .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
   .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
@@ -6875,6 +6843,7 @@ pilotCmd
   .option('--quiet', 'Suppress console output')
   .action(async (sources, options) => {
     const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
+    options.aiGroup = optFlag(options, 'aiGroup') || getConfig('pilotAiGroupEnabled') === true;
     const sourceList = Array.isArray(sources) ? sources.filter(Boolean) : [];
     const cursors = {};
 
@@ -7037,6 +7006,7 @@ pilotCmd
   .option('--semantic-merge-threshold <n>', 'Semantic merge threshold (0-1)', parseFloat, 0.74)
   .option('--semantic-lexical-threshold <n>', 'Lexical fallback merge threshold (0-1)', parseFloat, 0.62)
   .option('--semantic-embedding-threshold <n>', 'Embedding similarity floor for merges (0-1)', parseFloat, 0.84)
+  .option('--no-provider-embeddings', 'Disable provider embeddings (lexical-only semantic grouping)')
   .option('--provider-embeddings', 'Use provider embeddings for semantic grouping', true)
   .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
   .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
@@ -7045,6 +7015,7 @@ pilotCmd
   .action(async (adapter, target, options) => {
     try {
       const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      options.aiGroup = optFlag(options, 'aiGroup') || getConfig('pilotAiGroupEnabled') === true;
       const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const resolved = buildAdapterCommand(String(adapter || '').toLowerCase(), target, opt(options, 'tailLines'));
       const run = spawnSync(resolved.cmd, resolved.args, { encoding: 'utf8' });
@@ -7101,6 +7072,7 @@ pilotCmd
   .option('--semantic-merge-threshold <n>', 'Semantic merge threshold (0-1)', parseFloat, 0.74)
   .option('--semantic-lexical-threshold <n>', 'Lexical fallback merge threshold (0-1)', parseFloat, 0.62)
   .option('--semantic-embedding-threshold <n>', 'Embedding similarity floor for merges (0-1)', parseFloat, 0.84)
+  .option('--no-provider-embeddings', 'Disable provider embeddings (lexical-only semantic grouping)')
   .option('--provider-embeddings', 'Use provider embeddings for semantic grouping', true)
   .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
   .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
@@ -7109,6 +7081,7 @@ pilotCmd
   .action(async (adapter, target, options) => {
     try {
       const jsonOut = Boolean(optFlag(options, 'json') || program.opts().json);
+      options.aiGroup = optFlag(options, 'aiGroup') || getConfig('pilotAiGroupEnabled') === true;
       const workspaceRoot = path.resolve(opt(options, 'workspace') || process.cwd());
       const resolved = buildAdapterCommand(String(adapter || '').toLowerCase(), target, opt(options, 'tailLines'), true);
       setPilotState({
@@ -7798,6 +7771,7 @@ program
   .option('--semantic-merge-threshold <n>', 'Semantic merge threshold (0-1)', parseFloat, 0.74)
   .option('--semantic-lexical-threshold <n>', 'Lexical fallback merge threshold (0-1)', parseFloat, 0.62)
   .option('--semantic-embedding-threshold <n>', 'Embedding similarity floor for merges (0-1)', parseFloat, 0.84)
+  .option('--no-provider-embeddings', 'Disable provider embeddings (lexical-only semantic grouping)')
   .option('--provider-embeddings', 'Use provider embeddings for semantic grouping', true)
   .option('--embedding-model <id>', 'Embedding model override (defaults to active model)')
   .option('--embedding-cache-ttl-hours <n>', 'Embedding cache TTL (hours)', parseFloat, 24)
@@ -8032,7 +8006,7 @@ program
 program
   .command('batch <inputs...>')
   .description('Analyze many errors from log files and summarize')
-  .option('-p, --provider <provider>', 'LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)')
+  .option('-p, --provider <provider>', PROVIDER_OPTION_DESC)
   .option('-m, --model <model>', 'LLM model name')
   .option('--prompt <name>', 'Force a prompt template name')
   .option('--prompt-top-k <n>', 'Number of runtime prompt templates to include', parseInt)

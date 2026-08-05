@@ -118,10 +118,23 @@ errpilot fix project --goal "Review and patch the project"
 
 | Option | Description |
 |--------|-------------|
-| `--timeout` | Provider request timeout in seconds |
-| `--retries` | Provider retry count |
-| `--retry-backoff` | Retry backoff base seconds |
-| `--prompt <name>` | Force a prompt template name |
+| `--no-cache` | Disable response cache |
+| `--cache-ttl <hours>` | Response cache TTL in hours |
+| `--debug` | Print safe request metadata |
+| `--dry-run` | Validate the fix pipeline without calling the provider |
+
+### Self-Heal Options
+
+| Option | Description |
+|--------|-------------|
+| `--self-heal` | Run the fix loop: propose patch, apply, validate, rollback, retry |
+| `--auto-iterate` | Same as `--self-heal` (kept as an alias) |
+| `--validate <command>` | Validation command to gate each fix iteration |
+| `--max-attempts <n>` | Max fix iterations before giving up |
+| `--stream-commentary` | Stream heal loop commentary |
+| `--incident-id <id>` | Reference an ingested runtime incident instead of a log file |
+| `--policy` | Run policy checks (licenses, secrets, line length) |
+| `--policy-max-line <n>` | Policy max line length |
 
 ### Apply Options
 

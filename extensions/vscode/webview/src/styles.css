@@ -557,7 +557,7 @@ input:focus, select:focus, textarea:focus {
 
 input::placeholder { color: var(--ep-faint); }
 
-select-wrap { display: inline-flex; }
+.select-wrap { display: inline-flex; }
 
 .settings { display: flex; flex-direction: column; gap: 12px; }
 .settings-search {
@@ -672,6 +672,14 @@ input[type="range"]::-webkit-slider-thumb {
   border-top: var(--ep-border-w) solid var(--ep-line);
   padding-top: 10px;
   margin-top: 2px;
+}
+
+/* Generic action row (diff/result cards) */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 /* ============================================================

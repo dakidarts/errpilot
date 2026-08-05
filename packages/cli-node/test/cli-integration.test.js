@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -253,5 +253,39 @@ test('config set coerces numbers per schema', () => {
     assert.match(out, /commandTimeout = 42/);
   } finally {
     run(['config', 'set', 'commandTimeout', '600']);
+  }
+});
+
+test('config reset applies schema defaults and purges unknown keys', () => {
+  const sandbox = mkdtempSync(path.join(os.tmpdir(), 'errpilot-config-'));
+  const run = (args) => {
+    const result = spawnSync(process.execPath, [CLI_PATH, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: sandbox },
+    });
+    return `${result.stdout || ''}${result.stderr || ''}`;
+  };
+  try {
+    run(['config', 'set', 'openaiModel', 'gpt-4.1-mini-stale']);
+    run(['config', 'set', 'minimaxKey', 'phantom']);
+    run(['config', 'reset']);
+    const openaiModel = run(['config', 'get', 'openaiModel']);
+    assert.match(openaiModel, /openaiModel = gpt-4\.1-mini/);
+    const phantom = run(['config', 'get', 'minimaxKey']);
+    assert.match(phantom, /is not set/);
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});
+
+test('pilot accepts --no-provider-embeddings negation', () => {
+  const sandbox = mkdtempSync(path.join(os.tmpdir(), 'errpilot-pilot-'));
+  try {
+    const result = run(`pilot start --no-provider-embeddings /dev/null --workspace ${sandbox}`, { cwd: sandbox });
+    assert.equal(result.exitCode, 0);
+    const positive = run(`pilot start --provider-embeddings /dev/null --workspace ${sandbox}`, { cwd: sandbox });
+    assert.equal(positive.exitCode, 0);
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
   }
 });
