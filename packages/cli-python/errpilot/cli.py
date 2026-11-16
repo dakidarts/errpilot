@@ -25,11 +25,32 @@ if os.name != "nt":
         pass
 
 
+def _normalize_diff_body(section: str) -> str:
+    """Remove a display wrapper without destroying diff whitespace.
+
+    A blank context line is encoded as a single space. Using ``strip()`` drops
+    it and corrupts the final hunk (git reports "corrupt patch").
+    """
+    lines = str(section or "").split("\n")
+    while lines and lines[0] == "":
+        lines.pop(0)
+    if lines and not re.match(r"^(diff --git|index |--- |\+\+\+ |@@ )", lines[0]):
+        lines.pop(0)
+    while lines and lines[0] == "":
+        lines.pop(0)
+    while lines and lines[-1] == "":
+        lines.pop()
+    return "\n".join(lines)
+
+
 def _write_temp_patch(diff_body: str) -> Path:
     """Write a diff to a secure, unpredictable temp file (no /tmp symlink attacks)."""
+    body = str(diff_body or "")
+    if not body.endswith("\n"):
+        body += "\n"
     fd, tmp_path = tempfile.mkstemp(prefix="errpilot-patch-", suffix=".patch")
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(diff_body)
+        handle.write(body)
     return Path(tmp_path)
 
 import typer
@@ -187,6 +208,16 @@ class ErrpilotTyper(typer.Typer):
     def callback(self, *args: Any, **kwargs: Any):  # type: ignore[override]
         return super().callback(*args, **self._with_help_settings(kwargs))
 
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+        # Typer groups disable interspersed args, so documented forms such as
+        # `fix error.log --apply` are parsed as an unknown command. Allow
+        # options after positional arguments for every group.
+        command = typer.main.get_command(self)
+        for subcommand in getattr(command, "commands", {}).values():
+            if getattr(subcommand, "commands", None) is not None:
+                subcommand.allow_interspersed_args = True
+        return command(*args, **kwargs)
+
 
 _HELP = {"help_option_names": ["-h", "--help"]}
 
@@ -201,7 +232,11 @@ providers_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 cache_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 themes_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 plugins_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
-fix_app = ErrpilotTyper(add_completion=False, invoke_without_command=True, context_settings=_HELP)
+fix_app = ErrpilotTyper(
+    add_completion=False,
+    invoke_without_command=True,
+    context_settings={**_HELP, "allow_interspersed_args": True},
+)
 prompts_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 prompts_cache_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 pilot_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
@@ -1158,7 +1193,7 @@ def run_patch_preview_verification(
     command = str(verify_command or "").strip()
     if not command:
         return {"enabled": False, "status": "skipped", "reason": "No verification command provided."}
-    body = str(diff_body or "").strip()
+    body = _normalize_diff_body(diff_body)
     if not body:
         return {"enabled": True, "status": "skipped", "reason": "No diff body generated for preview."}
     timeout_sec = max(1, int(verify_timeout_sec or 300))
@@ -1175,7 +1210,7 @@ def run_patch_preview_verification(
     try:
         apply_run = subprocess.run(
             ["git", "apply", "--whitespace=nowarn", "-"],
-            input=f"{body}\n",
+            input=body if body.endswith("\n") else f"{body}\n",
             text=True,
             capture_output=True,
             cwd=workspace_root,
@@ -1264,7 +1299,7 @@ def try_guarded_autopatch(
     if not diff_section:
         return {"ok": False, "status": "no-diff", "message": "No diff generated."}
     lines = diff_section.splitlines()
-    diff_body = "\n".join(lines[1:]).strip() if len(lines) > 1 else ""
+    diff_body = _normalize_diff_body("\n".join(lines)) if len(lines) > 1 else ""
     if not diff_body:
         return {"ok": False, "status": "no-diff", "message": "No diff body generated."}
     changed = sum(1 for line in lines if (line.startswith("+") or line.startswith("-")) and not line.startswith("+++") and not line.startswith("---"))
@@ -1621,7 +1656,15 @@ def extract_section(raw: str, start_header: str, next_headers: list[str]) -> str
 
 
 def extract_diff(raw: str) -> str:
-    return extract_section(raw, "🧾 Diff:", ["🧪 Tests:", "⚠️ Notes:"])
+    section = extract_section(raw, "🧾 Diff:", ["🧪 Tests:", "⚠️ Notes:"])
+    if "```diff" in section:
+        return section.split("```diff", 1)[1].split("```", 1)[0].strip()
+    stripped = section.strip()
+    if stripped.startswith("```") and stripped.endswith("```"):
+        inner = stripped[3:-3].strip()
+        if inner.startswith("diff") or inner.startswith("---"):
+            return inner
+    return section
 
 
 def extract_patched_files(raw: str) -> str:
@@ -2422,7 +2465,7 @@ def fix(
     def apply_diff(diff_body: str, check_only: bool = False):
         patch_path = _write_temp_patch(diff_body)
         if apply_backup:
-            apply_backup.write_text(diff_body)
+            apply_backup.write_text(diff_body if diff_body.endswith("\n") else f"{diff_body}\n")
         try:
             res = subprocess.run(["git", "apply", "--check", str(patch_path)], capture_output=True, text=True)
             if res.returncode != 0:
@@ -2644,9 +2687,7 @@ def fix(
                 render_output(output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
 
         diff_section = extract_diff(result["raw"])
-        diff_body = ""
-        if diff_section:
-            diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
+        diff_body = _normalize_diff_body(diff_section) if diff_section else ""
 
         if policy and diff_body:
             from .policy import run_policy_checks
@@ -3152,13 +3193,13 @@ def fix_project(
         if not diff_section:
             render_error("No diff section found in fix response.", theme or get_config("theme"), custom_themes, custom_only)
             raise typer.Exit(1)
-        diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
+        diff_body = _normalize_diff_body(diff_section)
         if not diff_body:
             render_error("Diff section is empty.", theme or get_config("theme"), custom_themes, custom_only)
             raise typer.Exit(1)
         patch_path = _write_temp_patch(diff_body)
         if apply_backup:
-            apply_backup.write_text(diff_body)
+            apply_backup.write_text(diff_body if diff_body.endswith("\n") else f"{diff_body}\n")
         try:
             res = subprocess.run(["git", "apply", "--check", str(patch_path)], capture_output=True, text=True)
             if res.returncode != 0:
@@ -3330,7 +3371,7 @@ def heal(
                 render_error("No diff found in fix response.", theme or get_config("theme"), custom_themes, custom_only)
                 raise typer.Exit(1)
 
-            diff_body = "\n".join(diff_section.splitlines()[1:]).strip()
+            diff_body = _normalize_diff_body(diff_section)
             if not diff_body:
                 progress.stop()
                 render_error("Diff section is empty.", theme or get_config("theme"), custom_themes, custom_only)
@@ -6837,7 +6878,7 @@ def patch_preview(
         diff = after.split("```", 1)[0].strip()
         if diff and not diff.startswith("diff --git"):
             diff = "diff --git a/file b/file\n" + diff
-    diff_body = "\n".join(diff.splitlines()[1:]).strip() if diff else ""
+    diff_body = _normalize_diff_body(diff) if diff else ""
     risk_payload = build_diff_intelligence(diff_body) if risk and diff_body else None
     rollback_payload = build_rollback_plan(diff_body) if rollback_plan else None
     verify_payload = run_patch_preview_verification(
