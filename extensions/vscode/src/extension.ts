@@ -67,7 +67,7 @@ import { exportIncidentReports, IncidentReport } from './modules/export-reports'
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
 import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetricsPanel, clearMetrics, getMetricsSnapshot } from './modules/performance';
 import { withAnalysisLock } from './modules/analysis-lock';
-import { initApiKey, getApiKey, hasApiKey, saveApiKey, promptForApiKey, clearStoredApiKey } from './modules/api-key';
+import { initApiKey, getApiKey, getApiKeyMap, hasApiKey, saveApiKey, promptForApiKey, clearStoredApiKey } from './modules/api-key';
 import { withRetry, RetryOptions } from './modules/retry';
 import { SETTINGS_KEYS, isWebviewSettingsUpdate } from './modules/settings-allowlist';
 import { getWorkspaceFolders, isMultiRootWorkspace, getActiveWorkspaceFolder, showWorkspaceFolderPicker, showWorkspaceOverview, getRunCwdForFolder } from './modules/workspace';
@@ -5690,6 +5690,7 @@ function buildEngineOptions() {
     provider: cfg.get<string>('provider'),
     model: cfg.get<string>('model'),
     apiKey: getApiKey(cfg.get<string>('provider')),
+    providerApiKeys: getApiKeyMap(),
     prompt: cfg.get<string>('prompt'),
     promptTopK: cfg.get<number>('promptTopK'),
     promptMaxChars: cfg.get<number>('promptMaxChars'),
@@ -7935,6 +7936,9 @@ export async function activate(context: vscode.ExtensionContext) {
   try {
   extensionContext = context;
   await initApiKey(context);
+  // Preload per-provider keys so fallback providers and the providers view
+  // can use secrets without an async trip through buildEngineOptions().
+  await Promise.all(listProviderPresets().map((preset) => hasApiKey(context, preset.id)));
   outputChannel = vscode.window.createOutputChannel('ErrPilot');
   context.subscriptions.push(outputChannel);
   context.subscriptions.push(initPerformanceMonitoring(outputChannel));

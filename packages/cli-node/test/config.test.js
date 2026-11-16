@@ -74,6 +74,32 @@ test('resolveProviderConfig auto-fallback respects disable flag', () => {
   assert.deepEqual(withFallback.providerFallbacks, []);
 });
 
+test('providerApiKeys supplies primary and fallback secrets from the extension', () => {
+  const resolved = resolveProviderConfig({
+    provider: 'openai',
+    providerApiKeys: { openai: 'sk-primary' },
+    providerAutoFallback: false,
+  });
+  assert.equal(resolved.apiKey, 'sk-primary');
+
+  setConfig('anthropicModel', 'claude-test');
+  const withFallback = resolveProviderConfig({
+    provider: 'ollama',
+    providerAutoFallback: false,
+    providerFallbacks: ['anthropic'],
+    providerApiKeys: { anthropic: 'sk-fallback' },
+  });
+  assert.equal(withFallback.fallbacks[0].apiKey, 'sk-fallback');
+
+  const auto = resolveProviderConfig({
+    provider: 'ollama',
+    providerAutoFallback: true,
+    providerApiKeys: { openai: 'sk-auto' },
+  });
+  assert.ok(auto.providerFallbacks.includes('openai'));
+  resetConfig();
+});
+
 test('auto-fallback only includes configured providers and caps the chain', () => {
   const envKeys = [
     'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GOOGLE_API_KEY', 'MISTRAL_API_KEY',

@@ -653,12 +653,13 @@ const MAX_AUTO_FALLBACKS = 3;
  * chain because reachability is unknown; users can add them explicitly with
  * `providerFallbacks`.
  */
-function providerReadyForAutoFallback(provider) {
+function providerReadyForAutoFallback(provider, providerApiKeys = {}) {
   const preset = getProviderPreset(provider);
   if (!preset || preset.deprecated) return false;
   if (preset.type === 'ollama' || preset.type === 'lmstudio') return false;
   const hasKey = Boolean(
-    (preset.apiKeyEnv && process.env[preset.apiKeyEnv])
+    providerApiKeys[provider]
+    || (preset.apiKeyEnv && process.env[preset.apiKeyEnv])
     || (preset.apiKeyConfig && getConfig(preset.apiKeyConfig))
     || (provider === 'openai-compatible' && getConfig('compatKey'))
   );
@@ -666,9 +667,9 @@ function providerReadyForAutoFallback(provider) {
   return Boolean(getEffectiveModel(provider));
 }
 
-function buildAutoFallbackProviders(primaryProvider) {
+function buildAutoFallbackProviders(primaryProvider, providerApiKeys = {}) {
   return AUTO_FALLBACK_ORDER
-    .filter((provider) => provider !== primaryProvider && providerReadyForAutoFallback(provider))
+    .filter((provider) => provider !== primaryProvider && providerReadyForAutoFallback(provider, providerApiKeys))
     .slice(0, MAX_AUTO_FALLBACKS);
 }
 
@@ -676,6 +677,7 @@ function resolveSingleProviderConfig(provider, {
   modelOverride,
   baseUrlOverride,
   apiKeyOverride,
+  providerApiKeys = {},
   allowMissing = false,
 } = {}) {
   const preset = getProviderPreset(provider);
@@ -693,6 +695,7 @@ function resolveSingleProviderConfig(provider, {
 
   const apiKey = apiKeyOverride
     || process.env.ERRPILOT_API_KEY
+    || providerApiKeys[provider]
     || (preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : undefined)
     || (preset.apiKeyConfig ? getConfig(preset.apiKeyConfig) : undefined)
     || (provider === 'openai-compatible' ? getConfig('compatKey') : undefined);
@@ -744,16 +747,21 @@ export function resolveProviderConfig(options = {}) {
     ?? process.env.ERRPILOT_PROVIDER_AUTO_FALLBACK
     ?? getConfig('providerAutoFallback');
   const providerAutoFallback = parseBooleanLike(autoFallbackRaw, true);
-  const autoFallbacks = providerAutoFallback ? buildAutoFallbackProviders(provider) : [];
+  const providerApiKeys = options.providerApiKeys && typeof options.providerApiKeys === 'object'
+    ? options.providerApiKeys
+    : {};
+  const autoFallbacks = providerAutoFallback ? buildAutoFallbackProviders(provider, providerApiKeys) : [];
   const providerFallbacks = [...new Set([...manualFallbacks, ...autoFallbacks])]
     .filter((item) => item !== provider);
   const primary = resolveSingleProviderConfig(provider, {
     modelOverride,
     baseUrlOverride,
     apiKeyOverride,
+    providerApiKeys,
     allowMissing: true,
   });
   const fallbacks = providerFallbacks.map((fallbackProvider) => resolveSingleProviderConfig(fallbackProvider, {
+    providerApiKeys,
     allowMissing: true,
   }));
 

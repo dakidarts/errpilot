@@ -90,6 +90,17 @@ describe('api-key SecretStorage', () => {
     expect(secrets.delete).toHaveBeenCalledWith('errpilot.apiKey.anthropic');
   });
 
+  it('exposes provider keys for fallback configuration', async () => {
+    configWithLegacy('', '');
+    const secrets = fakeSecrets();
+    await apiKey.saveApiKey('sk-openai', { secrets } as any, 'openai');
+    await apiKey.saveApiKey('sk-anthropic', { secrets } as any, 'anthropic');
+    expect(apiKey.getApiKeyMap()).toMatchObject({
+      openai: 'sk-openai',
+      anthropic: 'sk-anthropic',
+    });
+  });
+
   it('does not reuse one provider key after the provider changes', async () => {
     const secrets = fakeSecrets();
     configWithLegacy('sk-openai', 'openai');

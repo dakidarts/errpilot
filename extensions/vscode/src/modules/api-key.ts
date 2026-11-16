@@ -64,6 +64,14 @@ export function getApiKey(provider?: string): string {
   return cached.get(providerKey(requested)) || '';
 }
 
+export function getApiKeyMap(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [provider, value] of cached.entries()) {
+    if (provider !== 'default' && value) out[provider] = value;
+  }
+  return out;
+}
+
 export async function hasApiKey(context: SecretStore, provider: string): Promise<boolean> {
   const key = providerKey(provider);
   if (cached.has(key)) return Boolean(cached.get(key));
