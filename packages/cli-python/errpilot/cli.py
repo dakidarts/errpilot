@@ -43,6 +43,12 @@ def _normalize_diff_body(section: str) -> str:
     return "\n".join(lines)
 
 
+def _redact_cli_output(text: str, enabled: bool = True, emails: bool = False) -> str:
+    if enabled is False:
+        return text
+    return str(redact_text(str(text), redact_emails=bool(emails), record=False).get("redacted") or "")
+
+
 def _write_temp_patch(diff_body: str) -> Path:
     """Write a diff to a secure, unpredictable temp file (no /tmp symlink attacks)."""
     body = str(diff_body or "")
@@ -185,7 +191,7 @@ from .rag import build_rag_index, query_rag_index, get_rag_stats, detect_rag_sou
 from .mcp import detect_mcp_sources, get_mcp_servers, probe_mcp_server
 from .syntax_checkers import probe_syntax_checker_commands
 from .eval_bench import run_eval_bench, parse_variant_spec, list_eval_reports, load_eval_report
-from .redact import get_redact_observability, clear_redact_history
+from .redact import get_redact_observability, clear_redact_history, redact_text
 
 class ErrpilotTyper(typer.Typer):
     """Typer app that gives every command the conventional -h/--help pair.
@@ -2656,7 +2662,7 @@ def fix(
         if progress:
             progress.stop()
 
-        output = result["raw"]
+        output = _redact_cli_output(result["raw"], redact, redact_emails)
         if raw:
             if out:
                 out.write_text(output)
@@ -2998,7 +3004,7 @@ def fix_pwd(
             typer.echo(f"Total size: {total_bytes}b")
             typer.echo(f"Detected language: {detection.get('language')}")
             typer.echo(f"Top extensions: {summarize_extensions(ctx.get('files', []))}")
-        output = result["raw"]
+        output = _redact_cli_output(result["raw"], redact, redact_emails)
         if debug:
             output += "\n\n🧪 Debug\n" + format_debug(result["meta"])
     render_output(output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
@@ -3234,7 +3240,7 @@ def fix_project(
     if progress:
         progress.stop()
 
-    output = result["raw"]
+    output = _redact_cli_output(result["raw"], redact, redact_emails)
     if raw:
         typer.echo(output)
     elif json_out:
