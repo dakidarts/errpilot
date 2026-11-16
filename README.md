@@ -46,10 +46,12 @@
 ## 📦 Installation
 
 ```bash
+# Node.js 22+ (npm)
 npm install -g errpilot
 ```
 
 ```bash
+# Python 3.10+ (PyPI)
 pip install errpilot
 ```
 

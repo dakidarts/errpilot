@@ -29,4 +29,4 @@ for (const entry of readdirSync(source, { withFileTypes: true })) {
   copied += 1;
 }
 
-console.log(`sync-prompts: copied ${copied} template(s) to ${path.relative(repoRoot, destination)}`);
+console.error(`sync-prompts: copied ${copied} template(s) to ${path.relative(repoRoot, destination)}`);

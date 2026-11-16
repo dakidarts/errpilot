@@ -158,7 +158,7 @@ The extension includes a launch configuration in `.vscode/launch.json`:
 
 ```json
 {
-  "version": "0.2.0",
+  "version": "1.0.0",
   "configurations": [
     {
       "name": "Extension",
@@ -261,7 +261,7 @@ Outputs `errpilot-<version>.vsix`.
 
 ```bash
 # Specific version
-vsce package --out errpilot-0.2.0.vsix
+vsce package --out errpilot-1.0.0.vsix
 
 # With changelog
 vsce package --githubBranch main
@@ -296,7 +296,7 @@ vsce publish
 ### Publish Specific Version
 
 ```bash
-vsce publish --packagePath errpilot-0.2.0.vsix
+vsce publish --packagePath errpilot-1.0.0.vsix
 ```
 
 ### Version Bumping

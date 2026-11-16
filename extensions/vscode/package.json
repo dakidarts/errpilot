@@ -2,7 +2,7 @@
   "name": "errpilot-vscode",
   "displayName": "ErrPilot",
   "description": "Your self-healing runtime incident responder inside VS Code.",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "publisher": "dakidarts",
   "license": "MIT",
   "repository": {
