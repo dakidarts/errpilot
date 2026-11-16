@@ -4470,7 +4470,25 @@ function coerceConfigValue(key, value) {
     throw new Error(`Config key "${key}" expects true/false.`);
   }
   if (type === 'array') {
+    if (raw.trim().startsWith('[')) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) throw new Error('not an array');
+        return parsed;
+      } catch {
+        throw new Error(`Config key "${key}" expects a JSON array or comma-separated values.`);
+      }
+    }
     return raw.split(',').map((part) => part.trim()).filter(Boolean);
+  }
+  if (type === 'object') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+      return parsed;
+    } catch {
+      throw new Error(`Config key "${key}" expects a JSON object.`);
+    }
   }
   return value;
 }
@@ -4493,14 +4511,24 @@ configCmd
   .description('Get a config value')
   .option('--reveal', 'Show secrets in plaintext')
   .action((key, opts) => {
+    const schema = getConfigSchema ? getConfigSchema()[key] : undefined;
+    if (!schema) {
+      formatError(`Unknown config key "${key}". Run \`errpilot config list\` to see valid keys.`);
+      exitWithCode(1);
+      return;
+    }
     const value = getConfig(key);
     if (value !== undefined) {
-      const display = key.toLowerCase().includes('key') && value && !opts.reveal
-        ? '****'
-        : value;
+      let display = value;
+      if (key.toLowerCase().includes('key') && value && !opts.reveal) {
+        display = '****';
+      } else if (value && typeof value === 'object') {
+        display = JSON.stringify(value);
+      }
       console.log(`  ${key} = ${display}`);
     } else {
       formatWarning(`Config key "${key}" is not set.`);
+      exitWithCode(1);
     }
   });
 
@@ -4513,10 +4541,14 @@ configCmd
     console.log(chalk.bold.white('  ⚙️  ErrPilot Configuration'));
     console.log(chalk.dim('  ─'.repeat(25)));
     for (const [key, value] of Object.entries(all)) {
-      const display = key.toLowerCase().includes('key') && value
-        ? '****'
-        : value;
-      console.log(`  ${chalk.cyan(key)}: ${display || chalk.dim('(not set)')}`);
+      let display = value;
+      if (key.toLowerCase().includes('key') && value) {
+        display = '****';
+      } else if (value && typeof value === 'object') {
+        display = JSON.stringify(value);
+      }
+      const isEmpty = display === '' || display === undefined || display === null;
+      console.log(`  ${chalk.cyan(key)}: ${isEmpty ? chalk.dim('(not set)') : display}`);
     }
     console.log('');
   });

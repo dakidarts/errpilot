@@ -5184,6 +5184,14 @@ def _validate_config_value(key: str, value: str) -> Any:
             if unknown:
                 _invalid_config(f'Unknown fallback provider(s): {", ".join(unknown)}')
         return parsed
+    if isinstance(default, dict):
+        try:
+            parsed = json.loads(text)
+            if not isinstance(parsed, dict):
+                raise ValueError
+            return parsed
+        except (ValueError, TypeError):
+            _invalid_config(f'Config key "{key}" expects a JSON object.')
     return _coerce_config_value(key, text)
 
 

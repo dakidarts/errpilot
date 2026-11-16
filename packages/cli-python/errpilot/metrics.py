@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import tempfile
+import threading
 import time as _time
 from typing import Any, Dict
 from pathlib import Path
@@ -10,6 +13,7 @@ from datetime import datetime, timezone
 from . import config as _config
 
 MAX_SAMPLES = 20
+_LOCK = threading.RLock()
 
 
 def _metrics_file() -> Path:
@@ -29,9 +33,19 @@ def _load() -> Dict[str, Any]:
 def _save(data: Dict[str, Any]) -> None:
     metrics_file = _metrics_file()
     metrics_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = metrics_file.with_suffix(".json.tmp")
-    tmp_path.write_text(json.dumps(data, indent=2))
-    tmp_path.replace(metrics_file)
+    fd, tmp_name = tempfile.mkstemp(prefix="metrics-", suffix=".tmp", dir=str(metrics_file.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data, indent=2))
+        tmp_path.replace(metrics_file)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 def _update_entry(entry: Dict[str, Any] | None, ok: bool, latency_ms: float) -> Dict[str, Any]:
@@ -130,19 +144,25 @@ def _normalize_command_entry(entry: Dict[str, Any] | None) -> Dict[str, Any]:
 def record_provider_metric(provider: str, model: str, ok: bool, latency_ms: float) -> None:
     if not provider:
         return
-    data = _load()
-    entry = _update_entry(data.get(provider), ok, latency_ms)
-    entry["lastModel"] = model or entry.get("lastModel", "")
-    model_key = model or "default"
-    entry.setdefault("models", {})
-    entry["models"][model_key] = _update_entry(entry["models"].get(model_key), ok, latency_ms)
-    data[provider] = entry
-    _save(data)
+    with _LOCK:
+        data = _load()
+        entry = _update_entry(data.get(provider), ok, latency_ms)
+        entry["lastModel"] = model or entry.get("lastModel", "")
+        model_key = model or "default"
+        entry.setdefault("models", {})
+        entry["models"][model_key] = _update_entry(entry["models"].get(model_key), ok, latency_ms)
+        data[provider] = entry
+        _save(data)
 
 
 def record_command_metric(command: str, provider: str, model: str, cached: bool, duration_ms: float) -> None:
     if not command:
         return
+    with _LOCK:
+        _record_command_metric_locked(command, provider, model, cached, duration_ms)
+
+
+def _record_command_metric_locked(command: str, provider: str, model: str, cached: bool, duration_ms: float) -> None:
     data = _load()
     commands = data.get("__commands__", {})
     entry = commands.get(command) or {

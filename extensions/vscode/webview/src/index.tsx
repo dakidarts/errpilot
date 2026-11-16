@@ -932,7 +932,7 @@ const updateSetting = (key: string, value: any) => {
             <div className="settings-grid">
               {renderInput('provider', 'Provider', state.settings, updateSetting, 'text', 'Set the provider id (e.g., ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible).')}
               {renderInput('model', 'Model', state.settings, updateSetting, 'text', 'Default model for the selected provider.')}
-              {renderInput('apiKey', 'API Key', state.settings, updateSetting, 'password', 'API key override for the selected provider.')}
+              {renderInput('apiKey', 'API Key (current provider)', state.settings, updateSetting, 'password', 'Stored in SecretStorage for the selected provider, never in settings.json.')}
               {renderInput('providerFallbacks', 'Provider Fallbacks (CSV)', state.settings, updateSetting, 'text', 'Ordered fallback provider ids, comma-separated (for example: openai, anthropic, google).')}
               {renderToggle('providerAutoFallback', 'Auto Fallback Chain', state.settings, updateSetting, 'Append standard fallback providers automatically when manual fallback list is exhausted.')}
               {renderInput('prompt', 'Prompt Template', state.settings, updateSetting, 'text', 'Force a prompt template name from /prompts.')}

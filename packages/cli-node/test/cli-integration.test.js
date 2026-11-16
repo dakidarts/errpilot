@@ -307,6 +307,17 @@ test('config set rejects unknown keys, themes, and fallback providers', () => {
   assert.ok(fallback.stderr.includes('Unknown fallback provider'));
 });
 
+test('config get rejects unknown keys and renders objects', () => {
+  const unknown = run('config get phantomKey');
+  assert.equal(unknown.exitCode, 1);
+  assert.ok(unknown.stderr.includes('Unknown config key'));
+
+  const list = run('config list');
+  assert.equal(list.exitCode, 0);
+  assert.ok(list.stdout.includes('customThemesOnly: false'));
+  assert.ok(!list.stdout.includes('[object Object]'));
+});
+
 test('config set coerces numbers per schema', () => {
   const bin = CLI_PATH;
   const run = (args) => execFileSync(process.execPath, [bin, ...args], { encoding: 'utf8' });
@@ -330,12 +341,11 @@ test('config reset applies schema defaults and purges unknown keys', () => {
   };
   try {
     run(['config', 'set', 'openaiModel', 'gpt-4.1-mini-stale']);
-    run(['config', 'set', 'minimaxKey', 'phantom']);
     run(['config', 'reset']);
     const openaiModel = run(['config', 'get', 'openaiModel']);
     assert.match(openaiModel, /openaiModel = gpt-4\.1-mini/);
     const phantom = run(['config', 'get', 'minimaxKey']);
-    assert.match(phantom, /is not set/);
+    assert.match(phantom, /Unknown config key/);
   } finally {
     rmSync(sandbox, { recursive: true, force: true });
   }
