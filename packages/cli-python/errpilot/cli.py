@@ -213,9 +213,12 @@ class ErrpilotTyper(typer.Typer):
         # `fix error.log --apply` are parsed as an unknown command. Allow
         # options after positional arguments for every group.
         command = typer.main.get_command(self)
-        for subcommand in getattr(command, "commands", {}).values():
-            if getattr(subcommand, "commands", None) is not None:
-                subcommand.allow_interspersed_args = True
+        # Only the `fix` group needs options after its positional log path.
+        # Enabling this on every group makes parent groups swallow options
+        # intended for their subcommands (e.g. `providers list --json`).
+        fix_group = getattr(command, "commands", {}).get("fix")
+        if getattr(fix_group, "commands", None) is not None:
+            fix_group.allow_interspersed_args = True
         return command(*args, **kwargs)
 
 
