@@ -9,6 +9,7 @@ import { program } from 'commander';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import chalk from 'chalk';
+import ora from 'ora';
 import { analyzeErrorDetailed, analyzeFixDetailed } from '../src/engine.js';
 import { getConfig, setConfig, getAllConfig, resetConfig, resolveProviderConfig, getConfigSchema } from '../src/config.js';
 import { listPlugins, getPluginObservability, clearPluginHistory } from '../src/plugins/index.js';
@@ -6572,7 +6573,7 @@ themesCmd
   .command('validate <file>')
   .description('Validate a theme JSON file (no changes made)')
   .option('--strict', 'Fail if unknown keys are present')
-  .action((file) => {
+  .action((file, options) => {
     const hexPattern = /^#[0-9A-Fa-f]{6}$/;
     const keys = ['primary', 'accent', 'success', 'danger', 'muted'];
     try {
@@ -7809,6 +7810,7 @@ program
         if (input === '-') inputRows.push({ source: 'stdin', text: await readStdin() });
         else inputRows.push({ source: input, text: await readFile(input, 'utf8') });
       }
+      const texts = inputRows.map((row) => row.text);
 
       const parsedBatch = extractBatchFromInputs(inputRows, {
         maxBlocks: opt(options, 'maxErrors'),

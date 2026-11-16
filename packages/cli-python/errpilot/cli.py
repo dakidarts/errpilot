@@ -8544,7 +8544,7 @@ def _first_positional(args: list[str]) -> Optional[str]:
     return None
 
 
-def run(argv: Optional[list[str]] = None) -> None:
+def cli_main(argv: Optional[list[str]] = None) -> None:
     """Console entrypoint.
 
     Typer groups reject a bare error string as an unknown command. ErrPilot's
@@ -8577,4 +8577,4 @@ def run(argv: Optional[list[str]] = None) -> None:
 
 
 if __name__ == "__main__":
-    run()
+    cli_main()

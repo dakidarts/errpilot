@@ -4,6 +4,7 @@ import ast
 import os
 import re
 import tempfile
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 from platformdirs import user_config_path

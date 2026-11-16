@@ -28,6 +28,8 @@ jobs:
         run: npm run check:docs
       - name: Release version parity
         run: npm run check:versions
+      - name: Lint Node CLI (undefined symbols)
+        run: npm run lint:node
       - name: Run Node CLI tests
         run: npm --workspace packages/cli-node test
       - name: Verify npm tarball contents

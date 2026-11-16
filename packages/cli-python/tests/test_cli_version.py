@@ -39,7 +39,7 @@ def test_first_positional_skips_option_values():
 
 def test_bare_error_argument_routes_to_analyze():
     result = subprocess.run(
-        [sys.executable, "-c", "from errpilot.cli import run; run()", "--dry-run", "TypeError: x"],
+        [sys.executable, "-c", "from errpilot.cli import cli_main; cli_main()", "--dry-run", "TypeError: x"],
         capture_output=True,
         text=True,
         timeout=30,

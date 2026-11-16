@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveProviderConfig } from '../src/config.js';
 import { queryProvider } from '../src/providers/index.js';
+import { queryOpenAI } from '../src/providers/openai.js';
 
 test('resolveProviderConfig throws on unknown provider', () => {
   assert.throws(
@@ -96,4 +97,87 @@ test('queryProvider falls back and reports provider execution metadata', async (
   assert.equal(result.stats?.providerExecution?.attempts?.[0]?.ok, false);
   assert.equal(result.stats?.providerExecution?.attempts?.[1]?.provider, 'ollama');
   assert.equal(result.stats?.providerExecution?.attempts?.[1]?.ok, true);
+});
+
+test('queryOpenAI uses chat completions over fetch and reports usage', async () => {
+  const originalFetch = globalThis.fetch;
+  let captured = null;
+  globalThis.fetch = async (url, options) => {
+    captured = { url, options };
+    return {
+      ok: true,
+      headers: new Headers({ 'x-request-id': 'req-1', 'retry-after': '2' }),
+      json: async () => ({
+        choices: [{ message: { content: 'hello' } }],
+        usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+      }),
+    };
+  };
+  try {
+    const result = await queryOpenAI({
+      apiKey: 'sk-test',
+      baseUrl: 'https://api.example.test/v1/',
+      model: 'gpt-4.1-mini',
+      system: 'sys',
+      user: 'user',
+    });
+    assert.equal(captured.url, 'https://api.example.test/v1/chat/completions');
+    assert.equal(captured.options.method, 'POST');
+    assert.equal(captured.options.headers.Authorization, 'Bearer sk-test');
+    const body = JSON.parse(captured.options.body);
+    assert.equal(body.model, 'gpt-4.1-mini');
+    assert.equal(body.max_tokens, 8192);
+    assert.equal(result.text, 'hello');
+    assert.deepEqual(result.stats.usage, { promptTokens: 10, completionTokens: 4, totalTokens: 14 });
+    assert.equal(result.stats.requestId, 'req-1');
+    assert.equal(result.stats.retryAfter, '2');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('queryOpenAI uses max_completion_tokens for reasoning models', async () => {
+  const originalFetch = globalThis.fetch;
+  let body = null;
+  globalThis.fetch = async (_url, options) => {
+    body = JSON.parse(options.body);
+    return {
+      ok: true,
+      headers: new Headers(),
+      json: async () => ({ choices: [{ message: { content: 'ok' } }] }),
+    };
+  };
+  try {
+    await queryOpenAI({
+      apiKey: 'sk-test',
+      model: 'gpt-5',
+      system: 'sys',
+      user: 'user',
+      maxTokens: 123,
+      reasoningEffort: 'high',
+    });
+    assert.equal(body.max_completion_tokens, 123);
+    assert.equal(body.max_tokens, undefined);
+    assert.equal(body.reasoning_effort, 'high');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('queryOpenAI surfaces HTTP status for fallback classification', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 429,
+    headers: new Headers({ 'retry-after': '5' }),
+    text: async () => 'rate limited',
+  });
+  try {
+    await assert.rejects(
+      () => queryOpenAI({ apiKey: 'sk-test', model: 'gpt-4.1-mini', system: 'sys', user: 'user' }),
+      /API error \(429\).*rate limited.*retry after 5s/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

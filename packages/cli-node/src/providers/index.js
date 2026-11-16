@@ -237,6 +237,7 @@ async function queryProviderSingle(config, prompt) {
   if (type === 'openai') {
     return queryOpenAI({
       apiKey: config.apiKey,
+      baseUrl: config.baseUrl,
       model: config.model,
       system: prompt.system,
       user: prompt.user,

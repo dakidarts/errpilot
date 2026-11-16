@@ -1,14 +1,35 @@
 /**
  * OpenAI LLM provider.
- * Uses the OpenAI API for cloud-based inference.
+ * Uses the OpenAI Chat Completions API over fetch (no SDK dependency).
  */
 
-import OpenAI from 'openai';
+const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
+const REASONING_MODEL_PATTERN = /^(o\d|gpt-5|reasoning)/i;
+
+function isReasoningModel(model) {
+  return typeof model === 'string' && REASONING_MODEL_PATTERN.test(model);
+}
+
+function joinUrl(baseUrl, endpoint) {
+  return `${String(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/g, '')}/${String(endpoint).replace(/^\/+/g, '')}`;
+}
+
+function apiError(response, body) {
+  const retryAfter = response.headers.get('retry-after');
+  const message = retryAfter
+    ? `API error (${response.status}): ${body} (retry after ${retryAfter}s)`
+    : `API error (${response.status}): ${body}`;
+  const error = new Error(message);
+  error.status = response.status;
+  error.retryAfter = retryAfter;
+  return error;
+}
 
 /**
  * Send a prompt to OpenAI and get a response.
  * @param {object} options
  * @param {string} options.apiKey - OpenAI API key
+ * @param {string} [options.baseUrl] - API base URL
  * @param {string} options.model - Model name (e.g., 'gpt-5.5')
  * @param {string} options.system - System prompt
  * @param {string} options.user - User message
@@ -17,13 +38,7 @@ import OpenAI from 'openai';
  * @param {string} [options.reasoningEffort] - Reasoning effort (none/low/medium/high/xhigh)
  * @returns {Promise<{ text: string, stats?: object }>} The LLM response payload
  */
-const REASONING_MODEL_PATTERN = /^(o\d|gpt-5|reasoning)/i;
-
-function isReasoningModel(model) {
-  return typeof model === 'string' && REASONING_MODEL_PATTERN.test(model);
-}
-
-export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000, maxTokens = 8192, reasoningEffort }) {
+export async function queryOpenAI({ apiKey, baseUrl = DEFAULT_BASE_URL, model, system, user, timeout = 30000, maxTokens = 8192, reasoningEffort }) {
   if (!apiKey) {
     throw new Error(
       'OpenAI API key is required.\n' +
@@ -39,9 +54,7 @@ export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000
     throw new Error('User message is required.');
   }
 
-  const client = new OpenAI({ apiKey, timeout });
   const reasoning = isReasoningModel(model);
-
   const payload = {
     model,
     messages: [
@@ -52,46 +65,59 @@ export async function queryOpenAI({ apiKey, model, system, user, timeout = 30000
 
   if (reasoning) {
     payload.max_completion_tokens = maxTokens;
-    if (reasoningEffort) {
-      payload.reasoning_effort = reasoningEffort;
-    }
+    if (reasoningEffort) payload.reasoning_effort = reasoningEffort;
   } else {
     payload.temperature = 0.3;
     payload.max_tokens = maxTokens;
-    if (reasoningEffort) {
-      payload.reasoning_effort = reasoningEffort;
+    if (reasoningEffort) payload.reasoning_effort = reasoningEffort;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(joinUrl(baseUrl, 'chat/completions'), {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      throw apiError(response, await response.text());
     }
-  }
 
-  const completion = await client.chat.completions.create(payload);
+    const completion = await response.json();
+    const message = completion.choices?.[0]?.message;
+    const text = message?.content || message?.reasoning_content || '';
+    const usage = completion.usage || {};
 
-  const message = completion.choices[0]?.message;
-  const text = message?.content || message?.reasoning_content || '';
-  const usage = completion.usage || {};
+    const promptTokens = Number.isFinite(Number(usage.prompt_tokens)) ? Number(usage.prompt_tokens) : null;
+    const completionTokens = Number.isFinite(Number(usage.completion_tokens)) ? Number(usage.completion_tokens) : null;
+    const totalTokens = Number.isFinite(Number(usage.total_tokens))
+      ? Number(usage.total_tokens)
+      : (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
 
-  const promptTokens = Number.isFinite(Number(usage.prompt_tokens)) ? Number(usage.prompt_tokens) : null;
-  const completionTokens = Number.isFinite(Number(usage.completion_tokens)) ? Number(usage.completion_tokens) : null;
-  const totalTokens = Number.isFinite(Number(usage.total_tokens))
-    ? Number(usage.total_tokens)
-    : (Number.isFinite(promptTokens) && Number.isFinite(completionTokens) ? promptTokens + completionTokens : null);
+    const stats = {};
+    if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
+      stats.usage = {
+        promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
+        completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
+        totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
+      };
+    }
 
-  const stats = {};
-  if (Number.isFinite(promptTokens) || Number.isFinite(completionTokens) || Number.isFinite(totalTokens)) {
-    stats.usage = {
-      promptTokens: Number.isFinite(promptTokens) ? promptTokens : undefined,
-      completionTokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
-      totalTokens: Number.isFinite(totalTokens) ? totalTokens : undefined,
-    };
-  }
-
-  if (completion._request_id) stats.requestId = completion._request_id;
-  const responseHeaders = completion.headers || completion.response?.headers;
-  if (responseHeaders) {
-    const retryAfter = responseHeaders['retry-after'] || responseHeaders['x-ratelimit-reset-tokens'];
+    const requestId = response.headers.get('x-request-id');
+    if (requestId) stats.requestId = requestId;
+    const retryAfter = response.headers.get('retry-after') || response.headers.get('x-ratelimit-reset-tokens');
     if (retryAfter) stats.retryAfter = String(retryAfter);
-  }
 
-  return { text, stats };
+    return { text, stats };
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 export async function probeOpenAIDetail(apiKey, model, timeout = 10000) {
@@ -109,12 +135,23 @@ export async function probeOpenAI(apiKey, model, timeout = 10000) {
   return result.ok;
 }
 
-export async function listModelsOpenAI(apiKey, timeout = 10000) {
+export async function listModelsOpenAI(apiKey, timeout = 10000, baseUrl = DEFAULT_BASE_URL) {
   if (!apiKey) {
     throw new Error('OpenAI API key is required to list models.');
   }
-
-  const client = new OpenAI({ apiKey, timeout });
-  const response = await client.models.list();
-  return (response.data || []).map((m) => m.id).filter(Boolean);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(joinUrl(baseUrl, 'models'), {
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!response.ok) {
+      throw apiError(response, await response.text());
+    }
+    const data = await response.json();
+    return (data.data || []).map((model) => model.id).filter(Boolean);
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }

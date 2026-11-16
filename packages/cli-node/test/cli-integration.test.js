@@ -65,6 +65,46 @@ test('config list shows configuration', () => {
   assert.ok(result.stdout.includes('provider') || result.stdout.includes('theme'));
 });
 
+test('ci-check works on a log file and emits JSON', () => {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), 'errpilot-ci-check-'));
+  const logFile = path.join(cwd, 'error.log');
+  writeFileSync(logFile, 'Traceback (most recent call last):\n  File "app.py", line 4, in <module>\nTypeError: bad\n', 'utf8');
+  try {
+    const result = run(`ci-check ${logFile} --workspace ${cwd}`);
+    assert.equal(result.exitCode, 0);
+    assert.ok(result.stdout.includes('failing='));
+
+    // The first run ingests its fingerprints; the second run sees them as
+    // recurring. Keep recurring patterns from failing this JSON assertion.
+    const json = run(`ci-check ${logFile} --workspace ${cwd} --json --no-fail-known`);
+    assert.equal(json.exitCode, 0);
+    const parsed = JSON.parse(json.stdout);
+    assert.equal(parsed.summary.total, 1);
+    assert.equal(parsed.failing.length, 0);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('themes validate honors --strict without crashing', () => {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), 'errpilot-theme-'));
+  const themeFile = path.join(cwd, 'theme.json');
+  writeFileSync(themeFile, JSON.stringify({
+    'my-theme': {
+      primary: '#00B3FF', accent: '#FFB000', success: '#2BD67B', danger: '#FF4D4F', muted: '#6B7280', extra: '#000000',
+    },
+  }), 'utf8');
+  try {
+    const result = run(`themes validate ${themeFile} --strict`);
+    const output = `${result.stdout}\n${result.stderr}`;
+    assert.equal(result.exitCode, 1);
+    assert.ok(output.includes('unknown keys'));
+    assert.ok(!output.includes('options is not defined'));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('themes list works and supports --custom-only', () => {
   const result = run('themes list');
   assert.equal(result.exitCode, 0);
