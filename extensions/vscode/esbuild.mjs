@@ -1,7 +1,7 @@
 import * as esbuild from 'esbuild';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 
 const extensionRoot = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(extensionRoot, '..', '..');
@@ -16,7 +16,12 @@ function syncPrompts() {
   if (!existsSync(promptsSrc)) return;
   rmSync(promptsDest, { recursive: true, force: true });
   mkdirSync(promptsDest, { recursive: true });
-  cpSync(promptsSrc, promptsDest, { recursive: true });
+  // Copy templates only; the runtime cache is generated locally and must not
+  // make CI/local VSIX contents diverge.
+  cpSync(promptsSrc, promptsDest, {
+    recursive: true,
+    filter: (source) => statSync(source).isDirectory() || source.endsWith('.md'),
+  });
 }
 
 function syncWebviewCss() {

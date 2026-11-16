@@ -104,7 +104,6 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
       - name: Install VS Code extension dependencies
-        run: npm --prefix extensions/vscode install --no-audit --no-fund
       - name: Build VS Code extension
         run: npm --prefix extensions/vscode run build
       - name: TypeScript type check
@@ -129,7 +128,6 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
       - name: Install VS Code extension dependencies
-        run: npm --prefix extensions/vscode install --no-audit --no-fund
       - name: Build VS Code extension
         run: npm --prefix extensions/vscode run build
       - name: Run extension tests

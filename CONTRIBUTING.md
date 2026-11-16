@@ -813,7 +813,7 @@ A: Typically 1-7 days depending on complexity.
 
 ## License
 
-By contributing to ErrPilot, you agree that your contributions will be licensed under the [MIT License](../LICENSE).
+By contributing to ErrPilot, you agree that your contributions will be licensed under the [MIT License](LICENSE).
 
 ---
 

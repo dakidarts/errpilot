@@ -1,6 +1,9 @@
 # Python CLI
 
-ErrPilot ships a full‑featured Python CLI with the same command set as the Node.js version. It provides AI-powered error analysis, fix suggestions, and project diagnostics.
+ErrPilot ships a full-featured Python CLI covering the same core analysis, fix,
+batch, provider, prompt, pilot, and observability workflows as the Node.js
+version. Interactive `heal` loops remain Node-only; Python users can run
+`errpilot fix --apply --test` for the same apply/validate/rollback behavior.
 
 ## Install
 
