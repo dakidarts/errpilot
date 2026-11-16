@@ -38,7 +38,7 @@ For in-editor analysis:
 2. **Search for "ErrPilot"**
 3. **Click Install**
 
-Or install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=dakidarts.errpilot).
+Or install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=dakidarts.errpilot-vscode).
 
 See [VS Code Installation Guide](../extensions/vscode/docs/installation.md) for details.
 

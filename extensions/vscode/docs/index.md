@@ -52,7 +52,7 @@ The ErrPilot VS Code extension brings AI-powered error analysis and fix generati
 # Search for "ErrPilot" and click Install
 ```
 
-Or install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=dakidarts.errpilot).
+Or install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=dakidarts.errpilot-vscode).
 
 ### 2. Configure Your Provider
 
