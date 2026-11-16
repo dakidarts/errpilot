@@ -103,7 +103,6 @@ jobs:
           cache: npm
       - name: Install workspace dependencies
         run: npm ci
-      - name: Install VS Code extension dependencies
       - name: Build VS Code extension
         run: npm --prefix extensions/vscode run build
       - name: TypeScript type check
@@ -127,7 +126,6 @@ jobs:
           cache: npm
       - name: Install workspace dependencies
         run: npm ci
-      - name: Install VS Code extension dependencies
       - name: Build VS Code extension
         run: npm --prefix extensions/vscode run build
       - name: Run extension tests
