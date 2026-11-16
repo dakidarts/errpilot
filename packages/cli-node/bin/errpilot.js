@@ -738,6 +738,22 @@ function extractDiff(raw) {
   return section;
 }
 
+/**
+ * Normalize an extracted diff section without destroying meaningful
+ * whitespace. A context line that is a blank line is encoded as a single
+ * space; `trim()` removed it and made the final hunk corrupt.
+ */
+function diffBodyFromSection(diffSection = '') {
+  const lines = String(diffSection || '').split('\n');
+  while (lines.length && lines[0] === '') lines.shift();
+  if (lines.length && !/^(diff --git|index |--- |\+\+\+ |@@ )/.test(lines[0])) {
+    lines.shift();
+  }
+  while (lines.length && lines[0] === '') lines.shift();
+  while (lines.length && lines[lines.length - 1] === '') lines.pop();
+  return lines.join('\n');
+}
+
 function extractPatchedFiles(raw) {
   return extractSection(raw, '📁 Patched Files:', ['🧾 Diff:', '🧪 Tests:', '⚠️ Notes:']);
 }
@@ -797,7 +813,7 @@ function tryGuardedAutoPatch(diffSection = '', {
   if (!diffSection) {
     return { ok: false, status: 'no-diff', message: 'No diff generated.' };
   }
-  const diffBody = diffSection.split('\n').slice(1).join('\n').trim();
+  const diffBody = diffBodyFromSection(diffSection);
   if (!diffBody) {
     return { ok: false, status: 'no-diff', message: 'No diff body generated.' };
   }
@@ -2097,12 +2113,12 @@ const fixCmd = program
 
       const applyDiffBody = (diffBody, applyOptions) => {
         const patchPath = path.join(tmpdir(), `errpilot-fix-${Date.now()}.patch`);
-        writeFileSync(patchPath, diffBody, 'utf8');
+        writeFileSync(patchPath, diffBody.endsWith('\n') ? diffBody : `${diffBody}\n`, 'utf8');
         if (applyOptions.applyBackup !== undefined) {
           const backupPath = applyOptions.applyBackup === true || applyOptions.applyBackup === ''
             ? path.join(process.cwd(), `errpilot-fix-${Date.now()}.patch`)
             : String(applyOptions.applyBackup);
-          writeFileSync(backupPath, diffBody, 'utf8');
+          writeFileSync(backupPath, diffBody.endsWith('\n') ? diffBody : `${diffBody}\n`, 'utf8');
           formatSuccess(`Saved patch backup to ${backupPath}`);
         }
           const rollbackSnapshot = applyOptions.applyCheck
@@ -2166,7 +2182,7 @@ const fixCmd = program
         // File contents pulled for context may contain secrets; keep machine
         // and file output redacted when redaction is enabled.
         const applyOutputRedaction = opt(options, 'redact') !== false && getConfig('redact') !== false;
-        const redactOutput = (text) => (applyOutputRedaction ? redactText(String(text)) : String(text));
+        const redactOutput = (text) => (applyOutputRedaction ? redactText(String(text)).redacted : String(text));
 
         if (opt(options, 'raw')) {
           output = redactOutput(result.raw);
@@ -2185,11 +2201,7 @@ const fixCmd = program
         }
 
         const diffSection = extractDiff(result.raw);
-        let diffBody = null;
-        if (diffSection) {
-          const diffLines = diffSection.split('\n');
-          diffBody = diffLines.slice(1).join('\n').trim();
-        }
+        const diffBody = diffSection ? diffBodyFromSection(diffSection) : null;
         const policyEnabled = opt(options, 'policy') ?? getConfig('policyEnabled');
         const policyMaxLine = Number(opt(options, 'policyMaxLine') || getConfig('policyMaxLineLength') || 140);
         const policyReport = (policyEnabled && diffBody)
@@ -2683,17 +2695,17 @@ fixCmd
           throw new Error('No diff section found in fix response.');
         }
         const diffLines = diffSection.split('\n');
-        const diffBody = diffLines.slice(1).join('\n').trim();
+        const diffBody = diffBodyFromSection(diffLines.join('\n'));
         if (!diffBody) {
           throw new Error('Diff section is empty.');
         }
         const patchPath = path.join(tmpdir(), `errpilot-fix-${Date.now()}.patch`);
-        writeFileSync(patchPath, diffBody, 'utf8');
+        writeFileSync(patchPath, diffBody.endsWith('\n') ? diffBody : `${diffBody}\n`, 'utf8');
         if (opt(options, 'applyBackup') !== undefined) {
           const backupPath = options.applyBackup === true || options.applyBackup === ''
             ? path.join(process.cwd(), `errpilot-fix-${Date.now()}.patch`)
             : String(opt(options, 'applyBackup'));
-          writeFileSync(backupPath, diffBody, 'utf8');
+          writeFileSync(backupPath, diffBody.endsWith('\n') ? diffBody : `${diffBody}\n`, 'utf8');
           formatSuccess(`Saved patch backup to ${backupPath}`);
         }
         rollbackSnapshot = opt(options, 'applyCheck')
@@ -2925,17 +2937,17 @@ fixCmd
           throw new Error('No diff section found in fix response.');
         }
         const diffLines = diffSection.split('\n');
-        const diffBody = diffLines.slice(1).join('\n').trim();
+        const diffBody = diffBodyFromSection(diffLines.join('\n'));
         if (!diffBody) {
           throw new Error('Diff section is empty.');
         }
         const patchPath = path.join(tmpdir(), `errpilot-fix-project-${Date.now()}.patch`);
-        writeFileSync(patchPath, diffBody, 'utf8');
+        writeFileSync(patchPath, diffBody.endsWith('\n') ? diffBody : `${diffBody}\n`, 'utf8');
         if (opt(options, 'applyBackup') !== undefined) {
           const backupPath = options.applyBackup === true || options.applyBackup === ''
             ? path.join(process.cwd(), `errpilot-fix-project-${Date.now()}.patch`)
             : String(opt(options, 'applyBackup'));
-          writeFileSync(backupPath, diffBody, 'utf8');
+          writeFileSync(backupPath, diffBody.endsWith('\n') ? diffBody : `${diffBody}\n`, 'utf8');
           formatSuccess(`Saved patch backup to ${backupPath}`);
         }
         rollbackSnapshot = opt(options, 'applyCheck')
@@ -4168,7 +4180,7 @@ patchCmd
       noSpinner: true,
     });
     const diff = extractDiff(result.raw) || '';
-    const diffBody = diff ? diff.split('\n').slice(1).join('\n').trim() : '';
+    const diffBody = diff ? diffBodyFromSection(diff) : '';
     const risk = opt(options, 'risk') ? (diffBody ? buildDiffIntelligence(diffBody) : { summary: { totalHunks: 0, highRisk: 0, mediumRisk: 0, lowRisk: 0 }, hotspots: [], hunks: [] }) : null;
     const rollback = opt(options, 'rollbackPlan') ? buildRollbackPlan(diffBody) : null;
     const verify = runPatchPreviewVerification({
