@@ -113,6 +113,41 @@ def test_resolve_provider_config_accepts_explicit_fallback_options(tmp_path: Pat
     assert resolved["provider_auto_fallback"] is False
 
 
+def test_auto_fallback_only_includes_configured_providers(monkeypatch, tmp_path: Path):
+    config.CONFIG_DIR = tmp_path
+    config.CONFIG_FILE = tmp_path / "config.toml"
+    for key in (
+        "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY",
+        "MISTRAL_API_KEY", "DEEPSEEK_API_KEY", "XAI_API_KEY",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    data = config.DEFAULTS.copy()
+    data.update({"provider": "ollama", "provider_fallbacks": [], "provider_auto_fallback": True})
+    config._save(data)
+
+    unconfigured = engine.resolve_provider_config(None, None, None, None, allow_missing=True)
+    assert unconfigured["provider_fallbacks"] == []
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    monkeypatch.setenv("MISTRAL_API_KEY", "test-key")
+    data.update(
+        {
+            "anthropic_model": "claude-test",
+            "google_model": "gemini-test",
+            "mistral_model": "mistral-test",
+        }
+    )
+    config._save(data)
+
+    configured = engine.resolve_provider_config(None, None, None, None, allow_missing=True)
+    assert configured["provider_fallbacks"] == ["openai", "anthropic", "google"]
+    assert len(configured["provider_fallbacks"]) <= engine.MAX_AUTO_FALLBACKS
+    assert "ollama" not in configured["provider_fallbacks"]
+    assert "lmstudio" not in configured["provider_fallbacks"]
+
+
 def test_resolve_provider_config_ignores_empty_fallback_env(monkeypatch, tmp_path: Path):
     config.CONFIG_DIR = tmp_path
     config.CONFIG_FILE = tmp_path / "config.toml"

@@ -105,9 +105,15 @@ def load_runtime_data(workspace_root: str | Path | None = None) -> dict[str, Any
 
 
 def save_runtime_data(workspace_root: str | Path | None, data: dict[str, Any]) -> None:
+    from .config import ensure_private_dir
+
     path = runtime_store_path(workspace_root)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_private_dir(path.parent)
     path.write_text(json.dumps(data, indent=2))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
 
 
 def get_pilot_state(workspace_root: str | Path | None = None) -> dict[str, Any]:

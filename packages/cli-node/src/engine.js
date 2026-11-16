@@ -57,6 +57,26 @@ function withCacheStats(stats, cached) {
   return next;
 }
 
+/**
+ * Context gathered from files, RAG, MCP, memory, or skills is just as likely
+ * to contain credentials as the error text. Apply the same redaction rules
+ * before any of it reaches a provider.
+ */
+function redactContext(context, options, mode = 'analyze') {
+  if (!context) return '';
+  const redactEnabled = options.redact ?? getConfig('redact');
+  if (redactEnabled === false) return context;
+  const redactEmails = options.redactEmails ?? options.redact_emails ?? getConfig('redactEmails');
+  return redactText(context, {
+    redactEnabled: true,
+    redactEmails: Boolean(redactEmails),
+    record: false,
+    command: mode,
+    mode,
+    source: options.redactSource || 'cli-node',
+  }).redacted;
+}
+
 function getProviderExecutionMeta(payload) {
   const stats = payload && typeof payload === 'object' ? payload.stats : null;
   const execution = stats && typeof stats === 'object' ? stats.providerExecution : null;
@@ -223,7 +243,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       mcpMaxCalls: Number(options.mcpMaxCalls ?? getConfig('mcpMaxCalls') ?? 3),
       mcpCustomPaths: options.mcpCustomPaths,
     });
-    const combinedContext = [
+    const combinedContext = redactContext([
       pluginContext,
       promptContext.text,
       options.extraContext,
@@ -232,7 +252,7 @@ export async function analyzeErrorDetailed(errorText, options = {}) {
       ragContext.text,
       memoryContext.text,
       mcpContext.text,
-    ].filter(Boolean).join('\n\n');
+    ].filter(Boolean).join('\n\n'), options, 'analyze');
 
     // Step 3: Build the prompt
     const securityMode = options.security ?? getConfig('security');
@@ -633,7 +653,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       mcpMaxCalls: Number(options.mcpMaxCalls ?? getConfig('mcpMaxCalls') ?? 3),
       mcpCustomPaths: options.mcpCustomPaths,
     });
-    const combinedContext = [
+    const combinedContext = redactContext([
       pluginContext,
       promptContext.text,
       options.extraContext,
@@ -642,7 +662,7 @@ export async function analyzeFixDetailed(errorText, options = {}) {
       ragContext.text,
       memoryContext.text,
       mcpContext.text,
-    ].filter(Boolean).join('\n\n');
+    ].filter(Boolean).join('\n\n'), options, 'fix');
     const securityMode = options.security ?? getConfig('security');
     const prompt = securityMode
       ? buildSecurityFixPrompt(redacted, detection, pluginContext, combinedContext || null)

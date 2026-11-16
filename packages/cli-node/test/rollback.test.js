@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
   captureRollbackSnapshot,
@@ -68,6 +68,24 @@ test('captureRollbackSnapshot + restoreRollbackSnapshot restores edited and crea
 
   assert.equal(readFileSync(existingFile, 'utf8'), 'const a = 1;\n');
   assert.equal(existsSync(newFile), false);
+});
+
+test('captureRollbackSnapshot rejects symlinks that escape the workspace', () => {
+  const root = makeTempDir();
+  const outside = makeTempDir('errpilot-outside-');
+  const outsideFile = path.join(outside, 'secret.txt');
+  writeFileSync(outsideFile, 'sentinel\n', 'utf8');
+  symlinkSync(outsideFile, path.join(root, 'linked.txt'));
+
+  try {
+    assert.throws(
+      () => captureRollbackSnapshot(['linked.txt'], root, { record: false }),
+      /symlink/i,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
 });
 
 test('captureRollbackSnapshot rejects paths that escape the workspace', () => {

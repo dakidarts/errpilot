@@ -639,8 +639,32 @@ const AUTO_FALLBACK_ORDER = PROVIDER_IDS.filter((id) => {
   return true;
 });
 
+const MAX_AUTO_FALLBACKS = 3;
+
+/**
+ * Auto-fallback must never fan a failed request out to every known provider.
+ * Only include cloud providers that already have both credentials and a model
+ * configured, and cap the chain. Local providers stay out of the automatic
+ * chain because reachability is unknown; users can add them explicitly with
+ * `providerFallbacks`.
+ */
+function providerReadyForAutoFallback(provider) {
+  const preset = getProviderPreset(provider);
+  if (!preset || preset.deprecated) return false;
+  if (preset.type === 'ollama' || preset.type === 'lmstudio') return false;
+  const hasKey = Boolean(
+    (preset.apiKeyEnv && process.env[preset.apiKeyEnv])
+    || (preset.apiKeyConfig && getConfig(preset.apiKeyConfig))
+    || (provider === 'openai-compatible' && getConfig('compatKey'))
+  );
+  if (!hasKey) return false;
+  return Boolean(getEffectiveModel(provider));
+}
+
 function buildAutoFallbackProviders(primaryProvider) {
-  return AUTO_FALLBACK_ORDER.filter((provider) => provider !== primaryProvider);
+  return AUTO_FALLBACK_ORDER
+    .filter((provider) => provider !== primaryProvider && providerReadyForAutoFallback(provider))
+    .slice(0, MAX_AUTO_FALLBACKS);
 }
 
 function resolveSingleProviderConfig(provider, {

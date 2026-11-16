@@ -374,6 +374,32 @@ def extract_diff_paths(
         raise
 
 
+def _resolve_snapshot_path(base_dir: Path, rel: Path) -> Path:
+    """Resolve a diff path and refuse anything outside the workspace.
+
+    LLM-generated diffs are untrusted: `../../x`, absolute paths, and symlinks
+    that point outside the project must never be snapshotted or restored.
+    """
+    base = base_dir.resolve()
+    candidate = rel if rel.is_absolute() else (base / rel)
+    if candidate.exists() and candidate.is_symlink():
+        raise ValueError(f"Refusing to snapshot symlink: {rel}")
+
+    probe = candidate
+    while not probe.exists():
+        if probe.parent == probe:
+            break
+        probe = probe.parent
+    real_probe = probe.resolve()
+    if not real_probe.is_relative_to(base):
+        raise ValueError(f"Refusing to snapshot path outside workspace: {rel}")
+
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(base):
+        raise ValueError(f"Refusing to snapshot path outside workspace: {rel}")
+    return resolved
+
+
 def capture_snapshot(
     paths: list[Path],
     base_dir: Path,
@@ -391,7 +417,7 @@ def capture_snapshot(
     try:
         for rel in paths:
             touched += 1
-            abs_path = rel if rel.is_absolute() else (base_dir / rel)
+            abs_path = _resolve_snapshot_path(base_dir, rel)
             key = str(rel)
             if abs_path.exists():
                 content = abs_path.read_bytes()

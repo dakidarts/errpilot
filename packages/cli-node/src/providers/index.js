@@ -329,7 +329,7 @@ export async function queryProvider(config, prompt) {
         const summary = formatAttemptsForError(attempts);
         const detail = summarizeError(error);
         const exhausted = hasMoreProviders ? 'Provider request failed.' : 'All provider attempts failed.';
-        const message = summary
+        const message = attempts.length > 1 && summary
           ? `${exhausted} ${detail}\nAttempts: ${summary}`
           : `${exhausted} ${detail}`;
         const wrapped = new Error(message);

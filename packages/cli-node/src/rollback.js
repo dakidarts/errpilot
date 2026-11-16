@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync, unlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -348,11 +348,28 @@ export function captureRollbackSnapshot(diffBodyOrPaths, baseDir = process.cwd()
     const paths = normalizeCaptureInput(diffBodyOrPaths, { command, mode, source });
     touched = paths.length;
     const base = path.resolve(resolvedBaseDir || process.cwd());
+    const realBase = realpathSync(base);
     const snapshot = paths.map((relPath) => {
       const absPath = path.resolve(base, relPath);
       const rel = path.relative(base, absPath);
       if (rel.startsWith('..') || path.isAbsolute(rel)) {
         throw new Error(`Refusing to snapshot path outside workspace: ${relPath}`);
+      }
+      // Existing symlinks (or symlinked parents) can point outside the
+      // workspace even when the textual path looks safe.
+      let probe = absPath;
+      while (!existsSync(probe)) {
+        const parent = path.dirname(probe);
+        if (parent === probe) break;
+        probe = parent;
+      }
+      const realProbe = realpathSync(probe);
+      const realRel = path.relative(realBase, realProbe);
+      if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+        throw new Error(`Refusing to snapshot symlink outside workspace: ${relPath}`);
+      }
+      if (existsSync(absPath) && lstatSync(absPath).isSymbolicLink()) {
+        throw new Error(`Refusing to snapshot symlink: ${relPath}`);
       }
       if (!existsSync(absPath)) {
         return { relPath, absPath, existed: false, content: null };

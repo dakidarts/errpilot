@@ -346,7 +346,7 @@ def get_cached_response(key: str, context: Optional[Dict[str, Any]] = None) -> O
 def set_cached_response(key: str, value: Any, ttl_seconds: int | None, context: Optional[Dict[str, Any]] = None) -> None:
     with _STATE_LOCK:
         meta = _normalize_context(context)
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        _config.ensure_private_dir(CACHE_DIR)
         ttl = max(0, int(ttl_seconds or 0))
         expires_at = time.time() + ttl if ttl > 0 else None
         payload = {"value": value, "expires_at": expires_at}

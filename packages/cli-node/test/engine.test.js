@@ -65,6 +65,26 @@ test('analyzeErrorDetailed basic flow with mocked provider', withIsolatedCache(a
   assert.ok(result.meta.language);
 }));
 
+test('analyzeErrorDetailed redacts secrets from extra context', withIsolatedCache(async (t) => {
+  let captured = null;
+  stubProvider(t, async (_cfg, prompt) => {
+    captured = prompt;
+    return FAKE_RESPONSE;
+  });
+  const { analyzeErrorDetailed } = await import('../src/engine.js');
+  await analyzeErrorDetailed('TypeError: boom', {
+    provider: 'openai',
+    model: 'gpt-4.1-mini',
+    apiKey: 'x',
+    cache: false,
+    extraContext: 'config snippet: OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456',
+  });
+  assert.ok(captured);
+  const rendered = `${captured.system}\n${captured.user}`;
+  assert.ok(!rendered.includes('sk-proj-abcdefghijklmnopqrstuvwxyz123456'));
+  assert.ok(rendered.includes('[REDACTED:'));
+}));
+
 test('analyzeErrorDetailed empty input rejected', async () => {
   const { analyzeErrorDetailed } = await import('../src/engine.js');
   await assert.rejects(() => analyzeErrorDetailed('   ', {}), /No error/);

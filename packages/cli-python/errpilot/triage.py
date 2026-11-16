@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
+from .config import ensure_private_dir
 from .provider_contract import validate_and_normalize_provider_response
 
 DEFAULT_HISTORY_FILE = Path.home() / ".errpilot" / "triage-history.json"
@@ -68,7 +69,7 @@ def _load_history() -> Dict[str, Any]:
 def _save_history(data: Dict[str, Any]) -> None:
     history_file = _history_file()
     try:
-        history_file.parent.mkdir(parents=True, exist_ok=True)
+        ensure_private_dir(history_file.parent)
         history_file.write_text(json.dumps(data, indent=2))
     except Exception:
         # Best effort only.

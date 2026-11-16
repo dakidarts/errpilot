@@ -72,9 +72,40 @@ test('resolveProviderConfig rejects unknown fallback providers', () => {
 test('resolveProviderConfig auto-fallback respects disable flag', () => {
   const withFallback = resolveProviderConfig({ provider: 'ollama', providerAutoFallback: false });
   assert.deepEqual(withFallback.providerFallbacks, []);
-  const auto = resolveProviderConfig({ provider: 'ollama', providerAutoFallback: true });
-  assert.ok(Array.isArray(auto.providerFallbacks));
-  assert.ok(auto.providerFallbacks.length > 0);
+});
+
+test('auto-fallback only includes configured providers and caps the chain', () => {
+  const envKeys = [
+    'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GOOGLE_API_KEY', 'MISTRAL_API_KEY',
+    'DEEPSEEK_API_KEY', 'XAI_API_KEY', 'GROQ_API_KEY', 'TOGETHER_API_KEY',
+  ];
+  const previous = new Map(envKeys.map((key) => [key, process.env[key]]));
+  try {
+    for (const key of envKeys) delete process.env[key];
+    resetConfig();
+    const unconfigured = resolveProviderConfig({ provider: 'ollama', providerAutoFallback: true });
+    assert.deepEqual(unconfigured.providerFallbacks, []);
+
+    process.env.OPENAI_API_KEY = 'test-key';
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    process.env.GOOGLE_API_KEY = 'test-key';
+    process.env.MISTRAL_API_KEY = 'test-key';
+    setConfig('anthropicModel', 'claude-test');
+    setConfig('googleModel', 'gemini-test');
+    setConfig('mistralModel', 'mistral-test');
+
+    const configured = resolveProviderConfig({ provider: 'ollama', providerAutoFallback: true });
+    assert.deepEqual(configured.providerFallbacks, ['openai', 'anthropic', 'google']);
+    assert.ok(configured.providerFallbacks.length <= 3);
+    assert.ok(!configured.providerFallbacks.includes('ollama'));
+    assert.ok(!configured.providerFallbacks.includes('lmstudio'));
+  } finally {
+    for (const [key, value] of previous.entries()) {
+      if (typeof value === 'string') process.env[key] = value;
+      else delete process.env[key];
+    }
+    resetConfig();
+  }
 });
 
 test('fallback config store works when filesystem store is unavailable', async () => {

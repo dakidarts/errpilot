@@ -210,7 +210,7 @@ errpilot config set openaiCompatibleModel your-model
 | `provider` | LLM provider to use | `ollama` |
 | `model` | Generic model override | `""` |
 | `providerFallbacks` / `provider_fallbacks` | Ordered fallback providers | `[]` |
-| `providerAutoFallback` / `provider_auto_fallback` | Auto-append standard provider fallback chain | `true` |
+| `providerAutoFallback` / `provider_auto_fallback` | Auto-append up to 3 other cloud providers that already have a key **and** model configured (local providers are never added automatically) | `true` |
 | `theme` | Color theme | `neon` |
 
 ### Provider-Specific Settings

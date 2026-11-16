@@ -165,28 +165,52 @@ from .syntax_checkers import probe_syntax_checker_commands
 from .eval_bench import run_eval_bench, parse_variant_spec, list_eval_reports, load_eval_report
 from .redact import get_redact_observability, clear_redact_history
 
-app = typer.Typer(
+class ErrpilotTyper(typer.Typer):
+    """Typer app that gives every command the conventional -h/--help pair.
+
+    Typer/Click only apply ``context_settings`` to the app itself, so commands
+    registered on a plain Typer instance reject ``-h`` even when the root app
+    advertises it. Inject the setting for commands and callbacks here.
+    """
+
+    @staticmethod
+    def _with_help_settings(kwargs: dict[str, Any]) -> dict[str, Any]:
+        settings = dict(kwargs.get("context_settings") or {})
+        settings.setdefault("help_option_names", ["-h", "--help"])
+        kwargs["context_settings"] = settings
+        return kwargs
+
+    def command(self, *args: Any, **kwargs: Any):  # type: ignore[override]
+        return super().command(*args, **self._with_help_settings(kwargs))
+
+    def callback(self, *args: Any, **kwargs: Any):  # type: ignore[override]
+        return super().callback(*args, **self._with_help_settings(kwargs))
+
+
+_HELP = {"help_option_names": ["-h", "--help"]}
+
+app = ErrpilotTyper(
     add_completion=False,
-    context_settings={"help_option_names": ["-h", "--help"], "allow_extra_args": True},
+    context_settings={**_HELP, "allow_extra_args": True},
     help="Self-healing runtime incident responder with autonomous analysis and guarded fixes.",
     epilog="Example: errpilot check build.log --severity critical",
 )
-config_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-providers_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-cache_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-themes_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-plugins_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-fix_app = typer.Typer(add_completion=False, invoke_without_command=True, context_settings={"help_option_names": ["-h", "--help"]})
-prompts_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-prompts_cache_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-pilot_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-memory_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-patch_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-skills_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-rag_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-mcp_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-intel_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
-eval_app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]})
+config_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+providers_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+cache_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+themes_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+plugins_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+fix_app = ErrpilotTyper(add_completion=False, invoke_without_command=True, context_settings=_HELP)
+prompts_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+prompts_cache_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+pilot_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+memory_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+patch_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+skills_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+rag_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+mcp_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+intel_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
+eval_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")

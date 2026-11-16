@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+import pytest
+
 from errpilot.rollback import (
     extract_diff_paths,
     capture_snapshot,
@@ -104,3 +106,30 @@ def test_rollback_observability_records_and_clears(tmp_path: Path):
             os.environ.pop("ERRPILOT_ROLLBACK_HISTORY_FILE", None)
         else:
             os.environ["ERRPILOT_ROLLBACK_HISTORY_FILE"] = prev_history
+
+
+def test_capture_snapshot_rejects_paths_outside_workspace(tmp_path: Path):
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    workspace.mkdir()
+    outside.mkdir()
+    secret = outside / "secret.txt"
+    secret.write_text("sentinel\n")
+
+    with pytest.raises(ValueError, match="outside workspace"):
+        capture_snapshot([Path("../outside/secret.txt")], workspace)
+    with pytest.raises(ValueError, match="outside workspace"):
+        capture_snapshot([secret], workspace)
+
+
+def test_capture_snapshot_rejects_symlink_escape(tmp_path: Path):
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    workspace.mkdir()
+    outside.mkdir()
+    secret = outside / "secret.txt"
+    secret.write_text("sentinel\n")
+    (workspace / "linked.txt").symlink_to(secret)
+
+    with pytest.raises(ValueError, match="symlink"):
+        capture_snapshot([Path("linked.txt")], workspace)

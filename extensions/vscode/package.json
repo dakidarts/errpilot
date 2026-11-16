@@ -217,7 +217,7 @@
           "type": "boolean",
           "default": true,
           "order": 4,
-          "markdownDescription": "Automatically append standard fallback providers after manual fallbacks."
+          "markdownDescription": "Append up to 3 other cloud providers that already have a key and model configured (local providers are never added automatically)."
         },
         "errpilot.apiKey": {
           "type": "string",

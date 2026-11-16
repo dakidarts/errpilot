@@ -743,7 +743,7 @@ errpilot --provider-fallbacks openai,anthropic --no-provider-auto-fallback "erro
 | `--retries <n>` | Number of retries on failure | 1 |
 | `--retry-backoff <seconds>` | Base backoff for exponential retry | 0.4 |
 | `--provider-fallbacks <providers>` | Ordered provider failover chain (CSV/JSON list) | `[]` |
-| `--provider-auto-fallback` / `--no-provider-auto-fallback` | Enable or disable auto fallback expansion | `true` |
+| `--provider-auto-fallback` / `--no-provider-auto-fallback` | Enable or disable auto fallback expansion (up to 3 other cloud providers with a configured key and model) | `true` |
 
 ---
 

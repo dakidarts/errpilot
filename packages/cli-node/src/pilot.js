@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { extractErrorBlocks } from './batch.js';
 import { extractLocation } from './ci.js';
@@ -206,8 +206,14 @@ function getWorkspaceData(workspaceRoot = process.cwd()) {
 function setWorkspaceData(workspaceRoot, data) {
   const file = getRuntimeStorePath(workspaceRoot);
   const dir = path.dirname(file);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(file, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+  try {
+    chmodSync(dir, 0o700);
+    chmodSync(file, 0o600);
+  } catch {
+    // Best effort on platforms without POSIX modes.
+  }
 }
 
 export function getPilotState({ workspaceRoot = process.cwd() } = {}) {

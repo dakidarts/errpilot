@@ -57,6 +57,35 @@ def _parse_bool_like(value: Any, fallback: bool = False) -> bool:
     return fallback
 
 
+MAX_AUTO_FALLBACKS = 3
+
+
+def _provider_ready_for_auto_fallback(provider: str) -> bool:
+    """Auto-fallback must never fan a failed request out to every provider.
+
+    Only include cloud providers that already have credentials and a model
+    configured, and cap the chain. Local providers stay out of the automatic
+    chain because reachability is unknown; users can add them explicitly with
+    ``provider_fallbacks``.
+    """
+    preset = get_preset(provider)
+    if not preset or getattr(preset, "deprecated", False):
+        return False
+    if preset.type in ("ollama", "lmstudio"):
+        return False
+    has_key = bool(
+        (preset.api_key_env and os.getenv(preset.api_key_env))
+        or (preset.api_key_config and get_config(preset.api_key_config))
+    )
+    if not has_key:
+        return False
+    has_model = bool(
+        get_config("model")
+        or (preset.model_config and get_config(preset.model_config))
+    )
+    return has_model
+
+
 def _parse_provider_fallbacks(value: Any) -> list[str]:
     if isinstance(value, list):
         out: list[str] = []
@@ -139,7 +168,15 @@ def resolve_provider_config(
     unknown = [item for item in manual_fallbacks if not get_preset(item)]
     if unknown:
         raise ValueError(f"Unknown fallback provider(s): {', '.join(unknown)}")
-    auto_fallbacks = [item for item in AUTO_FALLBACK_ORDER if item != selected_provider] if auto_fallback_enabled else []
+    auto_fallbacks = (
+        [
+            item
+            for item in AUTO_FALLBACK_ORDER
+            if item != selected_provider and _provider_ready_for_auto_fallback(item)
+        ][:MAX_AUTO_FALLBACKS]
+        if auto_fallback_enabled
+        else []
+    )
     provider_fallbacks: list[str] = []
     for item in [*manual_fallbacks, *auto_fallbacks]:
         if item not in provider_fallbacks:
@@ -165,6 +202,29 @@ def resolve_provider_config(
 
 def _normalize_response(text: str, stats: Dict[str, Any]) -> Dict[str, Any]:
     return {"text": text or "", "stats": stats or {}}
+
+
+def _redact_context_text(context: str, options: Dict[str, Any], mode: str = "analyze") -> str:
+    """Apply the same secret rules to gathered context, not just error text."""
+    if not context:
+        return ""
+    redact_enabled = options.get("redact", get_config("redact"))
+    if redact_enabled is False:
+        return context
+    redact_emails = options.get(
+        "redact_emails",
+        options.get("redactEmails", get_config("redact_emails")),
+    )
+    result = redact_text(
+        context,
+        redact_emails=bool(redact_emails),
+        redact_enabled=True,
+        record=False,
+        command=mode,
+        mode=mode,
+        source=str(options.get("redact_source") or "cli-python"),
+    )
+    return str(result.get("redacted") or "")
 
 class ProviderError(Exception):
     def __init__(
@@ -373,8 +433,14 @@ def query_provider(cfg: Dict[str, Any], prompt: Dict[str, str], timeout: float, 
                 f"{item.get('provider')}({item.get('model')})={'ok' if item.get('ok') else 'fail'}"
                 for item in attempts
             ])
+            detail = str(exc).replace("\n", " ").strip()
+            message = (
+                f"All provider attempts failed: {detail}. Attempts: {summary}"
+                if len(attempts) > 1
+                else f"Provider request failed: {detail}"
+            )
             raise ProviderError(
-                f"All provider attempts failed: {str(exc)}. Attempts: {summary}",
+                message,
                 str(candidate.get("provider") or cfg.get("provider") or "unknown"),
                 str(candidate.get("base_url") or cfg.get("base_url") or "") or None,
                 retryable=should_fallback,
@@ -385,8 +451,14 @@ def query_provider(cfg: Dict[str, Any], prompt: Dict[str, str], timeout: float, 
         f"{item.get('provider')}({item.get('model')})={'ok' if item.get('ok') else 'fail'}"
         for item in attempts
     ])
+    detail = str(last_error) if last_error else "Unknown error"
+    message = (
+        f"All provider attempts failed: {detail}. Attempts: {summary}"
+        if len(attempts) > 1
+        else f"Provider request failed: {detail}"
+    )
     raise ProviderError(
-        f"All provider attempts failed: {str(last_error) if last_error else 'Unknown error'}. Attempts: {summary}",
+        message,
         str(cfg.get("provider") or "unknown"),
         str(cfg.get("base_url") or "") or None,
         retryable=False,
@@ -562,7 +634,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
             max_calls=options.get("mcp_max_calls"),
             servers=options.get("mcp_servers"),
         )
-        combined_context = "\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
+        combined_context = _redact_context_text("\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c]), options, "analyze")
         prompt = build_security_prompt(redacted, detection, plugin_context, combined_context) if security_mode else build_prompt(redacted, detection, plugin_context, combined_context)
     else:
         syntax_diagnostics = {"handled": False, "reason": "cache-hit", "issues": [], "runs": []}
@@ -574,7 +646,7 @@ def analyze_error_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str
         memory_context = {"text": "", "enabled": None, "mode": "analyze", "environment": None, "matches": [], "sources": []}
         mcp_enabled = False
         mcp_context = {"text": "", "enabled": None, "mode": "analyze", "environment": None, "selected_servers": [], "calls": [], "errors": [], "sources": []}
-        combined_context = options.get("extra_context") or ""
+        combined_context = _redact_context_text(options.get("extra_context") or "", options, "analyze")
         prompt = core_prompt
 
     if not response:
@@ -887,7 +959,7 @@ def analyze_fix_detailed(error_text: str, options: Dict[str, Any]) -> Dict[str, 
         max_calls=options.get("mcp_max_calls"),
         servers=options.get("mcp_servers"),
     )
-    combined_context = "\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c])
+    combined_context = _redact_context_text("\n\n".join([c for c in [plugin_context, prompt_context.get("text"), options.get("extra_context"), syntax_context, skills_context.get("text"), rag_context.get("text"), memory_context.get("text"), mcp_context.get("text")] if c]), options, "fix")
     security_mode = options.get("security") or get_config("security")
     prompt = build_security_fix_prompt(redacted, detection, plugin_context, combined_context) if security_mode else build_fix_prompt(redacted, detection, plugin_context, combined_context)
     cfg = resolve_provider_config(

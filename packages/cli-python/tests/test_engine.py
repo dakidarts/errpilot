@@ -43,6 +43,31 @@ def test_analyze_error_detailed_basic_flow(monkeypatch: pytest.MonkeyPatch):
     assert result["meta"]["language"] != "unknown"
 
 
+def test_analyze_error_detailed_redacts_secrets_from_context(monkeypatch: pytest.MonkeyPatch):
+    calls: list = []
+
+    def fake(cfg, prompt, **kw):
+        calls.append((cfg, prompt))
+        return _fake_provider_response()
+
+    monkeypatch.setattr(engine, "query_provider", fake)
+    engine.analyze_error_detailed(
+        "TypeError: boom",
+        {
+            "provider": "openai",
+            "model": "gpt-4.1-mini",
+            "api_key": "x",
+            "cache": False,
+            "extra_context": "OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456",
+        },
+    )
+    assert calls
+    prompt = calls[0][1]
+    rendered = f"{prompt.get('system', '')}\n{prompt.get('user', '')}"
+    assert "sk-proj-abcdefghijklmnopqrstuvwxyz123456" not in rendered
+    assert "[REDACTED:" in rendered
+
+
 def test_analyze_error_detailed_second_call_hits_cache(monkeypatch: pytest.MonkeyPatch):
     calls: list = []
     monkeypatch.setattr(engine, "query_provider", lambda cfg, prompt, **kw: (calls.append(cfg) or _fake_provider_response()))

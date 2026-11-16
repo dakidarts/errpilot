@@ -141,6 +141,27 @@ DEFAULTS: Dict[str, Any] = {
 CONFIG_DIR = user_config_path("errpilot")
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 
+
+def ensure_private_dir(path: Path) -> None:
+    """Create a state directory and restrict it to the current user.
+
+    History files contain error text, file paths, and fix snippets. Files are
+    written with owner-only permissions, but directories are also tightened so
+    an existing loose umask cannot expose them.
+    """
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        # Windows or a filesystem without POSIX modes.
+        pass
+
+
+try:
+    ensure_private_dir(CONFIG_DIR)
+except OSError:
+    pass
+
 _cache: Optional[Dict[str, Any]] = None
 
 AUTO_FALLBACK_ORDER = [
@@ -278,7 +299,7 @@ def _atomic_write_config(text: str) -> None:
     API keys live in this file; a non-atomic truncate-then-write leaves the
     config corruptable on crash and world-readable under a loose umask.
     """
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_private_dir(CONFIG_DIR)
     fd, tmp_path = tempfile.mkstemp(prefix="config-", suffix=".toml", dir=str(CONFIG_DIR))
     try:
         os.fchmod(fd, 0o600)
