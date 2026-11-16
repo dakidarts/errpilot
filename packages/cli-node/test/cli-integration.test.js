@@ -8,6 +8,9 @@ import path from 'node:path';
 
 const CLI_PATH = path.join(import.meta.dirname, '..', 'bin', 'errpilot.js');
 const TIMEOUT_MS = 10000;
+const TEMP_ROOT = mkdtempSync(path.join(os.tmpdir(), 'errpilot-cli-integration-'));
+process.env.ERRPILOT_CONFIG_DIR = path.join(TEMP_ROOT, 'config');
+process.env.ERRPILOT_STATE_DIR = path.join(TEMP_ROOT, 'state');
 
 function run(args, options = {}) {
   try {
@@ -60,6 +63,14 @@ test('config list shows configuration', () => {
   const result = run('config list');
   assert.equal(result.exitCode, 0);
   assert.ok(result.stdout.includes('provider') || result.stdout.includes('theme'));
+});
+
+test('themes list works and supports --custom-only', () => {
+  const result = run('themes list');
+  assert.equal(result.exitCode, 0);
+  assert.ok(result.stdout.includes('neon'));
+  const customOnly = run('themes list --custom-only');
+  assert.equal(customOnly.exitCode, 0);
 });
 
 test('providers list shows providers', () => {
@@ -242,6 +253,18 @@ test('eval report works', () => {
   const result = run('eval report');
   // Command may fail if no eval data, but should not crash
   assert.ok(typeof result.exitCode === 'number');
+});
+
+test('config set rejects unknown keys, themes, and fallback providers', () => {
+  const unknown = run('config set phantomKey 1');
+  assert.equal(unknown.exitCode, 1);
+  assert.ok(unknown.stderr.includes('Unknown config key'));
+  const theme = run('config set theme not-a-theme');
+  assert.equal(theme.exitCode, 1);
+  assert.ok(theme.stderr.includes('Unknown theme'));
+  const fallback = run('config set providerFallbacks not-a-provider');
+  assert.equal(fallback.exitCode, 1);
+  assert.ok(fallback.stderr.includes('Unknown fallback provider'));
 });
 
 test('config set coerces numbers per schema', () => {

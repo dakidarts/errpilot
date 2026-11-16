@@ -89,9 +89,10 @@
 
 **Security:** Do not put secrets in `settings.json` — it is plaintext and may be
 synced across machines. API keys are stored in VS Code **SecretStorage** (the OS
-keychain). Run `ErrPilot: Set API Key` from the command palette, or enter the key
-in the extension's Settings view. A legacy value in this setting is migrated to
-SecretStorage once at activation and then removed.
+keychain), scoped to the selected provider so credentials are never reused after
+a provider switch. Run `ErrPilot: Set API Key` from the command palette, or
+enter the key in the extension's Settings view. A legacy value in this setting
+is migrated to SecretStorage once at activation and then removed.
 
 ---
 

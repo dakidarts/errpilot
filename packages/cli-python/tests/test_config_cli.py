@@ -57,6 +57,60 @@ def test_config_get_masks_secret_keys(monkeypatch, tmp_path: Path):
     assert "sk-secret-123" in revealed.stdout
 
 
+def test_quickstart_exits_when_provider_is_unreachable(monkeypatch, tmp_path: Path):
+    _use_tmp_config(monkeypatch, tmp_path)
+    import errpilot.cli as cli
+    import errpilot.config as cfg
+
+    data = cfg.DEFAULTS.copy()
+    data.update({"provider": "ollama", "provider_auto_fallback": False})
+    cfg._save(data)
+    monkeypatch.setattr(cli, "probe_ollama", lambda *args, **kwargs: False)
+
+    result = CliRunner().invoke(app, ["--quickstart"])
+    assert result.exit_code == 1
+    assert "Provider ready: ollama" in result.stdout
+    assert "Provider is not ready" in result.stdout
+
+
+def test_config_set_rejects_unknown_keys(monkeypatch, tmp_path: Path):
+    _use_tmp_config(monkeypatch, tmp_path)
+    result = CliRunner().invoke(app, ["config", "set", "no_such_key", "1"])
+    assert result.exit_code == 1
+    assert "Unknown config key" in result.stdout
+
+
+def test_config_set_rejects_invalid_enums_and_numbers(monkeypatch, tmp_path: Path):
+    _use_tmp_config(monkeypatch, tmp_path)
+    runner = CliRunner()
+    provider = runner.invoke(app, ["config", "set", "provider", "not-a-provider"])
+    assert provider.exit_code == 1
+    assert "Unknown provider" in provider.stdout
+
+    theme = runner.invoke(app, ["config", "set", "theme", "not-a-theme"])
+    assert theme.exit_code == 1
+    assert "Unknown theme" in theme.stdout
+
+    number = runner.invoke(app, ["config", "set", "cache_ttl_hours", "not-a-number"])
+    assert number.exit_code == 1
+    assert "expects a number" in number.stdout
+
+    boolean = runner.invoke(app, ["config", "set", "cache", "maybe"])
+    assert boolean.exit_code == 1
+    assert "expects true or false" in boolean.stdout
+
+
+def test_config_set_accepts_valid_values(monkeypatch, tmp_path: Path):
+    _use_tmp_config(monkeypatch, tmp_path)
+    runner = CliRunner()
+    assert runner.invoke(app, ["config", "set", "provider", "openai"]).exit_code == 0
+    assert runner.invoke(app, ["config", "set", "cache_ttl_hours", "12"]).exit_code == 0
+    assert runner.invoke(app, ["config", "set", "cache", "false"]).exit_code == 0
+    assert config.get_config("provider") == "openai"
+    assert config.get_config("cache_ttl_hours") == 12
+    assert config.get_config("cache") is False
+
+
 def test_config_get_unknown_key_exits_nonzero(monkeypatch, tmp_path: Path):
     _use_tmp_config(monkeypatch, tmp_path)
     result = CliRunner().invoke(app, ["config", "get", "does_not_exist"])

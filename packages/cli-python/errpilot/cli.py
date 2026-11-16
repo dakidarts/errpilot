@@ -5131,10 +5131,67 @@ def _coerce_config_value(key: str, value: str) -> Any:
     return value
 
 
+_ENUM_CONFIG = {
+    "reasoning_effort": {"none", "low", "medium", "high", "xhigh"},
+    "triage_profile": {"auto", "lean", "standard", "deep"},
+    "autopatch_policy": {"strict", "balanced", "aggressive"},
+    "prompt_environment": {"auto", "dev", "prod"},
+    "mcp_environment": {"auto", "dev", "prod"},
+    "rag_environment": {"auto", "dev", "prod"},
+    "triage_environment": {"auto", "dev", "prod"},
+    "telemetry_environment": {"auto", "dev", "prod"},
+    "skills_environment": {"auto", "dev", "prod"},
+    "memory_environment": {"auto", "dev", "prod"},
+}
+
+
+def _invalid_config(message: str):
+    render_error(message, get_config("theme"))
+    raise typer.Exit(1)
+
+
+def _validate_config_value(key: str, value: str) -> Any:
+    if key not in DEFAULTS:
+        _invalid_config(f'Unknown config key "{key}". Run `errpilot config list` to see valid keys.')
+    default = DEFAULTS.get(key)
+    text = str(value).strip()
+
+    if key == "provider":
+        provider_ids = {preset.id for preset in list_providers(include_deprecated=True)}
+        if text not in provider_ids:
+            _invalid_config(f'Unknown provider "{text}". Run `errpilot providers list` to see valid ids.')
+    if key == "theme":
+        theme_names = set(THEMES.keys()) | set((get_config("custom_themes") or {}).keys())
+        if text not in theme_names:
+            _invalid_config(f'Unknown theme "{text}". Run `errpilot themes list` to see valid names.')
+    if key in _ENUM_CONFIG and text.lower() not in _ENUM_CONFIG[key]:
+        allowed = ", ".join(sorted(_ENUM_CONFIG[key]))
+        _invalid_config(f'Invalid value for {key}: "{text}". Allowed: {allowed}.')
+    if isinstance(default, bool):
+        if text.lower() not in {"1", "0", "true", "false", "yes", "no", "on", "off"}:
+            _invalid_config(f'Config key "{key}" expects true or false (got "{text}").')
+    if isinstance(default, (int, float)) and not isinstance(default, bool):
+        coerced = _coerce_config_value(key, text)
+        if isinstance(coerced, str):
+            kind = "a number" if isinstance(default, (int, float)) else "a string"
+            _invalid_config(f'Config key "{key}" expects {kind}.')
+        return coerced
+    if isinstance(default, list):
+        parsed = _coerce_config_value(key, text)
+        if key == "provider_fallbacks" and isinstance(parsed, list):
+            provider_ids = {preset.id for preset in list_providers(include_deprecated=True)}
+            unknown = [item for item in parsed if item not in provider_ids]
+            if unknown:
+                _invalid_config(f'Unknown fallback provider(s): {", ".join(unknown)}')
+        return parsed
+    return _coerce_config_value(key, text)
+
+
 @config_app.command("set")
 def config_set(key: str, value: str):
     key = _normalize_config_key(key)
-    set_config(key, _coerce_config_value(key, value))
+    parsed = _validate_config_value(key, value)
+    set_config(key, parsed)
     typer.echo(f"Set {key} = {value if 'key' not in key.lower() else '****'}")
 
 

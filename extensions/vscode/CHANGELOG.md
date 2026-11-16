@@ -23,8 +23,9 @@
 - **Patch path containment**: LLM-generated diffs can no longer read or write
   files outside the workspace via `../` paths, absolute paths, or symlinks.
   Validation, previews, and apply all resolve through the workspace guard.
-- **API keys moved to VS Code SecretStorage** (OS keychain). Legacy
-  `errpilot.apiKey` settings are migrated on activation and removed; new
+- **API keys moved to VS Code SecretStorage** (OS keychain), scoped per
+  provider so switching providers cannot send one vendor's key to another.
+  Legacy `errpilot.apiKey` settings are migrated on activation and removed; new
   `ErrPilot: Set API Key` / `Clear API Key` commands and the settings view
   write secrets through SecretStorage instead of `settings.json`.
 

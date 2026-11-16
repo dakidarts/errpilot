@@ -4439,8 +4439,24 @@ const configCmd = program
  */
 function coerceConfigValue(key, value) {
   const schema = getConfigSchema ? getConfigSchema()[key] : undefined;
+  if (!schema) {
+    throw new Error(`Unknown config key "${key}". Run \`errpilot config list\` to see valid keys.`);
+  }
   const type = schema?.type;
   const raw = String(value ?? '');
+  if (key === 'theme') {
+    const names = getAvailableThemes(getConfig('customThemes') || {}, getConfig('customThemesOnly') || false);
+    if (!names.includes(raw.trim())) {
+      throw new Error(`Unknown theme "${raw}". Run \`errpilot themes list\` to see valid themes.`);
+    }
+  }
+  if (key === 'providerFallbacks') {
+    const valid = new Set(listProviderPresets().map((preset) => preset.id));
+    const unknown = raw.split(',').map((part) => part.trim()).filter(Boolean).filter((item) => !valid.has(item));
+    if (unknown.length) {
+      throw new Error(`Unknown fallback provider(s): ${unknown.join(', ')}`);
+    }
+  }
   if (type === 'number') {
     const num = Number(raw);
     if (!Number.isFinite(num)) throw new Error(`Config key "${key}" expects a number.`);
@@ -6390,14 +6406,14 @@ themesCmd
   .command('list')
   .description('List available themes')
   .option('--custom-only', 'List only custom themes')
-  .action(() => {
+  .action((options) => {
     const customThemes = getConfig('customThemes') || {};
     const customThemesOnly = getConfig('customThemesOnly') || false;
     console.log('');
     console.log(chalk.bold.white('  🎨 Themes'));
     console.log(chalk.dim('  ─'.repeat(12)));
     const names = getAvailableThemes(customThemes, customThemesOnly);
-    const list = arguments[0]?.customOnly ? Object.keys(customThemes) : names;
+    const list = opt(options, 'customOnly') ? Object.keys(customThemes) : names;
     list.forEach(t => console.log(`  ${t}`));
     console.log('');
   });

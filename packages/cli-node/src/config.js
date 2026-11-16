@@ -3,6 +3,7 @@
  * Uses `conf` package to persist user settings.
  */
 
+import path from 'node:path';
 import Conf from 'conf';
 import { getProviderPreset, PROVIDER_PRESETS } from './providers/presets.js';
 
@@ -511,9 +512,13 @@ let configStore = null;
 function getConfigStore() {
   if (configStore) return configStore;
   try {
+    const explicitDir = String(process.env.ERRPILOT_CONFIG_DIR || '').trim();
+    const xdgDir = String(process.env.XDG_CONFIG_HOME || '').trim();
+    const cwd = explicitDir || (xdgDir ? path.join(xdgDir, 'errpilot') : '');
     configStore = new Conf({
       projectName: 'errpilot',
       schema: CONFIG_SCHEMA,
+      ...(cwd ? { cwd } : {}),
       // API keys live in this file; keep it owner-readable only (default 0o666).
       configFileMode: 0o600,
     });

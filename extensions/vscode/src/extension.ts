@@ -67,7 +67,7 @@ import { exportIncidentReports, IncidentReport } from './modules/export-reports'
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
 import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetricsPanel, clearMetrics, getMetricsSnapshot } from './modules/performance';
 import { withAnalysisLock } from './modules/analysis-lock';
-import { initApiKey, getApiKey, saveApiKey, promptForApiKey, clearStoredApiKey } from './modules/api-key';
+import { initApiKey, getApiKey, hasApiKey, saveApiKey, promptForApiKey, clearStoredApiKey } from './modules/api-key';
 import { withRetry, RetryOptions } from './modules/retry';
 import { SETTINGS_KEYS, isWebviewSettingsUpdate } from './modules/settings-allowlist';
 import { getWorkspaceFolders, isMultiRootWorkspace, getActiveWorkspaceFolder, showWorkspaceFolderPicker, showWorkspaceOverview, getRunCwdForFolder } from './modules/workspace';
@@ -4155,7 +4155,7 @@ function getSettingsSnapshot() {
     provider: cfg.get('provider', ''),
     model: cfg.get('model', ''),
     apiKey: '',
-    apiKeySet: Boolean(getApiKey()),
+    apiKeySet: Boolean(getApiKey(cfg.get<string>('provider'))),
     prompt: cfg.get('prompt', ''),
     promptTopK: cfg.get('promptTopK', 4),
     promptMaxChars: cfg.get('promptMaxChars', 2800),
@@ -4326,6 +4326,9 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     const fallbackAuto = (active as any).providerAutoFallback !== false;
     const presets = listProviderPresets();
     const metrics = getProviderMetrics();
+    const storedKeyFlags = new Map(
+      await Promise.all(presets.map(async (preset) => [preset.id, await hasApiKey(this.context, preset.id)] as const))
+    );
     const items = presets.map((preset) => {
       const apiKey = preset.apiKeyConfig ? getConfig(preset.apiKeyConfig) : '';
       const envKey = preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : '';
@@ -4336,7 +4339,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
         type: preset.type,
         baseUrl: preset.baseUrl || '',
         apiKeyEnv: preset.apiKeyEnv || '',
-        apiKeySet: Boolean(envKey || apiKey || (preset.id === active.provider && getApiKey())),
+        apiKeySet: Boolean(envKey || apiKey || storedKeyFlags.get(preset.id)),
         active: preset.id === active.provider,
         fallbackProviders: preset.id === active.provider ? fallbackProviders : [],
         fallbackAuto: preset.id === active.provider ? fallbackAuto : false,
@@ -4888,6 +4891,12 @@ async function switchProvider(providerId: string) {
   const prevProvider = cfg.get<string>('provider');
   const prevModel = cfg.get<string>('model');
   await cfg.update('provider', providerId, vscode.ConfigurationTarget.Global);
+  if (extensionContext) {
+    // Cache the new provider's stored key before the health check builds
+    // engine options; otherwise a valid key looks missing and the switch rolls
+    // back.
+    await hasApiKey(extensionContext, providerId);
+  }
   const preset = listProviderPresets().find((p) => p.id === providerId);
   if (preset?.modelConfig) {
     let defaultModel = getConfig(preset.modelConfig) || '';
@@ -5680,7 +5689,7 @@ function buildEngineOptions() {
   return {
     provider: cfg.get<string>('provider'),
     model: cfg.get<string>('model'),
-    apiKey: getApiKey(),
+    apiKey: getApiKey(cfg.get<string>('provider')),
     prompt: cfg.get<string>('prompt'),
     promptTopK: cfg.get<number>('promptTopK'),
     promptMaxChars: cfg.get<number>('promptMaxChars'),
