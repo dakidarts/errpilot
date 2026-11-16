@@ -8941,6 +8941,21 @@ if (helpTarget) {
   }
   exitWithCode(0);
 }
+// Commander keeps duplicate root/subcommand options on the root command only.
+// Merge root values into the action's option object so `errpilot fix ... 
+// --provider openai` (and every other command) cannot silently fall back to
+// the configured provider.
+program.hook('preAction', (thisCommand, actionCommand) => {
+  if (!actionCommand || actionCommand === thisCommand) return;
+  const rootOpts = thisCommand.opts();
+  const actionOpts = actionCommand.opts();
+  for (const [key, value] of Object.entries(rootOpts)) {
+    if (value !== undefined && actionOpts[key] === undefined) {
+      actionOpts[key] = value;
+    }
+  }
+});
+
 program.parseAsync().catch((err) => {
   // Async actions that throw (e.g. patch preview with an unknown incident id)
   // surface as unhandled rejections otherwise — a raw stack trace and no

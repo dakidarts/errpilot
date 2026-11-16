@@ -53,6 +53,23 @@ test('analyze --dry-run exits cleanly', () => {
   assert.equal(result.exitCode, 0);
 });
 
+test('fix, batch, and incident honor root provider flags', () => {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), 'errpilot-provider-flags-'));
+  const logFile = path.join(cwd, 'error.log');
+  writeFileSync(logFile, 'TypeError: bad\n', 'utf8');
+  try {
+    for (const command of [`fix ${logFile}`, `batch ${logFile}`, `incident ${logFile}`]) {
+      const result = run(`${command} --provider openai --model gpt-test --no-provider-auto-fallback`);
+      const output = `${result.stdout}\n${result.stderr}`;
+      assert.equal(result.exitCode, 1);
+      assert.match(output, /provider "openai"/);
+      assert.doesNotMatch(output, /Cannot connect to Ollama/);
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('fix --dry-run exits cleanly', () => {
   const result = run('fix --dry-run "TypeError: Cannot read property of undefined"');
   // Command may fail if no provider configured, but should not crash
