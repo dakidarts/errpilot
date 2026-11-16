@@ -49,11 +49,19 @@ export function validateAndNormalizeProviderResponse(response) {
   const statsIn = response.stats && typeof response.stats === 'object' ? response.stats : {};
   const usage = normalizeUsage(statsIn.usage);
   const performance = normalizePerformance(statsIn.performance);
+  const requestId = typeof statsIn.requestId === 'string' ? statsIn.requestId : undefined;
+  const retryAfter = typeof statsIn.retryAfter === 'string' ? statsIn.retryAfter : undefined;
+  const request = statsIn.request && typeof statsIn.request === 'object' && !Array.isArray(statsIn.request)
+    ? statsIn.request
+    : undefined;
   return {
     text,
     stats: {
       ...(usage ? { usage } : {}),
       ...(performance ? { performance } : {}),
+      ...(requestId ? { requestId } : {}),
+      ...(retryAfter ? { retryAfter } : {}),
+      ...(request ? { request } : {}),
     },
   };
 }
