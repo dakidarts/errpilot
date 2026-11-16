@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getConfig } from './config.js';
 import { redactText } from './redact.js';
+import { writePrivateJson } from './storage.js';
 
 const MEMORY_DIR = '.errpilot';
 const MEMORY_FILE = 'team-memory.json';
@@ -169,9 +170,7 @@ function load(rootDir = process.cwd()) {
 }
 
 function save(data, rootDir = process.cwd()) {
-  const file = memoryPath(rootDir);
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+  writePrivateJson(memoryPath(rootDir), data);
 }
 
 function inferFromRuntimeSignals(query = '') {

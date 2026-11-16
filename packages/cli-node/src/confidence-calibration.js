@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { writePrivateJson } from './storage.js';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -31,11 +32,9 @@ function readHistory() {
 
 function writeHistory(history) {
   try {
-    const file = resolveHistoryFile();
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(history, null, 2), 'utf8');
+    writePrivateJson(resolveHistoryFile(), history);
   } catch {
-    // ignore disk write issues
+    // Best effort only.
   }
 }
 

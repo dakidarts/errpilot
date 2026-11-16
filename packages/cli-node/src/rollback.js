@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { writePrivateJson } from './storage.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -28,9 +29,7 @@ function readHistory() {
 
 function writeHistory(history) {
   try {
-    const file = resolveHistoryFile();
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(history, null, 2), 'utf8');
+    writePrivateJson(resolveHistoryFile(), history);
   } catch {
     // Best effort only.
   }
