@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time as _time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
@@ -326,7 +327,7 @@ def _safe_json(response: Any) -> Dict:
     into hard failures. This surfaces them as HTTPError with a status.
     """
     try:
-        return _safe_json(response)
+        return response.json()
     except ValueError as exc:
         raise requests.HTTPError(
             f"{response.status_code} Server Error: non-JSON response body from provider"
@@ -351,15 +352,19 @@ def query_openai_compat(
     if not model:
         raise ValueError("model is required for OpenAI-compatible provider")
     url = base_url.rstrip("/") + "/chat/completions"
+    reasoning_model = provider_type == "openai" and bool(re.match(r"^(o\d|gpt-5|reasoning)", str(model or ""), re.I))
     payload: Dict[str, Any] = {
         "model": model,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
-        "temperature": 0.3,
-        "max_tokens": max_tokens,
     }
+    if reasoning_model:
+        payload["max_completion_tokens"] = max_tokens
+    else:
+        payload["temperature"] = 0.3
+        payload["max_tokens"] = max_tokens
     if reasoning_effort and provider_type == "openai":
         payload["reasoning_effort"] = reasoning_effort
     headers: Dict[str, str] = {"Content-Type": "application/json"}

@@ -249,8 +249,8 @@ def parse_structured_response(text: str) -> dict:
     current: str | None = None
     for line in text.splitlines():
         if line.startswith("❌"):
-            sections["error_detected"] = line.replace("❌", "").strip()
-            current = None
+            current = "error_detected"
+            sections[current] = line.replace("❌", "").strip()
         elif line.startswith("🧠"):
             current = "what_happened"
             sections[current] = ""
@@ -263,9 +263,9 @@ def parse_structured_response(text: str) -> dict:
         elif line.startswith("⚡"):
             current = "pro_tip"
             sections[current] = ""
-        elif current:
+        elif current and line.strip():
             sections[current] += ("\n" if sections[current] else "") + line
-    return sections
+    return {key: value.strip() for key, value in sections.items()}
 
 
 def parse_fix_response_sections(text: str) -> dict:

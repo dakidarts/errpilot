@@ -18,6 +18,33 @@ export interface DependencyOrderResult {
   warnings: string[];
 }
 
+const LANGUAGE_BY_EXTENSION: Record<string, string> = {
+  '.ts': 'typescript',
+  '.tsx': 'typescript',
+  '.js': 'javascript',
+  '.jsx': 'javascript',
+  '.py': 'python',
+  '.java': 'java',
+  '.go': 'go',
+  '.rs': 'rust',
+  '.rb': 'ruby',
+  '.php': 'php',
+  '.css': 'css',
+  '.scss': 'scss',
+  '.html': 'html',
+  '.json': 'json',
+  '.yaml': 'yaml',
+  '.yml': 'yaml',
+  '.md': 'markdown',
+  '.sh': 'shell',
+  '.bash': 'shell',
+  '.zsh': 'shell',
+};
+
+function languageForFile(filePath: string): string {
+  return LANGUAGE_BY_EXTENSION[path.extname(filePath).toLowerCase()] || '';
+}
+
 export function validateDiffFormat(diff: string): string[] {
   const issues: string[] = [];
 
@@ -93,7 +120,7 @@ export function dryRunPatch(diff: string, baseDir: string): { passed: boolean; i
 
 export function validatePatchSyntax(diff: string, baseDir: string): { passed: boolean; issues: string[] } {
   const issues: string[] = [];
-  const blocks = parsePatchBlocks(diff, () => ({ sizeBytes: 0, language: '' }));
+  const blocks = parsePatchBlocks(diff, (filePath: string) => ({ sizeBytes: 0, language: languageForFile(filePath) }));
 
   for (const block of blocks) {
     const filePath = resolveWorkspacePath(baseDir, block.filePath);
@@ -111,18 +138,16 @@ export function validatePatchSyntax(diff: string, baseDir: string): { passed: bo
     if (patched === false) continue;
 
     if (block.language === 'typescript' || block.language === 'javascript') {
-      if (patched.includes('import ') || patched.includes('require(')) {
-        const openBraces = (patched.match(/{/g) || []).length;
-        const closeBraces = (patched.match(/}/g) || []).length;
-        if (openBraces !== closeBraces) {
-          issues.push(`Unbalanced braces in: ${block.filePath}`);
-        }
+      const openBraces = (patched.match(/{/g) || []).length;
+      const closeBraces = (patched.match(/}/g) || []).length;
+      if (openBraces !== closeBraces) {
+        issues.push(`Unbalanced braces in: ${block.filePath}`);
+      }
 
-        const openParens = (patched.match(/\(/g) || []).length;
-        const closeParens = (patched.match(/\)/g) || []).length;
-        if (openParens !== closeParens) {
-          issues.push(`Unbalanced parentheses in: ${block.filePath}`);
-        }
+      const openParens = (patched.match(/\(/g) || []).length;
+      const closeParens = (patched.match(/\)/g) || []).length;
+      if (openParens !== closeParens) {
+        issues.push(`Unbalanced parentheses in: ${block.filePath}`);
       }
     }
 
@@ -147,32 +172,9 @@ export async function validatePatch(
       return { sizeBytes: 0, language: '' };
     }
     const content = fs.readFileSync(fullPath, 'utf8');
-    const ext = path.extname(filePath).toLowerCase();
-    const languageMap: Record<string, string> = {
-      '.ts': 'typescript',
-      '.tsx': 'typescript',
-      '.js': 'javascript',
-      '.jsx': 'javascript',
-      '.py': 'python',
-      '.java': 'java',
-      '.go': 'go',
-      '.rs': 'rust',
-      '.rb': 'ruby',
-      '.php': 'php',
-      '.css': 'css',
-      '.scss': 'scss',
-      '.html': 'html',
-      '.json': 'json',
-      '.yaml': 'yaml',
-      '.yml': 'yaml',
-      '.md': 'markdown',
-      '.sh': 'shell',
-      '.bash': 'shell',
-      '.zsh': 'shell',
-    };
     return {
       sizeBytes: content.length,
-      language: languageMap[ext] || '',
+      language: languageForFile(filePath),
     };
   });
 

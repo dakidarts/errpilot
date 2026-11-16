@@ -204,6 +204,16 @@ def _normalize_response(text: str, stats: Dict[str, Any]) -> Dict[str, Any]:
     return {"text": text or "", "stats": stats or {}}
 
 
+def _as_dict(value: Any) -> Dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _first_dict(value: Any) -> Dict[str, Any]:
+    if isinstance(value, list) and value:
+        return _as_dict(value[0])
+    return {}
+
+
 def _redact_context_text(context: str, options: Dict[str, Any], mode: str = "analyze") -> str:
     """Apply the same secret rules to gathered context, not just error text."""
     if not context:
@@ -287,7 +297,7 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
         try:
             if cfg["type"] == "ollama":
                 data = query_ollama(cfg["host"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout, max_tokens=max_output_tokens)
-                text = data.get("message", {}).get("content", "")
+                text = _as_dict(data.get("message")).get("content", "")
                 stats = {
                     "usage": {
                         "promptTokens": data.get("prompt_eval_count"),
@@ -307,8 +317,8 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
 
             if cfg["type"] == "lmstudio":
                 data = query_lmstudio(cfg["host"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout, max_tokens=max_output_tokens)
-                text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                usage = data.get("usage", {})
+                text = _as_dict(_first_dict(data.get("choices")).get("message")).get("content", "")
+                usage = _as_dict(data.get("usage"))
                 stats = {
                     "usage": {
                         "promptTokens": usage.get("prompt_tokens") or usage.get("input_tokens"),
@@ -325,8 +335,8 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
 
             if cfg["type"] == "anthropic":
                 data = query_anthropic(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout, max_tokens=max_output_tokens)
-                text = data.get("content", [{}])[0].get("text", "")
-                usage = data.get("usage", {})
+                text = _first_dict(data.get("content")).get("text", "")
+                usage = _as_dict(data.get("usage"))
                 stats = {
                     "usage": {
                         "promptTokens": usage.get("input_tokens"),
@@ -343,8 +353,9 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
 
             if cfg["type"] == "google":
                 data = query_google(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], timeout=timeout, max_tokens=max_output_tokens)
-                text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                usage = data.get("usageMetadata", {})
+                candidate = _first_dict(data.get("candidates"))
+                text = _first_dict(_as_dict(candidate.get("content")).get("parts")).get("text", "")
+                usage = _as_dict(data.get("usageMetadata"))
                 stats = {
                     "usage": {
                         "promptTokens": usage.get("promptTokenCount"),
@@ -366,8 +377,8 @@ def _query_provider_single(cfg: Dict[str, Any], prompt: Dict[str, str], timeout:
                 if reasoning_effort:
                     openai_kwargs["reasoning_effort"] = reasoning_effort
             data = query_openai_compat(cfg["base_url"], cfg["api_key"], cfg["model"], prompt["system"], prompt["user"], **openai_kwargs)
-            text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-            usage = data.get("usage", {})
+            text = _as_dict(_first_dict(data.get("choices")).get("message")).get("content", "")
+            usage = _as_dict(data.get("usage"))
             stats = {
                 "usage": {
                     "promptTokens": usage.get("prompt_tokens") or usage.get("input_tokens"),

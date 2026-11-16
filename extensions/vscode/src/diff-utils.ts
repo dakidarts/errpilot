@@ -25,16 +25,16 @@ export function resolveWorkspacePath(baseDir: string, filePath: string): string 
     try {
       const realBase = fs.realpathSync(base);
       const realParent = fs.realpathSync(path.dirname(candidate));
-      return isPathInside(realBase, realParent) ? candidate : null;
+      return isPathInside(realBase, realParent, true) ? candidate : null;
     } catch {
       return null;
     }
   }
 }
 
-function isPathInside(base: string, candidate: string): boolean {
+function isPathInside(base: string, candidate: string, allowEqual = false): boolean {
   const relative = path.relative(base, candidate);
-  if (relative === '') return false;
+  if (relative === '') return allowEqual;
   return !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative);
 }
 

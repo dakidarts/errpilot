@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { EXTENSION_ID } from './extension-id';
 
 export interface HealthCheck {
   name: string;
@@ -88,12 +89,14 @@ export async function runHealthCheck(): Promise<HealthCheck[]> {
     });
   }
 
-  // Check 5: Output channel
+  // Check 5: Output channel (disposed immediately; health checks are not a
+  // persistent log and repeated runs must not leak channels).
   const outputChannel = vscode.window.createOutputChannel('ErrPilot Health');
   outputChannel.appendLine('[ErrPilot] Health check completed.');
+  outputChannel.dispose();
 
   // Check 6: Extension version
-  const extension = vscode.extensions.getExtension('dakidarts.errpilot');
+  const extension = vscode.extensions.getExtension(EXTENSION_ID);
   if (extension) {
     checks.push({
       name: 'Extension Version',

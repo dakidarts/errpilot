@@ -1,10 +1,9 @@
 import * as vscode from 'vscode';
 import * as https from 'https';
-
-// Must match the marketplace extension id: publisher.name from package.json.
-const EXTENSION_ID = 'dakidarts.errpilot-vscode';
+import { EXTENSION_ID } from './extension-id';
 const MARKETPLACE_API = 'https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery';
 const DEFAULT_CHECK_INTERVAL = 24 * 60 * 60 * 1000; // 24 hours
+export const MARKETPLACE_QUERY_FLAGS = 0x81; // IncludeVersions | IncludeStatistics
 
 interface MarketplaceExtension {
   name: string;
@@ -28,7 +27,7 @@ interface ExtensionQueryResponse {
   }>;
 }
 
-function compareVersions(a: string, b: string): number {
+export function compareVersions(a: string, b: string): number {
   const aParts = a.split('.').map(Number);
   const bParts = b.split('.').map(Number);
 
@@ -47,7 +46,10 @@ async function fetchMarketplaceVersion(extensionId: string): Promise<string | nu
   return new Promise((resolve) => {
     const postData = JSON.stringify({
       filters: [{ criteria: [{ filterType: 7, value: `${publisher}.${name}` }] }],
-      flags: 0x80,
+      // IncludeVersions (0x1) is required for `versions[]`; statistics alone
+      // (0x80) returns an extension object with no versions and made every
+      // update check silently no-op.
+      flags: MARKETPLACE_QUERY_FLAGS,
     });
 
     const url = new URL(MARKETPLACE_API);

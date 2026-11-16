@@ -1,6 +1,9 @@
 node_modules/
 dist/
 out/
+coverage/
+.coverage
+htmlcov/
 *.vsix
 errpilot-vscode-*/
 .DS_Store

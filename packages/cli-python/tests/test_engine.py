@@ -43,6 +43,44 @@ def test_analyze_error_detailed_basic_flow(monkeypatch: pytest.MonkeyPatch):
     assert result["meta"]["language"] != "unknown"
 
 
+def test_malformed_provider_response_raises_contract_error(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(engine, "query_openai_compat", lambda *args, **kwargs: {"choices": []})
+    with pytest.raises(Exception, match="response text is empty|Provider contract"):
+        engine.analyze_error_detailed(
+            "TypeError: boom",
+            {
+                "provider": "openai",
+                "model": "gpt-4.1-mini",
+                "api_key": "x",
+                "cache": False,
+                "provider_auto_fallback": False,
+                "provider_fallbacks": [],
+            },
+        )
+
+
+def test_provider_response_shapes_are_extracted(monkeypatch: pytest.MonkeyPatch):
+    cases = [
+        ("anthropic", lambda *a, **k: {"content": [{"text": "anthropic ok"}], "usage": {"input_tokens": 1, "output_tokens": 2}}, "anthropic ok"),
+        ("google", lambda *a, **k: {"candidates": [{"content": {"parts": [{"text": "google ok"}]}}], "usageMetadata": {"totalTokenCount": 3}}, "google ok"),
+        ("lmstudio", lambda *a, **k: {"choices": [{"message": {"content": "lmstudio ok"}}], "usage": {"total_tokens": 4}}, "lmstudio ok"),
+    ]
+    for provider_type, fake, expected in cases:
+        monkeypatch.setattr(engine, f"query_{provider_type}", fake)
+        result = engine.analyze_error_detailed(
+            f"TypeError: {provider_type}",
+            {
+                "provider": provider_type,
+                "model": "test-model",
+                "api_key": "x",
+                "cache": False,
+                "provider_auto_fallback": False,
+                "provider_fallbacks": [],
+            },
+        )
+        assert result["raw"] == expected
+
+
 def test_analyze_error_detailed_redacts_secrets_from_context(monkeypatch: pytest.MonkeyPatch):
     calls: list = []
 
