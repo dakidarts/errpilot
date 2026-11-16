@@ -1294,6 +1294,7 @@ function runPatchPreviewVerification({
   }
 
   const timeoutMs = Math.max(1, Math.floor(Number(verifyTimeoutSec) || 300)) * 1000;
+  const patchInput = diffBody.endsWith('\n') ? diffBody : `${diffBody}\n`;
   const rollbackState = captureRollbackSnapshot(diffBody, {
     baseDir: workspaceRoot,
     command: 'patch',
@@ -1306,7 +1307,7 @@ function runPatchPreviewVerification({
   try {
     const applyRun = spawnSync('git', ['apply', '--whitespace=nowarn', '-'], {
       cwd: workspaceRoot,
-      input: `${String(diffBody || '').trim()}\n`,
+      input: patchInput,
       encoding: 'utf8',
     });
     applyCheck = {
