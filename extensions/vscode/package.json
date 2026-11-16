@@ -2,8 +2,9 @@
   "name": "errpilot-vscode",
   "displayName": "ErrPilot",
   "description": "Your self-healing runtime incident responder inside VS Code.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "dakidarts",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/dakidarts/errpilot.git",
@@ -1600,7 +1601,7 @@
     "publish": "vsce publish --no-dependencies"
   },
   "devDependencies": {
-    "@errpilot/cli-node": "*",
+    "errpilot": "*",
     "@types/diff": "^5.2.0",
     "@types/jest": "^29.5.0",
     "@types/node": "^20.11.30",

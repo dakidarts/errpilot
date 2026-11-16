@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { getConfig } from './config.js';
 
 const DEFAULT_TOP_K = 4;
@@ -351,18 +352,30 @@ export function getPromptsDir() {
   if (process.env.ERRPILOT_PROMPTS_DIR) {
     return process.env.ERRPILOT_PROMPTS_DIR;
   }
-  return path.join(process.cwd(), 'prompts');
+  const workspaceDir = path.join(process.cwd(), 'prompts');
+  if (fs.existsSync(workspaceDir)) {
+    return workspaceDir;
+  }
+  const packagedDir = getPackagePromptsDir();
+  if (packagedDir && fs.existsSync(packagedDir)) {
+    return packagedDir;
+  }
+  return workspaceDir;
 }
 
 function getPackagePromptsDir() {
   // Guarded for CJS-bundled consumers (e.g. the VS Code extension) where
-  // import.meta is an empty object and new URL() would throw.
+  // import.meta is an empty object and import.meta.url is unavailable.
   if (typeof import.meta?.url !== 'string' || !import.meta.url) {
     return '';
   }
   try {
-    const currentFile = new URL(import.meta.url).pathname;
-    return path.join(path.dirname(currentFile), '..', '..', '..', '..', 'prompts');
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    // Installed package: <pkg>/src/prompts.js -> <pkg>/prompts
+    const packaged = path.resolve(currentDir, '..', 'prompts');
+    if (fs.existsSync(packaged)) return packaged;
+    // Monorepo source: packages/cli-node/src -> <repo>/prompts
+    return path.resolve(currentDir, '..', '..', '..', 'prompts');
   } catch {
     return '';
   }

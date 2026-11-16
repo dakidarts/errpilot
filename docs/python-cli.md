@@ -19,7 +19,7 @@ pip install -e .
 
 ### Requirements
 
-- Python 3.9+
+- Python 3.10+
 - Dependencies are installed automatically: `rich`, `requests`, `platformdirs`, `typer`, `pydantic`, `tomli-w`
 
 ---

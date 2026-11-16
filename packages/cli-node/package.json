@@ -1,8 +1,15 @@
 {
-  "name": "@errpilot/cli-node",
+  "name": "errpilot",
   "version": "1.0.0",
   "description": "🚀 AI-powered Error Message Translator CLI — Understand errors. Fix faster.",
   "type": "module",
+  "files": [
+    "bin/",
+    "src/",
+    "prompts/",
+    "LICENSE",
+    "README.md"
+  ],
   "bin": {
     "errpilot": "./bin/errpilot.js",
     "ep": "./bin/errpilot.js"
@@ -44,7 +51,8 @@
   },
   "scripts": {
     "test": "node --test --experimental-test-module-mocks test/*.test.js",
-    "start": "node bin/errpilot.js"
+    "start": "node bin/errpilot.js",
+    "prepack": "node ./scripts/sync-prompts.mjs"
   },
   "keywords": [
     "cli",

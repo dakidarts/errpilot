@@ -1,5 +1,5 @@
 {
-  "name": "errpilot",
+  "name": "errpilot-monorepo",
   "private": true,
   "version": "1.0.0",
   "description": "Your self-healing runtime incident responder — autonomous intelligence for detection, diagnosis, and safe fixes.",

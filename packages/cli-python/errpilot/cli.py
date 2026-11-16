@@ -8269,6 +8269,13 @@ def triage(
 )
 def main(
     ctx: typer.Context,
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-v",
+        is_eager=True,
+        help="output the version number",
+    ),
     quickstart_flag: bool = typer.Option(False, "--quickstart"),
     provider: Optional[str] = typer.Option(None, "--provider", "-p"),
     model: Optional[str] = typer.Option(None, "--model", "-m"),
@@ -8326,6 +8333,9 @@ def main(
     ci_provider: str = typer.Option("auto", "--ci-provider"),
     theme: Optional[str] = typer.Option(None, "--theme"),
 ):
+    if version:
+        typer.echo(__version__)
+        raise typer.Exit()
     try:
         list_prompt_template_meta()
     except Exception:

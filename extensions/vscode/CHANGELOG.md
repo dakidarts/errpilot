@@ -1,6 +1,6 @@
 # ErrPilot Changelog
 
-## v0.2.0 (unreleased)
+## v0.2.0 (2026-11-16)
 
 ### UI/UX — SIGNAL PANEL redesign
 - **New design system**: diagnostic instrument aesthetic — sharp corners, hairline borders, PCB-style corner registration marks, flat LEDs, monospace-first typography in the user's editor font
@@ -13,6 +13,11 @@
 - **Command palette icons** on 16 core commands
 - **Boot error state**: unmissable amber treatment
 - `prefers-reduced-motion` support, staggered card entrances
+
+### Packaging
+- **Manifest version** now matches this changelog (0.2.0) and declares the MIT license
+- **Prompt templates** ship inside the VSIX and are loaded from the extension folder at activation
+- **Bundled CLI import** updated to the published `errpilot` package name
 
 ### Fixes & hardening
 - **Update checker dead**: extension id was hardcoded `errpilot.vscode` instead of `dakidarts.errpilot-vscode` — update checks, marketplace queries, and install actions silently no-oped; `updateCheckIntervalHours` setting now honored

@@ -4,46 +4,46 @@ import * as fs from 'fs';
 import * as os from 'os';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { analyzeErrorDetailed, analyzeFixDetailed } from '@errpilot/cli-node/engine';
-import { resolveProviderConfig, getConfig } from '@errpilot/cli-node/config';
-import { getProviderMetrics, getObservabilityMetrics } from '@errpilot/cli-node/metrics';
-import { getSummaryObservability, clearSummaryHistory } from '@errpilot/cli-node/summary';
-import { getConfidenceObservability, clearConfidenceHistory } from '@errpilot/cli-node/confidence-calibration';
-import { getTriageObservability, clearTriageHistory } from '@errpilot/cli-node/triage';
-import { getTelemetryObservability, clearTelemetryHistory } from '@errpilot/cli-node/telemetry';
-import { queryProvider } from '@errpilot/cli-node/providers';
-import { isOllamaAvailable } from '@errpilot/cli-node/providers/ollama';
-import { isLmStudioAvailable, listLmStudioModels } from '@errpilot/cli-node/providers/lmstudio';
-import { listProviderPresets } from '@errpilot/cli-node/providers/presets';
-import { buildPwdContext } from '@errpilot/cli-node/fix';
-import { detectLanguage } from '@errpilot/cli-node/detector';
-import { getPluginObservability, clearPluginHistory } from '@errpilot/cli-node/plugins';
-import { extractErrorBlocks, extractBatchFromInputs, getBatchObservability, clearBatchHistory } from '@errpilot/cli-node/batch';
-import { clearCache, getCacheObservability, clearCacheHistory } from '@errpilot/cli-node/cache';
-import { getContextObservability, clearContextHistory } from '@errpilot/cli-node/context';
-import { getRedactObservability, clearRedactHistory } from '@errpilot/cli-node/redact';
-import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from '@errpilot/cli-node/ci';
-import { runPolicyChecks } from '@errpilot/cli-node/policy';
-import { buildDiffIntelligence, formatDiffIntelligenceReport } from '@errpilot/cli-node/diff-intel';
+import { analyzeErrorDetailed, analyzeFixDetailed } from 'errpilot/engine';
+import { resolveProviderConfig, getConfig } from 'errpilot/config';
+import { getProviderMetrics, getObservabilityMetrics } from 'errpilot/metrics';
+import { getSummaryObservability, clearSummaryHistory } from 'errpilot/summary';
+import { getConfidenceObservability, clearConfidenceHistory } from 'errpilot/confidence-calibration';
+import { getTriageObservability, clearTriageHistory } from 'errpilot/triage';
+import { getTelemetryObservability, clearTelemetryHistory } from 'errpilot/telemetry';
+import { queryProvider } from 'errpilot/providers';
+import { isOllamaAvailable } from 'errpilot/providers/ollama';
+import { isLmStudioAvailable, listLmStudioModels } from 'errpilot/providers/lmstudio';
+import { listProviderPresets } from 'errpilot/providers/presets';
+import { buildPwdContext } from 'errpilot/fix';
+import { detectLanguage } from 'errpilot/detector';
+import { getPluginObservability, clearPluginHistory } from 'errpilot/plugins';
+import { extractErrorBlocks, extractBatchFromInputs, getBatchObservability, clearBatchHistory } from 'errpilot/batch';
+import { clearCache, getCacheObservability, clearCacheHistory } from 'errpilot/cache';
+import { getContextObservability, clearContextHistory } from 'errpilot/context';
+import { getRedactObservability, clearRedactHistory } from 'errpilot/redact';
+import { detectCiRuntime, resolveCiAdapter, buildCiRuntimeStatusLine } from 'errpilot/ci';
+import { runPolicyChecks } from 'errpilot/policy';
+import { buildDiffIntelligence, formatDiffIntelligenceReport } from 'errpilot/diff-intel';
 import {
   loadIncidentInput,
   buildFailingTestFirstPrompt,
   recordIncidentEvent,
   getIncidentObservability,
   clearIncidentHistory,
-} from '@errpilot/cli-node/incident';
-import { runEvalBench, loadEvalReport, listEvalReports, parseVariantSpec } from '@errpilot/cli-node/eval-bench';
-import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from '@errpilot/cli-node/team-memory';
-import { probeMcpServer, detectMcpSources } from '@errpilot/cli-node/mcp';
-import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations, computeRuntimeIntelSnapshot } from '@errpilot/cli-node/runtime-intel';
-import { parseStructuredResponse } from '@errpilot/cli-node/formatter';
+} from 'errpilot/incident';
+import { runEvalBench, loadEvalReport, listEvalReports, parseVariantSpec } from 'errpilot/eval-bench';
+import { searchSimilarFixes, getTeamMemoryStats, detectMemorySources } from 'errpilot/team-memory';
+import { probeMcpServer, detectMcpSources } from 'errpilot/mcp';
+import { computeRuntimeSloSignal, computeIncidentImpactScore, buildMemoryRecommendations, computeRuntimeIntelSnapshot } from 'errpilot/runtime-intel';
+import { parseStructuredResponse } from 'errpilot/formatter';
 import {
   getTouchedDiffPaths,
   captureRollbackSnapshot,
   restoreRollbackSnapshot,
   getRollbackObservability,
   clearRollbackHistory,
-} from '@errpilot/cli-node/rollback';
+} from 'errpilot/rollback';
 import {
   ingestRuntimeText,
   ingestRuntimeEvents,
@@ -55,7 +55,7 @@ import {
   getKnownFingerprintSet,
   buildRuntimeFingerprint,
   buildSemanticClusterKey,
-} from '@errpilot/cli-node/pilot';
+} from 'errpilot/pilot';
 import { applyPatch as applyUnifiedPatch } from 'diff';
 import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
 import { validatePatch, orderPatchesByDependency } from './patch-validation';

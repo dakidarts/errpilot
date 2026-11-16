@@ -13,3 +13,4 @@ __pycache__/
 build/
 .errpilot/
 **/.errpilot-prompt-index.json
+packages/cli-node/prompts/

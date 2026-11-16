@@ -292,7 +292,8 @@ errpilot prompts cache clear
 ## 📚 Docs
 
 - [`docs/README.md`](https://github.com/dakidarts/errpilot/blob/main/docs/README.md) — Landing page + examples
-- [`docs/guides/ci-integration.md`](https://github.com/dakidarts/errpilot/blob/main/docs/cli.md) — Full CLI reference
+- [`docs/cli-reference.md`](https://github.com/dakidarts/errpilot/blob/main/docs/cli-reference.md) — Full CLI reference
+- [`docs/guides/ci-integration.md`](https://github.com/dakidarts/errpilot/blob/main/docs/guides/ci-integration.md) — GitHub Actions and CI workflows
 
 ### Common Configs
 

@@ -37,6 +37,9 @@ const buildOptions = {
   external: ['vscode'],
   sourcemap: true,
   minify: !watch,
+  // The extension sets ERRPILOT_PROMPTS_DIR at activation, so the CLI's
+  // ESM-only packaged-prompt fallback is unnecessary in the CJS bundle.
+  define: { 'import.meta.url': 'undefined' },
 };
 
 const webviewOptions = {

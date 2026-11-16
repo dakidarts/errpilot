@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "errpilot"
-version = "0.1.0"
+version = "1.0.0"
 description = "Self-healing runtime incident responder with autonomous analysis and guarded fixes."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -45,7 +45,13 @@ errpilot = "errpilot.cli:app"
 packages = ["errpilot"]
 
 [tool.setuptools.package-data]
-errpilot = ["py.typed", "data/plugins/*.json", "data/prompts/*.md"]
+errpilot = [
+  "py.typed",
+  "data/plugins/*.json",
+  "data/prompts/*.md",
+  "data/prompts/*.json",
+  "data/prompts/.errpilot-prompt-index.json",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
