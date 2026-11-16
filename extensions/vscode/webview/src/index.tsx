@@ -2383,6 +2383,7 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
       <input
         type={type}
         value={value}
+        placeholder={key === 'apiKey' && settings?.apiKeySet ? 'Stored securely in SecretStorage' : undefined}
         onChange={(event) => update(key, type === 'number' ? Number(event.target.value) : event.target.value)}
         autoComplete={isPassword ? 'new-password' : 'off'}
         autoCorrect="off"

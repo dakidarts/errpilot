@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { applyPatch } from 'diff';
-import { parsePatchBlocks, DiffBlock } from './diff-utils';
+import { parsePatchBlocks, resolveWorkspacePath, DiffBlock } from './diff-utils';
 
 export interface PatchValidationResult {
   valid: boolean;
@@ -68,7 +68,12 @@ export function dryRunPatch(diff: string, baseDir: string): { passed: boolean; i
   }
 
   for (const block of blocks) {
-    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
+    const filePath = resolveWorkspacePath(baseDir, block.filePath);
+
+    if (!filePath) {
+      issues.push(`Path escapes workspace: ${block.filePath}`);
+      continue;
+    }
 
     if (!fs.existsSync(filePath)) {
       issues.push(`File not found: ${block.filePath}`);
@@ -91,7 +96,12 @@ export function validatePatchSyntax(diff: string, baseDir: string): { passed: bo
   const blocks = parsePatchBlocks(diff, () => ({ sizeBytes: 0, language: '' }));
 
   for (const block of blocks) {
-    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
+    const filePath = resolveWorkspacePath(baseDir, block.filePath);
+
+    if (!filePath) {
+      issues.push(`Path escapes workspace: ${block.filePath}`);
+      continue;
+    }
 
     if (!fs.existsSync(filePath)) continue;
 
@@ -132,8 +142,8 @@ export async function validatePatch(
   const dryRun = dryRunPatch(diff, baseDir);
   const syntaxCheck = validatePatchSyntax(diff, baseDir);
   const blocks = parsePatchBlocks(diff, (filePath: string) => {
-    const fullPath = path.isAbsolute(filePath) ? filePath : path.join(baseDir, filePath);
-    if (!fs.existsSync(fullPath)) {
+    const fullPath = resolveWorkspacePath(baseDir, filePath);
+    if (!fullPath || !fs.existsSync(fullPath)) {
       return { sizeBytes: 0, language: '' };
     }
     const content = fs.readFileSync(fullPath, 'utf8');
@@ -234,8 +244,8 @@ function resolveDependencyGraph(
   const fileContents = new Map<string, string>();
 
   for (const block of blocks) {
-    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
-    if (fs.existsSync(filePath)) {
+    const filePath = resolveWorkspacePath(baseDir, block.filePath);
+    if (filePath && fs.existsSync(filePath)) {
       fileContents.set(block.filePath, fs.readFileSync(filePath, 'utf8'));
     }
     graph.set(block.filePath, new Set());

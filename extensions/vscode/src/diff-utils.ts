@@ -1,3 +1,43 @@
+import * as fs from 'fs';
+import * as path from 'path';
+
+/**
+ * Resolve a diff path against a workspace root and refuse anything that
+ * escapes it. LLM-generated patches are untrusted input: `+++ b/../../x` or
+ * an absolute path must never be able to read or overwrite files outside the
+ * project. Existing files are resolved through symlinks so a link inside the
+ * workspace cannot be used to escape it.
+ *
+ * Returns the absolute, safe path or null when the path is outside the root.
+ */
+export function resolveWorkspacePath(baseDir: string, filePath: string): string | null {
+  if (!baseDir || !filePath) return null;
+  const base = path.resolve(baseDir);
+  const candidate = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(base, filePath);
+  if (!isPathInside(base, candidate)) return null;
+
+  try {
+    const realBase = fs.realpathSync(base);
+    const realCandidate = fs.realpathSync(candidate);
+    return isPathInside(realBase, realCandidate) ? realCandidate : null;
+  } catch {
+    // Target does not exist yet: validate the nearest existing parent.
+    try {
+      const realBase = fs.realpathSync(base);
+      const realParent = fs.realpathSync(path.dirname(candidate));
+      return isPathInside(realBase, realParent) ? candidate : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function isPathInside(base: string, candidate: string): boolean {
+  const relative = path.relative(base, candidate);
+  if (relative === '') return false;
+  return !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative);
+}
+
 export type DiffBlock = {
   filePath: string;
   patch: string;

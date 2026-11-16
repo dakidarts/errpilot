@@ -46,6 +46,8 @@
     "onCommand:errpilot.openPanel",
     "onCommand:errpilot.quickWorkflow",
     "onCommand:errpilot.openSettings",
+    "onCommand:errpilot.setApiKey",
+    "onCommand:errpilot.clearApiKey",
     "onCommand:errpilot.openProviders",
     "onCommand:errpilot.openDiagnostics",
     "onCommand:errpilot.metricsSnapshot",
@@ -221,7 +223,8 @@
           "type": "string",
           "default": "",
           "order": 5,
-          "markdownDescription": "API key override for the selected provider."
+          "deprecationMessage": "Use the ErrPilot: Set API Key command. Keys are stored in VS Code SecretStorage, not settings.json.",
+          "markdownDescription": "**Deprecated.** API keys are stored in VS Code SecretStorage. Run `ErrPilot: Set API Key` instead. A key set here is migrated once at activation and then removed from settings."
         },
         "errpilot.ollamaHost": {
           "type": "string",
@@ -962,6 +965,16 @@
         "command": "errpilot.openSettings",
         "title": "ErrPilot: Settings",
         "icon": "$(gear)"
+      },
+      {
+        "command": "errpilot.setApiKey",
+        "title": "ErrPilot: Set API Key",
+        "icon": "$(key)"
+      },
+      {
+        "command": "errpilot.clearApiKey",
+        "title": "ErrPilot: Clear API Key",
+        "icon": "$(trash)"
       },
       {
         "command": "errpilot.openProviders",

@@ -277,6 +277,24 @@ Opens the ErrPilot settings view.
 
 ---
 
+### `ErrPilot: Set API Key`
+
+**Command ID:** `errpilot.setApiKey`
+
+Stores the selected provider's API key in VS Code SecretStorage (the OS
+keychain). Keys are never written to `settings.json`. Leave the prompt empty to
+clear the stored key.
+
+---
+
+### `ErrPilot: Clear API Key`
+
+**Command ID:** `errpilot.clearApiKey`
+
+Removes the stored API key from SecretStorage after confirmation.
+
+---
+
 ### `ErrPilot: Providers Panel`
 
 **Command ID:** `errpilot.openProviders`

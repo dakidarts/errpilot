@@ -19,6 +19,15 @@
 - **Prompt templates** ship inside the VSIX and are loaded from the extension folder at activation
 - **Bundled CLI import** updated to the published `errpilot` package name
 
+### Security
+- **Patch path containment**: LLM-generated diffs can no longer read or write
+  files outside the workspace via `../` paths, absolute paths, or symlinks.
+  Validation, previews, and apply all resolve through the workspace guard.
+- **API keys moved to VS Code SecretStorage** (OS keychain). Legacy
+  `errpilot.apiKey` settings are migrated on activation and removed; new
+  `ErrPilot: Set API Key` / `Clear API Key` commands and the settings view
+  write secrets through SecretStorage instead of `settings.json`.
+
 ### Fixes & hardening
 - **Update checker dead**: extension id was hardcoded `errpilot.vscode` instead of `dakidarts.errpilot-vscode` — update checks, marketplace queries, and install actions silently no-oped; `updateCheckIntervalHours` setting now honored
 - **Analysis cwd race**: all 13 engine call sites serialize through a promise lock — `process.chdir` is global extension-host state and concurrent analyses scoped context to the wrong workspace

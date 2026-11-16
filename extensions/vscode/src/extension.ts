@@ -57,7 +57,7 @@ import {
   buildSemanticClusterKey,
 } from 'errpilot/pilot';
 import { applyPatch as applyUnifiedPatch } from 'diff';
-import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine } from './diff-utils';
+import { extractDiff, countDiffChangedLines, parsePatchBlocks, extractFirstHunkLine, resolveWorkspacePath } from './diff-utils';
 import { validatePatch, orderPatchesByDependency } from './patch-validation';
 import { showInlineFixPreviewForDiff, clearInlineFixPreview } from './inline-fix-preview';
 import { WebviewProviderDeps } from './modules/webview-providers';
@@ -67,6 +67,7 @@ import { exportIncidentReports, IncidentReport } from './modules/export-reports'
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
 import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetricsPanel, clearMetrics, getMetricsSnapshot } from './modules/performance';
 import { withAnalysisLock } from './modules/analysis-lock';
+import { initApiKey, getApiKey, saveApiKey, promptForApiKey, clearStoredApiKey } from './modules/api-key';
 import { withRetry, RetryOptions } from './modules/retry';
 import { SETTINGS_KEYS, isWebviewSettingsUpdate } from './modules/settings-allowlist';
 import { getWorkspaceFolders, isMultiRootWorkspace, getActiveWorkspaceFolder, showWorkspaceFolderPicker, showWorkspaceOverview, getRunCwdForFolder } from './modules/workspace';
@@ -3657,7 +3658,11 @@ function applyDiffWithSnapshots(diff: string, baseDir: string) {
   const snapshots = new Map<string, string>();
   let applied = 0;
   for (const block of blocks) {
-    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
+    const filePath = resolveWorkspacePath(baseDir, block.filePath);
+    if (!filePath) {
+      outputChannel?.appendLine(`[ErrPilot] Ignored patch path outside the workspace: ${block.filePath}`);
+      continue;
+    }
     if (!fs.existsSync(filePath)) continue;
     const original = fs.readFileSync(filePath, 'utf8');
     snapshots.set(filePath, original);
@@ -4004,6 +4009,16 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
       }
       if (message?.type === 'settings:update') {
         const cfg = vscode.workspace.getConfiguration('errpilot');
+        if (message.key === 'apiKey') {
+          // Keys are written to SecretStorage, never to settings.json. The
+          // generic allowlist still forbids every other secret-shaped key.
+          void saveApiKey(String(message.value || ''), this.context)
+            .then(() => this.postSettings())
+            .catch((err: any) => {
+              void vscode.window.showErrorMessage(`Could not save API key securely: ${err?.message || err}`);
+            });
+          return;
+        }
         // Allowlist, not denylist: the webview must never be able to rewrite
         // secrets (apiKey, telemetryEndpoint, ...) or undeclared keys even if
         // one of the views is ever compromised.
@@ -4136,12 +4151,11 @@ class ErrPilotSettingsProvider implements vscode.WebviewViewProvider {
 
 function getSettingsSnapshot() {
   const cfg = vscode.workspace.getConfiguration('errpilot');
-  const rawApiKey = cfg.get('apiKey', '');
   return {
     provider: cfg.get('provider', ''),
     model: cfg.get('model', ''),
     apiKey: '',
-    apiKeySet: Boolean(rawApiKey),
+    apiKeySet: Boolean(getApiKey()),
     prompt: cfg.get('prompt', ''),
     promptTopK: cfg.get('promptTopK', 4),
     promptMaxChars: cfg.get('promptMaxChars', 2800),
@@ -4322,7 +4336,7 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
         type: preset.type,
         baseUrl: preset.baseUrl || '',
         apiKeyEnv: preset.apiKeyEnv || '',
-        apiKeySet: Boolean(envKey || apiKey),
+        apiKeySet: Boolean(envKey || apiKey || (preset.id === active.provider && getApiKey())),
         active: preset.id === active.provider,
         fallbackProviders: preset.id === active.provider ? fallbackProviders : [],
         fallbackAuto: preset.id === active.provider ? fallbackAuto : false,
@@ -5666,7 +5680,7 @@ function buildEngineOptions() {
   return {
     provider: cfg.get<string>('provider'),
     model: cfg.get<string>('model'),
-    apiKey: cfg.get<string>('apiKey'),
+    apiKey: getApiKey(),
     prompt: cfg.get<string>('prompt'),
     promptTopK: cfg.get<number>('promptTopK'),
     promptMaxChars: cfg.get<number>('promptMaxChars'),
@@ -7379,7 +7393,12 @@ async function applyPatchAtomically(
   for (const block of ordered) {
     if (files && files.length && !files.includes(block.filePath)) continue;
     if (hunkPatch && block.patch !== hunkPatch) continue;
-    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
+    const filePath = resolveWorkspacePath(baseDir, block.filePath);
+    if (!filePath) {
+      failed++;
+      outputChannel?.appendLine(`[ErrPilot] Refused patch path outside the workspace: ${block.filePath}`);
+      continue;
+    }
     if (!fs.existsSync(filePath)) {
       failed++;
       continue;
@@ -7398,8 +7417,8 @@ async function applyPatchAtomically(
   for (const block of ordered) {
     if (files && files.length && !files.includes(block.filePath)) continue;
     if (hunkPatch && block.patch !== hunkPatch) continue;
-    const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(baseDir, block.filePath);
-    if (!snapshots.has(filePath)) continue;
+    const filePath = resolveWorkspacePath(baseDir, block.filePath);
+    if (!filePath || !snapshots.has(filePath)) continue;
 
     const original = snapshots.get(filePath)!;
     const patched = applyUnifiedPatch(original, hunkPatch || block.patch);
@@ -7518,7 +7537,12 @@ async function applyPatchToWorkspace(diff: string, files?: string[], hunkPatch?:
     for (const block of blocks) {
       if (files && files.length && !files.includes(block.filePath)) continue;
       if (hunkPatch && block.patch !== hunkPatch) continue;
-      const filePath = path.isAbsolute(block.filePath) ? block.filePath : path.join(runCwd, block.filePath);
+      const filePath = resolveWorkspacePath(runCwd, block.filePath);
+      if (!filePath) {
+        failed++;
+        outputChannel?.appendLine(`[ErrPilot] Refused patch path outside the workspace: ${block.filePath}`);
+        continue;
+      }
       if (!fs.existsSync(filePath)) continue;
       const original = fs.readFileSync(filePath, 'utf8');
       snapshots.set(filePath, original);
@@ -7787,7 +7811,11 @@ async function showDiffPreview(diff: string, baseDir?: string, preferFile?: stri
   const patchToApply = hunkPatch || first.patch;
   const root = baseDir || getRunCwd();
   if (!root) return;
-  const originalPath = path.isAbsolute(first.filePath) ? first.filePath : path.join(root, first.filePath);
+  const originalPath = resolveWorkspacePath(root, first.filePath);
+  if (!originalPath) {
+    void vscode.window.showWarningMessage(`Patch path is outside the workspace and was ignored: ${first.filePath}`);
+    return;
+  }
   if (!fs.existsSync(originalPath)) return;
   let original: string;
   try {
@@ -7821,8 +7849,10 @@ async function showMultiDiffPreview(diff: string, baseDir?: string) {
   const root = baseDir || getRunCwd();
   if (!root) return;
 
+  let opened = 0;
   for (const block of blocks) {
-    const originalPath = path.isAbsolute(block.filePath) ? block.filePath : path.join(root, block.filePath);
+    const originalPath = resolveWorkspacePath(root, block.filePath);
+    if (!originalPath) continue;
     if (!fs.existsSync(originalPath)) continue;
     const original = fs.readFileSync(originalPath, 'utf8');
     const patched = applyUnifiedPatch(original, block.patch);
@@ -7835,9 +7865,16 @@ async function showMultiDiffPreview(diff: string, baseDir?: string) {
     });
     const title = `ErrPilot: ${block.filePath} (${block.added}+ ${block.removed}-)`;
     await vscode.commands.executeCommand('vscode.diff', originalDoc.uri, patchedDoc.uri, title);
+    opened += 1;
   }
 
-  void vscode.window.showInformationMessage(`Opened ${blocks.length} diff preview(s).`);
+  if (opened < blocks.length) {
+    void vscode.window.showWarningMessage(
+      `Opened ${opened} of ${blocks.length} diff preview(s); unsafe or missing paths were skipped.`
+    );
+  } else {
+    void vscode.window.showInformationMessage(`Opened ${opened} diff preview(s).`);
+  }
 }
 
 function buildWebviewDeps(): WebviewProviderDeps {
@@ -7885,9 +7922,10 @@ function buildWebviewDeps(): WebviewProviderDeps {
   };
 }
 
-export function activate(context: vscode.ExtensionContext) {
+export async function activate(context: vscode.ExtensionContext) {
   try {
   extensionContext = context;
+  await initApiKey(context);
   outputChannel = vscode.window.createOutputChannel('ErrPilot');
   context.subscriptions.push(outputChannel);
   context.subscriptions.push(initPerformanceMonitoring(outputChannel));
@@ -7933,6 +7971,18 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('errpilot.openSettings', async () => {
       await focusSettingsView();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.setApiKey', async () => {
+      await promptForApiKey(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('errpilot.clearApiKey', async () => {
+      await clearStoredApiKey(context);
     })
   );
 

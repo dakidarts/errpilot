@@ -81,20 +81,17 @@
 
 ---
 
-### `errpilot.apiKey`
+### `errpilot.apiKey` (deprecated)
 
 **Type:** `string`  
 **Default:** `""`  
-**Description:** API key override for the selected provider.
+**Description:** Legacy API key override for the selected provider.
 
-**Security:** Stored encrypted in VS Code settings.
-
-**Example:**
-```json
-{
-  "errpilot.apiKey": "sk-your-api-key"
-}
-```
+**Security:** Do not put secrets in `settings.json` — it is plaintext and may be
+synced across machines. API keys are stored in VS Code **SecretStorage** (the OS
+keychain). Run `ErrPilot: Set API Key` from the command palette, or enter the key
+in the extension's Settings view. A legacy value in this setting is migrated to
+SecretStorage once at activation and then removed.
 
 ---
 
@@ -596,7 +593,7 @@ Some settings can be overridden via environment variables:
 |----------|---------|
 | `ERRPILOT_PROVIDER` | `errpilot.provider` |
 | `ERRPILOT_MODEL` | `errpilot.model` |
-| `ERRPILOT_API_KEY` | `errpilot.apiKey` |
+| `ERRPILOT_API_KEY` | SecretStorage (`ErrPilot: Set API Key`) |
 | `ERRPILOT_BASE_URL` | `errpilot.baseUrl` |
 | `ERRPILOT_PROMPTS_DIR` | Prompt templates directory |
 
