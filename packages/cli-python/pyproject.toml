@@ -39,7 +39,7 @@ dev = [
 ]
 
 [project.scripts]
-errpilot = "errpilot.cli:app"
+errpilot = "errpilot.cli:run"
 
 [tool.setuptools]
 packages = ["errpilot"]

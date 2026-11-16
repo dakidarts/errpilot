@@ -33,6 +33,7 @@ def _write_temp_patch(diff_body: str) -> Path:
     return Path(tmp_path)
 
 import typer
+import typer.main
 from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.table import Table
 from rich.console import Console
@@ -3678,29 +3679,34 @@ def quickstart():
     render_banner(get_config("theme"), __version__, custom_themes, custom_only)
     typer.echo("🔍 Checking environment...")
     cfg = resolve_provider_config(None, None, None, None)
-    provider_ok = True
     if cfg["type"] == "ollama":
         try:
-            ok = probe_ollama(cfg["host"], cfg["model"])
+            provider_ok = bool(probe_ollama(cfg["host"], cfg["model"]))
         except Exception:
-            ok = False
             provider_ok = False
-        typer.echo(f"  {'✔' if ok else '✖'} Ollama detected")
-    if cfg["type"] == "lmstudio":
+        typer.echo(f"  {'✔' if provider_ok else '✖'} Ollama detected")
+    elif cfg["type"] == "lmstudio":
         try:
-            ok = probe_lmstudio(cfg["host"], cfg["model"])
+            provider_ok = bool(probe_lmstudio(cfg["host"], cfg["model"]))
         except Exception:
-            ok = False
             provider_ok = False
-        typer.echo(f"  {'✔' if ok else '✖'} LM Studio detected")
-    if cfg["type"] not in ("ollama", "lmstudio"):
-        typer.echo(f"  {'✔' if cfg['api_key'] else '✖'} Provider configured: {cfg['provider']}")
+        typer.echo(f"  {'✔' if provider_ok else '✖'} LM Studio detected")
     else:
-        typer.echo(f"  ✔ Provider configured: {cfg['provider']}")
-    typer.echo("\n🧪 Running sample error...")
+        provider_ok = bool(cfg["api_key"])
+    typer.echo(f"  {'✔' if provider_ok else '✖'} Provider ready: {cfg['provider']}")
     if not provider_ok:
-        render_error("Skipping sample run: provider not reachable.", get_config("theme"), custom_themes, custom_only)
+        render_error(
+            "Provider is not ready. Configure it before running real analyses.",
+            get_config("theme"),
+            custom_themes,
+            custom_only,
+        )
+        typer.echo("  Try one of:")
+        typer.echo("    ollama serve")
+        typer.echo("    errpilot config set provider openai")
+        typer.echo("    errpilot config set openaiKey sk-...")
         raise typer.Exit(1)
+    typer.echo("\n🧪 Running sample error...")
     sample = "\n".join([
         "Traceback (most recent call last):",
         "  File \"app.py\", line 4, in <module>",
@@ -8317,6 +8323,9 @@ def main(
     dry_run: bool = typer.Option(False, "--dry-run"),
     cache: bool = typer.Option(True, "--cache/--no-cache"),
     cache_ttl: float = typer.Option(48, "--cache-ttl"),
+    timeout: Optional[float] = typer.Option(None, "--timeout"),
+    retries: Optional[int] = typer.Option(None, "--retries"),
+    retry_backoff: Optional[float] = typer.Option(None, "--retry-backoff"),
     rag: bool = typer.Option(False, "--rag/--no-rag"),
     rag_top_k: int = typer.Option(4, "--rag-top-k"),
     rag_max_chars: int = typer.Option(3500, "--rag-max-chars"),
@@ -8352,6 +8361,7 @@ def main(
     redact_emails: bool = typer.Option(False, "--redact-emails"),
     no_color: bool = typer.Option(False, "--no-color"),
     no_highlight: bool = typer.Option(False, "--no-highlight"),
+    debug: bool = typer.Option(False, "--debug"),
     security: bool = typer.Option(False, "--security"),
     ci: bool = typer.Option(False, "--ci"),
     ci_provider: str = typer.Option("auto", "--ci-provider"),
@@ -8369,9 +8379,10 @@ def main(
         return
     if ctx.invoked_subcommand is None:
         args = ctx.args
-        if args:
+        input_text = " ".join(args) if args else read_stdin()
+        if input_text.strip():
             analyze(
-                " ".join(args),
+                input_text,
                 provider=provider,
                 model=model,
                 api_key=api_key,
@@ -8388,6 +8399,9 @@ def main(
                 dry_run=dry_run,
                 cache=cache,
                 cache_ttl=cache_ttl,
+                timeout=timeout,
+                retries=retries,
+                retry_backoff=retry_backoff,
                 rag=rag,
                 rag_top_k=rag_top_k,
                 rag_max_chars=rag_max_chars,
@@ -8423,6 +8437,7 @@ def main(
                 redact_emails=redact_emails,
                 no_color=no_color,
                 no_highlight=no_highlight,
+                debug=debug,
                 security=security,
                 ci=ci,
                 ci_provider=ci_provider,
@@ -8432,19 +8447,77 @@ def main(
             render_default_intro()
 
 
-if __name__ == "__main__":
-    if any(flag in sys.argv[1:] for flag in ("-h", "--help")):
-        path, target_app, callback = resolve_help_target(sys.argv[1:])
+def _first_positional(args: list[str]) -> Optional[str]:
+    """Return the first non-option token, honoring options that take values."""
+    try:
+        root = typer.main.get_command(app)
+        commands = set(getattr(root, "commands", {}).keys())
+        value_opts: set[str] = set()
+        candidates = [root]
+        analyze_cmd = getattr(root, "commands", {}).get("analyze")
+        if analyze_cmd is not None:
+            candidates.append(analyze_cmd)
+        for command in candidates:
+            for param in getattr(command, "params", []):
+                if getattr(param, "is_flag", False):
+                    continue
+                for opt in getattr(param, "opts", []):
+                    value_opts.add(opt)
+                for opt in getattr(param, "secondary_opts", []):
+                    value_opts.add(opt)
+    except Exception:
+        commands = set()
+        value_opts = set()
+
+    index = 0
+    while index < len(args):
+        token = args[index]
+        if token == "--":
+            return args[index + 1] if index + 1 < len(args) else None
+        if token.startswith("--") and "=" in token:
+            index += 1
+            continue
+        if token in value_opts:
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        return token if token in commands else token
+    return None
+
+
+def run(argv: Optional[list[str]] = None) -> None:
+    """Console entrypoint.
+
+    Typer groups reject a bare error string as an unknown command. ErrPilot's
+    documented primary UX is `python app.py 2>&1 | errpilot` and
+    `errpilot "TypeError: ..."`, so route the first non-command positional to
+    the `analyze` subcommand before handing control to Typer.
+    """
+    args = list(sys.argv[1:] if argv is None else argv)
+    if any(flag in args for flag in ("-h", "--help")):
+        path, target_app, callback = resolve_help_target(args)
         if path:
             render_command_help(path, target_app, callback)
         else:
             render_root_help()
-        raise SystemExit(0)
-    if len(sys.argv) == 2 and sys.argv[1] in {"-v", "--version"}:
+        return
+    if len(args) == 1 and args[0] in {"-v", "--version"}:
         typer.echo(__version__)
-        raise SystemExit(0)
+        return
+
+    first = _first_positional(args)
     try:
-        app()
+        if first is not None:
+            commands = set(getattr(typer.main.get_command(app), "commands", {}).keys())
+            if first not in commands:
+                args = ["analyze", *args]
+        app(args=args)
     except KeyboardInterrupt:
         typer.echo("Interrupted.", err=True)
         raise SystemExit(130)
+
+
+if __name__ == "__main__":
+    run()

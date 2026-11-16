@@ -1836,22 +1836,25 @@ program
           : resolved.type === 'lmstudio'
             ? lmOk
             : Boolean(resolved.apiKey);
-        const providerConfigured = resolved.type === 'ollama'
-          ? ollamaOk
-          : resolved.type === 'lmstudio'
-            ? lmOk
-            : Boolean(resolved.apiKey);
         const providerLabel = resolved.provider || resolved.type || 'provider';
-        console.log(`  ${providerConfigured ? '✔' : '✖'} Provider configured: ${providerLabel}`);
+        console.log(`  ${providerReady ? '✔' : '✖'} Provider ready: ${providerLabel}`);
         if (!providerReady) {
           formatWarning('Provider is not ready. Configure it before running real analyses.');
+          console.log('');
+          console.log(chalk.dim('  Try one of:'));
+          console.log(chalk.dim('    ollama serve'));
+          console.log(chalk.dim('    errpilot config set provider openai'));
+          console.log(chalk.dim('    errpilot config set openaiKey sk-...'));
+          console.log('');
+          exitWithCode(1);
+          return;
         }
         const sampleError = [
           'Traceback (most recent call last):',
           '  File \"app.py\", line 4, in <module>',
           '    result = \"Age: \" + 42',
           'TypeError: can only concatenate str (not \"int\") to str',
-        ].join('\\n');
+        ].join('\n');
         console.log('');
         console.log('🧪 Running sample error...');
         console.log(chalk.bold('  🧪 Quickstart Example'));
