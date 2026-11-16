@@ -208,18 +208,7 @@ class ErrpilotTyper(typer.Typer):
     def callback(self, *args: Any, **kwargs: Any):  # type: ignore[override]
         return super().callback(*args, **self._with_help_settings(kwargs))
 
-    def __call__(self, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
-        # Typer groups disable interspersed args, so documented forms such as
-        # `fix error.log --apply` are parsed as an unknown command. Allow
-        # options after positional arguments for every group.
-        command = typer.main.get_command(self)
-        # Only the `fix` group needs options after its positional log path.
-        # Enabling this on every group makes parent groups swallow options
-        # intended for their subcommands (e.g. `providers list --json`).
-        fix_group = getattr(command, "commands", {}).get("fix")
-        if getattr(fix_group, "commands", None) is not None:
-            fix_group.allow_interspersed_args = True
-        return command(*args, **kwargs)
+
 
 
 _HELP = {"help_option_names": ["-h", "--help"]}
@@ -235,11 +224,7 @@ providers_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 cache_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 themes_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 plugins_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
-fix_app = ErrpilotTyper(
-    add_completion=False,
-    invoke_without_command=True,
-    context_settings={**_HELP, "allow_interspersed_args": True},
-)
+fix_app = ErrpilotTyper(add_completion=False, invoke_without_command=True, context_settings=_HELP)
 prompts_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 prompts_cache_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
 pilot_app = ErrpilotTyper(add_completion=False, context_settings=_HELP)
@@ -8596,6 +8581,40 @@ def _first_positional(args: list[str]) -> Optional[str]:
     return None
 
 
+def _dispatch_fix_subcommand(args: list[str]) -> bool:
+    """Dispatch `fix project|pwd|heal` directly.
+
+    Typer/Click nested groups stop parsing options after the subcommand name,
+    so `fix project --provider ...` would otherwise fail as an unknown command.
+    """
+    if len(args) < 2 or args[0] != "fix" or args[1] not in {"project", "pwd", "heal"}:
+        return False
+    root = typer.main.get_command(app)
+    fix_group = getattr(root, "commands", {}).get("fix")
+    subcommand = getattr(fix_group, "commands", {}).get(args[1]) if fix_group else None
+    if subcommand is None:
+        return False
+    subcommand(args=args[2:], prog_name=f"errpilot fix {args[1]}")
+    return True
+
+
+def _reorder_fix_args(args: list[str]) -> list[str]:
+    """Allow the documented `fix error.log --apply` form.
+
+    Click groups stop option parsing at the first positional argument. Move the
+    log path after the options for the base fix command, while leaving
+    `fix project` / `fix pwd` subcommands untouched.
+    """
+    if len(args) < 2 or args[0] != "fix":
+        return args
+    first = args[1]
+    if first in {"project", "pwd"}:
+        return args
+    if first.startswith("-") and first != "-":
+        return args
+    return ["fix", *args[2:], first]
+
+
 def cli_main(argv: Optional[list[str]] = None) -> None:
     """Console entrypoint.
 
@@ -8622,6 +8641,9 @@ def cli_main(argv: Optional[list[str]] = None) -> None:
             commands = set(getattr(typer.main.get_command(app), "commands", {}).keys())
             if first not in commands:
                 args = ["analyze", *args]
+        if _dispatch_fix_subcommand(args):
+            return
+        args = _reorder_fix_args(args)
         app(args=args)
     except KeyboardInterrupt:
         typer.echo("Interrupted.", err=True)
