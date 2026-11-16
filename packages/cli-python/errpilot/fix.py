@@ -66,17 +66,20 @@ def extract_file_refs(text: str) -> List[dict]:
                 except (ValueError, IndexError):
                     col = None
             if file:
+                file = normalize_path(file)
                 entry: dict = {"file": file, "line": line}
                 if col is not None:
                     entry["col"] = col
                 refs.append(entry)
-    return refs
+    return dedupe_file_refs(refs)
 
 
 def normalize_path(raw: str | None) -> str | None:
     if not raw:
         return None
-    return re.sub(r"[\s),;]+$", "", raw)
+    text = str(raw).strip()
+    text = re.sub(r"""^[\s("'[]+""", "", text)
+    return re.sub(r"""[\s),;:"'\]]+$""", "", text)
 
 
 def dedupe_file_refs(refs: List[dict]) -> List[dict]:
@@ -184,13 +187,13 @@ def build_fix_context(
     include: Optional[List[str]] = None,
     full_file: bool = False,
     snippet_only: bool = False,
+    max_total_chars: int = 400000,
 ):
     blocks = extract_error_blocks(log_text, max_blocks=max_blocks, max_lines_per_block=max_lines_per_block)
     requested_block = max(0, int(block_index or 0))
     if blocks:
-        # Treat block selectors as user-facing one-based indices, while remaining
-        # backward compatible with zero selecting the first block.
-        selected_block_index = 0 if requested_block == 0 else min(len(blocks) - 1, requested_block - 1)
+        # `--block` is a zero-based index, matching the documented contract.
+        selected_block_index = min(len(blocks) - 1, requested_block)
         error_block = blocks[selected_block_index]
     else:
         selected_block_index = 0
@@ -211,6 +214,7 @@ def build_fix_context(
 
     selected = files[:max_files]
     contexts = []
+    included_chars = 0
     for file in selected:
         ref = next((r for r in refs if r.get("file") == file), {})
         is_user_include = file in include
@@ -236,6 +240,9 @@ def build_fix_context(
             "col": ref.get("col"),
             "context": ctx,
         })
+        included_chars += len(ctx["content"])
+        if included_chars >= max(1000, int(max_total_chars or 400000)):
+            break
 
     lines = [
         f"Working directory: {base_dir}",

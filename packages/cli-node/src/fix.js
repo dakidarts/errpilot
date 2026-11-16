@@ -3,7 +3,7 @@
  */
 
 import path from 'node:path';
-import { existsSync, createReadStream } from 'node:fs';
+import { existsSync, createReadStream, realpathSync } from 'node:fs';
 import { readFile, stat, readdir } from 'node:fs/promises';
 import { extractErrorBlocks } from './batch.js';
 import { redactText } from './redact.js';
@@ -72,7 +72,10 @@ const ALLOWED_FILES = new Set([
 
 function normalizePath(raw) {
   if (!raw) return raw;
-  return raw.replace(/[\s),;]+$/g, '');
+  return String(raw)
+    .trim()
+    .replace(/^[\s("'[]+/g, '')
+    .replace(/[\s),;:"'\]]+$/g, '');
 }
 
 function resolvePath(file, baseDir) {
@@ -93,6 +96,21 @@ function resolveRefPath(file, baseDir) {
   const normalized = path.normalize(absolute);
   const relative = path.relative(baseDir, normalized);
   if (relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`))) {
+    // Reject references that only look contained; a symlink inside the repo
+    // must not be able to expose a file outside it to the LLM.
+    if (existsSync(normalized)) {
+      try {
+        const realBase = realpathSync(baseDir);
+        const realFile = realpathSync(normalized);
+        const realRelative = path.relative(realBase, realFile);
+        if (realRelative === '' || (realRelative !== '..' && !realRelative.startsWith(`..${path.sep}`))) {
+          return realFile;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    }
     return normalized;
   }
   return null;
@@ -273,9 +291,8 @@ export async function buildFixContext({
   let blockIndex = 0;
   let errorBlock;
   if (blocks.length) {
-    // Treat block selectors as user-facing one-based indices, while remaining
-    // backward compatible with zero selecting the first block.
-    blockIndex = requestedBlock === 0 ? 0 : Math.min(blocks.length - 1, requestedBlock - 1);
+    // `--block` is a zero-based index, matching the documented contract.
+    blockIndex = Math.min(blocks.length - 1, requestedBlock);
     errorBlock = blocks[blockIndex];
   } else {
     errorBlock = logText.trim();
@@ -299,8 +316,10 @@ export async function buildFixContext({
   }
 
   const maxFiles = Math.max(1, Number(options.maxFiles ?? 4));
+  const maxTotalChars = Math.max(1000, Number(options.maxTotalChars ?? 400000));
   const selected = files.slice(0, maxFiles);
   const fileContexts = [];
+  let includedChars = 0;
 
   const refByFile = new Map(refs.map(r => [r.file, r]));
   for (const file of selected) {
@@ -328,7 +347,7 @@ export async function buildFixContext({
     let context;
     try {
       context = await readFileContext(resolved, ref.line, options);
-      context.content = redactText(context.content);
+      context.content = redactText(context.content).redacted;
     } catch (err) {
       fileContexts.push({
         file,
@@ -346,6 +365,8 @@ export async function buildFixContext({
       col: ref.col,
       context,
     });
+    includedChars += context.content.length;
+    if (includedChars >= maxTotalChars) break;
   }
 
   const contextLines = [];
@@ -390,6 +411,7 @@ export async function buildPwdContext({
   const resolvedFiles = [];
   const excludes = new Set([...(options.exclude || []), ...DEFAULT_EXCLUDES]);
   const maxFiles = Math.max(1, Number(options.maxFiles ?? 12));
+  const maxTotalChars = Math.max(1000, Number(options.maxTotalChars ?? 400000));
 
   for (const file of files) {
     const resolved = resolvePath(file, baseDir);
@@ -424,6 +446,7 @@ export async function buildPwdContext({
   }
 
   let totalBytes = 0;
+  let includedChars = 0;
   const fileContexts = [];
   for (const filePath of unique.slice(0, maxFiles)) {
     const rel = path.relative(baseDir, filePath);
@@ -447,6 +470,8 @@ export async function buildPwdContext({
       context,
       bytes: stats.size || 0,
     });
+    includedChars += context.content.length;
+    if (includedChars >= maxTotalChars) break;
   }
 
   const contextLines = [];
