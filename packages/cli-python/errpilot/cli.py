@@ -2835,6 +2835,11 @@ def fix_pwd(
     max_file_bytes: int = typer.Option(200000, "--max-file-bytes"),
     apply: bool = typer.Option(False, "--apply"),
     security: bool = typer.Option(False, "--security"),
+    apply_check: bool = typer.Option(False, "--apply-check"),
+    apply_stage: bool = typer.Option(False, "--apply-stage"),
+    apply_backup: Optional[Path] = typer.Option(None, "--apply-backup"),
+    apply_rollback: bool = typer.Option(False, "--apply-rollback"),
+    test: Optional[str] = typer.Option(None, "--test"),
     json_out: bool = typer.Option(False, "--json"),
     raw: bool = typer.Option(False, "--raw"),
     compact: bool = typer.Option(False, "--compact"),
@@ -2991,6 +2996,80 @@ def fix_pwd(
         if debug:
             output += "\n\n🧪 Debug\n" + format_debug(result["meta"])
     render_output(output, theme or get_config("theme"), compact=compact, custom_themes=custom_themes, custom_only=custom_only, highlight=not no_highlight)
+
+    if apply or apply_check:
+        diff_section = extract_diff(result["raw"])
+        if not diff_section:
+            render_error("No diff section found in fix response.", theme or get_config("theme"), custom_themes, custom_only)
+            raise typer.Exit(1)
+        diff_body = _normalize_diff_body(diff_section)
+        if not diff_body:
+            render_error("Diff section is empty.", theme or get_config("theme"), custom_themes, custom_only)
+            raise typer.Exit(1)
+        patch_path = _write_temp_patch(diff_body)
+        if apply_backup:
+            apply_backup.write_text(diff_body if diff_body.endswith("\n") else f"{diff_body}\n")
+        try:
+            res = subprocess.run(["git", "apply", "--check", str(patch_path)], capture_output=True, text=True)
+            if res.returncode != 0:
+                render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+                raise typer.Exit(1)
+            if apply_check and not apply:
+                typer.echo("Diff applies cleanly (check only).")
+            else:
+                touched_paths = [str(p) for p in extract_diff_paths(diff_body, command="fix pwd", mode="fix", source="cli-python", record=False)]
+                rollback_state = capture_snapshot(
+                    [Path(p) for p in touched_paths],
+                    Path.cwd(),
+                    command="fix pwd",
+                    mode="fix",
+                    source="cli-python",
+                )
+                res = subprocess.run(["git", "apply", str(patch_path)], capture_output=True, text=True)
+                if res.returncode != 0:
+                    render_error(res.stderr or res.stdout, theme or get_config("theme"), custom_themes, custom_only)
+                    raise typer.Exit(1)
+                typer.echo("Diff applied to working tree.")
+                if apply_stage:
+                    if touched_paths:
+                        subprocess.run(["git", "add", "--", *touched_paths], check=False)
+                    else:
+                        subprocess.run(["git", "add", "-A"], check=False)
+        finally:
+            try:
+                patch_path.unlink()
+            except OSError:
+                pass
+        if test:
+            if not apply:
+                typer.echo("Skipping tests: --test requires --apply.")
+            else:
+                try:
+                    res = _run_validation_command(test, cwd=Path.cwd())
+                except subprocess.TimeoutExpired:
+                    typer.echo("Tests timed out; treating as failure.")
+                    res = None
+                success = bool(res is not None and res.returncode == 0)
+                record_fix_outcome({
+                    "command": "fix pwd",
+                    "language": str(result.get("meta", {}).get("language") or "unknown"),
+                    "provider": str(result.get("meta", {}).get("provider") or "unknown"),
+                    "model": str(result.get("meta", {}).get("model") or "unknown"),
+                    "success": success,
+                    "score": result.get("meta", {}).get("analysisConfidence", {}).get("score"),
+                    "level": str(result.get("meta", {}).get("analysisConfidence", {}).get("level") or ""),
+                    "source": "validate",
+                })
+                if not success and apply_rollback:
+                    restore_snapshot(
+                        rollback_state,
+                        unstage=bool(apply_stage),
+                        command="fix pwd",
+                        mode="fix",
+                        source="cli-python",
+                    )
+                    typer.echo("Tests failed; changes rolled back.")
+
 
 
 @fix_app.command("project")
