@@ -29,6 +29,7 @@ jobs:
       - run: npm run check:docs
       - run: npm run check:versions
       - run: npm run lint:node
+      - run: npm audit --omit=dev --audit-level=high
       - name: Verify release tag matches manifests
         if: startsWith(github.ref, 'refs/tags/v')
         run: node scripts/check-versions.mjs --tag "$GITHUB_REF_NAME"

@@ -30,6 +30,8 @@ jobs:
         run: npm run check:versions
       - name: Lint Node CLI (undefined symbols)
         run: npm run lint:node
+      - name: Audit shipped npm dependencies
+        run: npm audit --omit=dev --audit-level=high
       - name: Run Node CLI tests
         run: npm --workspace packages/cli-node test
       - name: Verify npm tarball contents
