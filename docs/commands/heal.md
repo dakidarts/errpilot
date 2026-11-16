@@ -2,6 +2,10 @@
 
 **Iterative fix generation with validation and automatic rollback.**
 
+> Node CLI only. Python users can run
+> `errpilot fix <log> --apply --test "<command>" --apply-rollback` for the same
+> apply/validate/rollback loop.
+
 ---
 
 ## Synopsis
