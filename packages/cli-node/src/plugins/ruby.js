@@ -93,7 +93,7 @@ export function analyzeRuby(errorText) {
     }
 
     return context.length > 0 ? context.join('\n') : null;
-  } catch (e) {
+  } catch {
     return null;
   }
 }

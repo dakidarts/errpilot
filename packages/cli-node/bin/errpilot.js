@@ -94,7 +94,7 @@ const PROVIDER_IDS_HELP = listProviderPresets()
 const PROVIDER_OPTION_DESC = `LLM provider (${PROVIDER_IDS_HELP})`;
 
 const require = createRequire(import.meta.url);
-const { version, description } = require('../package.json');
+const { version } = require('../package.json');
 if (!AbortSignal.timeout) {
   AbortSignal.timeout = (ms) => {
     const ctrl = new AbortController();
@@ -6595,7 +6595,7 @@ themesCmd
 themesCmd
   .command('template [file]')
   .description('Generate a sample theme JSON template')
-  .action((file, options) => {
+  .action((file) => {
     const template = {
       'my-theme': {
         primary: '#00B3FF',

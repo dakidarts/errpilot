@@ -51,7 +51,7 @@ export function analyzeSwift(errorText) {
     }
 
     return context.length > 0 ? context.join('\n') : null;
-  } catch (e) {
+  } catch {
     return null;
   }
 }

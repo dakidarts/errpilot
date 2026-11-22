@@ -579,8 +579,6 @@ export function buildRagContext(query, {
 } = {}) {
   const isEnabled = typeof enabled === 'boolean' ? enabled : Boolean(getConfig('ragEnabled'));
   const requestedEnvironmentRaw = environment || getConfig('ragEnvironment');
-  const requestedEnvironment = normalizeEnvironment(requestedEnvironmentRaw);
-
   const inferred = inferRagEnvironment({
     requestedEnvironment: requestedEnvironmentRaw,
     query,
