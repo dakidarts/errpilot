@@ -86,7 +86,9 @@ For developing or testing the extension:
 
 ## Verify Installation
 
-After installing, verify the extension is active:
+ErrPilot runs only in a trusted workspace. VS Code disables it in Restricted Mode because it reads project files and works with code fixes. Review the folder, then use VS Code's trust banner or Workspace Trust controls to trust it before verifying the installation.
+
+After opening a trusted workspace, verify the extension is active:
 
 1. **Check the Activity Bar** — The ErrPilot icon should appear
 2. **Open the Command Palette** — Type "ErrPilot" to see commands
@@ -262,11 +264,11 @@ VS Code automatically updates extensions. To check for updates:
 
 ### Workspace Trust Required
 
-To apply patches, VS Code requires workspace trust:
+ErrPilot is disabled while VS Code is in Restricted Mode. Trust the project folder with VS Code's Workspace Trust controls to enable the extension. ErrPilot also checks workspace trust before applying patches.
 
-1. **Click "Trust & Apply"** in the status bar
-2. **Trust the workspace** when prompted
-3. **The pending patch will apply automatically**
+1. **Open Workspace Trust controls** from the Restricted Mode banner or Command Palette
+2. **Review and trust the project folder**
+3. **Reload the window** if VS Code requests it
 
 ---
 

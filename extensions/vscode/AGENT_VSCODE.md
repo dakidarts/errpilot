@@ -66,9 +66,9 @@ node -e "const p=require('./package.json'); const src=require('fs').readFileSync
 
 Expected today:
 
-- `contributed`: `144`
-- `registered`: `144`
-- `activation`: `144`
+- `contributed`: `146`
+- `registered`: `146`
+- `activation`: `146`
 - no missing command ids
 
 Known failure: a misplaced brace once trapped many `registerCommand(...)` calls inside a workspace-trust branch. On VS Code builds without that branch, commands such as `errpilot.skillsBrowser` did not register. Keep command registration outside optional API branches and startup hooks.

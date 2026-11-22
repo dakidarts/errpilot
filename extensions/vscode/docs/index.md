@@ -98,7 +98,7 @@ The ErrPilot icon in the activity bar provides access to:
 The status bar shows:
 
 - **ErrPilot** — Click to open the main panel
-- **Trust & Apply** — Workspace trust status for applying patches
+- **Patch status** — Shows progress while ErrPilot applies a pending patch
 - **Animated status** — Real-time feedback during analysis
 
 ### Command Palette

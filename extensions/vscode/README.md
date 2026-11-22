@@ -70,10 +70,11 @@ ErrPilot turns runtime failures into an autonomous, developer-first workflow:
 ## Quick start
 
 1. Install the extension.
-2. Open Command Palette and run `ErrPilot: Quickstart`.
-3. Run your app and trigger an error.
-4. Open `ErrPilot: Runtime Incidents` or click the ErrPilot status bar item.
-5. Use `ErrPilot: Self Heal` or `ErrPilot: Patch Preview` to move from incident to validated fix.
+2. Open a trusted workspace. VS Code keeps ErrPilot disabled in Restricted Mode because it reads project files and works with code fixes.
+3. Open Command Palette and run `ErrPilot: Quickstart`.
+4. Run your app and trigger an error.
+5. Open `ErrPilot: Runtime Incidents` or click the ErrPilot status bar item.
+6. Use `ErrPilot: Self Heal` or `ErrPilot: Patch Preview` to move from incident to validated fix.
 
 ## Configuration highlights
 

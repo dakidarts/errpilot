@@ -32,6 +32,12 @@
   "engines": {
     "vscode": "^1.90.0"
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "%workspaceTrustDescription%"
+    }
+  },
   "categories": [
     "Other",
     "Debuggers"
@@ -1619,7 +1625,7 @@
     "@types/jest": "^29.5.0",
     "@types/node": "^20.11.30",
     "@types/vscode": "^1.90.0",
-    "@vscode/vsce": "^3.9.2",
+    "@vscode/vsce": "^4.1.1",
     "diff": "^5.2.0",
     "esbuild": "^0.25.0",
     "jest": "^29.7.0",

@@ -453,13 +453,13 @@ Clears rollback observability history and posts a fresh empty snapshot.
 
 **Command ID:** `workbench.trust.manage`
 
-Manages workspace trust for applying patches.
+Opens VS Code's workspace trust controls. ErrPilot stays disabled until the workspace is trusted.
 
 **Usage:**
-1. Click "Trust & Apply" in the status bar
-2. Trust the workspace when prompted
+1. Run the command from the Command Palette, or open Workspace Trust from VS Code's Restricted Mode banner
+2. Review and trust the project folder
 
-**Required for:** Applying patches to workspace files
+**Required for:** Activating ErrPilot and applying patches to workspace files
 
 ---
 

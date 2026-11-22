@@ -118,7 +118,7 @@
 - Patch validation
 - Rollback support (via git)
 - Safety score with adjustable thresholds (and quick reset)
-- Trust banner with a “Why?” tooltip in untrusted workspaces
+- VS Code shows its Restricted Mode banner while ErrPilot is disabled in an untrusted workspace
 
 **Best for:** Quick fixes during development
 
@@ -521,7 +521,7 @@
 **Features:**
 - **ErrPilot** — Click to open panel
 - **Animated status** — Shows current activity
-- **Trust status** — Workspace trust for patches
+- **Patch status** — Progress while applying a pending patch
 - **Update dots** — Visual feedback for updates
 
 **Animations:**
@@ -548,13 +548,13 @@
 
 ## Workspace Trust
 
-**Secure patch application.**
+**Trusted workspaces are required.** VS Code disables ErrPilot in Restricted Mode because the extension reads project files and works with code fixes. Trust the folder before using ErrPilot.
 
 **How it works:**
-1. VS Code requires workspace trust for file modifications
-2. ErrPilot shows "Trust & Apply" status when trust is needed
-3. Trust the workspace to apply patches
-4. Pending patches apply automatically after trust
+1. Review the project folder and trust it in VS Code
+2. ErrPilot enables its commands and views in the trusted workspace
+3. ErrPilot checks trust before applying patches
+4. If VS Code requests a reload after trust changes, reload the window before continuing
 
 **Features:**
 - Secure by default

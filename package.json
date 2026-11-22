@@ -22,6 +22,9 @@
     "eslint": "^9.39.5"
   },
   "overrides": {
-    "fast-uri": "^3.1.9"
+    "fast-uri": "^3.1.9",
+    "@vscode/vsce": {
+      "minimatch": "^11.0.1"
+    }
   }
 }
