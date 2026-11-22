@@ -1231,7 +1231,6 @@ pre.mono {
    ============================================================ */
 
 .runtime-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
-.runtime-controls { display: flex; flex-direction: column; gap: 8px; }
 .runtime-filters { display: flex; gap: 8px; flex-wrap: wrap; }
 .runtime-quick-actions,
 .runtime-tool-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
