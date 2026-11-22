@@ -67,6 +67,7 @@ import { exportIncidentReports, IncidentReport } from './modules/export-reports'
 import { setLocale, getLocale, getAvailableLocales, t } from './modules/i18n';
 import { initPerformanceMonitoring, setActivationTime, measureCommand, showMetricsPanel, clearMetrics, getMetricsSnapshot } from './modules/performance';
 import { withAnalysisLock } from './modules/analysis-lock';
+import { createFixHoverMarkdown } from './modules/fix-hover';
 import { initApiKey, getApiKey, getApiKeyMap, hasApiKey, saveApiKey, promptForApiKey, clearStoredApiKey } from './modules/api-key';
 import { withRetry, RetryOptions } from './modules/retry';
 import { SETTINGS_KEYS, isWebviewSettingsUpdate } from './modules/settings-allowlist';
@@ -9079,12 +9080,7 @@ export async function activate(context: vscode.ExtensionContext) {
         const atPosition = diags.find((d) => d.range.contains(position));
         if (!atPosition) return null;
         const range = atPosition.range;
-        const args = encodeURIComponent(JSON.stringify([range]));
-        const md = new vscode.MarkdownString(
-          `**${atPosition.message}**  \n` +
-          `[Fix with ErrPilot](command:errpilot.fixWithErrpilot?${args})`
-        );
-        md.isTrusted = true;
+        const md = createFixHoverMarkdown(atPosition.message, range);
         return new vscode.Hover(md, range);
       },
     })
