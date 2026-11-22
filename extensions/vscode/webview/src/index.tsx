@@ -1538,38 +1538,10 @@ const updateSetting = (key: string, value: any) => {
             {state.diagnosticsExportNote && (
               <div className="provider-output-meta">{state.diagnosticsExportNote}</div>
             )}
-            <div className="settings-actions">
+            <div className="settings-actions diagnostics-primary-actions" role="group" aria-label="Primary diagnostics actions">
               <button onClick={() => vscode.postMessage({ type: 'diagnostics:run' })}>Run Health Checks</button>
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:metrics' })}>Metrics Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:metricsClear' })}>Clear Metrics</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:cache' })}>Cache Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:cacheClear' })}>Clear Cache</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:context' })}>Context Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:contextClear' })}>Clear Context</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:summary' })}>Summary Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:summaryClear' })}>Clear Summary</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:batch' })}>Batch Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:batchClear' })}>Clear Batch</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:incident' })}>Incident Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:incidentClear' })}>Clear Incident</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:confidence' })}>Confidence Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:confidenceClear' })}>Clear Confidence</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:triage' })}>Triage Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:triageClear' })}>Clear Triage</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:telemetry' })}>Telemetry Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:telemetryClear' })}>Clear Telemetry</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:redact' })}>Redaction Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:redactClear' })}>Clear Redaction</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:plugins' })}>Plugin Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:pluginsClear' })}>Clear Plugins</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:rollback' })}>Rollback Snapshot</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:rollbackClear' })}>Clear Rollback</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })}>Run Eval Bench</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalReport' })}>Show Eval Report</button>
-              <button className="secondary" title="Copy the human-readable diagnostics report" onClick={() => vscode.postMessage({ type: 'diagnostics:copy' })}>Copy</button>
-              <button className="secondary" title="Copy structured JSON for scripts and bug reports" onClick={() => vscode.postMessage({ type: 'diagnostics:copyJson' })}>Copy JSON</button>
-              <button className="secondary" title="Copy CSV for spreadsheets and quick filters" onClick={() => vscode.postMessage({ type: 'diagnostics:copyCsv' })}>Copy CSV</button>
-              <button className="secondary" title="Copy JSONL for streaming pipelines" onClick={() => vscode.postMessage({ type: 'diagnostics:copyJsonl' })}>Copy JSONL</button>
+              <button className="secondary" title="Copy the human-readable diagnostics report" onClick={() => vscode.postMessage({ type: 'diagnostics:copy' })}>Copy Report</button>
               <div className="select-wrap">
                 <select className="input" aria-label="Export diagnostics report" onChange={(e) => e.currentTarget.value && vscode.postMessage({ type: 'diagnostics:export', format: e.currentTarget.value })} defaultValue="">
                   <option value="" disabled>Export…</option>
@@ -1578,6 +1550,59 @@ const updateSetting = (key: string, value: any) => {
                 </select>
               </div>
             </div>
+            <details className="diagnostics-advanced">
+              <summary><span>Advanced diagnostics</span></summary>
+              <div className="diagnostics-groups">
+                <section className="diagnostics-action-group" aria-labelledby="diagnostics-cache-title">
+                  <h3 id="diagnostics-cache-title">Metrics &amp; cache</h3>
+                  <div className="diagnostics-action-grid" role="group" aria-label="Metrics and cache snapshots">
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:metricsClear' })}>Clear Metrics</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:cache' })}>Cache Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:cacheClear' })}>Clear Cache</button>
+                  </div>
+                </section>
+                <section className="diagnostics-action-group" aria-labelledby="diagnostics-context-title">
+                  <h3 id="diagnostics-context-title">Context &amp; incident snapshots</h3>
+                  <div className="diagnostics-action-grid" role="group" aria-label="Context and incident snapshots">
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:context' })}>Context Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:contextClear' })}>Clear Context</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:summary' })}>Summary Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:summaryClear' })}>Clear Summary</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:batch' })}>Batch Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:batchClear' })}>Clear Batch</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:incident' })}>Incident Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:incidentClear' })}>Clear Incident</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:confidence' })}>Confidence Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:confidenceClear' })}>Clear Confidence</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:triage' })}>Triage Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:triageClear' })}>Clear Triage</button>
+                  </div>
+                </section>
+                <section className="diagnostics-action-group" aria-labelledby="diagnostics-integrations-title">
+                  <h3 id="diagnostics-integrations-title">Telemetry &amp; integrations</h3>
+                  <div className="diagnostics-action-grid" role="group" aria-label="Telemetry and integration snapshots">
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:telemetry' })}>Telemetry Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:telemetryClear' })}>Clear Telemetry</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:redact' })}>Redaction Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:redactClear' })}>Clear Redaction</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:plugins' })}>Plugin Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:pluginsClear' })}>Clear Plugins</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:rollback' })}>Rollback Snapshot</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'diagnostics:rollbackClear' })}>Clear Rollback</button>
+                  </div>
+                </section>
+                <section className="diagnostics-action-group" aria-labelledby="diagnostics-eval-title">
+                  <h3 id="diagnostics-eval-title">Evaluation &amp; report formats</h3>
+                  <div className="diagnostics-action-grid" role="group" aria-label="Evaluation and report format actions">
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalBench' })}>Run Eval Bench</button>
+                    <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:evalReport' })}>Show Eval Report</button>
+                    <button className="secondary" title="Copy structured JSON for scripts and bug reports" onClick={() => vscode.postMessage({ type: 'diagnostics:copyJson' })}>Copy JSON</button>
+                    <button className="secondary" title="Copy CSV for spreadsheets and quick filters" onClick={() => vscode.postMessage({ type: 'diagnostics:copyCsv' })}>Copy CSV</button>
+                    <button className="secondary" title="Copy JSONL for streaming pipelines" onClick={() => vscode.postMessage({ type: 'diagnostics:copyJsonl' })}>Copy JSONL</button>
+                  </div>
+                </section>
+              </div>
+            </details>
           </div>
         </section>
       )}

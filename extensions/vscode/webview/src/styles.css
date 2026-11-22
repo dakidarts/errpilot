@@ -1278,6 +1278,56 @@ pre.mono {
   text-transform: none;
 }
 .runtime-tool-actions { padding: 8px 0 2px; }
+.diagnostics-advanced {
+  border-top: var(--ep-border-w) solid var(--ep-line);
+  padding-top: 6px;
+  margin-top: 10px;
+}
+.diagnostics-advanced > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+  color: var(--ep-accent-ink);
+  font: var(--ep-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.diagnostics-advanced > summary::-webkit-details-marker { display: none; }
+.diagnostics-advanced > summary::after {
+  content: '›';
+  color: var(--ep-muted);
+  font: 700 16px/1 var(--ep-mono);
+  transition: transform 140ms ease;
+}
+.diagnostics-advanced[open] > summary::after { transform: rotate(90deg); }
+.diagnostics-groups { display: grid; gap: 12px; padding: 10px 0 2px; }
+.diagnostics-action-group { min-width: 0; }
+.diagnostics-action-group h3 {
+  margin: 0 0 6px;
+  color: var(--ep-muted);
+  font: var(--ep-label);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.diagnostics-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+  gap: 6px;
+}
+.diagnostics-action-grid button {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  justify-content: center;
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+}
 .runtime-controls {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
@@ -1825,6 +1875,7 @@ button.hint:focus-visible {
 /* Activity-bar webviews are narrow; keep navigation and content in one column. */
 .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .workspace-shell {
   grid-template-columns: 1fr;
+  align-content: start;
   min-height: calc(100vh - 42px);
 }
 .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .side-nav {
@@ -1980,6 +2031,30 @@ button.hint:focus-visible {
 
   .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .brand-block {
     min-width: 0;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .title-row {
+    min-width: 0;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .brand-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .title {
+    flex: none;
+    font-size: 13px;
+    letter-spacing: 0.03em;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .version-badge {
+    flex: none;
+    padding: 1px 3px;
+    font-size: 9px;
   }
 
   .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .header-controls {
