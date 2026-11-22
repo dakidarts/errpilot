@@ -1223,6 +1223,47 @@ pre.mono {
 .runtime-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 .runtime-controls { display: flex; flex-direction: column; gap: 8px; }
 .runtime-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.runtime-quick-actions,
+.runtime-tool-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.runtime-quick-actions {
+  border-top: var(--ep-border-w) solid var(--ep-line);
+  padding-top: 10px;
+  margin-top: 2px;
+}
+.runtime-more-tools {
+  border-top: var(--ep-border-w) solid var(--ep-line);
+  padding-top: 6px;
+}
+.runtime-more-tools > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+  color: var(--ep-accent-ink);
+  font: var(--ep-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.runtime-more-tools > summary::-webkit-details-marker { display: none; }
+.runtime-more-tools > summary::after {
+  content: '›';
+  color: var(--ep-muted);
+  font: 700 16px/1 var(--ep-mono);
+  transition: transform 140ms ease;
+}
+.runtime-more-tools[open] > summary::after { transform: rotate(90deg); }
+.runtime-tool-count {
+  margin-left: auto;
+  color: var(--ep-faint);
+  font: var(--ep-caption);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.runtime-tool-actions { padding: 8px 0 2px; }
 .runtime-list { display: flex; flex-direction: column; gap: 6px; }
 .runtime-event {
   border: var(--ep-border-w) solid var(--ep-line);
@@ -1927,6 +1968,26 @@ button.hint:focus-visible {
   .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .status-text {
     flex: 1;
     max-width: none;
+  }
+
+  .app.runtime .runtime-quick-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .app.runtime .runtime-quick-actions > button,
+  .app.runtime .runtime-tool-actions > button {
+    min-width: 0;
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .app.runtime .runtime-tool-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 6px;
   }
 
   .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .progress-bar {

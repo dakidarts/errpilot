@@ -54,6 +54,28 @@ const VALID_MESSAGE_TYPES = new Set([
   'link:open',
 ]);
 
+const QUICK_RUNTIME_ACTIONS = [
+  { label: 'Refresh', type: 'runtime:refresh' },
+  { label: 'Explain Last Error', type: 'runtime:explain' },
+  { label: 'Live Feed', type: 'action:pilotTailLive' },
+  { label: 'Attach Process', type: 'action:attachProcess' },
+] as const;
+
+const ADVANCED_RUNTIME_ACTIONS = [
+  { label: 'Why Confidence', type: 'runtime:explainConfidence' },
+  { label: 'Pilot Tail', type: 'action:pilotTail' },
+  { label: 'Attach + Autopatch', type: 'action:attachProcessAutopatch' },
+  { label: 'Incident From URL', type: 'action:incident' },
+  { label: 'Apply + Validate', type: 'action:applyValidate' },
+  { label: 'Timeline', type: 'action:timeline' },
+  { label: 'Runtime Intel', type: 'action:runtimeIntel' },
+  { label: 'Patch Preview', type: 'action:patchPreview' },
+  { label: 'Diff Intel', type: 'action:diffIntel' },
+  { label: 'Memory Suggest', type: 'action:memorySuggest' },
+  { label: 'Share Incident', type: 'action:shareIncident' },
+  { label: 'Pilot CI Check', type: 'action:pilotCiCheck', primary: true },
+] as const;
+
 function isValidMessage(message: unknown): message is Record<string, unknown> {
   if (!message || typeof message !== 'object') return false;
   const obj = message as Record<string, unknown>;
@@ -1637,24 +1659,30 @@ const updateSetting = (key: string, value: any) => {
           <div className="card" data-section="incidents">
             <div className="card-title">Runtime Incidents</div>
             <div className="card-desc">Live runtime clusters with drilldown and quick actions.</div>
-            <div className="settings-actions">
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'runtime:refresh' })}>Refresh</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'runtime:explain' })}>Explain Last Error</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'runtime:explainConfidence' })}>Why Confidence</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTail' })}>Pilot Tail</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:pilotTailLive' })}>Live Feed</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:attachProcess' })}>Attach Process</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:attachProcessAutopatch' })}>Attach + Autopatch</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:incident' })}>Incident From URL</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:applyValidate' })}>Apply + Validate</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:timeline' })}>Timeline</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:runtimeIntel' })}>Runtime Intel</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:patchPreview' })}>Patch Preview</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:diffIntel' })}>Diff Intel</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:memorySuggest' })}>Memory Suggest</button>
-              <button className="secondary" onClick={() => vscode.postMessage({ type: 'action:shareIncident' })}>Share Incident</button>
-              <button onClick={() => vscode.postMessage({ type: 'action:pilotCiCheck' })}>Pilot CI Check</button>
+            <div className="runtime-quick-actions" role="group" aria-label="Quick runtime actions">
+              {QUICK_RUNTIME_ACTIONS.map((action) => (
+                <button key={action.type} className="secondary" onClick={() => vscode.postMessage({ type: action.type })}>
+                  {action.label}
+                </button>
+              ))}
             </div>
+            <details className="runtime-more-tools">
+              <summary>
+                <span>More runtime tools</span>
+                <span className="runtime-tool-count">{ADVANCED_RUNTIME_ACTIONS.length}</span>
+              </summary>
+              <div className="runtime-tool-actions" role="group" aria-label="Additional runtime actions">
+                {ADVANCED_RUNTIME_ACTIONS.map((action) => (
+                  <button
+                    key={action.type}
+                    className={'primary' in action && action.primary ? undefined : 'secondary'}
+                    onClick={() => vscode.postMessage({ type: action.type })}
+                  >
+                    {action.label}
+                  </button>
+                ))}
+              </div>
+            </details>
             <div className="runtime-filters">
               <input
                 className="input"

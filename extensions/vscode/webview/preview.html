@@ -30,6 +30,17 @@
   <div id="root" data-view="panel"></div>
   <script>
     const view = new URLSearchParams(location.search).get('view') || 'panel';
+    const stateName = new URLSearchParams(location.search).get('state') || 'complete';
+    const stateFixtures = {
+      complete: { status: 'Analysis complete', progress: { visible: false }, toast: { text: 'Analysis complete', toastType: 'success' } },
+      analyzing: { status: 'Analyzing...', progress: { visible: true, label: 'Reading error trace', percent: 38 } },
+      generating: { status: 'Generating fix...', progress: { visible: true, label: 'Building patch preview', percent: 62 } },
+      applying: { status: 'Applying fix...', progress: { visible: true, label: 'Applying validated patch', percent: 82 } },
+      healing: { status: 'Self-heal attempt 2/3...', progress: { visible: true, label: 'Running verification', percent: 54 } },
+      streaming: { status: 'Streaming runtime tail...', progress: { visible: true, label: 'Listening for runtime events' } },
+      error: { status: 'Provider unavailable', progress: { visible: false }, toast: { text: 'Provider unavailable', toastType: 'error' } },
+    };
+    const activityState = stateFixtures[stateName] || stateFixtures.complete;
     window.__ERRPILOT_VIEW__ = view;
     window.__ERRPILOT_BRAND_ICON__ = '../media/img/vsc-colored-logo.png';
     window.__ERRPILOT_VERSION__ = '1.0.0';
@@ -43,8 +54,8 @@
       setTimeout(() => {
         const post = (payload) => window.dispatchEvent(new MessageEvent('message', { data: payload }));
 
-        post({ type: 'status', text: 'Analyzing...' });
-        post({ type: 'progress', visible: true, label: 'Generating patch', percent: 62 });
+        post({ type: 'status', text: activityState.status });
+        post({ type: 'progress', ...activityState.progress });
         post({
           type: 'result',
           text: '### Error Detected: TypeError\nunsupported operand type(s) for +:\n  File "app.py", line 42\n\n### What It Means\nYou are adding a string and an integer.\n\n### Fix\nresult = str(age) + " years"',
@@ -71,7 +82,7 @@
         ] });
         post({ type: 'workspace:trust', trusted: true, pendingApply: false });
         post({ type: 'provider:state', state: 'connected', text: 'Provider: openai', provider: 'openai', detail: 'model gpt-4.1' });
-        post({ type: 'toast', text: 'Analysis complete', toastType: 'success', duration: 60000 });
+        if (activityState.toast) post({ type: 'toast', ...activityState.toast, duration: 60000 });
         post({ type: 'prompts:data', items: [
           { name: 'default', title: 'Default', tags: ['core'], summary: 'General analysis' },
           { name: 'security', title: 'Security', tags: ['audit'], summary: 'Security review' },
