@@ -7,7 +7,7 @@
 ## Prerequisites
 
 - **VS Code** 1.90.0 or higher
-- **Node.js** 18.0.0 or higher (for building from source)
+- **Node.js** 22.0.0 or higher (for building from source)
 - Optional: **Ollama** for local AI inference
 
 ---
@@ -277,7 +277,7 @@ ErrPilot is disabled while VS Code is in Restricted Mode. Trust the project fold
 | Component | Requirement |
 |-----------|-------------|
 | **VS Code** | 1.90.0 or higher |
-| **Node.js** | 18.0.0+ (for building) |
+| **Node.js** | 22.0.0+ (for building) |
 | **Memory** | 256MB+ for extension |
 | **Ollama** | 4GB+ RAM recommended for local models |
 

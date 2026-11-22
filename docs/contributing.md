@@ -324,10 +324,14 @@ describe('Python Plugin', () => {
 
 Releases are managed by maintainers. To request a release:
 
-1. Ensure all PRs are merged
-2. Update version in `package.json`
-3. Create a release PR
-4. Maintainer publishes to npm
+1. Ensure all changes are merged and CI passes for Node, Python, and the VS Code extension.
+2. Update the shared version in the Node, Python, and VS Code manifests; verify it with `npm run check:versions`.
+3. Update the changelogs and verify the npm, wheel, and VSIX artifacts.
+4. Confirm registry and publisher credentials are ready.
+5. After release approval, push a matching `vX.Y.Z` tag. The release workflow publishes to npm, PyPI, and the VS Code Marketplace.
+6. Create the GitHub release with the changelog notes.
+
+The `v*` tag workflow publishes directly. A manual workflow run defaults to dry-run mode; select live publishing only for an approved release.
 
 ---
 

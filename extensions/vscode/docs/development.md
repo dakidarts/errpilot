@@ -22,7 +22,7 @@
 
 ### Required Software
 
-- **Node.js** 18.0.0 or higher
+- **Node.js** 22.0.0 or higher
 - **npm** (comes with Node.js)
 - **VS Code** 1.90.0 or higher
 - **Git** for version control

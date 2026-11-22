@@ -51,7 +51,7 @@ We are committed to providing a welcoming and inspiring community for all. Pleas
 
 ### Prerequisites
 
-- **Node.js** 18.0.0 or higher
+- **Node.js** 22.0.0 or higher
 - **npm** (comes with Node.js)
 - **Git** for version control
 - **Ollama** (optional, for local testing)
@@ -143,8 +143,7 @@ errpilot/
 │   │   │   ├── plugins/    # Language plugins
 │   │   │   └── ...
 │   │   └── test/           # Tests
-│   ├── cli-python/         # Python CLI (future)
-│   └── core/               # Shared core logic
+│   └── cli-python/         # Python CLI
 ├── docs/                   # Documentation
 │   ├── commands/           # Command-specific docs
 │   └── guides/             # How-to guides
@@ -780,12 +779,14 @@ ErrPilot follows [Semantic Versioning](https://semver.org/):
 ### Release Checklist (Maintainers)
 
 - [ ] All PRs merged
-- [ ] Tests passing
-- [ ] Documentation updated
+- [ ] CI passes for Node, Python, and the VS Code extension
+- [ ] npm, PyPI, and VS Code extension versions match (`npm run check:versions`)
+- [ ] npm, PyPI, and VS Code package artifacts build and pass package checks
+- [ ] Documentation updated for all three distributions
 - [ ] CHANGELOG updated
-- [ ] Version bumped in package.json
-- [ ] Git tag created
-- [ ] Published to npm
+- [ ] Release tag matches the package versions (`npm run check:versions -- --tag vX.Y.Z`)
+- [ ] Confirm registry and publisher credentials are ready
+- [ ] Create and push the release tag (the release workflow publishes to npm, PyPI, and the VS Code Marketplace)
 - [ ] GitHub release created
 
 ---
