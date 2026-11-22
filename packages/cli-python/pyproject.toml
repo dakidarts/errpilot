@@ -8,11 +8,10 @@ version = "1.0.0"
 description = "Self-healing runtime incident responder with autonomous analysis and guarded fixes."
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "MIT"}
+license = "MIT"
 authors = [{name = "ErrPilot Contributors"}]
 keywords = ["cli", "error", "debugger", "ai", "llm", "developer-tools"]
 classifiers = [
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.10",
@@ -43,6 +42,7 @@ errpilot = "errpilot.cli:cli_main"
 
 [tool.setuptools]
 packages = ["errpilot"]
+include-package-data = false
 
 [tool.setuptools.package-data]
 errpilot = [
