@@ -129,6 +129,7 @@ from .diff_intel import build_diff_intelligence, format_diff_intelligence_report
 from . import __version__
 from .providers import (
     list_providers,
+    get_model_discovery_message,
     list_models_openai_compat,
     list_models_ollama,
     list_models_lmstudio,
@@ -404,7 +405,8 @@ def render_root_help() -> None:
     )
     option_table.add_column("option", style=palette["primary"], no_wrap=True, width=44)
     option_table.add_column("description", style=palette["muted"])
-    option_table.add_row("-p, --provider <provider>", "LLM provider (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible)")
+    provider_ids = ", ".join(preset.id for preset in list_providers())
+    option_table.add_row("-p, --provider <provider>", f"LLM provider ({provider_ids})")
     option_table.add_row("-m, --model <model>", "LLM model name")
     option_table.add_row("--api-key <key>", "Override API key for the selected provider")
     option_table.add_row("--base-url <url>", "Override API base URL for the selected provider")
@@ -4104,21 +4106,26 @@ def providers_doctor(
                 item["probe_error"] = detail.get("error")
         if all_models:
             models = []
-            try:
-                if cfg["type"] == "ollama":
-                    start = time.time()
-                    models = list_models_ollama(cfg["host"], timeout=timeout / 1000)
-                    item["models_latency_ms"] = int((time.time() - start) * 1000)
-                elif cfg["type"] == "lmstudio":
-                    start = time.time()
-                    models = list_models_lmstudio(cfg["host"], timeout=timeout / 1000)
-                    item["models_latency_ms"] = int((time.time() - start) * 1000)
-                else:
-                    start = time.time()
-                    models = list_models_openai_compat(cfg["base_url"], cfg["api_key"], timeout=timeout / 1000)
-                    item["models_latency_ms"] = int((time.time() - start) * 1000)
-            except Exception:
-                models = []
+            discovery_message = get_model_discovery_message(preset.id, cfg.get("base_url") or "")
+            if discovery_message:
+                item["model_discovery_supported"] = False
+                item["model_discovery_message"] = discovery_message
+            else:
+                try:
+                    if cfg["type"] == "ollama":
+                        start = time.time()
+                        models = list_models_ollama(cfg["host"], timeout=timeout / 1000)
+                        item["models_latency_ms"] = int((time.time() - start) * 1000)
+                    elif cfg["type"] == "lmstudio":
+                        start = time.time()
+                        models = list_models_lmstudio(cfg["host"], timeout=timeout / 1000)
+                        item["models_latency_ms"] = int((time.time() - start) * 1000)
+                    else:
+                        start = time.time()
+                        models = list_models_openai_compat(cfg["base_url"], cfg["api_key"], timeout=timeout / 1000)
+                        item["models_latency_ms"] = int((time.time() - start) * 1000)
+                except Exception:
+                    models = []
             item["models"] = models
             item["missing_model"] = cfg["model"] not in models if models else False
         if fix:

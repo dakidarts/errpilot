@@ -79,6 +79,7 @@ declare module 'errpilot/providers/lmstudio' {
 
 declare module 'errpilot/providers/presets' {
   export function getProviderPreset(provider: string): any;
+  export function getModelDiscoveryMessage(provider: string, baseUrl?: string): string;
   export function listProviderPresets(): any[];
   export function getModelPreset(modelId: string): any;
 }

@@ -115,7 +115,6 @@ errpilot fix error.log
 | Mistral | Cloud |
 | Alibaba/Qwen | Cloud |
 | Kimi (Moonshot) | Cloud |
-| MiniMax | Cloud |
 | DeepSeek | Cloud |
 | xAI (Grok) | Cloud |
 | Z.ai/GLM | Cloud |
@@ -124,6 +123,22 @@ errpilot fix error.log
 | Meta (via NIM) | Cloud |
 | Nemotron (via NIM) | Cloud |
 | OpenAI-Compatible | Custom |
+| Groq (LPU inference) | Cloud |
+| Together AI | Cloud |
+| Fireworks AI | Cloud |
+| DeepInfra | Cloud |
+| OpenRouter | Cloud |
+| Cerebras | Cloud |
+| SambaNova | Cloud |
+| Azure OpenAI | Cloud |
+| Perplexity (Sonar) | Cloud |
+| AI21 Labs (Jamba) | Cloud |
+| Cohere | Cloud |
+| Hugging Face Inference | Cloud |
+| AWS Bedrock | Cloud |
+| Chutes.ai | Cloud |
+
+The Python CLI also supports MiniMax (`minimax`).
 
 See [Provider Setup](guides/provider-setup.md) for detailed configuration.
 

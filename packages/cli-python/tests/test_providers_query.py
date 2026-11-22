@@ -49,6 +49,27 @@ def test_query_openai_compat_builds_request(monkeypatch):
     assert result["choices"][0]["message"]["content"] == "ok"
 
 
+def test_cohere_compatibility_endpoint_builds_chat_completion_request(monkeypatch):
+    captured = {}
+
+    def fake_post(url, **kwargs):
+        captured.update({"url": url, **kwargs})
+        return FakeResponse({"choices": [{"message": {"content": "ok"}}]})
+
+    monkeypatch.setattr(providers.requests, "post", fake_post)
+    result = providers.query_openai_compat(
+        "https://api.cohere.ai/compatibility/v1",
+        "cohere-test-key",
+        "command-a-03-2025",
+        "system",
+        "user",
+    )
+
+    assert captured["url"] == "https://api.cohere.ai/compatibility/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer cohere-test-key"
+    assert result["choices"][0]["message"]["content"] == "ok"
+
+
 def test_query_openai_reasoning_models_use_completion_tokens(monkeypatch):
     captured = {}
 

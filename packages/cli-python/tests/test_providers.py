@@ -5,6 +5,7 @@ from typer.testing import CliRunner
 
 import errpilot.config as config
 import errpilot.engine as engine
+from errpilot.providers import PROVIDERS, get_model_discovery_message, list_providers
 from errpilot.cli import app
 
 def test_providers_doctor_json(tmp_path: Path, monkeypatch):
@@ -20,6 +21,76 @@ def test_providers_doctor_json(tmp_path: Path, monkeypatch):
     results = data.get("results", [])
     assert isinstance(results, list)
     assert results[0]["provider"] == "ollama"
+
+
+def test_provider_catalog_config_keys_and_new_presets_are_available():
+    node_provider_ids = {
+        "ollama", "lmstudio", "openai", "anthropic", "google", "mistral", "deepseek", "xai",
+        "alibaba", "kimi", "zai", "nvidia", "meta-llama", "meta", "nemotron", "openai-compatible",
+        "groq", "together", "fireworks", "deepinfra", "openrouter", "cerebras", "sambanova", "azure",
+        "perplexity", "ai21", "cohere", "huggingface", "bedrock", "chutes",
+    }
+    assert node_provider_ids <= set(PROVIDERS)
+    assert set(PROVIDERS) - node_provider_ids == {"minimax", "compat"}
+    assert "vertex" not in PROVIDERS
+    for preset in list_providers(include_deprecated=True):
+        for key in (preset.api_key_config, preset.model_config):
+            if key:
+                assert key in config.DEFAULTS, f"{preset.id} references missing config key {key}"
+
+    cohere = PROVIDERS["cohere"]
+    assert cohere.base_url == "https://api.cohere.ai/compatibility/v1"
+    assert cohere.api_key_env == "COHERE_API_KEY"
+    assert cohere.api_key_config == "cohere_key"
+    assert cohere.model_config == "cohere_model"
+
+
+def test_bedrock_model_discovery_distinguishes_runtime_and_mantle_endpoints():
+    assert "region-specific Bedrock base URL" in get_model_discovery_message("bedrock")
+    assert "does not expose the OpenAI-compatible /models endpoint" in get_model_discovery_message(
+        "bedrock", "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1"
+    )
+    assert get_model_discovery_message(
+        "bedrock", "https://bedrock-mantle.us-east-1.api.aws/v1"
+    ) == ""
+    assert get_model_discovery_message("cohere", "https://api.cohere.ai/compatibility/v1") == ""
+
+
+def test_bedrock_runtime_doctor_reports_model_catalog_limitation(tmp_path: Path):
+    config.CONFIG_DIR = tmp_path
+    config.CONFIG_FILE = tmp_path / "config.toml"
+    config._save(config.DEFAULTS.copy())
+    result = CliRunner().invoke(
+        app,
+        [
+            "providers", "doctor", "--provider", "bedrock", "--all-models", "10",
+            "--base-url", "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1", "--json",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    bedrock = next(item for item in payload["results"] if item["provider"] == "bedrock")
+    assert bedrock["model_discovery_supported"] is False
+    assert "does not expose the OpenAI-compatible /models endpoint" in bedrock["model_discovery_message"]
+    assert bedrock["models"] == []
+
+
+def test_new_provider_config_values_can_be_set_and_resolved(tmp_path: Path, monkeypatch):
+    config.CONFIG_DIR = tmp_path
+    config.CONFIG_FILE = tmp_path / "config.toml"
+    config._save(config.DEFAULTS.copy())
+    monkeypatch.delenv("COHERE_API_KEY", raising=False)
+    runner = CliRunner()
+    key_result = runner.invoke(app, ["config", "set", "cohere_key", "cohere-test-key"])
+    model_result = runner.invoke(app, ["config", "set", "cohere_model", "command-a-03-2025"])
+    assert key_result.exit_code == 0
+    assert model_result.exit_code == 0
+
+    resolved = engine._resolve_single_provider_config("cohere", allow_missing=False)
+
+    assert resolved["api_key"] == "cohere-test-key"
+    assert resolved["model"] == "command-a-03-2025"
+    assert resolved["base_url"] == "https://api.cohere.ai/compatibility/v1"
 
 
 def test_resolve_provider_config_includes_fallback_chain(tmp_path: Path):

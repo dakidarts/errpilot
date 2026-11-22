@@ -31,7 +31,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { buildFixContext, buildPwdContext } from '../src/fix.js';
 import { detectLanguage } from '../src/detector.js';
-import { listProviderPresets } from '../src/providers/presets.js';
+import { getModelDiscoveryMessage, listProviderPresets } from '../src/providers/presets.js';
 import { getProviderMetrics, getObservabilityMetrics, clearMetrics } from '../src/metrics.js';
 import {
   buildContextFromPaths,
@@ -5715,7 +5715,16 @@ providersCmd
           if (!probe.ok) result.probeMessage = probe.message || 'probe failed';
         }
       } else if (p.type === 'openai_compat') {
-        const check = await checkOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
+        const modelDiscoveryMessage = getModelDiscoveryMessage(p.id, p.baseUrl);
+        const check = modelDiscoveryMessage
+          ? {
+            ok: Boolean(p.apiKey && p.baseUrl),
+            hasModel: null,
+            models: [],
+            message: modelDiscoveryMessage,
+            latencyMs: null,
+          }
+          : await checkOpenAICompat({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model, timeoutMs });
         result = { ...result, ok: check.ok, hasModel: check.hasModel, message: check.message || '', latencyMs: check.latencyMs ?? null };
         if (opt(options, 'allModels') && check.models) result.models = check.models;
         result.baseUrl = p.baseUrl;
@@ -5725,6 +5734,7 @@ providersCmd
           result.probeOk = probe.ok;
           result.probeLatencyMs = probe.latencyMs ?? null;
           if (!probe.ok) result.probeMessage = probe.message || 'probe failed';
+          if (modelDiscoveryMessage) result.ok = probe.ok;
         }
       } else if (p.type === 'anthropic') {
         const ok = Boolean(p.apiKey);

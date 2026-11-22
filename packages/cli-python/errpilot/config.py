@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from platformdirs import user_config_path
+from .providers import list_providers
 
 try:  # Python 3.11+
     import tomllib as _toml_reader  # type: ignore[attr-defined]
@@ -139,6 +140,11 @@ DEFAULTS: Dict[str, Any] = {
     "autopatch_min_confidence": -1,
 }
 
+for preset in list_providers(include_deprecated=True):
+    for key in (preset.api_key_config, preset.model_config):
+        if key:
+            DEFAULTS.setdefault(key, "")
+
 CONFIG_DIR = user_config_path("errpilot")
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 
@@ -166,24 +172,9 @@ except OSError:
 _cache: Optional[Dict[str, Any]] = None
 
 AUTO_FALLBACK_ORDER = [
-    "ollama",
-    "lmstudio",
-    "openai",
-    "anthropic",
-    "google",
-    "mistral",
-    "deepseek",
-    "xai",
-    "zai",
-    "alibaba",
-    "kimi",
-    "minimax",
-    "nvidia",
-    "meta-llama",
-    "meta",
-    "nemotron",
-    "openai-compatible",
-    "compat",
+    preset.id
+    for preset in list_providers()
+    if preset.type not in {"ollama", "lmstudio"}
 ]
 
 

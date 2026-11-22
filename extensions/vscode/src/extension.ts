@@ -14,7 +14,7 @@ import { getTelemetryObservability, clearTelemetryHistory } from 'errpilot/telem
 import { queryProvider } from 'errpilot/providers';
 import { isOllamaAvailable } from 'errpilot/providers/ollama';
 import { isLmStudioAvailable, listLmStudioModels } from 'errpilot/providers/lmstudio';
-import { listProviderPresets } from 'errpilot/providers/presets';
+import { getModelDiscoveryMessage, listProviderPresets } from 'errpilot/providers/presets';
 import { buildPwdContext } from 'errpilot/fix';
 import { detectLanguage } from 'errpilot/detector';
 import { getPluginObservability, clearPluginHistory } from 'errpilot/plugins';
@@ -4451,7 +4451,10 @@ class ErrPilotProvidersProvider implements vscode.WebviewViewProvider {
     let models: string[] = [];
     let message = '';
     try {
-      if (cfg.provider === 'lmstudio') {
+      const modelDiscoveryMessage = getModelDiscoveryMessage(cfg.provider, cfg.baseUrl || '');
+      if (modelDiscoveryMessage) {
+        message = modelDiscoveryMessage;
+      } else if (cfg.provider === 'lmstudio') {
         models = await listLmStudioModels(cfg.host);
       } else if (cfg.provider === 'ollama') {
         const res = await fetch(`${cfg.host}/api/tags`);

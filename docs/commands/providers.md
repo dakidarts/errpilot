@@ -296,7 +296,6 @@ Note: `type: "auto"` entries are emitted only when `--auto` is enabled.
 | Mistral | `mistral` | Cloud | `MISTRAL_API_KEY` |
 | Alibaba/Qwen | `alibaba` | Cloud | `DASHSCOPE_API_KEY` |
 | Kimi (Moonshot) | `kimi` | Cloud | `MOONSHOT_API_KEY` |
-| MiniMax | `minimax` | Cloud | `MINIMAX_API_KEY` |
 | DeepSeek | `deepseek` | Cloud | `DEEPSEEK_API_KEY` |
 | xAI (Grok) | `xai` | Cloud | `XAI_API_KEY` |
 | Z.ai/GLM | `zai` | Cloud | `ZAI_API_KEY` |
@@ -305,6 +304,22 @@ Note: `type: "auto"` entries are emitted only when `--auto` is enabled.
 | Meta (via NIM) | `meta` | Cloud | `NVIDIA_API_KEY` |
 | Nemotron (via NIM) | `nemotron` | Cloud | `NVIDIA_API_KEY` |
 | OpenAI-Compatible | `openai-compatible` | Custom | `ERRPILOT_API_KEY` |
+| Groq (LPU inference) | `groq` | Cloud | `GROQ_API_KEY` |
+| Together AI | `together` | Cloud | `TOGETHER_API_KEY` |
+| Fireworks AI | `fireworks` | Cloud | `FIREWORKS_API_KEY` |
+| DeepInfra | `deepinfra` | Cloud | `DEEPINFRA_API_KEY` |
+| OpenRouter | `openrouter` | Cloud | `OPENROUTER_API_KEY` |
+| Cerebras | `cerebras` | Cloud | `CEREBRAS_API_KEY` |
+| SambaNova | `sambanova` | Cloud | `SAMBANOVA_API_KEY` |
+| Azure OpenAI | `azure` | Cloud | `AZURE_OPENAI_API_KEY` |
+| Perplexity (Sonar) | `perplexity` | Cloud | `PERPLEXITY_API_KEY` |
+| AI21 Labs (Jamba) | `ai21` | Cloud | `AI21_API_KEY` |
+| Cohere | `cohere` | Cloud | `COHERE_API_KEY` |
+| Hugging Face Inference | `huggingface` | Cloud | `HF_TOKEN` |
+| AWS Bedrock (OpenAI-compatible) | `bedrock` | Cloud | `AWS_BEARER_TOKEN_BEDROCK` |
+| Chutes.ai | `chutes` | Cloud | `CHUTES_API_KEY` |
+
+MiniMax (`minimax`) is currently available in the Python CLI only.
 
 ---
 

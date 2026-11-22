@@ -486,6 +486,13 @@ const CONFIG_SCHEMA = {
     },
 };
 
+// Provider presets are the source of truth for provider-specific config fields.
+for (const preset of Object.values(PROVIDER_PRESETS)) {
+  for (const key of [preset.apiKeyConfig, preset.modelConfig]) {
+    if (key && !CONFIG_SCHEMA[key]) CONFIG_SCHEMA[key] = { type: 'string', default: '' };
+  }
+}
+
 function createFallbackConfigStore() {
   const data = {};
   for (const [key, value] of Object.entries(CONFIG_SCHEMA)) {

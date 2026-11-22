@@ -152,6 +152,16 @@ test('providers doctor --dry-run exits cleanly', () => {
   assert.equal(result.exitCode, 0);
 });
 
+test('Bedrock Runtime doctor explains that model discovery is unavailable', () => {
+  const result = run('providers doctor --provider bedrock --all-models --base-url https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1 --json');
+  assert.equal(result.exitCode, 0);
+  const payload = JSON.parse(result.stdout);
+  const bedrock = payload.results.find((item) => item.id === 'bedrock');
+  assert.ok(bedrock);
+  assert.match(bedrock.message, /does not expose the OpenAI-compatible \/models endpoint/);
+  assert.deepEqual(bedrock.models, []);
+});
+
 test('themes list shows themes', () => {
   const result = run('themes list');
   // Command may fail if themes module is not available, but should not crash

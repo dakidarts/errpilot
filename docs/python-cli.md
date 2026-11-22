@@ -106,7 +106,7 @@ errpilot --ci "error"
 
 | Option | Description |
 |--------|-------------|
-| `-p, --provider <name>` | Provider to use (ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible) |
+| `-p, --provider <name>` | Provider to use (ollama, lmstudio, openai, anthropic, google, mistral, deepseek, xai, alibaba, kimi, minimax, zai, nvidia, meta-llama, meta, nemotron, openai-compatible, groq, together, fireworks, deepinfra, openrouter, cerebras, sambanova, azure, perplexity, ai21, cohere, huggingface, bedrock, chutes) |
 | `-m, --model <name>` | Model name (overrides config default) |
 | `--api-key <key>` | API key (or use environment variable) |
 | `--base-url <url>` | Custom base URL for API-compatible providers |
@@ -133,6 +133,8 @@ errpilot --ci "error"
 | `--ci` | Output CI-native annotations |
 | `--ci-provider <provider>` | CI emitter override (`auto`, `github`, `gitlab`, `azure`, `teamcity`, `generic`) |
 | `--theme <name>` | Color theme to use |
+
+The Python CLI uses snake_case provider config keys, such as `cohere_key` and `huggingface_model`. MiniMax is currently available in the Python CLI only.
 
 ---
 

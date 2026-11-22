@@ -36,6 +36,15 @@ errpilot config set <provider>Key your-api-key
 errpilot config set <provider>Model model-name
 ```
 
+The Node CLI uses camelCase provider settings. The Python CLI uses snake_case equivalents, such as `openai_key` and `cohere_model`; MiniMax is available in the Python CLI only. AWS Bedrock requires a region-specific endpoint supplied with `--base-url`:
+
+```bash
+export AWS_BEARER_TOKEN_BEDROCK=your-bedrock-api-key
+errpilot --provider bedrock --base-url https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1 --model <model-id> "your error"
+```
+
+Bedrock Runtime does not provide the OpenAI-compatible `/models` route, so select a model ID manually and use `errpilot providers doctor --provider bedrock --base-url <endpoint> --model <model-id> --probe` to check connectivity. The Bedrock Mantle endpoint supports model listing. See [Amazon Bedrock endpoint and model-listing behavior](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html).
+
 Optional: configure a fallback chain so ErrPilot can fail over automatically:
 
 ```bash

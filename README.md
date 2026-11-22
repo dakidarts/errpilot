@@ -149,6 +149,8 @@ errpilot config set providerAutoFallback true
 | AWS Bedrock (OpenAI-compatible) | `bedrock` | `bedrockKey` | `AWS_BEARER_TOKEN_BEDROCK` |
 | Chutes.ai | `chutes` | `chutesKey` | `CHUTES_API_KEY` |
 
+The Python CLI supports the same provider IDs plus MiniMax (`minimax`) and uses snake_case config keys (for example, `cohere_key` and `cohere_model`).
+
 ### Providers Command
 
 ```bash

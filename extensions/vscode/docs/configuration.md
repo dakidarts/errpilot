@@ -55,7 +55,7 @@
 **Default:** `""`  
 **Description:** Provider override for ErrPilot.
 
-**Values:** `ollama`, `lmstudio`, `openai`, `anthropic`, `google`, `mistral`, `alibaba`, `kimi`, `minimax`, `deepseek`, `zai`, `nvidia`, `meta-llama`, `meta`, `nemotron`, `xai`, `openai-compatible`
+**Values:** `ollama`, `lmstudio`, `openai`, `anthropic`, `google`, `mistral`, `deepseek`, `xai`, `alibaba`, `kimi`, `zai`, `nvidia`, `meta-llama`, `meta`, `nemotron`, `openai-compatible`, `groq`, `together`, `fireworks`, `deepinfra`, `openrouter`, `cerebras`, `sambanova`, `azure`, `perplexity`, `ai21`, `cohere`, `huggingface`, `bedrock`, `chutes`
 
 **Example:**
 ```json

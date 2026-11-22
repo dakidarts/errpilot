@@ -1029,7 +1029,7 @@ const updateSetting = (key: string, value: any) => {
             <div className="card-title">Provider</div>
             <div className="card-desc">Choose your LLM provider and defaults used by the extension.</div>
             <div className="settings-grid">
-              {renderInput('provider', 'Provider', state.settings, updateSetting, 'text', 'Set the provider id (e.g., ollama, lmstudio, openai, anthropic, google, mistral, alibaba, kimi, minimax, deepseek, zai, nvidia, meta-llama, meta, nemotron, xai, openai-compatible).')}
+              {renderInput('provider', 'Provider', state.settings, updateSetting, 'text', 'Choose a provider from the Providers view to see the complete supported list.')}
               {renderInput('model', 'Model', state.settings, updateSetting, 'text', 'Default model for the selected provider.')}
               {renderInput('apiKey', 'API Key (current provider)', state.settings, updateSetting, 'password', 'Stored in SecretStorage for the selected provider, never in settings.json.')}
               {renderInput('providerFallbacks', 'Provider Fallbacks (CSV)', state.settings, updateSetting, 'text', 'Ordered fallback provider ids, comma-separated (for example: openai, anthropic, google).')}
@@ -1463,13 +1463,15 @@ const updateSetting = (key: string, value: any) => {
                   <div className="provider-output-meta">No matches. Try clearing the filter.</div>
                 )}
                 {state.providerModels && state.providerModels.count === 0 && (
-                  <EmptyState icon="$(plug)" title="No models returned" desc="Check your API key or base URL configuration." />
+                  <EmptyState icon="$(plug)" title={state.providerModels.text ? 'Model discovery unavailable' : 'No models returned'} desc={state.providerModels.text || 'Check your API key or base URL configuration.'} />
                 )}
-                <pre className="mono">
-                  {filteredProviderModels.list.length
-                    ? filteredProviderModels.list.join('\n')
-                    : (state.providerModels?.text || 'No models available')}
-                </pre>
+                {(filteredProviderModels.list.length > 0 || !state.providerModels?.text) && (
+                  <pre className="mono">
+                    {filteredProviderModels.list.length
+                      ? filteredProviderModels.list.join('\n')
+                      : (state.providerModels?.text || 'No models available')}
+                  </pre>
+                )}
               </div>
             )}
           </div>

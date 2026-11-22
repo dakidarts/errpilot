@@ -126,7 +126,7 @@ errpilot config reset
 | Mistral | `mistral` | `mistralKey` | `MISTRAL_API_KEY` | `mistralModel` |
 | Alibaba/Qwen | `alibaba` | `alibabaKey` | `DASHSCOPE_API_KEY` | `alibabaModel` |
 | Kimi (Moonshot) | `kimi` | `kimiKey` | `MOONSHOT_API_KEY` | `kimiModel` |
-| MiniMax | `minimax` | `minimaxKey` | `MINIMAX_API_KEY` | `minimaxModel` |
+| MiniMax (Python CLI only) | `minimax` | `minimax_key` | `MINIMAX_API_KEY` | `minimax_model` |
 | DeepSeek | `deepseek` | `deepseekKey` | `DEEPSEEK_API_KEY` | `deepseekModel` |
 | Z.ai/GLM | `zai` | `zaiKey` | `ZAI_API_KEY` | `zaiModel` |
 | NVIDIA (NIM) | `nvidia` | `nvidiaKey` | `NVIDIA_API_KEY` | `nvidiaModel` |
@@ -135,6 +135,22 @@ errpilot config reset
 | Meta (via NIM) | `meta` | `nvidiaKey` | `NVIDIA_API_KEY` | `metaModel` |
 | Nemotron (via NIM) | `nemotron` | `nvidiaKey` | `NVIDIA_API_KEY` | `nemotronModel` |
 | OpenAI-Compatible | `openai-compatible` | `openaiCompatibleKey` | `ERRPILOT_API_KEY` | `openaiCompatibleModel` |
+| Groq (LPU inference) | `groq` | `groqKey` | `GROQ_API_KEY` | `groqModel` |
+| Together AI | `together` | `togetherKey` | `TOGETHER_API_KEY` | `togetherModel` |
+| Fireworks AI | `fireworks` | `fireworksKey` | `FIREWORKS_API_KEY` | `fireworksModel` |
+| DeepInfra | `deepinfra` | `deepinfraKey` | `DEEPINFRA_API_KEY` | `deepinfraModel` |
+| OpenRouter | `openrouter` | `openrouterKey` | `OPENROUTER_API_KEY` | `openrouterModel` |
+| Cerebras | `cerebras` | `cerebrasKey` | `CEREBRAS_API_KEY` | `cerebrasModel` |
+| SambaNova | `sambanova` | `sambanovaKey` | `SAMBANOVA_API_KEY` | `sambanovaModel` |
+| Azure OpenAI | `azure` | `azureKey` | `AZURE_OPENAI_API_KEY` | `azureModel` |
+| Perplexity (Sonar) | `perplexity` | `perplexityKey` | `PERPLEXITY_API_KEY` | `perplexityModel` |
+| AI21 Labs (Jamba) | `ai21` | `ai21Key` | `AI21_API_KEY` | `ai21Model` |
+| Cohere | `cohere` | `cohereKey` | `COHERE_API_KEY` | `cohereModel` |
+| Hugging Face Inference | `huggingface` | `huggingfaceKey` | `HF_TOKEN` | `huggingfaceModel` |
+| AWS Bedrock (OpenAI-compatible) | `bedrock` | `bedrockKey` | `AWS_BEARER_TOKEN_BEDROCK` | `bedrockModel` |
+| Chutes.ai | `chutes` | `chutesKey` | `CHUTES_API_KEY` | `chutesModel` |
+
+The table uses Node CLI camelCase keys except for the Python-only MiniMax row. Use snake_case equivalents in the Python CLI. For AWS Bedrock, use a region-specific base URL such as `https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1`; Bedrock Runtime does not provide the OpenAI-compatible `/models` route, so choose a model ID manually and use `providers doctor --probe` to check it. The Bedrock Mantle endpoint supports model listing. See [Amazon Bedrock endpoint and model-listing behavior](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html).
 
 ### Configure a Provider
 
@@ -231,8 +247,8 @@ errpilot config set openaiCompatibleModel your-model
 | `alibabaModel` | Alibaba model | `""` |
 | `kimiKey` | Kimi API key | `""` |
 | `kimiModel` | Kimi model | `""` |
-| `minimaxKey` | MiniMax API key | `""` |
-| `minimaxModel` | MiniMax model | `""` |
+| `minimax_key` | MiniMax API key (Python CLI only) | `""` |
+| `minimax_model` | MiniMax model (Python CLI only) | `""` |
 | `deepseekKey` | DeepSeek API key | `""` |
 | `deepseekModel` | DeepSeek model | `""` |
 | `zaiKey` | Z.ai API key | `""` |
@@ -245,6 +261,34 @@ errpilot config set openaiCompatibleModel your-model
 | `nemotronModel` | Nemotron model (via NIM) | `""` |
 | `openaiCompatibleKey` | OpenAI-compatible API key | `""` |
 | `openaiCompatibleModel` | OpenAI-compatible model | `""` |
+| `groqKey` | Groq API key | `""` |
+| `groqModel` | Groq model | `""` |
+| `togetherKey` | Together AI API key | `""` |
+| `togetherModel` | Together AI model | `""` |
+| `fireworksKey` | Fireworks AI API key | `""` |
+| `fireworksModel` | Fireworks AI model | `""` |
+| `deepinfraKey` | DeepInfra API key | `""` |
+| `deepinfraModel` | DeepInfra model | `""` |
+| `openrouterKey` | OpenRouter API key | `""` |
+| `openrouterModel` | OpenRouter model | `""` |
+| `cerebrasKey` | Cerebras API key | `""` |
+| `cerebrasModel` | Cerebras model | `""` |
+| `sambanovaKey` | SambaNova API key | `""` |
+| `sambanovaModel` | SambaNova model | `""` |
+| `azureKey` | Azure OpenAI API key | `""` |
+| `azureModel` | Azure OpenAI model | `""` |
+| `perplexityKey` | Perplexity API key | `""` |
+| `perplexityModel` | Perplexity model | `""` |
+| `ai21Key` | AI21 API key | `""` |
+| `ai21Model` | AI21 model | `""` |
+| `cohereKey` | Cohere API key | `""` |
+| `cohereModel` | Cohere model | `""` |
+| `huggingfaceKey` | Hugging Face token | `""` |
+| `huggingfaceModel` | Hugging Face model | `""` |
+| `bedrockKey` | AWS Bedrock bearer token | `""` |
+| `bedrockModel` | AWS Bedrock model | `""` |
+| `chutesKey` | Chutes API key | `""` |
+| `chutesModel` | Chutes model | `""` |
 
 ### Behavior Settings
 
@@ -276,11 +320,25 @@ You can use environment variables instead of storing API keys:
 | `MISTRAL_API_KEY` | Mistral |
 | `DASHSCOPE_API_KEY` | Alibaba |
 | `MOONSHOT_API_KEY` | Kimi |
-| `MINIMAX_API_KEY` | MiniMax |
+| `MINIMAX_API_KEY` | MiniMax (Python CLI only) |
 | `DEEPSEEK_API_KEY` | DeepSeek |
 | `ZAI_API_KEY` | Z.ai |
 | `LLAMA_API_KEY` | Meta Llama API (official) |
 | `NVIDIA_API_KEY` | NVIDIA NIM / Meta (via NIM) / Nemotron |
+| `GROQ_API_KEY` | Groq |
+| `TOGETHER_API_KEY` | Together AI |
+| `FIREWORKS_API_KEY` | Fireworks AI |
+| `DEEPINFRA_API_KEY` | DeepInfra |
+| `OPENROUTER_API_KEY` | OpenRouter |
+| `CEREBRAS_API_KEY` | Cerebras |
+| `SAMBANOVA_API_KEY` | SambaNova |
+| `AZURE_OPENAI_API_KEY` | Azure OpenAI |
+| `PERPLEXITY_API_KEY` | Perplexity |
+| `AI21_API_KEY` | AI21 |
+| `COHERE_API_KEY` | Cohere |
+| `HF_TOKEN` | Hugging Face Inference |
+| `AWS_BEARER_TOKEN_BEDROCK` | AWS Bedrock |
+| `CHUTES_API_KEY` | Chutes.ai |
 | `ERRPILOT_API_KEY` | OpenAI-Compatible |
 | `ERRPILOT_TELEMETRY` | Enable telemetry (`1` to enable) |
 | `ERRPILOT_TELEMETRY_URL` | Telemetry endpoint URL |

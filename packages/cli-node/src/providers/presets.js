@@ -206,7 +206,7 @@ export const PROVIDER_PRESETS = {
   cohere: {
     type: 'openai_compat',
     label: 'Cohere',
-    baseUrl: 'https://api.cohere.com/v1',
+    baseUrl: 'https://api.cohere.ai/compatibility/v1',
     apiKeyEnv: 'COHERE_API_KEY',
     apiKeyConfig: 'cohereKey',
     modelConfig: 'cohereModel',
@@ -239,6 +239,15 @@ export const PROVIDER_PRESETS = {
 
 export function getProviderPreset(provider) {
   return PROVIDER_PRESETS[provider] || null;
+}
+
+export function getModelDiscoveryMessage(provider, baseUrl = '') {
+  if (provider !== 'bedrock') return '';
+  if (!baseUrl) return 'Set a region-specific Bedrock base URL before discovering models.';
+  if (/bedrock-runtime\./i.test(baseUrl)) {
+    return 'Bedrock Runtime does not expose the OpenAI-compatible /models endpoint. Set a model manually or use a Bedrock Mantle endpoint.';
+  }
+  return '';
 }
 
 /**

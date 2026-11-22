@@ -136,6 +136,38 @@ test('queryOpenAI uses chat completions over fetch and reports usage', async () 
   }
 });
 
+test('Cohere preset routes requests through its OpenAI compatibility endpoint', async (t) => {
+  const originalFetch = globalThis.fetch;
+  let captured = null;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  globalThis.fetch = async (url, options) => {
+    captured = { url: String(url), options };
+    return {
+      ok: true,
+      headers: new Headers(),
+      json: async () => ({ choices: [{ message: { content: 'Cohere reply' } }] }),
+    };
+  };
+
+  const result = await queryProvider({
+    provider: 'cohere',
+    type: 'openai_compat',
+    model: 'command-a-03-2025',
+    baseUrl: 'https://api.cohere.ai/compatibility/v1',
+    apiKey: 'test-key',
+    apiKeyEnv: 'COHERE_API_KEY',
+    apiKeyConfig: 'cohereKey',
+    providerAutoFallback: false,
+  }, { system: 'sys', user: 'user' });
+
+  assert.equal(captured.url, 'https://api.cohere.ai/compatibility/v1/chat/completions');
+  assert.equal(captured.options.headers.Authorization, 'Bearer test-key');
+  assert.equal(result.text, 'Cohere reply');
+});
+
 test('queryOpenAI uses max_completion_tokens for reasoning models', async () => {
   const originalFetch = globalThis.fetch;
   let body = null;

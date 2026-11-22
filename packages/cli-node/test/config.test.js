@@ -16,6 +16,7 @@ const {
   getEffectiveModel,
   resolveProviderConfig,
 } = await import('../src/config.js');
+const { getModelDiscoveryMessage, PROVIDER_PRESETS } = await import('../src/providers/presets.js');
 
 test('schema no longer contains removed dead keys', () => {
   const schema = getConfigSchema();
@@ -28,6 +29,54 @@ test('schema no longer contains removed dead keys', () => {
   ]) {
     assert.equal(schema[dead], undefined, `${dead} should be removed from schema`);
   }
+});
+
+test('every provider preset has schema-backed API key and model settings', () => {
+  const schema = getConfigSchema();
+  for (const [provider, preset] of Object.entries(PROVIDER_PRESETS)) {
+    for (const key of [preset.apiKeyConfig, preset.modelConfig]) {
+      if (key) assert.ok(schema[key], `${provider} references missing config key ${key}`);
+    }
+  }
+});
+
+test('Node provider catalog matches the cross-CLI catalog', () => {
+  const expected = new Set([
+    'ollama', 'lmstudio', 'openai', 'anthropic', 'google', 'mistral', 'deepseek', 'xai',
+    'alibaba', 'kimi', 'zai', 'nvidia', 'meta-llama', 'meta', 'nemotron', 'openai-compatible',
+    'groq', 'together', 'fireworks', 'deepinfra', 'openrouter', 'cerebras', 'sambanova', 'azure',
+    'perplexity', 'ai21', 'cohere', 'huggingface', 'bedrock', 'chutes',
+  ]);
+  const actual = new Set(Object.entries(PROVIDER_PRESETS)
+    .filter(([, preset]) => !preset.deprecated)
+    .map(([provider]) => provider));
+  assert.deepEqual(actual, expected);
+});
+
+test('Cohere can be configured from the provider preset', () => {
+  try {
+    setConfig('cohereKey', 'test-key');
+    setConfig('cohereModel', 'command-a-03-2025');
+    const resolved = resolveProviderConfig({ provider: 'cohere', providerAutoFallback: false });
+    assert.equal(resolved.apiKey, 'test-key');
+    assert.equal(resolved.model, 'command-a-03-2025');
+    assert.equal(resolved.baseUrl, 'https://api.cohere.ai/compatibility/v1');
+  } finally {
+    resetConfig();
+  }
+});
+
+test('Bedrock model discovery distinguishes runtime and mantle endpoints', () => {
+  assert.match(getModelDiscoveryMessage('bedrock', ''), /region-specific Bedrock base URL/);
+  assert.match(
+    getModelDiscoveryMessage('bedrock', 'https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1'),
+    /does not expose the OpenAI-compatible \/models endpoint/
+  );
+  assert.equal(
+    getModelDiscoveryMessage('bedrock', 'https://bedrock-mantle.us-east-1.api.aws/v1'),
+    ''
+  );
+  assert.equal(getModelDiscoveryMessage('cohere', 'https://api.cohere.ai/compatibility/v1'), '');
 });
 
 test('resetConfig restores schema defaults and purges unknown keys', () => {

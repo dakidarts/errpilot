@@ -13,6 +13,7 @@ __all__ = [
     "PROVIDERS",
     "list_providers",
     "get_preset",
+    "get_model_discovery_message",
     "query_openai_compat",
     "query_anthropic",
     "query_google",
@@ -299,9 +300,12 @@ PROVIDERS: Dict[str, ProviderPreset] = {
     "cerebras": ProviderPreset("cerebras", "openai_compat", "Cerebras", base_url="https://api.cerebras.ai/v1", api_key_env="CEREBRAS_API_KEY", api_key_config="cerebras_key", model_config="cerebras_model"),
     "sambanova": ProviderPreset("sambanova", "openai_compat", "SambaNova", base_url="https://api.sambanova.ai/v1", api_key_env="SAMBANOVA_API_KEY", api_key_config="sambanova_key", model_config="sambanova_model"),
     "azure": ProviderPreset("azure", "openai_compat", "Azure OpenAI", base_url="", api_key_env="AZURE_OPENAI_API_KEY", api_key_config="azure_key", model_config="azure_model"),
-    "vertex": ProviderPreset("vertex", "google", "Google Vertex AI", base_url="https://us-central1-aiplatform.googleapis.com", api_key_env="GOOGLE_APPLICATION_CREDENTIALS", api_key_config="vertex_key", model_config="vertex_model"),
     "perplexity": ProviderPreset("perplexity", "openai_compat", "Perplexity (Sonar)", base_url="https://api.perplexity.ai", api_key_env="PERPLEXITY_API_KEY", api_key_config="perplexity_key", model_config="perplexity_model"),
     "ai21": ProviderPreset("ai21", "openai_compat", "AI21 Labs (Jamba)", base_url="https://api.ai21.com/studio/v1", api_key_env="AI21_API_KEY", api_key_config="ai21_key", model_config="ai21_model"),
+    "cohere": ProviderPreset("cohere", "openai_compat", "Cohere", base_url="https://api.cohere.ai/compatibility/v1", api_key_env="COHERE_API_KEY", api_key_config="cohere_key", model_config="cohere_model"),
+    "huggingface": ProviderPreset("huggingface", "openai_compat", "Hugging Face Inference", base_url="https://router.huggingface.co/v1", api_key_env="HF_TOKEN", api_key_config="huggingface_key", model_config="huggingface_model"),
+    "bedrock": ProviderPreset("bedrock", "openai_compat", "AWS Bedrock (OpenAI-compatible)", api_key_env="AWS_BEARER_TOKEN_BEDROCK", api_key_config="bedrock_key", model_config="bedrock_model"),
+    "chutes": ProviderPreset("chutes", "openai_compat", "Chutes.ai", base_url="https://llm.chutes.ai/v1", api_key_env="CHUTES_API_KEY", api_key_config="chutes_key", model_config="chutes_model"),
     "openai-compatible": ProviderPreset("openai-compatible", "openai_compat", "OpenAI-Compatible", base_url="", api_key_env="ERRPILOT_API_KEY", api_key_config="openai_compatible_key", model_config="openai_compatible_model"),
     "compat": ProviderPreset("compat", "openai_compat", "Compat (deprecated)", base_url="", api_key_env="ERRPILOT_API_KEY", api_key_config="compat_key", model_config="compat_model", deprecated=True),
 }
@@ -316,6 +320,16 @@ def list_providers(include_deprecated: bool = False) -> List[ProviderPreset]:
 
 def get_preset(provider: str) -> Optional[ProviderPreset]:
     return PROVIDERS.get(provider)
+
+
+def get_model_discovery_message(provider: str, base_url: str = "") -> str:
+    if provider != "bedrock":
+        return ""
+    if not base_url:
+        return "Set a region-specific Bedrock base URL before discovering models."
+    if "bedrock-runtime." in base_url.lower():
+        return "Bedrock Runtime does not expose the OpenAI-compatible /models endpoint. Set a model manually or use a Bedrock Mantle endpoint."
+    return ""
 
 
 def _safe_json(response: Any) -> Dict:
