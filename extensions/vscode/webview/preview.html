@@ -31,7 +31,8 @@
   <script>
     const view = new URLSearchParams(location.search).get('view') || 'panel';
     window.__ERRPILOT_VIEW__ = view;
-    window.__ERRPILOT_BRAND_ICON__ = '';
+    window.__ERRPILOT_BRAND_ICON__ = '../media/img/vsc-colored-logo.png';
+    window.__ERRPILOT_VERSION__ = '1.0.0';
     window.vscode = {
       postMessage: (msg) => console.log('[webview→ext]', JSON.stringify(msg).slice(0, 120)),
       getState: () => ({}),

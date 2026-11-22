@@ -194,9 +194,9 @@ function SearchableSetting({
   const searchableText = `${label} ${help || ''}`.toLocaleLowerCase();
   const matches = !query || searchableText.includes(query);
   return (
-    <label className="setting" hidden={!matches}>
+    <div className="setting" hidden={!matches}>
       {children}
-    </label>
+    </div>
   );
 }
 
@@ -321,7 +321,7 @@ function getMenuItems(view: string): MenuItem[] {
         { key: 'analysis', label: 'Analysis', icon: 'analysis' },
         { key: 'runtime', label: 'Runtime', icon: 'runtime' },
         { key: 'fix', label: 'Fix', icon: 'fix' },
-        { key: 'signatures', label: 'Sigs', icon: 'signatures' },
+        { key: 'signatures', label: 'Signatures', icon: 'signatures' },
       ];
     default:
       return [{ key: 'overview', label: 'Overview', icon: 'overview' }];
@@ -885,30 +885,42 @@ const updateSetting = (key: string, value: any) => {
                 aria-controls="workspace-main"
                 tabIndex={activeSection === item.key ? 0 : -1}
                 onKeyDown={(e) => {
-                  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                  const verticalPanelNav = viewMode === 'panel' && !compactLayout;
+                  const compactGridNav = viewMode !== 'panel' && window.matchMedia('(max-width: 380px)').matches;
+                  const compactGridColumns = window.matchMedia('(max-width: 300px)').matches ? 2 : 3;
+                  let nextIndex: number | null = null;
+
+                  if (e.key === 'Home') {
                     e.preventDefault();
-                    const next = navItems[(itemIndex + 1) % navItems.length];
+                    nextIndex = 0;
+                  } else if (e.key === 'End') {
+                    e.preventDefault();
+                    nextIndex = navItems.length - 1;
+                  } else if (verticalPanelNav && e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    nextIndex = (itemIndex + 1) % navItems.length;
+                  } else if (verticalPanelNav && e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    nextIndex = (itemIndex - 1 + navItems.length) % navItems.length;
+                  } else if (compactGridNav && e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    nextIndex = (itemIndex + compactGridColumns) % navItems.length;
+                  } else if (compactGridNav && e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    nextIndex = (itemIndex - compactGridColumns + navItems.length) % navItems.length;
+                  } else if (!verticalPanelNav && (e.key === 'ArrowRight' || (!compactGridNav && e.key === 'ArrowDown'))) {
+                    e.preventDefault();
+                    nextIndex = (itemIndex + 1) % navItems.length;
+                  } else if (!verticalPanelNav && (e.key === 'ArrowLeft' || (!compactGridNav && e.key === 'ArrowUp'))) {
+                    e.preventDefault();
+                    nextIndex = (itemIndex - 1 + navItems.length) % navItems.length;
+                  }
+
+                  if (nextIndex !== null) {
+                    const next = navItems[nextIndex];
                     setActiveSection(next.key);
                     setRenderedSections((prev) => new Set(prev).add(next.key));
                     document.getElementById(`tab-${next.key}`)?.focus();
-                  } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-                    e.preventDefault();
-                    const prev = navItems[(itemIndex - 1 + navItems.length) % navItems.length];
-                    setActiveSection(prev.key);
-                    setRenderedSections((prev2) => new Set(prev2).add(prev.key));
-                    document.getElementById(`tab-${prev.key}`)?.focus();
-                  } else if (e.key === 'Home') {
-                    e.preventDefault();
-                    const first = navItems[0];
-                    setActiveSection(first.key);
-                    setRenderedSections((prev2) => new Set(prev2).add(first.key));
-                    document.getElementById(`tab-${first.key}`)?.focus();
-                  } else if (e.key === 'End') {
-                    e.preventDefault();
-                    const last = navItems[navItems.length - 1];
-                    setActiveSection(last.key);
-                    setRenderedSections((prev2) => new Set(prev2).add(last.key));
-                    document.getElementById(`tab-${last.key}`)?.focus();
                   }
                 }}
                 title={`${item.label} (${itemIndex + 1})`}
@@ -1368,11 +1380,11 @@ const updateSetting = (key: string, value: any) => {
                     {p.deprecated && <span className="provider-badge fail">deprecated</span>}
                     {p.capabilities && (
                       <span className="provider-capabilities">
-                        {p.capabilities.streaming && <span className="provider-badge ok" title="Streaming">⚡</span>}
-                        {p.capabilities.toolUse && <span className="provider-badge ok" title="Tool Use">🔧</span>}
-                        {p.capabilities.vision && <span className="provider-badge ok" title="Vision">👁</span>}
-                        {p.capabilities.reasoning && <span className="provider-badge ok" title="Reasoning">🧠</span>}
-                        {p.capabilities.embeddings && <span className="provider-badge ok" title="Embeddings">📐</span>}
+                        {p.capabilities.streaming && <span className="provider-capability" role="img" aria-label="Streaming" title="Streaming">⚡</span>}
+                        {p.capabilities.toolUse && <span className="provider-capability" role="img" aria-label="Tool use" title="Tool use">🔧</span>}
+                        {p.capabilities.vision && <span className="provider-capability" role="img" aria-label="Vision" title="Vision">👁</span>}
+                        {p.capabilities.reasoning && <span className="provider-capability" role="img" aria-label="Reasoning" title="Reasoning">🧠</span>}
+                        {p.capabilities.embeddings && <span className="provider-capability" role="img" aria-label="Embeddings" title="Embeddings">📐</span>}
                       </span>
                     )}
                   </div>
@@ -1448,7 +1460,9 @@ const updateSetting = (key: string, value: any) => {
                   <div className="provider-output-filter">
                     <input
                       className="input"
-                      placeholder="Filter models..."
+                      type="search"
+                      placeholder="Filter models…"
+                      aria-label="Filter provider models"
                       value={state.providerModelsFilter}
                       onChange={(e) => setState((prev) => ({ ...prev, providerModelsFilter: e.target.value }))}
                     />
@@ -1535,7 +1549,7 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" title="Copy CSV for spreadsheets and quick filters" onClick={() => vscode.postMessage({ type: 'diagnostics:copyCsv' })}>Copy CSV</button>
               <button className="secondary" title="Copy JSONL for streaming pipelines" onClick={() => vscode.postMessage({ type: 'diagnostics:copyJsonl' })}>Copy JSONL</button>
               <div className="select-wrap">
-                <select className="input" onChange={(e) => e.currentTarget.value && vscode.postMessage({ type: 'diagnostics:export', format: e.currentTarget.value })} defaultValue="">
+                <select className="input" aria-label="Export diagnostics report" onChange={(e) => e.currentTarget.value && vscode.postMessage({ type: 'diagnostics:export', format: e.currentTarget.value })} defaultValue="">
                   <option value="" disabled>Export…</option>
                   <option value="json">Export JSON</option>
                   <option value="csv">Export CSV</option>
@@ -1558,13 +1572,15 @@ const updateSetting = (key: string, value: any) => {
             </div>
             <div className="prompt-search">
               <input
-                type="text"
-                placeholder="Search prompts..."
+                type="search"
+                placeholder="Search prompts…"
+                aria-label="Search prompt templates"
                 value={state.promptSearch}
                 onChange={(event) => setState((prev) => ({ ...prev, promptSearch: event.target.value }))}
               />
               <select
                 value={state.promptTag}
+                aria-label="Filter prompt templates by tag"
                 onChange={(event) => setState((prev) => ({ ...prev, promptTag: event.target.value }))}
               >
                 <option value="">All tags</option>
@@ -1642,17 +1658,19 @@ const updateSetting = (key: string, value: any) => {
             <div className="runtime-filters">
               <input
                 className="input"
-                placeholder="Search message/root cause..."
+                type="search"
+                placeholder="Search message or root cause…"
+                aria-label="Search runtime incidents"
                 value={runtimeQuery}
                 onChange={(event) => setRuntimeQuery(event.target.value)}
               />
-              <select value={runtimeSeverity} onChange={(event) => setRuntimeSeverity(event.target.value as any)}>
+              <select aria-label="Filter incidents by severity" value={runtimeSeverity} onChange={(event) => setRuntimeSeverity(event.target.value as any)}>
                 <option value="all">All severities</option>
                 <option value="critical">Critical</option>
                 <option value="error">Error</option>
                 <option value="warning">Warning</option>
               </select>
-              <select value={runtimeGrouping} onChange={(event) => setRuntimeGrouping(event.target.value as any)}>
+              <select aria-label="Filter incidents by grouping" value={runtimeGrouping} onChange={(event) => setRuntimeGrouping(event.target.value as any)}>
                 <option value="all">All grouping modes</option>
                 <option value="semantic">Semantic</option>
                 <option value="signature">Signature</option>
@@ -2401,7 +2419,7 @@ function clamp(value: number, min: number, max: number) {
 }
 
 function Hint({ help, label = '?' }: { help: string; label?: string }) {
-  const triggerRef = useRef<HTMLSpanElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const cardRef = useRef<HTMLSpanElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const tooltipId = useId();
@@ -2434,28 +2452,42 @@ function Hint({ help, label = '?' }: { help: string; label?: string }) {
       const leftSpace = triggerRect.left - gap - margin;
       const topSpace = triggerRect.top - gap - margin;
       const bottomSpace = viewportHeight - triggerRect.bottom - gap - margin;
-
-      let side: 'right' | 'left' | 'top' | 'bottom';
-      if (rightSpace >= cardRect.width) side = 'right';
-      else if (leftSpace >= cardRect.width) side = 'left';
-      else side = bottomSpace >= topSpace ? 'bottom' : 'top';
-
       const centeredLeft = triggerRect.left + (triggerRect.width / 2) - (cardRect.width / 2);
-      const left = side === 'right'
-        ? triggerRect.right + gap
-        : side === 'left'
-          ? triggerRect.left - gap - cardRect.width
-          : clamp(centeredLeft, margin, viewportWidth - cardRect.width - margin);
-      const top = side === 'top'
-        ? triggerRect.top - gap - cardRect.height
-        : side === 'bottom'
-          ? triggerRect.bottom + gap
-          : triggerRect.top + (triggerRect.height / 2) - (cardRect.height / 2);
-      const next = {
-        left: clamp(left, margin, viewportWidth - cardRect.width - margin),
-        top: clamp(top, margin, viewportHeight - cardRect.height - margin),
-        side,
-      };
+      const centeredTop = triggerRect.top + (triggerRect.height / 2) - (cardRect.height / 2);
+      const candidates = [
+        { side: 'right' as const, left: triggerRect.right + gap, top: centeredTop, fits: rightSpace >= cardRect.width },
+        { side: 'left' as const, left: triggerRect.left - gap - cardRect.width, top: centeredTop, fits: leftSpace >= cardRect.width },
+        { side: 'bottom' as const, left: centeredLeft, top: triggerRect.bottom + gap, fits: bottomSpace >= cardRect.height },
+        { side: 'top' as const, left: centeredLeft, top: triggerRect.top - gap - cardRect.height, fits: topSpace >= cardRect.height },
+      ].map((candidate) => ({
+        ...candidate,
+        left: clamp(candidate.left, margin, viewportWidth - cardRect.width - margin),
+        top: clamp(candidate.top, margin, viewportHeight - cardRect.height - margin),
+      }));
+      const fittingCandidates = candidates.filter((candidate) => candidate.fits);
+      const choices = fittingCandidates.length ? fittingCandidates : candidates;
+      const interactiveRects = Array.from(document.querySelectorAll<HTMLElement>(
+        'button, input, select, textarea, a[href], [role="button"], [role="tab"]',
+      ))
+        .filter((element) => element !== trigger && !element.hasAttribute('disabled'))
+        .map((element) => {
+          const rect = element.getBoundingClientRect();
+          const style = window.getComputedStyle(element);
+          return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0
+            ? rect
+            : null;
+        })
+        .filter((rect): rect is DOMRect => rect !== null);
+      const next = choices
+        .map((candidate) => {
+          const collisionArea = interactiveRects.reduce((area, rect) => {
+            const overlapWidth = Math.max(0, Math.min(candidate.left + cardRect.width, rect.right) - Math.max(candidate.left, rect.left));
+            const overlapHeight = Math.max(0, Math.min(candidate.top + cardRect.height, rect.bottom) - Math.max(candidate.top, rect.top));
+            return area + overlapWidth * overlapHeight;
+          }, 0);
+          return { ...candidate, collisionArea };
+        })
+        .sort((a, b) => a.collisionArea - b.collisionArea)[0];
 
       setPosition((current) => (
         current.side === next.side
@@ -2521,7 +2553,7 @@ function Hint({ help, label = '?' }: { help: string; label?: string }) {
     }, 140);
   };
 
-  const handleTriggerClick = (event: React.MouseEvent<HTMLSpanElement>) => {
+  const handleTriggerClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
     if (event.detail === 0) {
@@ -2531,28 +2563,16 @@ function Hint({ help, label = '?' }: { help: string; label?: string }) {
     }
   };
 
-  const handleTriggerKeyDown = (event: React.KeyboardEvent<HTMLSpanElement>) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      event.stopPropagation();
-      setOpen((current) => !current);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      setOpen(false);
-    }
-  };
-
   return (
     <span
       className="hint-wrap"
       onMouseEnter={() => { clearCloseTimer(); setOpen(true); }}
       onMouseLeave={scheduleClose}
     >
-      <span
+      <button
+        type="button"
         ref={triggerRef}
         className="hint"
-        role="button"
-        tabIndex={0}
         aria-label={`Help: ${help}`}
         aria-expanded={open}
         aria-describedby={open ? tooltipId : undefined}
@@ -2560,10 +2580,9 @@ function Hint({ help, label = '?' }: { help: string; label?: string }) {
         onFocus={() => { clearCloseTimer(); setOpen(true); }}
         onBlur={scheduleClose}
         onClick={handleTriggerClick}
-        onKeyDown={handleTriggerKeyDown}
       >
         {label}
-      </span>
+      </button>
       {open && createPortal(
         <span
           ref={cardRef}
@@ -2586,15 +2605,15 @@ function Hint({ help, label = '?' }: { help: string; label?: string }) {
 function renderInput(key: string, label: string, settings: Record<string, any> | null, update: (key: string, value: any) => void, type = 'text', help?: string) {
   const value = settings ? getSettingValue(settings, key) ?? '' : '';
   const isPassword = type === 'password' || key.toLowerCase().includes('key') || key.toLowerCase().includes('secret') || key.toLowerCase().includes('token');
+  const controlId = `errpilot-setting-${key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
   return (
     <SearchableSetting label={label} help={help}>
-      <span className="setting-label">
-        {label}
-        {help && (
-          renderHint(help)
-        )}
-      </span>
+      <div className="setting-label">
+        <label className="setting-control-label" htmlFor={controlId}>{label}</label>
+        {help && renderHint(help)}
+      </div>
       <input
+        id={controlId}
         type={type}
         value={value}
         placeholder={key === 'apiKey' && settings?.apiKeySet ? 'Stored securely in SecretStorage' : undefined}
@@ -2635,14 +2654,13 @@ function renderToggle(
   link?: { label: string; url: string }
 ) {
   const value = settings ? Boolean(settings[key]) : false;
+  const controlId = `errpilot-setting-${key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
   return (
     <SearchableSetting label={label} help={help}>
       <span className="setting-label">
         <span className="setting-title">
-          {label}
-          {help && (
-            renderHint(help)
-          )}
+          <label className="setting-control-label" htmlFor={controlId}>{label}</label>
+          {help && renderHint(help)}
         </span>
         {link && (
           <button className="link-chip" onClick={() => vscode.postMessage({ type: 'link:open', url: link.url })}>
@@ -2652,6 +2670,7 @@ function renderToggle(
         )}
       </span>
       <input
+        id={controlId}
         type="checkbox"
         checked={value}
         onChange={(event) => update(key, event.target.checked)}
@@ -2672,15 +2691,17 @@ function renderSlider(
   help?: string
 ) {
   const value = settings ? Number(settings[key] ?? min) : min;
+  const controlId = `errpilot-setting-${key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
   return (
     <SearchableSetting label={label} help={help}>
-      <span className="setting-label">
-        {label}{disabled ? '' : ` (${value}ms)`}
-        {help && (
-          renderHint(help)
-        )}
-      </span>
+      <div className="setting-label">
+        <label className="setting-control-label" htmlFor={controlId}>
+          {label}{disabled ? '' : ` (${value}ms)`}
+        </label>
+        {help && renderHint(help)}
+      </div>
       <input
+        id={controlId}
         type="range"
         min={min}
         max={max}

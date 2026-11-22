@@ -704,6 +704,7 @@ input::placeholder { color: var(--ep-faint); }
   color: var(--ep-muted);
   line-height: 1.45;
 }
+.setting-control-label { color: inherit; cursor: pointer; }
 
 /* Toggle — hardware switch */
 .toggle-row {
@@ -1128,6 +1129,20 @@ pre.mono {
   padding: 1px 6px;
   border-radius: var(--ep-radius);
 }
+.provider-capabilities .provider-capability {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--ep-ok);
+  background: var(--ep-ok-soft);
+  font-family: var(--ep-ui);
+  font-size: 13px;
+  line-height: 1;
+}
 .provider-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .provider-perf-line { font: var(--ep-caption); color: var(--ep-muted); }
 .provider-perf-meta { font: var(--ep-caption); color: var(--ep-faint); margin-top: 4px; }
@@ -1148,6 +1163,7 @@ pre.mono {
 .provider-auto-list { display: flex; flex-direction: column; gap: 6px; }
 .provider-auto-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
@@ -1156,6 +1172,7 @@ pre.mono {
   font-family: var(--ep-mono);
   font-size: 12px;
 }
+.provider-auto-item .muted { min-width: 0; overflow-wrap: anywhere; }
 .provider-auto-item .ok { color: var(--ep-ok); }
 .provider-auto-item .fail { color: var(--ep-danger); }
 .provider-auto-item .unknown { color: var(--ep-muted); }
@@ -1166,7 +1183,7 @@ pre.mono {
   text-transform: uppercase;
   color: var(--ep-faint);
 }
-.provider-output-meta { font: var(--ep-caption); color: var(--ep-muted); }
+.provider-output-meta { font: var(--ep-caption); color: var(--ep-muted); overflow-wrap: anywhere; }
 .provider-output-pill {
   display: inline-block;
   padding: 1px 7px;
@@ -1281,26 +1298,30 @@ pre.mono {
    ============================================================ */
 
 .hint-wrap { display: inline-flex; align-items: center; }
-.hint {
+button.hint {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 17px; height: 17px;
   flex: none;
+  padding: 0;
   border: var(--ep-border-w) solid var(--ep-line-strong);
   border-radius: 50%;
   font: 700 9px var(--ep-mono);
+  letter-spacing: normal;
   color: var(--ep-muted);
   background: transparent;
   cursor: help;
-  padding: 0;
+  text-transform: none;
+  box-shadow: none;
 }
-.hint:hover,
-.hint:focus-visible {
+button.hint:hover,
+button.hint:focus-visible {
   color: var(--ep-accent-ink);
   border-color: var(--ep-accent);
   outline: 2px solid color-mix(in srgb, var(--ep-accent) 46%, transparent);
   outline-offset: 2px;
+  box-shadow: none;
 }
 
 .chip-icon {
@@ -1865,4 +1886,123 @@ pre.mono {
   .workspace-title { font-size: 18px; }
   .workspace-description { font-size: 12px; }
   .status-text { max-width: 110px; }
+}
+
+/* Activity-bar panes are typically about 300px wide. Keep the workbench
+   controls legible without making the user scroll sideways to find a section. */
+@media (max-width: 380px) {
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    row-gap: 6px;
+    min-height: 0;
+    padding: 8px 10px;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .brand-block {
+    min-width: 0;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .header-controls {
+    display: contents;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .theme-toggle {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .status {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    max-width: none;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .status-label {
+    display: inline;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .status-text {
+    flex: 1;
+    max-width: none;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .progress-bar {
+    gap: 8px;
+    padding: 5px 10px;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .progress-leds {
+    gap: 2px;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .progress-led {
+    width: 10px;
+    height: 7px;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .progress-bar-label {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .side-nav [role="tablist"] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: visible;
+    gap: 4px;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .nav-item {
+    justify-content: flex-start;
+    min-width: 0;
+    min-height: 34px;
+    padding: 4px 6px;
+    gap: 4px;
+    border: 1px solid transparent;
+    border-bottom: 2px solid transparent;
+    border-radius: var(--ep-radius);
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .nav-item.active {
+    border: 1px solid var(--ep-line-accent);
+    border-bottom: 2px solid var(--ep-accent);
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .nav-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .nav-label {
+    min-width: 0;
+    font-size: 9px;
+    letter-spacing: 0.01em;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .toast-container {
+    position: relative;
+    inset: auto;
+    z-index: 1;
+    width: auto;
+    max-width: none;
+    margin: 8px 8px 0;
+  }
+}
+
+@media (max-width: 300px) {
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .side-nav [role="tablist"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .progress-leds {
+    gap: 1px;
+  }
+
+  .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .progress-led {
+    width: 8px;
+    height: 6px;
+  }
 }
