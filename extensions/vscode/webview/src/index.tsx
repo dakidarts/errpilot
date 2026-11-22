@@ -1687,7 +1687,7 @@ const updateSetting = (key: string, value: any) => {
               <input
                 className="input"
                 type="search"
-                placeholder="Search message or root cause…"
+                placeholder="Search incidents…"
                 aria-label="Search runtime incidents"
                 value={runtimeQuery}
                 onChange={(event) => setRuntimeQuery(event.target.value)}
