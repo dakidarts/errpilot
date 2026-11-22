@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 
 declare function acquireVsCodeApi(): any;
@@ -132,11 +133,77 @@ type State = {
   progress: { visible: boolean; label: string; percent?: number };
 };
 
+type IconName =
+  | 'actions' | 'overview' | 'analysis' | 'runtime' | 'fix' | 'signatures'
+  | 'provider' | 'behavior' | 'intelligence' | 'output' | 'terminal'
+  | 'catalog' | 'health' | 'prompt' | 'incidents'
+  | 'system' | 'moon' | 'sun';
+
 type MenuItem = {
   key: string;
   label: string;
-  icon: string;
+  icon: IconName;
 };
+
+const ICON_PATHS: Record<IconName, string> = {
+  actions: 'M9 5v14l11-7-11-7Z',
+  overview: 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z',
+  analysis: 'M10.8 17.6a6.8 6.8 0 1 1 0-13.6 6.8 6.8 0 0 1 0 13.6Z M16 16l4.5 4.5',
+  runtime: 'M3 12h3l2-6 4 12 3-9 2 3h4',
+  fix: 'M14.7 6.3a5 5 0 0 0-6.4 6.4L3.5 17.5a2.1 2.1 0 0 0 3 3l4.8-4.8a5 5 0 0 0 6.4-6.4L14.5 12.5l-3-3 3.2-3.2Z',
+  signatures: 'M12 3 21 8l-9 5-9-5 9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5',
+  provider: 'M7 18h10a4 4 0 0 0 .3-8 6 6 0 0 0-11.4 1.8A3.5 3.5 0 0 0 7 18Z',
+  behavior: 'M4 6h16 M4 12h16 M4 18h16 M8 4v4 M15 10v4 M11 16v4',
+  intelligence: 'M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M18.4 5.6l-2.1 2.1 M7.7 16.3l-2.1 2.1 M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+  output: 'M6 3h9l4 4v14H6z M15 3v5h5 M9 12h7 M9 16h7',
+  terminal: 'M4 5h16v14H4z M7 9l3 3-3 3 M13 15h4',
+  catalog: 'M4 5h16 M4 12h16 M4 19h16 M7 5v.01 M7 12v.01 M7 19v.01',
+  health: 'M12 3 20 6v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6l8-3Z M12 8v7 M8.5 11.5h7',
+  prompt: 'M5 3h10l4 4v8 M15 3v5h5 M8 12h4 M8 16h3 M14 18l5-5 2 2-5 5-3 1 1-3Z',
+  incidents: 'M12 3 21 19H3L12 3Z M12 9v4 M12 16v.01',
+  system: 'M4 5h16v11H4z M9 20h6 M12 16v4',
+  moon: 'M19.5 14.5A8 8 0 0 1 9.5 4.5 8 8 0 1 0 19.5 14.5Z',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M12 2v3 M12 19v3 M4.9 4.9 7 7 M17 17l2.1 2.1 M2 12h3 M19 12h3 M4.9 19.1 7 17 M17 7l2.1-2.1',
+};
+
+const SettingsSearchContext = React.createContext('');
+
+function AppIcon({ name, className }: { name: IconName; className?: string }) {
+  return (
+    <svg
+      className={className ? `app-icon ${className}` : 'app-icon'}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={ICON_PATHS[name]} />
+    </svg>
+  );
+}
+
+function SearchableSetting({
+  label,
+  help,
+  children,
+}: {
+  label: string;
+  help?: string;
+  children: React.ReactNode;
+}) {
+  const query = useContext(SettingsSearchContext).trim().toLocaleLowerCase();
+  const searchableText = `${label} ${help || ''}`.toLocaleLowerCase();
+  const matches = !query || searchableText.includes(query);
+  return (
+    <label className="setting" hidden={!matches}>
+      {children}
+    </label>
+  );
+}
+
+function matchesSettingsSearch(query: string, text: string) {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  return !normalizedQuery || text.toLocaleLowerCase().includes(normalizedQuery);
+}
 
 const initialState: State = {
   status: 'Ready',
@@ -232,38 +299,46 @@ function getMenuItems(view: string): MenuItem[] {
   switch (view) {
     case 'settings':
       return [
-        { key: 'provider', label: 'Provider', icon: '☁' },
-        { key: 'behavior', label: 'Behavior', icon: '⚙' },
-        { key: 'intelligence', label: 'AI', icon: '◍' },
-        { key: 'output', label: 'Output', icon: '▤' },
-        { key: 'terminal', label: 'Terminal', icon: '⌨' },
+        { key: 'provider', label: 'Provider', icon: 'provider' },
+        { key: 'behavior', label: 'Behavior', icon: 'behavior' },
+        { key: 'intelligence', label: 'AI', icon: 'intelligence' },
+        { key: 'output', label: 'Output', icon: 'output' },
+        { key: 'terminal', label: 'Terminal', icon: 'terminal' },
       ];
     case 'providers':
-      return [{ key: 'catalog', label: 'Catalog', icon: '☰' }];
+      return [{ key: 'catalog', label: 'Catalog', icon: 'catalog' }];
     case 'diagnostics':
-      return [{ key: 'health', label: 'Health', icon: '✚' }];
+      return [{ key: 'health', label: 'Health', icon: 'health' }];
     case 'prompts':
-      return [{ key: 'library', label: 'Prompts', icon: '✎' }];
+      return [{ key: 'library', label: 'Prompts', icon: 'prompt' }];
     case 'runtime':
-      return [{ key: 'incidents', label: 'Incidents', icon: '◎' }];
+      return [{ key: 'incidents', label: 'Incidents', icon: 'incidents' }];
     case 'sidebar':
     case 'panel':
       return [
-        { key: 'actions', label: 'Actions', icon: '▶' },
-        { key: 'overview', label: 'Overview', icon: '◈' },
-        { key: 'analysis', label: 'Analysis', icon: '⌕' },
-        { key: 'runtime', label: 'Runtime', icon: '◎' },
-        { key: 'fix', label: 'Fix', icon: 'Δ' },
-        { key: 'signatures', label: 'Sigs', icon: '#' },
+        { key: 'actions', label: 'Actions', icon: 'actions' },
+        { key: 'overview', label: 'Overview', icon: 'overview' },
+        { key: 'analysis', label: 'Analysis', icon: 'analysis' },
+        { key: 'runtime', label: 'Runtime', icon: 'runtime' },
+        { key: 'fix', label: 'Fix', icon: 'fix' },
+        { key: 'signatures', label: 'Sigs', icon: 'signatures' },
       ];
     default:
-      return [{ key: 'overview', label: 'Overview', icon: '◈' }];
+      return [{ key: 'overview', label: 'Overview', icon: 'overview' }];
   }
 }
 
+const WORKSPACE_COPY: Record<string, { title: string; description: string }> = {
+  actions: { title: 'Quick actions', description: 'Run a focused workflow or start a live runtime session.' },
+  overview: { title: 'Workspace overview', description: 'Your recent activity, active prompt, and latest analysis confidence.' },
+  analysis: { title: 'Analysis workspace', description: 'Review the result, supporting evidence, and diagnostic signals.' },
+  runtime: { title: 'Runtime workspace', description: 'Follow live events, grouped incidents, and terminal summaries.' },
+  fix: { title: 'Fix review', description: 'Inspect proposed changes, safety notes, and patch decisions.' },
+  signatures: { title: 'Error signatures', description: 'Track recurring errors and changes across recent runs.' },
+};
+
 function App() {
   const [state, setState] = useState<State>(initialState);
-  const [pulse, setPulse] = useState('');
   const viewMode = (window as any).__ERRPILOT_VIEW__ || 'panel';
   const brandIcon = (window as any).__ERRPILOT_BRAND_ICON__ as string | undefined;
   const [activeSection, setActiveSection] = useState<string>(() => getDefaultSection(viewMode));
@@ -274,10 +349,20 @@ function App() {
   const [runtimeGrouping, setRuntimeGrouping] = useState<'all' | 'semantic' | 'signature'>('all');
   const [runtimeSelectedCluster, setRuntimeSelectedCluster] = useState<string>('');
   const [theme, setTheme] = useState<'auto' | 'dark' | 'light'>('auto');
+  const [compactLayout, setCompactLayout] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<{ message: string; onConfirm: () => void; onCancel: () => void } | null>(null);
   const navItems = useMemo(() => getMenuItems(viewMode), [viewMode]);
+  const activeWorkspaceCopy = WORKSPACE_COPY[activeSection];
   const version = (window as any).__ERRPILOT_VERSION__ || '0.1.0';
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(max-width: 760px)');
+    const updateLayout = () => setCompactLayout(mediaQuery.matches);
+    updateLayout();
+    mediaQuery.addEventListener('change', updateLayout);
+    return () => mediaQuery.removeEventListener('change', updateLayout);
+  }, []);
 
   useEffect(() => {
     if (theme === 'dark') {
@@ -582,7 +667,9 @@ const updateSetting = (key: string, value: any) => {
     return () => window.removeEventListener('message', handler);
   }, []);
 
-  const busyStatus = useMemo(() => isBusyStatus(state.status), [state.status]);
+  const workActivity = useMemo(() => getWorkActivity(state.status), [state.status]);
+  const busyStatus = Boolean(workActivity) || state.providerStatus.state === 'checking';
+  const statusAnimationEnabled = state.settings?.statusAnimationEnabled !== false;
   const resultRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -591,38 +678,28 @@ const updateSetting = (key: string, value: any) => {
     }
   }, [state.result]);
 
-  useEffect(() => {
-    if (busyStatus) {
-      let frame = 0;
-      const id = setInterval(() => {
-        frame = (frame + 1) % 4;
-        setPulse('.'.repeat(frame));
-      }, 400);
-      return () => clearInterval(id);
-    }
-    setPulse('');
-    return undefined;
-  }, [busyStatus]);
-
   const statusView = useMemo(() => {
-    if (busyStatus) {
+    if (workActivity) {
       return {
-        text: `${state.status}${pulse}`,
+        text: workActivity.label,
         tone: 'busy',
+        phase: workActivity.phase,
         detail: state.status,
+      } as const;
+    }
+    if (state.providerStatus.state === 'checking') {
+      return {
+        text: state.providerStatus.text || 'Checking provider',
+        tone: 'busy',
+        phase: 'checking',
+        detail: state.providerStatus.detail || 'Checking the configured AI provider.',
       } as const;
     }
     if (state.providerStatus.state === 'connected') {
       return {
         text: state.providerStatus.text || 'Provider Connected',
         tone: 'success',
-        detail: state.providerStatus.detail || '',
-      } as const;
-    }
-    if (state.providerStatus.state === 'checking') {
-      return {
-        text: state.providerStatus.text || 'Checking Provider',
-        tone: 'busy',
+        phase: 'idle',
         detail: state.providerStatus.detail || '',
       } as const;
     }
@@ -630,15 +707,17 @@ const updateSetting = (key: string, value: any) => {
       return {
         text: 'Offline',
         tone: 'error',
+        phase: 'idle',
         detail: 'AI provider unavailable. Retrying automatically...',
       } as const;
     }
     return {
       text: state.providerStatus.text || 'Connect Provider',
       tone: 'warning',
+      phase: 'idle',
       detail: state.providerStatus.detail || '',
     } as const;
-  }, [busyStatus, pulse, state.providerStatus, state.status]);
+  }, [workActivity, state.providerStatus, state.status]);
 
   const hasFiles = state.diffFiles.length > 0;
   const safetyScore = typeof state.fixSafetyScore === 'number' ? Math.round(state.fixSafetyScore * 100) : null;
@@ -733,13 +812,20 @@ const updateSetting = (key: string, value: any) => {
                 aria-label={`${t} theme`}
                 title={`${t.charAt(0).toUpperCase() + t.slice(1)} theme`}
               >
-                {t === 'auto' ? '◐' : t === 'dark' ? '☾' : '☀'}
+                <AppIcon name={t === 'auto' ? 'system' : t === 'dark' ? 'moon' : 'sun'} />
               </button>
             ))}
           </div>
-          <div className={`status status-${statusView.tone}`} title={statusView.detail || statusView.text}>
+          <div
+            className={`status status-${statusView.tone} status-phase-${statusView.phase}${statusAnimationEnabled ? '' : ' status-motion-disabled'}`}
+            data-phase={statusView.phase}
+            aria-busy={busyStatus}
+            aria-label={statusView.detail || statusView.text}
+            title={statusView.detail || statusView.text}
+          >
             <span className="status-led" aria-hidden="true">
-              <span className={`status-dot dot-${statusView.tone}${busyStatus ? ' pulse' : ''}`} />
+              <span className={`status-dot dot-${statusView.tone}`} />
+              {busyStatus && <span className={`status-motion status-motion-${statusView.phase}`} />}
             </span>
             <span className="status-label">SYS</span>
             <span className="status-text">{statusView.text}</span>
@@ -749,8 +835,8 @@ const updateSetting = (key: string, value: any) => {
       <a href="#workspace-main" className="skip-link">Skip to main content</a>
       <div aria-live="polite" aria-atomic="true" className="sr-only" role="status">
         {state.status}
-        {busyStatus && 'Analysis in progress. Please wait.'}
-        {state.progress.visible && `Progress: ${state.progress.label}${state.progress.percent ? `, ${Math.round(state.progress.percent)} percent complete` : ''}`}
+        {busyStatus && 'ErrPilot is working.'}
+        {state.progress.visible && `Progress: ${state.progress.label}${state.progress.percent != null ? `, ${Math.round(state.progress.percent)} percent complete` : ''}`}
         {state.toasts.length > 0 && state.toasts[state.toasts.length - 1].message}
       </div>
       {state.progress.visible && (
@@ -784,7 +870,7 @@ const updateSetting = (key: string, value: any) => {
       </div>
       <div className="workspace-shell">
         <aside className="side-nav" aria-label="ErrPilot navigation">
-          <div role="tablist" aria-orientation="vertical">
+          <div role="tablist" aria-orientation={viewMode === 'panel' && !compactLayout ? 'vertical' : 'horizontal'}>
             {navItems.map((item, itemIndex) => (
               <button
                 key={item.key}
@@ -828,7 +914,7 @@ const updateSetting = (key: string, value: any) => {
                 title={`${item.label} (${itemIndex + 1})`}
               >
                 <span className="nav-index" aria-hidden="true">{String(itemIndex + 1).padStart(2, '0')}</span>
-                <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+                <span className="nav-icon"><AppIcon name={item.icon} /></span>
                 <span className="nav-label">{item.label}</span>
               </button>
             ))}
@@ -836,6 +922,17 @@ const updateSetting = (key: string, value: any) => {
         </aside>
         <main className="workspace-main" id="workspace-main" role="tabpanel" aria-labelledby={`tab-${activeSection}`}>
       {(viewMode === 'panel' || viewMode === 'sidebar') && activeSection === 'actions' && (
+        <>
+        <div className="workspace-heading">
+          <div>
+            <div className="workspace-kicker">ERRPILOT WORKSPACE</div>
+            <h1 className="workspace-title">Quick actions</h1>
+            <p className="workspace-description">Run a focused workflow or start a live runtime session.</p>
+          </div>
+          <span className="workspace-position" aria-label={`Section ${navItems.findIndex((item) => item.key === activeSection) + 1} of ${navItems.length}`}>
+            {String(navItems.findIndex((item) => item.key === activeSection) + 1).padStart(2, '0')} <span>/</span> {String(navItems.length).padStart(2, '0')}
+          </span>
+        </div>
         <div className="header-actions" role="toolbar" aria-label="ErrPilot quick actions">
           <div className="action-group">
             <div className="action-group-title">Quick Fix</div>
@@ -886,6 +983,7 @@ const updateSetting = (key: string, value: any) => {
             </div>
           )}
         </div>
+        </>
       )}
 
       {!state.workspaceTrusted && (viewMode === 'panel' || viewMode === 'sidebar') && (
@@ -917,7 +1015,8 @@ const updateSetting = (key: string, value: any) => {
       )}
 
       {viewMode === 'settings' && (
-        <section className="settings" data-active-section={activeSection}>
+        <SettingsSearchContext.Provider value={state.settingsSearch}>
+        <section className="settings" data-active-section={activeSection} data-search-active={String(Boolean(state.settingsSearch.trim()))}>
           <input
             type="search"
             className="settings-search"
@@ -926,7 +1025,7 @@ const updateSetting = (key: string, value: any) => {
             value={state.settingsSearch ?? ''}
             onChange={(e) => setState((s) => ({ ...s, settingsSearch: e.target.value }))}
           />
-          <div className="card" data-section="provider">
+          <div className="card" data-section="provider" data-search-match={String(matchesSettingsSearch(state.settingsSearch, 'Provider Choose your LLM provider and defaults used by the extension. Import Export Preset Local Preset Cloud Preset CI Workspace profile MCP Server'))}>
             <div className="card-title">Provider</div>
             <div className="card-desc">Choose your LLM provider and defaults used by the extension.</div>
             <div className="settings-grid">
@@ -972,7 +1071,7 @@ const updateSetting = (key: string, value: any) => {
               <button onClick={() => vscode.postMessage({ type: 'settings:exportProfiles' })}>Export Profiles</button>
             </div>
           </div>
-          <div className="card" data-section="behavior">
+          <div className="card" data-section="behavior" data-search-match={String(matchesSettingsSearch(state.settingsSearch, 'Behavior Control caching, redaction, and security guidance.'))}>
             <div className="card-title">Behavior</div>
             <div className="card-desc">Control caching, redaction, and security guidance.</div>
             <div className="settings-grid">
@@ -993,7 +1092,7 @@ const updateSetting = (key: string, value: any) => {
               })}
             </div>
           </div>
-          <div className="card" data-section="intelligence">
+          <div className="card" data-section="intelligence" data-search-match={String(matchesSettingsSearch(state.settingsSearch, 'Intelligence MCP tools, multi-agent triage, RAG citations, self-heal, and skills discovery. Add MCP Server Probe MCP Servers'))}>
             <div className="card-title">Intelligence</div>
             <div className="card-desc">MCP tools, multi-agent triage, RAG citations, self-heal, and skills discovery.</div>
             <div className="settings-grid">
@@ -1156,14 +1255,14 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'mcp:probeAll' })}>Probe MCP Servers</button>
             </div>
           </div>
-          <div className="card" data-section="output">
+          <div className="card" data-section="output" data-search-match={String(matchesSettingsSearch(state.settingsSearch, 'Output Tune formatting, theme, and compact mode.'))}>
             <div className="card-title">Output</div>
             <div className="card-desc">Tune formatting, theme, and compact mode.</div>
             <div className="settings-grid">
               {renderInput('theme', 'Theme', state.settings, updateSetting)}
               {renderToggle('compact', 'Compact', state.settings, updateSetting, 'Use a shorter, minimal output format.')}
               {renderToggle('highlight', 'Highlight', state.settings, updateSetting, 'Enable syntax highlighting in responses.')}
-              {renderToggle('statusAnimationEnabled', 'Status Anim', state.settings, updateSetting, 'Animate the status bar text while working.')}
+              {renderToggle('statusAnimationEnabled', 'Status Anim', state.settings, updateSetting, 'Animate the VS Code status message and activity indicator while work is active.')}
               {renderSlider(
                 'statusAnimationMs',
                 'Status Speed',
@@ -1173,7 +1272,7 @@ const updateSetting = (key: string, value: any) => {
                 2000,
                 100,
                 !Boolean(state.settings?.statusAnimationEnabled),
-                'Controls how fast the status bar animation cycles.'
+                'Controls how quickly the VS Code status message cycles through work cues.'
               )}
               {renderSlider(
                 'updateDotFadeMs',
@@ -1206,7 +1305,7 @@ const updateSetting = (key: string, value: any) => {
               <button className="secondary" onClick={() => vscode.postMessage({ type: 'settings:resetAnimation' })}>Restore Animation Defaults</button>
             </div>
           </div>
-          <div className="card" data-section="terminal">
+          <div className="card" data-section="terminal" data-search-match={String(matchesSettingsSearch(state.settingsSearch, 'Terminal Capture terminal output and auto-summarize on errors.'))}>
             <div className="card-title">Terminal</div>
             <div className="card-desc">Capture terminal output and auto-summarize on errors.</div>
             <div className="settings-grid">
@@ -1218,6 +1317,7 @@ const updateSetting = (key: string, value: any) => {
             </div>
           </div>
         </section>
+        </SettingsSearchContext.Provider>
       )}
 
       {viewMode === 'providers' && (
@@ -1752,6 +1852,17 @@ const updateSetting = (key: string, value: any) => {
       )}
 
       {(viewMode === 'panel' || viewMode === 'sidebar') && activeSection !== 'actions' && (
+      <>
+      <div className="workspace-heading">
+        <div>
+          <div className="workspace-kicker">ERRPILOT WORKSPACE</div>
+          <h1 className="workspace-title">{activeWorkspaceCopy?.title || navItems.find((item) => item.key === activeSection)?.label || 'Workspace'}</h1>
+          <p className="workspace-description">{activeWorkspaceCopy?.description}</p>
+        </div>
+        <span className="workspace-position" aria-label={`Section ${navItems.findIndex((item) => item.key === activeSection) + 1} of ${navItems.length}`}>
+          {String(navItems.findIndex((item) => item.key === activeSection) + 1).padStart(2, '0')} <span>/</span> {String(navItems.length).padStart(2, '0')}
+        </span>
+      </div>
       <section className="grid panel-grid" data-active-section={activeSection}>
         <div className="card" data-section="overview">
           <div className="card-title">Prompt Templates</div>
@@ -2209,6 +2320,7 @@ const updateSetting = (key: string, value: any) => {
           )}
         </div>
       </section>
+      </>
       )}
         </main>
       </div>
@@ -2289,82 +2401,182 @@ function clamp(value: number, min: number, max: number) {
 function Hint({ help, label = '?' }: { help: string; label?: string }) {
   const triggerRef = useRef<HTMLSpanElement | null>(null);
   const cardRef = useRef<HTMLSpanElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const tooltipId = useId();
   const [open, setOpen] = useState(false);
+  const [positioned, setPositioned] = useState(false);
   const [position, setPosition] = useState<{ top: number; left: number; side: 'right' | 'left' | 'top' | 'bottom' }>({
     top: 0,
     left: 0,
     side: 'right',
   });
 
-  const updatePosition = () => {
-    const trigger = triggerRef.current;
-    const card = cardRef.current;
-    if (!trigger || !card) return;
-    const margin = 8;
-    const gap = 10;
-    const triggerRect = trigger.getBoundingClientRect();
-    const cardRect = card.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-
-    let side: 'right' | 'left' | 'top' | 'bottom' = 'right';
-    let left = triggerRect.right + gap;
-    let top = triggerRect.top + (triggerRect.height / 2) - (cardRect.height / 2);
-
-    if (left + cardRect.width + margin > viewportWidth) {
-      const candidateLeft = triggerRect.left - gap - cardRect.width;
-      if (candidateLeft >= margin) {
-        left = candidateLeft;
-        side = 'left';
-      } else {
-        const aboveTop = triggerRect.top - gap - cardRect.height;
-        if (aboveTop >= margin) {
-          top = aboveTop;
-          left = triggerRect.left + (triggerRect.width / 2) - (cardRect.width / 2);
-          side = 'top';
-        } else {
-          top = triggerRect.bottom + gap;
-          left = triggerRect.left + (triggerRect.width / 2) - (cardRect.width / 2);
-          side = 'bottom';
-        }
-      }
+  useLayoutEffect(() => {
+    if (!open) {
+      setPositioned(false);
+      return undefined;
     }
 
-    left = clamp(left, margin, viewportWidth - cardRect.width - margin);
-    top = clamp(top, margin, viewportHeight - cardRect.height - margin);
-    setPosition({ top, left, side });
-  };
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      const card = cardRef.current;
+      if (!trigger || !card) return;
 
-  useLayoutEffect(() => {
-    if (!open) return;
+      const margin = 12;
+      const gap = 8;
+      const triggerRect = trigger.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      const viewportWidth = window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      const rightSpace = viewportWidth - triggerRect.right - gap - margin;
+      const leftSpace = triggerRect.left - gap - margin;
+      const topSpace = triggerRect.top - gap - margin;
+      const bottomSpace = viewportHeight - triggerRect.bottom - gap - margin;
+
+      let side: 'right' | 'left' | 'top' | 'bottom';
+      if (rightSpace >= cardRect.width) side = 'right';
+      else if (leftSpace >= cardRect.width) side = 'left';
+      else side = bottomSpace >= topSpace ? 'bottom' : 'top';
+
+      const centeredLeft = triggerRect.left + (triggerRect.width / 2) - (cardRect.width / 2);
+      const left = side === 'right'
+        ? triggerRect.right + gap
+        : side === 'left'
+          ? triggerRect.left - gap - cardRect.width
+          : clamp(centeredLeft, margin, viewportWidth - cardRect.width - margin);
+      const top = side === 'top'
+        ? triggerRect.top - gap - cardRect.height
+        : side === 'bottom'
+          ? triggerRect.bottom + gap
+          : triggerRect.top + (triggerRect.height / 2) - (cardRect.height / 2);
+      const next = {
+        left: clamp(left, margin, viewportWidth - cardRect.width - margin),
+        top: clamp(top, margin, viewportHeight - cardRect.height - margin),
+        side,
+      };
+
+      setPosition((current) => (
+        current.side === next.side
+          && Math.abs(current.left - next.left) < 1
+          && Math.abs(current.top - next.top) < 1
+          ? current
+          : next
+      ));
+      setPositioned(true);
+    };
+
     updatePosition();
     const onReposition = () => updatePosition();
     window.addEventListener('resize', onReposition);
     window.addEventListener('scroll', onReposition, true);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onReposition);
+    if (observer && triggerRef.current && cardRef.current) {
+      observer.observe(triggerRef.current);
+      observer.observe(cardRef.current);
+    }
     return () => {
       window.removeEventListener('resize', onReposition);
       window.removeEventListener('scroll', onReposition, true);
+      observer?.disconnect();
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !triggerRef.current?.contains(target) && !cardRef.current?.contains(target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [open]);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = () => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      const trigger = triggerRef.current;
+      const card = cardRef.current;
+      if (document.activeElement !== trigger && !trigger?.matches(':hover') && !card?.matches(':hover')) {
+        setOpen(false);
+      }
+    }, 140);
+  };
+
+  const handleTriggerClick = (event: React.MouseEvent<HTMLSpanElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.detail === 0) {
+      setOpen((current) => !current);
+    } else if (window.matchMedia('(hover: none)').matches) {
+      setOpen(true);
+    }
+  };
+
+  const handleTriggerKeyDown = (event: React.KeyboardEvent<HTMLSpanElement>) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen((current) => !current);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      setOpen(false);
+    }
+  };
 
   return (
     <span
       className="hint-wrap"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
+      onMouseEnter={() => { clearCloseTimer(); setOpen(true); }}
+      onMouseLeave={scheduleClose}
     >
-      <span ref={triggerRef} className="hint" tabIndex={0} aria-label={help}>{label}</span>
       <span
-        ref={cardRef}
-        className={`hint-card ${open ? 'open' : ''}`}
-        data-side={position.side}
-        style={{ top: `${position.top}px`, left: `${position.left}px` }}
-        role="tooltip"
+        ref={triggerRef}
+        className="hint"
+        role="button"
+        tabIndex={0}
+        aria-label={`Help: ${help}`}
+        aria-expanded={open}
+        aria-describedby={open ? tooltipId : undefined}
+        onMouseEnter={() => { clearCloseTimer(); setOpen(true); }}
+        onFocus={() => { clearCloseTimer(); setOpen(true); }}
+        onBlur={scheduleClose}
+        onClick={handleTriggerClick}
+        onKeyDown={handleTriggerKeyDown}
       >
-        {help}
+        {label}
       </span>
+      {open && createPortal(
+        <span
+          ref={cardRef}
+          id={tooltipId}
+          className="hint-card open"
+          data-side={position.side}
+          style={{ top: `${position.top}px`, left: `${position.left}px`, visibility: positioned ? 'visible' : 'hidden' }}
+          role="tooltip"
+          onMouseEnter={clearCloseTimer}
+          onMouseLeave={scheduleClose}
+        >
+          {help}
+        </span>,
+        document.body,
+      )}
     </span>
   );
 }
@@ -2373,7 +2585,7 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
   const value = settings ? getSettingValue(settings, key) ?? '' : '';
   const isPassword = type === 'password' || key.toLowerCase().includes('key') || key.toLowerCase().includes('secret') || key.toLowerCase().includes('token');
   return (
-    <label className="setting">
+    <SearchableSetting label={label} help={help}>
       <span className="setting-label">
         {label}
         {help && (
@@ -2389,7 +2601,7 @@ function renderInput(key: string, label: string, settings: Record<string, any> |
         autoCorrect="off"
         spellCheck={false}
       />
-    </label>
+    </SearchableSetting>
   );
 }
 
@@ -2422,7 +2634,7 @@ function renderToggle(
 ) {
   const value = settings ? Boolean(settings[key]) : false;
   return (
-    <label className="setting">
+    <SearchableSetting label={label} help={help}>
       <span className="setting-label">
         <span className="setting-title">
           {label}
@@ -2442,7 +2654,7 @@ function renderToggle(
         checked={value}
         onChange={(event) => update(key, event.target.checked)}
       />
-    </label>
+    </SearchableSetting>
   );
 }
 
@@ -2459,7 +2671,7 @@ function renderSlider(
 ) {
   const value = settings ? Number(settings[key] ?? min) : min;
   return (
-    <label className={`setting ${disabled ? 'disabled' : ''}`}>
+    <SearchableSetting label={label} help={help}>
       <span className="setting-label">
         {label}{disabled ? '' : ` (${value}ms)`}
         {help && (
@@ -2475,7 +2687,7 @@ function renderSlider(
         disabled={disabled}
         onChange={(event) => update(key, Number(event.target.value))}
       />
-    </label>
+    </SearchableSetting>
   );
 }
 
@@ -2494,11 +2706,42 @@ function renderSparkline(values: number[]) {
     .join('');
 }
 
-function isBusyStatus(status: string) {
-  const text = String(status || '').toLowerCase();
-  if (!text.trim()) return false;
-  if (text === 'ready' || text === 'done' || text === 'idle') return false;
-  return /(analyzing|running|generating|summarizing|applying|probing|loading|ingesting|healing|fixing|starting|tailing|doctor|refresh|attach|stream)/.test(text);
+type WorkActivity = {
+  phase: 'analyzing' | 'auditing' | 'checking' | 'evaluating' | 'generating' | 'applying' | 'healing' | 'loading' | 'preparing' | 'running' | 'streaming' | 'summarizing' | 'retrying';
+  label: string;
+};
+
+function getWorkActivity(status: string): WorkActivity | null {
+  const text = String(status || '').trim().replace(/[.…]+$/u, '').trim();
+  const lower = text.toLowerCase();
+  if (!lower) return null;
+
+  if (/^(?:re-)?analy[sz]ing\b/.test(lower)) return { phase: 'analyzing', label: 'Analyzing' };
+  if (/^running security audit\b/.test(lower)) return { phase: 'auditing', label: 'Security audit' };
+  if (/^running providers doctor\b/.test(lower)) return { phase: 'checking', label: 'Checking providers' };
+  if (/^running eval bench\b/.test(lower)) return { phase: 'evaluating', label: 'Running benchmark' };
+  if (/^generating\b/.test(lower)) {
+    const label = lower.includes('preview')
+      ? 'Building preview'
+      : lower.includes('project fix')
+        ? 'Building project fix'
+        : lower.includes('fix')
+          ? 'Generating fix'
+          : 'Generating';
+    return { phase: 'generating', label };
+  }
+  if (/^applying\b/.test(lower)) return { phase: 'applying', label: 'Applying fix' };
+  if (/^(?:self-heal attempt|healing|fixing)\b/.test(lower)) return { phase: 'healing', label: 'Self-healing' };
+  if (/^(?:checking|probing|reconnecting)\b/.test(lower)) return { phase: 'checking', label: 'Checking provider' };
+  if (/^loading\b/.test(lower)) return { phase: 'loading', label: 'Loading' };
+  if (/^(?:collecting|preparing)\b/.test(lower)) return { phase: 'preparing', label: 'Collecting context' };
+  if (/^summarizing\b/.test(lower)) return { phase: 'summarizing', label: 'Summarizing' };
+  if (/^ingesting\b/.test(lower)) return { phase: 'analyzing', label: 'Processing events' };
+  if (/^(?:tailing|streaming|pilot tail live|live fix)\b/.test(lower)) return { phase: 'streaming', label: lower.startsWith('live fix') ? 'Live Fix' : 'Live runtime' };
+  if (/^retrying\b/.test(lower)) return { phase: 'retrying', label: 'Retrying' };
+  if (/^refresh(?:ing)?\b/.test(lower)) return { phase: 'running', label: 'Refreshing' };
+  if (/^(?:running|starting)\b/.test(lower)) return { phase: 'running', label: lower.includes('quickstart') ? 'Preparing workspace' : 'Running' };
+  return null;
 }
 
 function filterTerminal(text: string, errorsOnly: boolean) {

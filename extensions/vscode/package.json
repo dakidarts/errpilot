@@ -762,13 +762,13 @@
           "type": "number",
           "default": 1000,
           "order": 140,
-          "markdownDescription": "Status bar animation interval (ms)."
+          "markdownDescription": "Interval (ms) for cycling the VS Code status message through work cues."
         },
         "errpilot.statusAnimationEnabled": {
           "type": "boolean",
           "default": true,
           "order": 141,
-          "markdownDescription": "Enable animated status bar messages."
+          "markdownDescription": "Animate the VS Code status message and the ErrPilot activity indicator while work is active."
         },
         "errpilot.updateDotFadeMs": {
           "type": "number",
