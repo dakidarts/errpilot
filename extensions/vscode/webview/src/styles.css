@@ -108,11 +108,14 @@ button, input, select, textarea {
 /* Codicon support */
 .codicon {
   font-family: codicon;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
 }
 
 /* Scrollbar — hairline track */
@@ -307,9 +310,11 @@ button, input, select, textarea {
 .theme-btn {
   width: 30px;
   height: 28px;
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   background: transparent;
   border: 0;
   border-right: var(--ep-border-w) solid var(--ep-line);
@@ -500,6 +505,7 @@ button, input, select, textarea {
   display: block;
   width: 16px;
   height: 16px;
+  flex: none;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
@@ -662,6 +668,10 @@ textarea {
 input:focus, select:focus, textarea:focus {
   border-color: var(--ep-accent);
   outline: none;
+}
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder, var(--ep-accent));
+  outline-offset: 1px;
 }
 
 input::placeholder { color: var(--ep-faint); }
@@ -1230,11 +1240,13 @@ pre.mono {
   padding-top: 10px;
   margin-top: 2px;
 }
-.runtime-more-tools {
+.runtime-more-tools,
+.runtime-settings-disclosure {
   border-top: var(--ep-border-w) solid var(--ep-line);
   padding-top: 6px;
 }
-.runtime-more-tools > summary {
+.runtime-more-tools > summary,
+.runtime-settings-disclosure > summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1248,14 +1260,17 @@ pre.mono {
   cursor: pointer;
   user-select: none;
 }
-.runtime-more-tools > summary::-webkit-details-marker { display: none; }
-.runtime-more-tools > summary::after {
+.runtime-more-tools > summary::-webkit-details-marker,
+.runtime-settings-disclosure > summary::-webkit-details-marker { display: none; }
+.runtime-more-tools > summary::after,
+.runtime-settings-disclosure > summary::after {
   content: '›';
   color: var(--ep-muted);
   font: 700 16px/1 var(--ep-mono);
   transition: transform 140ms ease;
 }
-.runtime-more-tools[open] > summary::after { transform: rotate(90deg); }
+.runtime-more-tools[open] > summary::after,
+.runtime-settings-disclosure[open] > summary::after { transform: rotate(90deg); }
 .runtime-tool-count {
   margin-left: auto;
   color: var(--ep-faint);
@@ -1264,6 +1279,12 @@ pre.mono {
   text-transform: none;
 }
 .runtime-tool-actions { padding: 8px 0 2px; }
+.runtime-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px 12px;
+  padding: 10px 0 2px;
+}
 .runtime-list { display: flex; flex-direction: column; gap: 6px; }
 .runtime-event {
   border: var(--ep-border-w) solid var(--ep-line);
@@ -1274,15 +1295,23 @@ pre.mono {
 }
 .runtime-event-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .runtime-event-head .codicon { font-size: 13px; }
-.runtime-cluster-title { font-family: var(--ep-mono); font-size: 12px; font-weight: 600; }
+.runtime-cluster-title {
+  min-width: 0;
+  color: var(--ep-ink);
+  font-family: var(--ep-mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 .runtime-cluster-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .runtime-cluster-meta { font: var(--ep-caption); color: var(--ep-muted); display: flex; gap: 10px; flex-wrap: wrap; }
 .runtime-detail { margin-top: 6px; }
 .runtime-detail-title {
   font: var(--ep-label);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--ep-faint);
+  color: var(--ep-ink);
   margin-bottom: 4px;
 }
 
@@ -1680,6 +1709,15 @@ button.hint:focus-visible {
 .risk-critical, .risk-error { color: var(--ep-danger); border-color: color-mix(in srgb, var(--ep-danger) 50%, transparent); background: var(--ep-danger-soft); }
 
 .runtime-cluster {
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  align-items: stretch;
+  text-align: left;
+  color: var(--ep-ink);
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
   border: var(--ep-border-w) solid var(--ep-line);
   border-left: 3px solid var(--ep-warn);
   border-radius: var(--ep-radius);
@@ -1991,7 +2029,9 @@ button.hint:focus-visible {
   }
 
   .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .progress-bar {
-    gap: 8px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
     padding: 5px 10px;
   }
 
@@ -2005,9 +2045,16 @@ button.hint:focus-visible {
   }
 
   .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .progress-bar-label {
-    flex: 1;
     min-width: 0;
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
   }
+
+  .app.runtime .runtime-controls { grid-template-columns: 1fr; }
 
   .app:is(.sidebar, .settings, .providers, .diagnostics, .prompts, .runtime) .side-nav [role="tablist"] {
     display: grid;

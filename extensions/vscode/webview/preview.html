@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="data:," />
 <style>
   /* VS Code theme variable stand-ins (dark) */
   :root {
@@ -33,11 +34,11 @@
     const stateName = new URLSearchParams(location.search).get('state') || 'complete';
     const stateFixtures = {
       complete: { status: 'Analysis complete', progress: { visible: false }, toast: { text: 'Analysis complete', toastType: 'success' } },
-      analyzing: { status: 'Analyzing...', progress: { visible: true, label: 'Reading error trace', percent: 38 } },
-      generating: { status: 'Generating fix...', progress: { visible: true, label: 'Building patch preview', percent: 62 } },
-      applying: { status: 'Applying fix...', progress: { visible: true, label: 'Applying validated patch', percent: 82 } },
-      healing: { status: 'Self-heal attempt 2/3...', progress: { visible: true, label: 'Running verification', percent: 54 } },
-      streaming: { status: 'Streaming runtime tail...', progress: { visible: true, label: 'Listening for runtime events' } },
+      analyzing: { status: 'Analyzing…', progress: { visible: true, label: 'Reading error trace', percent: 38 } },
+      generating: { status: 'Generating fix…', progress: { visible: true, label: 'Building patch preview', percent: 62 } },
+      applying: { status: 'Applying fix…', progress: { visible: true, label: 'Applying validated patch', percent: 82 } },
+      healing: { status: 'Self-heal attempt 2/3…', progress: { visible: true, label: 'Running verification', percent: 54 } },
+      streaming: { status: 'Streaming runtime tail…', progress: { visible: true, label: 'Listening for runtime events' } },
       error: { status: 'Provider unavailable', progress: { visible: false }, toast: { text: 'Provider unavailable', toastType: 'error' } },
     };
     const activityState = stateFixtures[stateName] || stateFixtures.complete;

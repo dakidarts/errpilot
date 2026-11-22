@@ -703,7 +703,7 @@ const updateSetting = (key: string, value: any) => {
   const statusView = useMemo(() => {
     if (workActivity) {
       return {
-        text: workActivity.label,
+        text: `${workActivity.label}…`,
         tone: 'busy',
         phase: workActivity.phase,
         detail: state.status,
@@ -711,7 +711,7 @@ const updateSetting = (key: string, value: any) => {
     }
     if (state.providerStatus.state === 'checking') {
       return {
-        text: state.providerStatus.text || 'Checking provider',
+        text: `${(state.providerStatus.text || 'Checking provider').replace(/[.…]+$/u, '')}…`,
         tone: 'busy',
         phase: 'checking',
         detail: state.providerStatus.detail || 'Checking the configured AI provider.',
@@ -1704,144 +1704,150 @@ const updateSetting = (key: string, value: any) => {
                 <option value="signature">Signature</option>
               </select>
             </div>
-            <div className="runtime-controls">
-              <label className="setting">
-                <span className="setting-label">Autopatch Policy</span>
-                <select
-                  value={String(state.settings?.autopatchPolicy || 'balanced')}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchPolicy', value: event.target.value })}
-                >
-                  <option value="strict">strict</option>
-                  <option value="balanced">balanced</option>
-                  <option value="aggressive">aggressive</option>
-                </select>
-              </label>
-              <label className="setting">
-                <span className="setting-label">Autopatch Max Lines Override</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={state.settings?.autopatchMaxLines ?? 0}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchMaxLines', value: Number(event.target.value) })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Autopatch Max Attempts Override</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={state.settings?.autopatchMaxAttempts ?? 0}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchMaxAttempts', value: Number(event.target.value) })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Autopatch Min Confidence Override</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="-1"
-                  max="1"
-                  value={state.settings?.autopatchMinConfidence ?? -1}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchMinConfidence', value: Number(event.target.value) })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Semantic Grouping</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(state.settings?.pilotAiGroupEnabled ?? true)}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotAiGroupEnabled', value: event.target.checked })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Merge Threshold</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="1"
-                  value={state.settings?.pilotSemanticMergeThreshold ?? 0.74}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotSemanticMergeThreshold', value: Number(event.target.value) })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Lexical Threshold</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="1"
-                  value={state.settings?.pilotSemanticLexicalThreshold ?? 0.62}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotSemanticLexicalThreshold', value: Number(event.target.value) })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Embedding Threshold</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="1"
-                  value={state.settings?.pilotSemanticEmbeddingThreshold ?? 0.84}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotSemanticEmbeddingThreshold', value: Number(event.target.value) })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Embedding Cache TTL (h)</span>
-                <input
-                  type="number"
-                  min="1"
-                  value={state.settings?.pilotEmbeddingCacheTtlHours ?? 24}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotEmbeddingCacheTtlHours', value: Number(event.target.value) })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Embedding Cache Max</span>
-                <input
-                  type="number"
-                  min="20"
-                  value={state.settings?.pilotEmbeddingCacheMax ?? 400}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotEmbeddingCacheMax', value: Number(event.target.value) })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Runtime SLO Target (%)</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="50"
-                  max="99.999"
-                  value={state.settings?.runtimeSloTarget ?? 99.9}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'runtimeSloTarget', value: Number(event.target.value) })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Runtime SLO Window (h)</span>
-                <input
-                  type="number"
-                  min="1"
-                  value={state.settings?.runtimeSloWindowHours ?? 24}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'runtimeSloWindowHours', value: Number(event.target.value) })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Patch Verify Command</span>
-                <input
-                  type="text"
-                  value={String(state.settings?.patchPreviewVerifyCommand ?? '')}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'patchPreviewVerifyCommand', value: event.target.value })}
-                />
-              </label>
-              <label className="setting">
-                <span className="setting-label">Patch Verify Timeout (s)</span>
-                <input
-                  type="number"
-                  min="10"
-                  value={state.settings?.patchPreviewVerifyTimeout ?? 300}
-                  onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'patchPreviewVerifyTimeout', value: Number(event.target.value) })}
-                />
-              </label>
-            </div>
+            <details className="runtime-settings-disclosure">
+              <summary>
+                <span>Runtime Tuning</span>
+                <span className="runtime-tool-count">14</span>
+              </summary>
+              <div className="runtime-controls">
+                <label className="setting">
+                  <span className="setting-label">Autopatch Policy</span>
+                  <select
+                    value={String(state.settings?.autopatchPolicy || 'balanced')}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchPolicy', value: event.target.value })}
+                  >
+                    <option value="strict">strict</option>
+                    <option value="balanced">balanced</option>
+                    <option value="aggressive">aggressive</option>
+                  </select>
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Autopatch Max Lines Override</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={state.settings?.autopatchMaxLines ?? 0}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchMaxLines', value: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Autopatch Max Attempts Override</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={state.settings?.autopatchMaxAttempts ?? 0}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchMaxAttempts', value: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Autopatch Min Confidence Override</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="-1"
+                    max="1"
+                    value={state.settings?.autopatchMinConfidence ?? -1}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'autopatchMinConfidence', value: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Semantic Grouping</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(state.settings?.pilotAiGroupEnabled ?? true)}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotAiGroupEnabled', value: event.target.checked })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Merge Threshold</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value={state.settings?.pilotSemanticMergeThreshold ?? 0.74}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotSemanticMergeThreshold', value: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Lexical Threshold</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value={state.settings?.pilotSemanticLexicalThreshold ?? 0.62}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotSemanticLexicalThreshold', value: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Embedding Threshold</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value={state.settings?.pilotSemanticEmbeddingThreshold ?? 0.84}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotSemanticEmbeddingThreshold', value: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Embedding Cache TTL (h)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={state.settings?.pilotEmbeddingCacheTtlHours ?? 24}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotEmbeddingCacheTtlHours', value: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Embedding Cache Max</span>
+                  <input
+                    type="number"
+                    min="20"
+                    value={state.settings?.pilotEmbeddingCacheMax ?? 400}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'pilotEmbeddingCacheMax', value: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Runtime SLO Target (%)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="50"
+                    max="99.999"
+                    value={state.settings?.runtimeSloTarget ?? 99.9}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'runtimeSloTarget', value: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Runtime SLO Window (h)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={state.settings?.runtimeSloWindowHours ?? 24}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'runtimeSloWindowHours', value: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Patch Verify Command</span>
+                  <input
+                    type="text"
+                    value={String(state.settings?.patchPreviewVerifyCommand ?? '')}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'patchPreviewVerifyCommand', value: event.target.value })}
+                  />
+                </label>
+                <label className="setting">
+                  <span className="setting-label">Patch Verify Timeout (s)</span>
+                  <input
+                    type="number"
+                    min="10"
+                    value={state.settings?.patchPreviewVerifyTimeout ?? 300}
+                    onChange={(event) => vscode.postMessage({ type: 'runtime:settings:update', key: 'patchPreviewVerifyTimeout', value: Number(event.target.value) })}
+                  />
+                </label>
+              </div>
+            </details>
             <div className="runtime-layout">
               <div className="runtime-list">
                 {runtimeClustersFiltered.length === 0 && <EmptyState icon="$(search)" title="No incidents match" desc="Try adjusting severity, grouping, or search filters." />}
@@ -2584,9 +2590,7 @@ function Hint({ help, label = '?' }: { help: string; label?: string }) {
   const handleTriggerClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    if (event.detail === 0) {
-      setOpen((current) => !current);
-    } else if (window.matchMedia('(hover: none)').matches) {
+    if (window.matchMedia('(hover: none)').matches) {
       setOpen(true);
     }
   };
@@ -2603,6 +2607,7 @@ function Hint({ help, label = '?' }: { help: string; label?: string }) {
         className="hint"
         aria-label={`Help: ${help}`}
         aria-expanded={open}
+        aria-controls={open ? tooltipId : undefined}
         aria-describedby={open ? tooltipId : undefined}
         onMouseEnter={() => { clearCloseTimer(); setOpen(true); }}
         onFocus={() => { clearCloseTimer(); setOpen(true); }}
